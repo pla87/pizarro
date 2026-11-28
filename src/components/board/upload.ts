@@ -48,7 +48,7 @@ async function uploadFile(taskId: string, file: File, onCreate = false, t: T = e
   const isImage = isImageFile(file);
   const fallback = isImage ? `${t("captura")}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png` : t("archivo");
   const name = file.name && !(isImage && file.name === "image.png") ? file.name : fallback;
-  const blob = isImage ? await shrinkImage(file) : file;
+  const blob = isImage ? await shrinkImage(file, { checkPixels: true }) : file;
   // Cada envío (también los reintentos) pasa por la puerta con el tope por persona que indica el servidor.
   return withRetry(() => uploadGate.run(async () => {
     const body = new FormData();
