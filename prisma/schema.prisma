@@ -41,8 +41,6 @@ enum TaskPriority {
 }
 
 model User {
-  // `noteMentionEmail` (v1.77) salió del esquema en la v1.80 (ya no se lee); la columna sigue en la base y se borra en la
-  // v1.81 (expandir y contraer: la v1.79 aún la lee al volver atrás).
   id             String    @id @default(cuid())
   email          String    @unique
   name           String
