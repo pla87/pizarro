@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { describeAction, noteProject } from "@/lib/action-context";
+import { describeAction, noteOutsider, noteProject } from "@/lib/action-context";
 import { runAction } from "@/lib/action";
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
@@ -27,6 +27,10 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
     const project = await db.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isPrivate: true } });
     if (!project) throw notFound();
     if (await db.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
+    // En Logs, la petición a un privado se oculta a quien no lo ve (con su nombre); y quien pide no aparece como presente
+    // en ese tablero.
+    noteProject(project.id, project.isPrivate);
+    noteOutsider();
     const task = typeof taskId === "string" && isRowId(taskId) ? taskId : null;
     const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true } });
     const renewed = !!previous && Date.now() - previous.createdAt.getTime() < ACCESS_REQUEST_RENEW_MS;

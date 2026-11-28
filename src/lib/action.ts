@@ -152,7 +152,7 @@ async function translateError(message: string): Promise<string> {
 
 async function logAction(
   meta: ActionMeta,
-  actx: { projectId?: string | null; details?: Record<string, unknown>; message?: string; label?: Label },
+  actx: { projectId?: string | null; details?: Record<string, unknown>; message?: string; label?: Label; noPresence?: boolean },
   start: number,
   level: "info" | "warn" | "error",
   message: string,
@@ -187,6 +187,7 @@ async function logAction(
       ip: ctx.ip,
       durationMs: performance.now() - start,
       details: { args, ...details, ...extra },
+      noPresence: actx.noPresence,
     });
   } catch {
     // El registro nunca debe romper la acción.

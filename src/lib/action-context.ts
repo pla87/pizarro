@@ -19,6 +19,8 @@ export interface ActionContext {
   projectId?: string | null;
   /** El proyecto anotado es privado: los logs lo ocultan aunque se borre antes de escribirse. */
   projectIsPrivate?: boolean;
+  /** Quien actúa no está en el proyecto (pedir acceso): sus registros no le marcan como presente en el tablero. */
+  noPresence?: boolean;
   details?: Record<string, unknown>;
   /** Operaciones inversas para deshacer la acción (ver undo.ts). */
   undo?: UndoOp[];
@@ -91,6 +93,12 @@ export function noteTasks(taskIds: Iterable<string>): void {
 }
 
 /** Proyecto afectado por la acción (lo anotan las comprobaciones de acceso). */
+/** La acción la hace alguien de fuera del proyecto (p. ej. pedir acceso): no cuenta como presencia en su tablero. */
+export function noteOutsider(): void {
+  const store = actionContext.getStore();
+  if (store) store.noPresence = true;
+}
+
 export function noteProject(projectId: string | null | undefined, isPrivate?: boolean): void {
   const store = actionContext.getStore();
   if (!store || !projectId) return;
