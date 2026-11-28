@@ -283,7 +283,10 @@ function findContainer(items: Items, id: string): string | undefined {
 export function Board({ data: page, initialTaskId: serverTaskId = null }: { data: BoardPageData; initialTaskId?: string | null }) {
   // El `?task=` solo vale si la dirección aún lo lleva: tras cerrar la tarea se quita y Next puede volver a montar el tablero
   // con la respuesta de antes (que lo trae), que reabriría la tarea cerrada.
-  const [initialTaskId] = useState(() => (typeof window === "undefined" || new URL(window.location.href).searchParams.get("task") === serverTaskId ? serverTaskId : null));
+  // Con la búsqueda del enrutador, no con `window.location`: en una navegación sin recarga (Avisos, Mis tareas, Calendario)
+  // la barra aún tiene la dirección de la página anterior mientras se pinta el tablero nuevo.
+  const searchParams = useSearchParams();
+  const [initialTaskId] = useState(() => (searchParams.get("task") === serverTaskId ? serverTaskId : null));
   // Las tarjetas llegan sin sus campos por defecto (board-task-wire.ts): se completan una vez por dato recibido.
   const data: BoardData = useMemo(() => ({ ...page, tasks: page.tasks.map(unpackBoardTask) }), [page]);
   const router = useRouter();
@@ -292,7 +295,6 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const t = useT();
   const locale = useIntlLocale();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   // Descripción del proyecto recién creado desde una plantilla (ProjectIntroNotice), una sola vez.
   const introText = useProjectIntro(page.project.id);
   useBlockStrayFileDrops();

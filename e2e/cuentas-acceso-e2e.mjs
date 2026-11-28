@@ -272,6 +272,13 @@ if (only.includes("approve")) {
   await openBoard(guest.page, taskUrl(T_A));
   await U.dialog(guest.page).waitFor({ timeout: 20000 });
   L.check("APPROVE: con el mismo enlace entra y ve la tarea abierta", (await dialogTitle(guest.page)) === TITLE_A && taskHash(guest.page) === `#task=${T_A}`, guest.page.url());
+  // Navegación sin recarga desde Avisos (router.push): el aviso «… te ha dado acceso a …» abre la tarea del enlace.
+  await guest.page.goto(`${L.BASE}/notifications`);
+  const granted = guest.page.getByText(/te ha dado acceso a/).first();
+  await granted.waitFor({ timeout: 15000 });
+  await granted.click();
+  await U.dialog(guest.page).waitFor({ timeout: 20000 });
+  L.check("APPROVE: desde Avisos (sin recargar) se abre la tarea del enlace", (await dialogTitle(guest.page)) === TITLE_A, guest.page.url());
   L.assertNoErrors("APPROVE", [s, guest]);
   await s.ctx.close();
   await guest.ctx.close();

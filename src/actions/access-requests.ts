@@ -35,7 +35,12 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
       create: { projectId: project.id, userId: user.id, taskId: task },
       update: { taskId: task, createdAt: new Date() },
     });
-    if (!renewed) await notifyAccessRequested({ requesterId: user.id, projectId: project.id, taskId: task });
+    // Sin repetir: los avisos de una petición anterior de esta persona se retiran antes de crear los nuevos. Un fallo al
+    // avisar no deshace la petición (ya guardada) ni la da por fallida.
+    if (!renewed) {
+      await clearAccessRequestNotices(db, project.id, user.id).catch((err) => console.error("[access] limpiar avisos", err));
+      await notifyAccessRequested({ requesterId: user.id, projectId: project.id, taskId: task }).catch((err) => console.error("[access] avisar", err));
+    }
     describeAction("Pidió acceso al proyecto «{project}»", { project: project.name });
     revalidatePath("/", "layout");
     return { requested: true as const };
@@ -73,7 +78,8 @@ export async function approveAccessRequest(requestId: string) {
     const taskId = request.taskId && (await db.task.count({ where: { id: request.taskId, projectId: request.projectId } })) ? request.taskId : null;
     // Borra la petición en la misma transacción que añade al miembro (addMemberToProject).
     await addMemberToProject(user, request.project, request.userId, { taskId });
-    await notifyAccessApproved({ approverId: user.id, userId: request.userId, projectId: request.projectId, taskId });
+    // La persona ya es miembro: un fallo al avisarla no convierte la aprobación en un error.
+    await notifyAccessApproved({ approverId: user.id, userId: request.userId, projectId: request.projectId, taskId }).catch((err) => console.error("[access] avisar aprobación", err));
     revalidatePath("/", "layout");
     return { projectName: request.project.name, userName: request.user.name };
   });
