@@ -50,6 +50,10 @@ ARG RAILWAY_GIT_BRANCH=""
 RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" npm run build
 
 # --- 3. Prisma CLI aislado, solo para `migrate deploy` -----------------------------
+# TRANSITORIA: desde esta versión scripts/migrate.mjs aplica las migraciones él mismo con pg (mismo _prisma_migrations y
+# mismo candado que Prisma). Esta etapa queda como red de seguridad (PIZARRO_MIGRATOR=prisma fuerza el camino antiguo, y
+# la ayuda de P3009 usa `prisma migrate resolve`). En la versión siguiente se quita (etapa, COPY --from=migrator,
+# scripts/migrator-deps.mjs y su prueba); `prisma/` y `prisma.config.ts` se seguirán copiando a /app/migrator.
 FROM base AS migrator
 WORKDIR /app/migrator
 COPY --from=manifests /tmp/manifests/package.json /tmp/manifests/package-lock.json /tmp/app/
