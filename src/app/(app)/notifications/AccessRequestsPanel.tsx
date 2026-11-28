@@ -42,9 +42,8 @@ export function AccessRequestsPanel({ requests }: { requests: AccessRequestItem[
           setGone((s) => new Set(s).add(r.id));
           toast(approve ? t("{name} ya es miembro de «{project}»", { name: r.user.name, project: r.project.name }) : t("Petición rechazada"));
         } else {
+          // Ya resuelta por otra persona, o sin permiso: el refresco la quita; un error pasajero la deja para reintentar.
           toast(res.error, "error");
-          // Ya resuelta por otra persona, o sin permiso: la lista se pone al día.
-          setGone((s) => new Set(s).add(r.id));
         }
         safeRefresh();
       } finally {

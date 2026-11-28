@@ -23,4 +23,5 @@ export const peticionesAcceso: Record<string, string> = {
   // Bocadillo del menú
   "1 petición de acceso pendiente": "1 pending access request",
   "{n} peticiones de acceso pendientes": "{n} pending access requests",
+  "Más de 99 peticiones de acceso pendientes": "More than 99 pending access requests",
 };

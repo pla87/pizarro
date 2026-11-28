@@ -333,7 +333,7 @@ function DocsNavLink({ projectId, active }: { projectId: string; active: boolean
 function AccessRequestsBubble({ count, className }: { count: number; className?: string }) {
   const t = useT();
   const shown = count > 99 ? "99+" : String(count);
-  const label = count === 1 ? t("1 petición de acceso pendiente") : t("{n} peticiones de acceso pendientes", { n: count });
+  const label = count > 99 ? t("Más de 99 peticiones de acceso pendientes") : count === 1 ? t("1 petición de acceso pendiente") : t("{n} peticiones de acceso pendientes", { n: count });
   const style = "flex shrink-0 items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-900 shadow-sm ring-2 ring-amber-300/60";
   // Sin className (dentro del enlace «Avisos»): solo el dibujo; con className (cabecera del móvil): enlace propio.
   if (className === undefined) {
