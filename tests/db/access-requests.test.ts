@@ -4,11 +4,17 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, afterEach, before, beforeEach, describe, test } from "node:test";
+import { subscribePush } from "../../src/actions/push";
+import { addProjectMember } from "../../src/actions/projects";
+import { ACCESS_REQUEST_MAX_RECIPIENTS } from "../../src/lib/notify";
+import { fakeBrowser, fakePushServer, type FakeBrowser, type PushHit } from "../web-push-fake";
 import { approveAccessRequest, rejectAccessRequest, requestProjectAccess } from "../../src/actions/access-requests";
 import { approvableRequestsWhere, pendingAccessRequestCount } from "../../src/lib/access-requests";
 import { resetRateLimit } from "../../src/lib/rate-limit";
-import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
+import { afterDone, asUser, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
+
+process.env.APP_URL = "https://pizarro.example.com";
 
 let outbox = "";
 const prevOutbox = process.env.MAIL_OUTBOX_DIR;
@@ -194,5 +200,190 @@ describe("recuento y borrado", () => {
     assert.equal(await requestOf(f.project.id, a.id), null);
     await db.user.delete({ where: { id: b.id } });
     assert.equal(await requestOf(g.project.id, b.id), null);
+  });
+});
+
+// --- Avisos de las peticiones de acceso (v1.81) -----------------------------------------------------------------------
+
+describe("avisos de las peticiones de acceso", () => {
+  let server: Awaited<ReturnType<typeof fakePushServer>>;
+  const realFetch = globalThis.fetch;
+  let seq = 0;
+  before(async () => {
+    server = await fakePushServer(() => 201);
+  });
+  after(async () => {
+    await server.close();
+  });
+  beforeEach(() => {
+    server.hits.length = 0;
+    // Los servicios push de verdad se desvían al servidor falso: nunca sale nada a la red.
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.hostname !== "fcm.googleapis.com") throw new Error(`fetch inesperado: ${String(input)}`);
+      return realFetch(`${server.url}/${url.hostname}${url.pathname}${url.search}`, { method: init?.method, headers: init?.headers, body: init?.body, signal: init?.signal });
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  /** Un dispositivo push de esta persona; devuelve cómo leer lo que le llega. */
+  async function device(user: { id: string }) {
+    const b: FakeBrowser = fakeBrowser();
+    const path = `/fcm/send/acc-${process.pid}-${++seq}`;
+    expectOk(await asUser(user, () => subscribePush({ endpoint: `https://fcm.googleapis.com${path}`, keys: b.keys })));
+    return (): { title: string; body: string; url: string }[] => server.hits.filter((h: PushHit) => h.path === `/fcm.googleapis.com${path}`).map((h) => JSON.parse(b.decrypt(h.body).toString()));
+  }
+  const notices = (userId: string, projectId: string) => db.notification.findMany({ where: { userId, projectId, type: "ACCESS_REQUEST" }, orderBy: { createdAt: "asc" } });
+  const ask = async (requester: { id: string }, projectId: string, taskId?: string) => {
+    await loginAs(requester);
+    expectOk(await requestProjectAccess(projectId, taskId));
+    await afterDone();
+  };
+
+  test("avisa a los miembros y a los administradores que lo tienen elegido; no a otros administradores ni a quien pide", async () => {
+    const m1 = await makeUser();
+    const m2 = await makeUser();
+    const picked = await makeUser({ role: "ADMIN" });
+    const other = await makeUser({ role: "ADMIN" });
+    const requester = await makeUser();
+    const f = await makeProject({ members: [m1, m2] });
+    const task = await makeTask(f);
+    await db.adminProjectPick.create({ data: { projectId: f.project.id, userId: picked.id } });
+    await ask(requester, f.project.id, task.id);
+    for (const u of [m1, m2, picked]) {
+      const [n, ...rest] = await notices(u.id, f.project.id);
+      assert.ok(n && rest.length === 0, "un aviso");
+      assert.equal(n.actorId, requester.id);
+      assert.equal(n.taskId, task.id);
+      assert.equal(n.excerpt, "");
+      assert.equal(n.readAt, null);
+    }
+    assert.equal((await notices(other.id, f.project.id)).length, 0);
+    assert.equal((await notices(requester.id, f.project.id)).length, 0);
+  });
+
+  test("en un proyecto privado solo los miembros; la tarea de otro proyecto no se enlaza", async () => {
+    const owner = await makeUser();
+    const admin = await makeUser({ role: "ADMIN" });
+    const requester = await makeUser();
+    const priv = await makeProject({ visibility: "PRIVATE", owner });
+    await db.adminProjectPick.create({ data: { projectId: priv.project.id, userId: admin.id } });
+    const elsewhere = await makeTask(await makeProject({ members: [owner] }));
+    await ask(requester, priv.project.id, elsewhere.id);
+    const [n] = await notices(owner.id, priv.project.id);
+    assert.ok(n);
+    assert.equal(n.taskId, null);
+    assert.equal((await notices(admin.id, priv.project.id)).length, 0);
+  });
+
+  test("renovar la petición antes de 24 h no vuelve a avisar; pasadas 24 h, sí", async () => {
+    const member = await makeUser();
+    const requester = await makeUser();
+    const f = await makeProject({ members: [member] });
+    await ask(requester, f.project.id);
+    await ask(requester, f.project.id);
+    assert.equal((await notices(member.id, f.project.id)).length, 1);
+    await db.projectAccessRequest.update({ where: { projectId_userId: { projectId: f.project.id, userId: requester.id } }, data: { createdAt: new Date(Date.now() - 25 * 3600_000) } });
+    await ask(requester, f.project.id);
+    assert.equal((await notices(member.id, f.project.id)).length, 2);
+  });
+
+  test("como mucho 20 destinatarios: primero los miembros, luego los administradores", async () => {
+    const members = await Promise.all(Array.from({ length: ACCESS_REQUEST_MAX_RECIPIENTS + 3 }, () => makeUser()));
+    const admin = await makeUser({ role: "ADMIN" });
+    const requester = await makeUser();
+    const f = await makeProject({ members });
+    await db.adminProjectPick.create({ data: { projectId: f.project.id, userId: admin.id } });
+    await ask(requester, f.project.id);
+    assert.equal(await db.notification.count({ where: { projectId: f.project.id, type: "ACCESS_REQUEST" } }), ACCESS_REQUEST_MAX_RECIPIENTS);
+    assert.equal((await notices(admin.id, f.project.id)).length, 0, "los miembros van antes");
+  });
+
+  test("email al momento (avisos de administración) y push según preferencias; el email en el idioma de quien recibe", async () => {
+    const withMail = await makeUser({ name: "Con Correo" });
+    const english = await makeUser({ name: "English Reader" });
+    await db.user.update({ where: { id: english.id }, data: { locale: "EN" } });
+    const noAdminMail = await makeUser();
+    await db.user.update({ where: { id: noAdminMail.id }, data: { notifyAdminEmail: false } });
+    const noMail = await makeUser();
+    await db.user.update({ where: { id: noMail.id }, data: { emailNotices: false } });
+    const pushOn = await makeUser();
+    const pushOff = await makeUser();
+    await db.user.update({ where: { id: pushOff.id }, data: { pushNotifyMention: false } });
+    const requester = await makeUser({ name: "Rita Pide" });
+    const f = await makeProject({ members: [withMail, english, noAdminMail, noMail, pushOn, pushOff] });
+    const pushedOn = await device(pushOn);
+    const pushedOff = await device(pushOff);
+    await ask(requester, f.project.id);
+    const es = await mailsTo(withMail.email);
+    assert.equal(es.length, 1);
+    assert.match(es[0]!.subject, /^Rita Pide pide acceso a «/);
+    assert.match(es[0]!.text, /https:\/\/pizarro\.example\.com\/notifications/);
+    const en = await mailsTo(english.email);
+    assert.match(en[0]!.subject, /^Rita Pide is asking for access to “/);
+    assert.equal((await mailsTo(noAdminMail.email)).length, 0);
+    assert.equal((await mailsTo(noMail.email)).length, 0);
+    // En la campana, siempre.
+    for (const u of [noAdminMail, noMail, pushOff]) assert.equal((await notices(u.id, f.project.id)).length, 1);
+    const [msg, ...rest] = pushedOn();
+    assert.equal(rest.length, 0);
+    assert.match(msg!.title, /^Rita Pide pide acceso a «/);
+    assert.equal(msg!.body, f.project.name);
+    assert.equal(msg!.url, "/notifications");
+    assert.equal(pushedOff().length, 0);
+    assert.ok((await notices(pushOn.id, f.project.id))[0]!.pushSentAt);
+    assert.ok((await notices(withMail.id, f.project.id))[0]!.emailSentAt);
+  });
+
+  test("aprobar avisa en la app y por push a quien pidió (a la tarea del enlace), sin otro email; los avisos de los aprobadores desaparecen", async () => {
+    const approver = await makeUser({ name: "Alba Aprueba" });
+    const colleague = await makeUser();
+    const requester = await makeUser();
+    const f = await makeProject({ members: [approver, colleague] });
+    const task = await makeTask(f);
+    const pushed = await device(requester);
+    await ask(requester, f.project.id, task.id);
+    assert.equal((await notices(colleague.id, f.project.id)).length, 1);
+    const request = await requestOf(f.project.id, requester.id);
+    await loginAs(approver);
+    expectOk(await approveAccessRequest(request!.id));
+    await afterDone();
+    assert.equal((await notices(approver.id, f.project.id)).length, 0);
+    assert.equal((await notices(colleague.id, f.project.id)).length, 0);
+    const [n, ...rest] = await notices(requester.id, f.project.id);
+    assert.ok(n && rest.length === 0);
+    assert.equal(n.actorId, approver.id);
+    assert.equal(n.excerpt, "approved");
+    assert.equal(n.taskId, task.id);
+    assert.ok(n.pushSentAt);
+    assert.equal(n.emailSentAt, null);
+    const [msg] = pushed();
+    assert.match(msg!.title, /^Alba Aprueba te ha dado acceso a «/);
+    assert.equal(msg!.url, `/p/${f.project.id}?task=${task.id}`);
+    // Solo el email de «te han añadido»: ningún segundo email por este aviso.
+    assert.equal((await mailsTo(requester.email)).length, 1);
+  });
+
+  test("rechazar, o añadir a la persona por otra vía, retira los avisos a todos los aprobadores", async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const r1 = await makeUser();
+    const r2 = await makeUser();
+    const f = await makeProject({ members: [a, b] });
+    await ask(r1, f.project.id);
+    await ask(r2, f.project.id);
+    assert.equal(await db.notification.count({ where: { projectId: f.project.id, type: "ACCESS_REQUEST" } }), 4);
+    await loginAs(a);
+    expectOk(await rejectAccessRequest((await requestOf(f.project.id, r1.id))!.id));
+    // Solo los de esa petición: los de la otra persona siguen.
+    assert.equal(await db.notification.count({ where: { projectId: f.project.id, type: "ACCESS_REQUEST", actorId: r1.id } }), 0);
+    assert.equal(await db.notification.count({ where: { projectId: f.project.id, type: "ACCESS_REQUEST", actorId: r2.id } }), 2);
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectOk(await addProjectMember(f.project.id, r2.id));
+    assert.equal(await db.notification.count({ where: { projectId: f.project.id, type: "ACCESS_REQUEST" } }), 0);
+    // Añadir por otra vía no crea el «te han dado acceso»: es solo de aprobar.
+    assert.equal((await notices(r2.id, f.project.id)).length, 0);
   });
 });
