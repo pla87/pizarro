@@ -64,8 +64,9 @@ test("Dockerfile: las dependencias se instalan con los manifiestos de versión f
   assert.match(deps, /COPY --from=manifests \/tmp\/manifests\/package\.json \/tmp\/manifests\/package-lock\.json \.\//);
   assert.doesNotMatch(deps, /^COPY (?!--from=manifests)/m, "deps no copia nada más (ni el código ni el package.json con versión)");
   assert.match(deps, /RUN npm ci /);
-  // El migrador, igual: su `npm ci` tampoco se repite por la versión.
-  assert.match(stage("migrator"), /COPY --from=manifests \/tmp\/manifests\/package\.json \/tmp\/manifests\/package-lock\.json \/tmp\/app\//);
+  // Sin Prisma CLI en la imagen (v1.81): ni etapa «migrator» ni nada de ella; las migraciones las aplica scripts/migrate.mjs con pg.
+  assert.doesNotMatch(dockerfile, /AS migrator|--from=migrator|migrator-deps|node_modules\/\.bin\/prisma/);
+  assert.match(dockerfile, /^COPY prisma\/migrations \.\/migrator\/prisma\/migrations$/m);
   // El código (con la versión real) llega después, en la etapa de build.
   assert.match(stage("build"), /COPY --from=deps \/app\/node_modules \.\/node_modules\nCOPY \. \./);
   // Sin cachés de BuildKit con id: Railway exige un prefijo propio y el despliegue puede fallar.
