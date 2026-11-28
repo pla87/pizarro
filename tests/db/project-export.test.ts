@@ -976,6 +976,18 @@ describe("permisos", () => {
     assert.equal((await est.json()).tasks, 0);
   });
 
+  test("un proyecto cuyo contenido estimado supera el tope se rechaza de entrada, sin encolar ni leer nada", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject({ members: [] });
+    const task = await makeTask(f);
+    await db.$executeRaw`UPDATE "Task" SET "description" = repeat('a', 85000000) WHERE "id" = ${task.id}`;
+    await loginAs(admin);
+    const res = await exportPost(new Request(`http://localhost/api/projects/${f.project.id}/export`, { method: "POST", body: JSON.stringify({ attachments: "without", scope: "all" }), headers: { origin: "http://localhost", host: "localhost" } }), params(f.project.id));
+    assert.equal(res.status, 413);
+    assert.match((await res.json()).error ?? "", /demasiado grande/);
+    assert.equal(await db.projectTransferJob.count({ where: { projectId: f.project.id } }), 0);
+  });
+
   test("exportar queda en el registro de actividad", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const f = await makeProject({ members: [] });
