@@ -17,10 +17,10 @@ export function parseMonth(raw: string | undefined | null, fallbackIso: string):
   return fallbackIso.slice(0, 7);
 }
 
-/** Mes anterior (-1) o siguiente (+1), cruzando años. */
+/** Mes anterior (-1) o siguiente (+1), cruzando años; sin salir de 2000-01..2100-12 (lo que acepta parseMonth: fuera, saltaba a hoy). */
 export function shiftMonth(month: MonthKey, delta: number): MonthKey {
   const [y = 0, m = 1] = month.split("-").map(Number);
-  const idx = y * 12 + (m - 1) + delta;
+  const idx = Math.min(2100 * 12 + 11, Math.max(2000 * 12, y * 12 + (m - 1) + delta));
   return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
 }
 
