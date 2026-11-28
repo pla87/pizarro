@@ -49,7 +49,7 @@ import { duplicatedMessage, useCardActions } from "./cardActions";
 import { draggingCard } from "./nearCards";
 import { applyTaskPatch, LIVE_PATCH_MAX, liveTasksUrl, liveUpdatePlan, PATCH_JITTER_MAX_MS, patchRequestIds, withPatchedTasks } from "./livePatch";
 import { PENDING_COPY_PREFIX, isPendingCopy, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies, type BlockPlacement } from "./groupDrag";
-import { focusCard } from "./shortcuts";
+import { focusCard, restoreCardFocus } from "./shortcuts";
 import { createMoveTurns } from "./moveTurns";
 import { useReviewGuard } from "./reviewGuard";
 import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
@@ -2313,9 +2313,11 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             gone={openGone}
             draft={editDraft?.taskId === openTask.id ? editDraft : null}
             onClose={() => {
+              const closedId = openTask.id;
               setOpenTaskId(null);
               setEditDraft(null);
               setGoneTask(null);
+              restoreCardFocus(closedId, () => !!openTaskRef.current);
             }}
             side={secondOpen ? "left" : "center"}
             onAddSecond={secondOpen ? undefined : addSecond}
