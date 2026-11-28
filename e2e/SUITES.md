@@ -78,7 +78,7 @@ llega la respuesta del primero (antes esa respuesta le ponía la posición de la
 dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos · QA_CPU_THROTTLE=4
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco · QA_CPU_THROTTLE=4
 ```
 
 ### Arrastrar una selección
