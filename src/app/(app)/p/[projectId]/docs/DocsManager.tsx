@@ -226,6 +226,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     }
     openNote.current = null;
     if (!trashed.some((d) => d.id === openId)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacciona a un cambio de la lista tras el refresco
     setOpenId(null);
     toast(t("Esta nota se ha enviado a la papelera (otra persona, u otra pestaña). Si estabas escribiendo, lo escrito se ha guardado en este navegador: restáurala desde la papelera y ábrela para recuperarlo."), "error");
   }, [open, openId, trashed, toast, t]);
