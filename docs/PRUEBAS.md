@@ -987,3 +987,23 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 
 1. Abre una nota de Documentación en un navegador y escribe. Desde otro (u otra persona), mándala a la papelera: en el primero sale un aviso y el visor se cierra. Restaura la nota y ábrela: lo que escribiste aparece como «Sin guardar» y se guarda solo.
 2. En un comentario, pulsa **Comentar** y sigue escribiendo enseguida: lo nuevo se queda en la caja (sin el texto ya enviado).
+
+## 26. Novedades de la v1.80.0
+
+### 26.1 Una URL por tarea y pedir acceso (necesitas una segunda cuenta sin acceso a un proyecto)
+
+1. Abre una tarea: la dirección del navegador cambia a la de la tarea. Pulsa **Copiar enlace** (en el detalle, bajo *Seguir*) y pégalo en otra pestaña: se abre el tablero con esa tarea. Ctrl+clic en una tarjeta la abre en otra pestaña.
+2. Manda ese enlace a alguien con cuenta que **no** esté en el proyecto (o ábrelo con esa cuenta en una ventana de incógnito): ve «No tienes acceso a este proyecto» sin el nombre del proyecto y **Pedir acceso**. Que lo pulse.
+3. Tú (miembro del proyecto): sale un **bocadillo ámbar** con «1» junto a *Avisos* (en el móvil también arriba). En *Avisos*, la tarjeta **Peticiones de acceso**: **Aprobar**. La otra persona recarga el enlace y entra con la tarea abierta (y le llega el email de «te han añadido» si tiene esos avisos).
+4. Repite con otra cuenta o proyecto y pulsa **Rechazar**: desaparece y esa persona puede volver a pedirlo.
+
+### 26.2 Arranque con el migrador propio (Railway)
+
+1. Tras desplegar la v1.80, en el log del despliegue sale «Aplicando la migración …» para las 3 nuevas y «Base de datos al día». La app arranca normal.
+2. Si algo fallara al migrar, pon la variable `PIZARRO_MIGRATOR=prisma` en el servicio y vuelve a desplegar (usa la herramienta de Prisma como antes), y avísame con el log.
+
+### 26.3 Detalle y duplicados
+
+1. En el detalle de una tarea, el botón del pie dice **No guardar** (o **Cerrar sin guardar** si cabe); tras cambiar algo pregunta «¿Cerrar sin guardar?».
+2. En el ordenador, crea una tarea en una columna larga: la vista baja hasta la tarjeta nueva con un destello.
+3. (Opcional) En el móvil, crea una tarea con muy mala cobertura y, si dice que no se guardó, pulsa otra vez **Crear tarea**: solo queda una.

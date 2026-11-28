@@ -14,6 +14,22 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Decisiones de la ronda 77 (ya aplicadas, v1.80.0; el propietario la llamó «R73»):** respuestas a la v1.79.1: 1 micrófono
+para el dictado (SÍ, se queda); 2 duplicados al reintentar (ARREGLAR: clave `clientRequestId` única en `Task` y `TaskComment`,
+`src/lib/retry-key.ts`; «Varias tareas», importar y pegar no la llevan); 3 vista a la tarea nueva en escritorio (SÍ); 4
+plantillas de release en la carga del tablero (se deja); 5 tope de avisos de mención (se deja por ahora); 6 candidatos de
+«Añadir miembro» (se deja); 7 quitar `User.noteMentionEmail` (SÍ, en dos pasos: fuera del esquema en la v1.80, la columna se
+borra en la v1.81, porque la v1.79 aún la lee al volver atrás). R73F1: publicada la v1.79.1 desde la sesión; **una URL por
+tarea** (la dirección lleva `?task=` al abrirla, «Copiar enlace», Ctrl+clic/clic central) y **pedir acceso** (pantalla sin
+datos del proyecto, `ProjectAccessRequest`, aprueban los miembros y en equipo los admins —decisión explícita del propietario:
+aprobar deja a un miembro añadir a quien pidió aunque en equipo añadir a mano sea de admins—, bocadillo ámbar junto a
+«Avisos» y sección destacada en Avisos; sin email ni push a los miembros en esta versión: `NotificationType.ACCESS_REQUEST` se
+añade ahora y se escribe en la v1.81); **migrador propio** sin la CLI de Prisma (`applyNative` en `scripts/migrate.mjs`, misma
+tabla y bloqueo 72707369, `PIZARRO_MIGRATOR=prisma` como reserva; la etapa `migrator` del Dockerfile, `migrator-deps.mjs` y su
+prueba se quitan en la v1.81). R73M1: «Deshacer todo» pasa a «Cerrar sin guardar» (corto: «No guardar»). R73M2/M3: 3
+vueltas con agentes de modelo más sencillo revisados por la sesión principal (otras áreas; servidor del diff; navegador con
+Playwright; diff completo). Pendiente de decidir (opcional): ver informe de la ronda y `HANDOFF.md` §6.
+
 **Decisiones de la ronda 76 (ya aplicadas, v1.79.1; el propietario la llamó «R72»):** respuestas a las opcionales de la v1.79.0:
 1 = SÍ, las tareas nuevas y terminadas siguen saliendo siempre en el resumen diario (sin cambios); 2 = SÍ, exportar «Sin adjuntos»
 avisa de que no van las imágenes de descripciones, comentarios, releases y notas; 3 = SÍ, todo borrado de tareas toma
