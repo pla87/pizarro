@@ -14,6 +14,18 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 79 (ya aplicada, v1.81.1):** publicada la v1.81.0 (la primera Release falló por una prueba de copias que medía
+el espacio libre real del disco y dependía del orden; arreglada fijando `statfs`, PR aparte) y 3 vueltas de caza de bugs y
+mejoras operativas con agentes de modelo más sencillo revisados por la sesión principal: ficheros, operativa y coste,
+simulación en el navegador con 306 tareas (limpia), barrido de atacante de todas las acciones y rutas, rendimiento medido con
+3.000 activas y 20.000 archivadas (bien), y el diff. Hecho: subidas cortadas sin error en Logs (`clientGone`/`BodyCutError`),
+resumen rechazado para siempre sin reintento horario, tareas con `everyMs` cortadas por un despliegue, `checkPixels` en
+adjuntos, foco a la tarjeta al cerrar, pedir acceso a un privado oculto en Logs y sin presencia ni refresco
+(`noteOutsider`). Pendiente de decidir (opcional): `random_page_cost=1.1` en las conexiones de la app; índice trigram y
+`UNION` en la búsqueda de archivadas; `rebalanceColumn` sin las archivadas; no repetir avisos tras rechazar una petición
+(marca de rechazo o tope 3/h); oráculo de nombres de tipos de privados en `assertUniqueName`; copias sin `AppLog` ni
+`UndoEntry`; retención local de copias con destino externo.
+
 **Decisiones de la ronda 78 (ya aplicadas, v1.81.0):** respuestas a la v1.80.0: 1 la tarea en la dirección, SÍ (con el
 fragmento `#task=`, que no hace a Next volver a montar el tablero); 2 aprobar cualquier miembro también en equipo (SÍ, se
 queda); 3 avisar a quienes aprueban (SÍ: campana, email importante al momento y push; no Telegram/WhatsApp; máx. 20; sin

@@ -1,6 +1,47 @@
 {
   "versions": [
     {
+      "version": "1.81.1",
+      "date": "2026-11-29",
+      "releasedAt": "2026-11-29T00:36:28+01:00",
+      "summary": "Revisión y caza de bugs: subidas cortadas sin ruido, resumen rechazado sin reintentos, tareas diarias tras un despliegue, foco al cerrar una tarea",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "Al cerrar una tarea con Esc, la X o «Cerrar sin guardar», el foco vuelve a su tarjeta (para seguir con el teclado).",
+          "Una imagen muy grande (más de 30 megapíxeles) adjuntada a una tarea se reduce en el navegador y tiene miniatura, como en Documentación."
+        ],
+        "correcciones": [
+          "Una subida que el usuario corta (se va la red, cierra la pestaña) ya no queda como error en Logs ni en la salud del sistema.",
+          "Un resumen diario que el servidor de correo rechaza para siempre ya no se reintenta cada hora: un solo aviso al día en Logs.",
+          "Una tarea diaria de mantenimiento cortada por un despliegue se repite en la pasada siguiente en vez de esperar 23 horas.",
+          "Pedir acceso a un proyecto privado ya no deja su nombre a la vista de los administradores en Logs, no hace que quien pide aparezca como presente en ese tablero y no refresca los tableros de sus miembros."
+        ],
+        "tecnicos": [
+          "Prueba de copias tras restaurar con el espacio libre fijo (fallaba según el orden en la Release)."
+        ]
+      },
+      "en": {
+        "summary": "Code review and bug hunt: cut uploads without noise, rejected digest without retries, daily jobs after a deploy, focus after closing a task",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "Closing a task with Esc, the X or «Close without saving» returns the focus to its card (to keep using the keyboard).",
+            "A very large image (over 30 megapixels) attached to a task is shrunk in the browser and gets a thumbnail, as in Documentation."
+          ],
+          "correcciones": [
+            "An upload cut by the user (network lost, tab closed) no longer shows up as an error in Logs or in the system health.",
+            "A daily digest the mail server permanently rejects is no longer retried every hour: one warning per day in Logs.",
+            "A daily maintenance job cut by a deploy runs again on the next pass instead of waiting 23 hours.",
+            "Requesting access to a private project no longer exposes its name to admins in Logs, no longer shows the requester as present on that board and no longer refreshes its members' boards."
+          ],
+          "tecnicos": [
+            "Backup-after-restore test with fixed free space (it failed depending on the order in the Release)."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.81.0",
       "date": "2026-11-28",
       "releasedAt": "2026-11-28T21:52:51+01:00",

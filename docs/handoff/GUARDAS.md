@@ -190,6 +190,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - Calendario suscrito (`/api/calendar/<token>.ics`): el registro está muestreado (`feedLogDue`,
   `src/lib/calendar-feed-core.ts`): la primera consulta de cada enlace e IP y luego una cada 6 h; los enlaces no válidos,
   una por IP cada 6 h; el exceso de ritmo, uno por hora; los errores, siempre.
+- (Ronda 79) Una acción de alguien de fuera del proyecto (pedir acceso) llama a `noteProject(id, isPrivate)` y `noteOutsider()`: el registro queda oculto si es privado, sin presencia (`noPresence`, que también viaja en el `LogEvent` de `logAction`) y sin refrescar tableros (`noPublish`).
 
 ## Migraciones y enums
 
@@ -290,6 +291,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   donde se quedan en línea con un espacio (`src/lib/ai-plan.ts`, `src/lib/release.ts`). En las descargas .md y .txt de la
   Release apuntan al fichero del ZIP (`R3F1_nombre.webp`), o «[imagen: nombre]» sin ZIP; «Copiar todo» y el histórico
   conservan los enlaces internos.
+- (Ronda 79) En el `catch` final de una ruta de subida, `clientGone(req, err)` → 499 sin log: solo si `req.signal` está abortada o el error es `BodyCutError` (lo lanza `readBodyLimited` al cortarse la lectura). Un ECONNRESET posterior puede ser de la base y se registra.
 
 ## Importar y exportar
 
@@ -492,6 +494,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   la base ×1,2 libre en el disco de las copias; si no cabe, modo «verify» con `limit: "disk"`. Si la medida falla, restaura
   como antes.
 - (Ronda 76) `purgeOrphanFiles` saca los ids de `UndoEntry.ops` en SQL (`undoReferencedTokens`), sin traer `ops` (puede pesar MB por entrada).
+- (Ronda 79) `runJob`: un arranque sin final de hace más de 30 min se da por interrumpido (despliegue) y no cuenta para `everyMs`. Resumen diario rechazado para siempre (`smtpRejected`): la reserva se queda y un aviso por día, como el informe semanal.
 
 ## Plantillas y tipos
 
@@ -567,6 +570,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 71) En GitHub, el PostgreSQL de servicio del job de pruebas con base va con `fsync`, `synchronous_commit` y
   `full_page_writes` en off (bases desechables) y `TEST_DB_JOBS=4`, igual en `ci.yml` y `release.yml`
   (`tests/release-pipeline.test.ts`). Nunca en una base de verdad.
+- (Ronda 79) Una prueba que dependa del espacio libre del disco lo fija con `mock.method(fsp, "statfs", …)` + `syncBuiltinESMExports()`: las pruebas en paralelo de la CI lo mueven (falló la Release de la v1.81.0).
 
 ## e2e
 
