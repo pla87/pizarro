@@ -3,7 +3,7 @@
 // Se ejecuta desde /app: `node scripts/migrate.mjs`.
 //
 // MIGRADOR PROPIO (applyNative): aplica él mismo las migraciones de migrator/prisma/migrations con pg, sobre la misma
-// tabla _prisma_migrations y con el mismo candado (pg_advisory_lock(72707369)) que `prisma migrate deploy`, de modo que
+// tabla _prisma_migrations y con el mismo candado (el bloqueo consultivo 72707369) que `prisma migrate deploy`, de modo que
 // una instalación puede alternar entre los dos. Es el camino por defecto. `PIZARRO_MIGRATOR=prisma` fuerza el camino
 // antiguo (el Prisma CLI aislado de migrator/, etapa «migrator» del Dockerfile), que sigue en la imagen como red de
 // seguridad. CONTRAER: en la versión siguiente se quitan la etapa «migrator» del Dockerfile, migrator-deps.mjs y el
@@ -44,10 +44,10 @@ const DEFAULT_WAIT_S = 180;
 /** Cada cuánto se repite en el log que la base sigue sin responder. */
 const LOG_EVERY_MS = 30_000;
 const PRISMA = "./node_modules/.bin/prisma";
-/** El candado que toma `prisma migrate deploy` (SELECT pg_advisory_lock(72707369)): mismo número, para no chocar con él. */
-export const ADVISORY_LOCK = 72707369;
-const LOCK_WAIT_MS = 10 * 60_000;
-const LOCK_POLL_MS = 1000;
+/** El candado que toma `prisma migrate deploy` (bloqueo consultivo 72707369; en src/lib/advisory-locks.ts, LOCK_PRISMA_MIGRATE): mismo número, para no chocar con él. */
+export const PRISMA_MIGRATE_KEY = 72707369;
+const MIGRATOR_WAIT_MS = 10 * 60_000;
+const MIGRATOR_POLL_MS = 1000;
 /**
  * Última migración publicada sin BEGIN;/COMMIT; (v1.62.0). Las posteriores van enteras en una transacción
  * (tests/migrations.test.ts lo exige): si fallan o se cortan, no dejan nada a medias.
@@ -453,7 +453,7 @@ function readLocalMigrations(migratorDir) {
  * { code, applied, failed, lockWaitedMs }: failed = nombres con P3009 (sin aplicar nada), y code 1 si falló una migración
  * (su error ya está en el log) o hay P3009.
  */
-export async function applyNative(url, migratorDir, { rollBack = [], say = log, complain = err, lockWaitMs = LOCK_WAIT_MS } = {}) {
+export async function applyNative(url, migratorDir, { rollBack = [], say = log, complain = err, lockWaitMs = MIGRATOR_WAIT_MS } = {}) {
   let pg;
   let local;
   try {
@@ -476,13 +476,13 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
   let locked = false;
   try {
     // Sin esperar si está libre; si no, se avisa y se espera su turno (otra réplica, o `prisma migrate deploy`, migrando).
-    const tryLock = async () => (await client.query("SELECT pg_try_advisory_lock($1) AS ok", [ADVISORY_LOCK])).rows[0].ok;
+    const tryLock = async () => (await client.query("SELECT pg_try_advisory_lock($1) AS ok", [PRISMA_MIGRATE_KEY])).rows[0].ok;
     locked = await tryLock();
     if (!locked) {
       const t0 = Date.now();
       say("Otra instancia está migrando la base de datos (o `prisma migrate deploy`): se espera a que termine...");
       while (!locked && Date.now() - t0 < lockWaitMs) {
-        await sleep(LOCK_POLL_MS);
+        await sleep(MIGRATOR_POLL_MS);
         locked = await tryLock();
       }
       lockWaitedMs = Date.now() - t0;
@@ -533,7 +533,7 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
     }
     return { code: 0, applied, failed: [], lockWaitedMs };
   } finally {
-    if (locked) await client.query("SELECT pg_advisory_unlock($1)", [ADVISORY_LOCK]).catch(() => {});
+    if (locked) await client.query("SELECT pg_advisory_unlock($1)", [PRISMA_MIGRATE_KEY]).catch(() => {});
     await client.end().catch(() => {});
   }
 }
