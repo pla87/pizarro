@@ -3,7 +3,7 @@
 // 40, labels y kinds). Lo que pasa de ahí se ajusta aquí, antes de importar, y se avisa en «Advertencias». Un archivo
 // dentro de los topes (todos los que exporta la aplicación) no cambia. Sin base de datos; pruebas en
 // tests/db/project-export.test.ts («con los topes de la aplicación»).
-import { hasEvergreenTasks } from "../constants";
+import { hasEvergreenTasks, MAX_RELEASE_TEMPLATES_PER_KIND } from "../constants";
 import { cutText } from "../graphemes";
 import { POSITION_STEP } from "../positions";
 import type { ProjectExportData } from "./types";
@@ -12,6 +12,8 @@ import type { ProjectExportData } from "./types";
 export const IMPORT_MAX_COLUMNS = 30;
 /** Nombre de una etiqueta o de un tipo (como al crearlos en la aplicación). */
 export const IMPORT_MAX_NAME = 40;
+/** Nombre de una plantilla de cabecera o pie de release (como `src/actions/project-release-templates.ts`). */
+export const IMPORT_MAX_TEMPLATE_NAME = 60;
 
 interface FitReport {
   /** Columnas que sobraban y se han unido a la última que cabe (`into`), con sus tareas. */
@@ -19,6 +21,10 @@ interface FitReport {
   /** Nombres recortados a IMPORT_MAX_NAME. */
   cutKindNames: number;
   cutLabelNames: number;
+  /** Plantillas de cabecera o pie que sobraban (más de MAX_RELEASE_TEMPLATES_PER_KIND de un tipo) y se han quitado. */
+  droppedTemplates: number;
+  /** Nombres de plantilla recortados a IMPORT_MAX_TEMPLATE_NAME. */
+  cutTemplateNames: number;
 }
 
 const cutName = (name: string) => cutText(name.trim(), IMPORT_MAX_NAME).trimEnd() || "?";
@@ -28,10 +34,11 @@ const cutName = (name: string) => cutText(name.trim(), IMPORT_MAX_NAME).trimEnd(
  * posición) y las demás se unen a la última de ellas, como hace «Aplicar plantilla» con las que se juntan en una: sus
  * tareas (archivadas incluidas) van al final de esa columna, en su orden; las archivadas recuerdan esa columna; lo que
  * apuntaba a una columna quitada (destino de las rutinas) apunta a ella, y las tareas fijas dejan de serlo si esa columna
- * no admite fijas. Nombres de tipo y de etiqueta: recortados; dos etiquetas que quedan con el mismo nombre se unen.
+ * no admite fijas. Nombres de tipo y de etiqueta: recortados; dos etiquetas que quedan con el mismo nombre se unen. Plantillas de
+ * cabecera y pie: 20 por tipo (las primeras por posición) y nombres de 60.
  */
 export function fitImportLimits(data: ProjectExportData): { data: ProjectExportData; report: FitReport } {
-  const report: FitReport = { mergedColumns: null, cutKindNames: 0, cutLabelNames: 0 };
+  const report: FitReport = { mergedColumns: null, cutKindNames: 0, cutLabelNames: 0, droppedTemplates: 0, cutTemplateNames: 0 };
   let out = data;
 
   if (data.columns.length > IMPORT_MAX_COLUMNS) {
@@ -107,6 +114,28 @@ export function fitImportLimits(data: ProjectExportData): { data: ProjectExportD
       ...out,
       labels,
       tasks: alias.size ? out.tasks.map((x) => (x.labelRefs.some((r) => alias.has(r)) ? { ...x, labelRefs: [...new Set(x.labelRefs.map((r) => alias.get(r) ?? r))] } : x)) : out.tasks,
+    };
+  }
+
+  // Plantillas de cabecera y pie: como mucho 20 de cada tipo (las primeras por posición) y nombres de 60.
+  const perKind = new Map<string, number>();
+  const sortedTemplates = data.releaseTemplates.map((r, i) => ({ r, i })).sort((a, b) => a.r.position - b.r.position || a.i - b.i);
+  const dropped = new Set<number>();
+  for (const { r, i } of sortedTemplates) {
+    const n = (perKind.get(r.kind) ?? 0) + 1;
+    perKind.set(r.kind, n);
+    if (n > MAX_RELEASE_TEMPLATES_PER_KIND) dropped.add(i);
+  }
+  if (dropped.size || data.releaseTemplates.some((r) => r.name.length > IMPORT_MAX_TEMPLATE_NAME)) {
+    report.droppedTemplates = dropped.size;
+    out = {
+      ...out,
+      releaseTemplates: data.releaseTemplates.flatMap((r, i) => {
+        if (dropped.has(i)) return [];
+        if (r.name.length <= IMPORT_MAX_TEMPLATE_NAME) return [r];
+        report.cutTemplateNames++;
+        return [{ ...r, name: cutText(r.name.trim(), IMPORT_MAX_TEMPLATE_NAME).trimEnd() || "?" }];
+      }),
     };
   }
 

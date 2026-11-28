@@ -201,7 +201,7 @@ const taskSchema = z.object({
 
 const releaseSchema = z.object({
   ref,
-  number: int().min(1),
+  number: int().min(1).max(1_000_000),
   title: text(300),
   content: text(MAX_RELEASE_CONTENT * 2),
   createdBy: person,

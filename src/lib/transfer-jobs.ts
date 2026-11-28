@@ -8,7 +8,7 @@ import { db } from "./db";
 import { assertDiskRoom, isNoSpaceError, NO_SPACE_MESSAGE, releaseDisk, reserveDisk } from "./disk-space";
 import { AppError } from "./errors";
 import { logError, logEvent } from "./log";
-import { buildProjectExport, estimateProjectExport } from "./project-export/export";
+import { buildProjectExport, estimateProjectExport, MAX_ESTIMATED_JSON_BYTES, tooBigForJson } from "./project-export/export";
 import { ArchiveError, INTERRUPTED_MESSAGE, zipDetail } from "./project-export/errors";
 import { importForeignFile } from "./foreign-import/create";
 import type { ImportFormat } from "./foreign-import/parse";
@@ -95,6 +95,8 @@ export async function assertUserCanQueue(userId: string): Promise<void> {
 export async function createExportJob(userId: string, projectId: string, options: ExportOptions): Promise<JobRow> {
   await assertUserCanQueue(userId);
   const est = await estimateProjectExport(projectId, options);
+  // Antes de encolar y de leer nada: un proyecto enorme no debe cargarse en memoria para fallar al final.
+  if (est.dataBytes > MAX_ESTIMATED_JSON_BYTES) throw tooBigForJson();
   await assertDiskRoom(exportsDir(), Math.ceil(est.bytes * 1.05) + 1024 * 1024);
   return enqueue(userId, { kind: "EXPORT", projectId, options: { attachments: options.attachments, scope: options.scope }, progress: {} });
 }
