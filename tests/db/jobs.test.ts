@@ -113,6 +113,25 @@ describe("JobRun", () => {
     assert.equal((await db.jobRun.findUniqueOrThrow({ where: { name: job.name } })).lastStartedAt?.getTime(), t0.getTime() + 3_600_000);
   });
 
+  // Antes, un despliegue que cortaba la tarea a mitad dejaba el arranque anotado sin final y se saltaba everyMs enteras.
+  test("everyMs: un arranque cortado (sin final) hace más de 30 minutos no cuenta; uno reciente sí", async () => {
+    let count = 0;
+    const job = { name: "test-daily-cut", run: async () => void count++, everyMs: 23 * 3_600_000 };
+    const t0 = new Date("2026-10-27T08:00:00Z");
+    // Sin final (nunca terminó): lo que deja una caída entre el arranque y el final.
+    await db.jobRun.create({ data: { name: job.name, lastStartedAt: t0 } });
+    assert.equal(await runJob(job, new Date(t0.getTime() + 10 * 60_000)), "skipped", "a los 10 min aún puede estar en marcha");
+    assert.equal(await runJob(job, new Date(t0.getTime() + 31 * 60_000)), "ok", "a los 31 min ya no puede: se ejecuta");
+    assert.equal(count, 1);
+    // Con un final anterior al arranque, igual.
+    const t1 = new Date(t0.getTime() + 2 * 3_600_000);
+    await db.jobRun.update({ where: { name: job.name }, data: { lastStartedAt: t1, lastFinishedAt: t0 } });
+    assert.equal(await runJob(job, new Date(t1.getTime() + 3_600_000)), "ok");
+    assert.equal(count, 2);
+    // Terminada bien, vuelve a respetar everyMs.
+    assert.equal(await runJob(job, new Date(t1.getTime() + 2 * 3_600_000)), "skipped");
+  });
+
   test("una tarea que no hace nada a propósito anota el motivo: correcta, sin error y con `skipped`", async () => {
     assert.equal(await runJob({ name: "test-skip", run: async () => ({ skipped: "alreadyToday" }) }), "ok");
     let run = (await listJobRuns()).find((r) => r.name === "test-skip");
