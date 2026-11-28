@@ -577,7 +577,7 @@ Notas:
 | `/api/health` dice `uploads_not_writable` | El volumen de subidas no se puede escribir | `docker compose restart app` (el arranque corrige el propietario); revisa el disco. |
 | `/api/health` dice `database` | PostgreSQL parado o contraseña distinta | `docker compose ps`; si cambiaste `POSTGRES_PASSWORD` después de la primera instalación, vuelve a la original (la base ya se creó con ella). |
 | El log dice `[start] PostgreSQL aún no responde` | Al arrancar, la app espera a la base de datos (reintenta cada 3 s durante 3 min y arranca en cuanto responde) | Si se resuelve solo, nada. Si a los 3 min sale `[start] ERROR: No se puede conectar con PostgreSQL`, el contenedor se reinicia y lo vuelve a intentar: comprueba `docker compose ps`, `docker compose logs --tail 50 postgres`, el disco (`df -h`) y la memoria (`free -m`); en Railway, que el servicio de PostgreSQL está activo y que `DATABASE_URL` es `${{Postgres.DATABASE_URL}}`. |
-| El log dice `ERROR: una migración de la base de datos falló a medias (P3009)` | Una actualización empezó a migrar la base y no terminó (disco lleno, corte, error de la migración); Prisma no aplica ninguna más hasta resolverlo y la app no arranca | Ver 8.1. |
+| El log dice `ERROR: una migración de la base de datos falló a medias (P3009)` | Una actualización empezó a migrar la base y no terminó (disco lleno, corte, error de la migración); No se aplica ninguna más hasta resolverlo y la app no arranca | Ver 8.1. |
 | El log dice `No se puede conectar con PostgreSQL` | La app no llega a la base de datos (lo dice tras 20 s intentándolo, con el servidor y el motivo) | Comprueba que PostgreSQL está en marcha (`docker compose ps`) y `DATABASE_URL`. Si la base está lejos o tarda en responder, sube el tope con `DATABASE_CONNECT_TIMEOUT_MS` (ms; por defecto 20000). |
 | La app se reinicia sola a menudo | Falta de memoria o un error | `docker compose logs app` y *Administración → Logs*; sube `APP_MEM_LIMIT` si hay RAM. |
 | Las fechas salen con otra hora | La zona elegida en el asistente o `APP_TIMEZONE` no es la tuya | Define `APP_TIMEZONE` en `.env` y `docker compose up -d` (manda sobre la del asistente). |
@@ -588,29 +588,26 @@ Notas:
 
 ### 8.1 Una migración falló a medias (P3009)
 
-Si una migración falla mientras se aplica (disco lleno, un corte, un error de la propia migración), Prisma la deja apuntada como fallida en la tabla `_prisma_migrations` y en cada arranque siguiente se niega a seguir con `Error: P3009`. El arranque lo reconoce y escribe debajo `[start] ERROR: una migración de la base de datos falló a medias (P3009): <nombre>` con los pasos y el comando ya completo. Qué hacer:
+Si una migración falla mientras se aplica (disco lleno, un corte, un error de la propia migración), queda apuntada como fallida en la tabla `_prisma_migrations` y en cada arranque siguiente la app se niega a seguir (`P3009`). El arranque lo reconoce y escribe `[start] ERROR: una migración de la base de datos falló a medias (P3009): <nombre>` con los pasos y la sentencia ya completa. Qué hacer:
 
 1. **Corrige la causa.** El error de la migración sale en el log del arranque en el que falló (`docker compose logs app`; en Railway, los *Deploy Logs* de ese despliegue; en Render, la pestaña *Logs*; en Fly.io, `fly logs`). Si fue el disco, libera espacio antes de seguir.
-2. **Mira qué hace la migración** (`prisma/migrations/<nombre>/migration.sql` en el repositorio, en la etiqueta de la versión que instalabas). Si no llegó a cambiar nada, o deshaces a mano lo que dejó hecho, márcala como revertida: en el siguiente arranque se aplica de nuevo, entera.
-   - **Docker Compose** (en `/opt/pizarro/deploy`):
+2. **Mira qué hace la migración** (`prisma/migrations/<nombre>/migration.sql` en el repositorio, en la etiqueta de la versión que instalabas). Si no llegó a cambiar nada, o deshaces a mano lo que dejó hecho, márcala como revertida con esta sentencia SQL: en el siguiente arranque se aplica de nuevo, entera.
+   ```sql
+   UPDATE "_prisma_migrations" SET rolled_back_at = now() WHERE migration_name = '<nombre>' AND finished_at IS NULL;
+   ```
+   Se ejecuta en la base de datos de Pizarro, no hace falta que la app esté en marcha:
+   - **Docker Compose** (en `/opt/pizarro/deploy`): abre `psql` en la base y pega la sentencia.
      ```bash
-     docker compose run --rm --no-deps -w /app/migrator app ./node_modules/.bin/prisma migrate resolve --rolled-back <nombre>
-     docker compose up -d
+     docker compose exec postgres sh -c 'psql -U "${APP_DB_USER:-pizarro}" pizarro'
      ```
-   - **Railway**, con la CLI de Railway (`railway link` al proyecto) y un despliegue de la app en marcha (tras un despliegue fallido, Railway mantiene activo el anterior):
-     ```bash
-     railway ssh --service <servicio de la app>
-     cd /app/migrator && ./node_modules/.bin/prisma migrate resolve --rolled-back <nombre>
-     ```
-     Después, *Redeploy* del último despliegue. Si no hay ningún despliegue en marcha, hazlo desde tu ordenador con Docker y la dirección pública de la base (servicio de PostgreSQL → *Variables* → `DATABASE_PUBLIC_URL`), con la imagen de la versión que instalabas:
-     ```bash
-     docker run --rm -e DATABASE_URL='<DATABASE_PUBLIC_URL>' -w /app/migrator ghcr.io/pla87/pizarro:<versión> ./node_modules/.bin/prisma migrate resolve --rolled-back <nombre>
-     ```
-   - **Render** o **Fly.io**: la misma orden en la consola del servicio (*Shell* en Render; `fly ssh console` en Fly.io), mientras la app espera los 20 segundos antes de reintentar:
-     ```bash
-     cd /app/migrator && ./node_modules/.bin/prisma migrate resolve --rolled-back <nombre>
-     ```
-     Después, vuelve a desplegar (Render: *Manual Deploy*; Fly.io: `fly deploy`). En Render, si la consola no llega a abrirse, usa la orden de `docker run` de arriba con la *External Database URL* de la base. Antes, permite tu IP: el Blueprint deja la base sin acceso desde Internet (`ipAllowList: []`), así que en `pizarro-db` → *Networking* → *Access Control* añade tu IP pública (la que da, por ejemplo, <https://ifconfig.me>, con `/32`). Al terminar, quítala para que la base vuelva a quedar cerrada.
+     Sal con `\q` y `docker compose up -d`.
+   - **Railway**: en el servicio de PostgreSQL, pestaña *Data* → *Query*, pega la sentencia y ejecútala. O desde tu ordenador, con la CLI de Railway y `psql` instalados: `railway connect <servicio de PostgreSQL>` y pega la sentencia. Después, *Redeploy* del último despliegue.
+   - **Render**: en `pizarro-db` → *Connect*, copia la orden de `psql` de la *External Database URL* y pega la sentencia. Antes, permite tu IP: el Blueprint deja la base sin acceso desde Internet (`ipAllowList: []`), así que en `pizarro-db` → *Networking* → *Access Control* añade tu IP pública (la que da, por ejemplo, <https://ifconfig.me>, con `/32`). Al terminar, quítala para que la base vuelva a quedar cerrada. Después, *Manual Deploy*.
+   - **Fly.io**: `fly mpg connect` y pega la sentencia (o `psql` con la dirección de la base, la del secreto `DATABASE_URL`). Después, `fly deploy`.
 3. **Si no sabes qué dejó hecho**, no la marques: restaura la copia que hiciste antes de actualizar (sección 6) y vuelve a actualizar.
 
-Si la terminaste a mano (aplicaste tú el resto de `migration.sql`), usa `--applied <nombre>` en lugar de `--rolled-back <nombre>`: Prisma la da por aplicada y sigue con las siguientes.
+Si la terminaste a mano (aplicaste tú el resto de `migration.sql`), en lugar de la sentencia anterior márcala como aplicada y la app seguirá con las siguientes:
+
+```sql
+UPDATE "_prisma_migrations" SET finished_at = now(), applied_steps_count = 1 WHERE migration_name = '<nombre>' AND finished_at IS NULL AND rolled_back_at IS NULL;
+```

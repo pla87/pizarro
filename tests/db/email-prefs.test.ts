@@ -55,7 +55,7 @@ describe("conversión de las cuentas existentes (migración 20261210100000)", ()
     const dueOnly = await mk({ notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: true, notifyCommentEmail: false, dailyDigest: false });
     // Con resumen y menciones marcadas (recibía los emails al momento además del resumen): ahora solo en el resumen.
     const digestAndMentions = await mk({ notifyEmail: true, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: true });
-    // (La columna noteMentionEmail de la v1.77 ya no existe: esta migración no la convertía y se quitó en 20261211300000.)
+    // (La columna noteMentionEmail de la v1.77 ya no existe: esta migración no la convertía y se borra en 20261212100000.)
     // Administrador y no administrador se convierten igual (la casilla de administración es de todos).
     const adminRole = await makeUser({ role: "ADMIN" });
     await db.user.update({ where: { id: adminRole.id }, data: { emailNotices: true, notifyAdminEmail: true, notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: false } });

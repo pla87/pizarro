@@ -5,6 +5,7 @@ import { useState } from "react";
 import { requestProjectAccess } from "@/actions/access-requests";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useT } from "@/i18n/client";
+import { taskIdFromHash } from "@/lib/task-link";
 
 /** «Pedir acceso» de la pantalla sin acceso; una vez pedido, el aviso de que se ha pedido (sin botón). */
 export function RequestAccessButton({ projectId, taskId, requested: already }: { projectId: string; taskId: string | null; requested: boolean }) {
@@ -28,7 +29,7 @@ export function RequestAccessButton({ projectId, taskId, requested: already }: {
         onClick={() => {
           setError(null);
           run(async () => {
-            const res = await requestProjectAccess(projectId, taskId);
+            const res = await requestProjectAccess(projectId, taskId ?? taskIdFromHash(window.location.hash));
             if (res.ok) setRequested(true);
             else setError(res.error);
           });

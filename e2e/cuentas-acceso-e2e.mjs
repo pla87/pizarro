@@ -1,5 +1,5 @@
-// Una URL por tarea y pedir acceso a un proyecto (ronda 77): la tarea abierta lleva `?task=<id>` en la dirección (Atrás la
-// cierra y la quita, recargar la reabre, abrir otra desde «Bloqueada por» deja la nueva, «Copiar enlace» copia la dirección
+// Una URL por tarea y pedir acceso a un proyecto (ronda 77): la tarea abierta lleva `#task=<id>` en la dirección (Atrás la
+// cierra y la quita, Adelante y recargar la reabren, un cambio en vivo de otra persona no la cierra ni pierde lo escrito, abrir otra desde «Bloqueada por» deja la nueva, «Copiar enlace» copia la dirección
 // absoluta) y Ctrl+clic en una tarjeta la abre en otra pestaña sin abrirla en la actual. Quien no es miembro de un proyecto
 // privado y abre el enlace de una tarea ve «No tienes acceso a este proyecto» (sin el nombre del proyecto ni en el HTML ni
 // en el título) y puede «Pedir acceso» (queda pedido, también tras recargar); un id que no existe es un 404. El miembro ve el
@@ -7,12 +7,12 @@
 // entra con el mismo enlace y la tarea abierta); «Rechazar» deja a la persona con «Pedir acceso». Al final, crear una tarea
 // con la respuesta del servidor perdida y reintentar deja una sola tarjeta (y una sola fila). Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,ctrl,noaccess,approve,reject,retry
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,ctrl,noaccess,approve,reject,retry
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "url,ctrl,noaccess,approve,reject,retry").split(",");
+const only = (process.env.PART || "url,hash,ctrl,noaccess,approve,reject,retry").split(",");
 
 const PROJ = "acc77_proj";
 const PROJ_NAME = "Reservado Zorro acc77";
@@ -45,6 +45,8 @@ const taskUrl = (id) => `${L.BASE}/p/${PROJ}?task=${id}`;
 const isMember = async () => (await L.q(`SELECT 1 FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, second.id])).length > 0;
 const requestCount = async () => (await L.q(`SELECT count(*)::int n FROM "ProjectAccessRequest" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, second.id]))[0].n;
 const taskParam = (page) => new URL(page.url()).searchParams.get("task");
+const taskHash = (page) => new URL(page.url()).hash;
+const sleep = L.sleep;
 /** Abre el tablero del proyecto y espera a que esté vivo. */
 async function openBoard(page, url = `${L.BASE}/p/${PROJ}`) {
   await L.goto(page, url);
@@ -61,28 +63,96 @@ if (only.includes("url")) {
   const s = await L.session();
   const { page } = s;
   await s.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
-  // El enlace (?task=) abre el tablero con la tarea; cerrarla quita ?task= (recargar no la reabre).
+  // El enlace (?task=) abre el tablero con la tarea; la dirección suma `#task=<id>` (el fragmento no cambia la
+  // clave del segmento de la página, a diferencia de ?task=) y cerrarla quita los dos (recargar no la reabre).
   await openBoard(page, taskUrl(T_A));
   await U.dialog(page).waitFor({ timeout: 15000 });
   L.check("URL: el enlace abre la tarea", (await dialogTitle(page)) === TITLE_A, page.url());
+  await L.eqEventually("URL: la dirección pasa a llevar #task=", async () => taskHash(page), `#task=${T_A}`);
   await page.keyboard.press("Escape");
   await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
   await L.eqEventually("URL: al cerrarla se quita ?task=", async () => taskParam(page), null);
-  // Al abrir una tarea desde el tablero la dirección no cambia (ronda 77: ?task= hacía que Next volviera a montar el
-  // tablero en cada refresco y se cerraba la tarea); «Copiar enlace» da su dirección.
+  await L.eqEventually("URL: y el #task=", async () => taskHash(page), "");
+  // Abrir una tarea desde el tablero pone #task=<id> (conservando la búsqueda); «Atrás» la cierra y lo quita.
   await L.cardLoc(page, TITLE_A).click();
   await U.dialog(page).waitFor({ timeout: 10000 });
-  L.eq("URL: abrir una tarea desde el tablero no cambia la dirección", taskParam(page), null);
+  await L.eqEventually("URL: abrir desde el tablero pone #task=", async () => taskHash(page), `#task=${T_A}`);
+  await page.goBack();
+  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
+  await L.eqEventually("URL: «Atrás» cierra el detalle y quita #task=", async () => taskHash(page), "");
+  L.check("URL: «Atrás» se queda en el tablero", new URL(page.url()).pathname === `/p/${PROJ}`, page.url());
+  // «Adelante» reabre la tarea.
+  await sleep(600);
+  await page.goForward();
+  await U.dialog(page).waitFor({ timeout: 10000 });
+  L.eq("URL: «Adelante» reabre la tarea", await dialogTitle(page), TITLE_A);
+  await L.eqEventually("URL: «Adelante» deja #task=", async () => taskHash(page), `#task=${T_A}`);
+  // Recargar con el fragmento la reabre.
+  await page.reload();
+  await page.locator(`[aria-label="Pendiente"]`).first().waitFor({ state: "attached", timeout: 20000 });
+  await U.dialog(page).waitFor({ timeout: 15000 });
+  L.eq("URL: recargar con #task= reabre la tarea", await dialogTitle(page), TITLE_A);
+  await page.keyboard.press("Escape");
+  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
+  await L.eqEventually("URL: cerrada la recargada se quita #task=", async () => taskHash(page), "");
+  // Con otra búsqueda (?vista=lista) se conserva.
+  await L.goto(page, `${L.BASE}/p/${PROJ}?vista=lista`);
+  await page.getByText(TITLE_A, { exact: true }).first().click();
+  await U.dialog(page).waitFor({ timeout: 10000 });
+  await L.eqEventually("URL: con ?vista= abre #task= sin perder la búsqueda", async () => [new URL(page.url()).search, taskHash(page)], ["?vista=lista", `#task=${T_A}`]);
+  await page.keyboard.press("Escape");
+  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
+  await page.evaluate(() => localStorage.clear()); // la vista de lista queda guardada
+  // Un fragmento a una tarea que no está: el aviso de siempre y ninguna tarea abierta.
+  await openBoard(page, `${L.BASE}/p/${PROJ}#task=${NOT_FOUND}`);
+  await page.getByText("La tarea no existe, está archivada o no tienes acceso").first().waitFor({ timeout: 10000 });
+  L.eq("URL: #task= de una tarea que no está no abre nada", await U.dialog(page).count(), 0);
+  // Con la tarea abierta y algo escrito, un cambio en vivo de otra persona en otra tarjeta no cierra el detalle ni pierde lo
+  // escrito (ronda 77: con ?task= Next volvía a montar el tablero en el siguiente refresco).
+  await openBoard(page, `${L.BASE}/p/${PROJ}`);
+  await L.cardLoc(page, TITLE_A).click();
+  await U.dialog(page).waitFor({ timeout: 10000 });
+  const titleBox = U.dialog(page).getByRole("textbox", { name: "Título", exact: true });
+  await titleBox.fill(`${TITLE_A} escrito`);
+  const other = await L.session();
+  await openBoard(other.page);
+  await L.cardLoc(other.page, TITLE_B).click();
+  await U.dialog(other.page).waitFor({ timeout: 10000 });
+  const otherTitle = U.dialog(other.page).getByRole("textbox", { name: "Título", exact: true });
+  await otherTitle.fill(`${TITLE_B} cambiado`);
+  await otherTitle.press("Tab");
+  await L.checkEventually("URL: la otra persona cambia la tarjeta B", async () => {
+    const [r] = await L.q(`SELECT title FROM "Task" WHERE id=$1`, [T_B]);
+    return [r.title === `${TITLE_B} cambiado`, r.title];
+  });
+  await L.checkEventually("URL: el cambio llega al tablero de la primera", async () => [(await L.cardLoc(page, `${TITLE_B} cambiado`).count()) === 1, ""], { timeout: 15000 });
+  await sleep(1500);
+  L.eq("URL: el detalle sigue abierto tras el cambio en vivo", await U.dialog(page).count(), 1);
+  L.eq("URL: y lo escrito sigue ahí", await titleBox.inputValue(), `${TITLE_A} escrito`);
+  L.eq("URL: y la dirección conserva #task=", taskHash(page), `#task=${T_A}`);
+  await L.q(`UPDATE "Task" SET title=$2 WHERE id=$1`, [T_B, TITLE_B]);
+  L.assertNoErrors("URL otra persona", [other]);
+  await other.ctx.close();
+  // Se deja lo escrito como estaba y se cierra (si no, el borrador reabriría la tarea al recargar).
+  await titleBox.fill(TITLE_A);
+  await page.keyboard.press("Escape");
+  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
+  await page.evaluate(() => localStorage.clear());
+  // «Copiar enlace» sigue dando ?task= (lo entiende el servidor para la pantalla sin acceso).
+  await openBoard(page, `${L.BASE}/p/${PROJ}`);
+  await L.cardLoc(page, TITLE_A).click();
+  await U.dialog(page).waitFor({ timeout: 10000 });
   await U.dialog(page).getByRole("button", { name: "Copiar enlace" }).click();
   await L.checkEventually("URL: «Copiar enlace» copia la dirección absoluta", async () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     return [text === taskUrl(T_A), text];
   });
-  // «Bloqueada por»: abrir la tarea que bloquea y copiar su enlace.
+  // «Bloqueada por»: abrir la tarea que bloquea deja su #task=.
   await openBoard(page, taskUrl(T_C));
   await U.dialog(page).waitFor({ timeout: 15000 });
   await U.dialog(page).locator("[data-blocker-picker]").getByRole("button", { name: TITLE_B }).click();
   await L.checkEventually("URL: abrir otra desde «Bloqueada por» la muestra", async () => [(await dialogTitle(page)) === TITLE_B, await dialogTitle(page)]);
+  await L.eqEventually("URL: y la dirección lleva la de la nueva", async () => taskHash(page), `#task=${T_B}`);
   await U.dialog(page).getByRole("button", { name: "Copiar enlace" }).click();
   await L.checkEventually("URL: «Copiar enlace» copia la de la nueva", async () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -92,6 +162,36 @@ if (only.includes("url")) {
   await s.ctx.close();
 }
 
+// --- Sin sesión y sin acceso con el fragmento ------------------------------------------------------------------------------
+if (only.includes("hash")) {
+  L.scenario("hash: #task= sin sesión (el login vuelve a la tarea) y sin acceso («Pedir acceso» la toma del fragmento)");
+  await L.q(`DELETE FROM "ProjectAccessRequest" WHERE "projectId"=$1`, [PROJ]);
+  const b = await L.getBrowser();
+  // Sin sesión: el proxy manda a /login?next=… y el navegador conserva el fragmento; al entrar vuelve a la tarea.
+  const ctx = await b.newContext({ viewport: { width: 1500, height: 900 }, locale: "es-ES" });
+  const page = await ctx.newPage();
+  await page.goto(`${L.BASE}/p/${PROJ}#task=${T_A}`);
+  await page.waitForURL(/\/login/, { timeout: 20000 });
+  L.check("HASH: el login conserva el fragmento", new URL(page.url()).hash === `#task=${T_A}`, page.url());
+  await page.fill("#email", L.ADMIN);
+  await page.fill("#password", L.PASSWORD);
+  await page.click("button[type=submit]");
+  await page.waitForURL(/\/p\//, { timeout: 20000 });
+  await U.dialog(page).waitFor({ timeout: 20000 });
+  L.eq("HASH: tras entrar, la tarea del fragmento está abierta", await dialogTitle(page), TITLE_A);
+  L.eq("HASH: y la dirección la lleva", taskHash(page), `#task=${T_A}`);
+  await ctx.close();
+  // Con sesión y sin acceso: «Pedir acceso» apunta la tarea del fragmento.
+  const guest = await L.session({ email: L.USER2 });
+  await L.goto(guest.page, `${L.BASE}/p/${PROJ}#task=${T_B}`);
+  await guest.page.getByRole("button", { name: "Pedir acceso" }).click();
+  await guest.page.getByText("Ya has pedido acceso", { exact: false }).waitFor({ timeout: 15000 });
+  L.eq("HASH: la petición lleva la tarea del fragmento", (await L.q(`SELECT "taskId" FROM "ProjectAccessRequest" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, second.id])).map((r) => r.taskId), [T_B]);
+  await L.q(`DELETE FROM "ProjectAccessRequest" WHERE "projectId"=$1`, [PROJ]);
+  L.assertNoErrors("HASH", [guest]);
+  await guest.ctx.close();
+}
+
 // --- Ctrl+clic ------------------------------------------------------------------------------------------------------------
 if (only.includes("ctrl")) {
   L.scenario("ctrl: Ctrl+clic abre la tarea en otra pestaña");
@@ -99,10 +199,10 @@ if (only.includes("ctrl")) {
   const { page } = s;
   await openBoard(page);
   const [popup] = await Promise.all([s.ctx.waitForEvent("page", { timeout: 15000 }), L.cardLoc(page, TITLE_A).click({ modifiers: ["Control"] })]);
-  await popup.waitForURL((u) => u.searchParams.get("task") === T_A, { timeout: 20000 });
+  await popup.waitForURL((u) => u.searchParams.get("task") === T_A || u.hash === `#task=${T_A}`, { timeout: 20000 });
   await popup.locator("[role=dialog]").first().waitFor({ timeout: 20000 });
   L.check("CTRL: la pestaña nueva tiene la tarea abierta", (await dialogTitle(popup)) === TITLE_A, popup.url());
-  L.eq("CTRL: la dirección de la pestaña nueva es la de la tarea", popup.url(), taskUrl(T_A));
+  await L.eqEventually("CTRL: la dirección de la pestaña nueva es la de la tarea (#task=)", async () => popup.url(), `${L.BASE}/p/${PROJ}?task=${T_A}#task=${T_A}`);
   L.eq("CTRL: la pestaña actual no abre el diálogo", await U.dialog(page).count(), 0);
   L.eq("CTRL: ni cambia su dirección", taskParam(page), null);
   await popup.close();
@@ -171,7 +271,14 @@ if (only.includes("approve")) {
   // La otra persona recarga el enlace y entra con la tarea abierta.
   await openBoard(guest.page, taskUrl(T_A));
   await U.dialog(guest.page).waitFor({ timeout: 20000 });
-  L.check("APPROVE: con el mismo enlace entra y ve la tarea abierta", (await dialogTitle(guest.page)) === TITLE_A && taskParam(guest.page) === T_A, guest.page.url());
+  L.check("APPROVE: con el mismo enlace entra y ve la tarea abierta", (await dialogTitle(guest.page)) === TITLE_A && taskHash(guest.page) === `#task=${T_A}`, guest.page.url());
+  // Navegación sin recarga desde Avisos (router.push): el aviso «… te ha dado acceso a …» abre la tarea del enlace.
+  await guest.page.goto(`${L.BASE}/notifications`);
+  const granted = guest.page.getByText(/te ha dado acceso a/).first();
+  await granted.waitFor({ timeout: 15000 });
+  await granted.click();
+  await U.dialog(guest.page).waitFor({ timeout: 20000 });
+  L.check("APPROVE: desde Avisos (sin recargar) se abre la tarea del enlace", (await dialogTitle(guest.page)) === TITLE_A, guest.page.url());
   L.assertNoErrors("APPROVE", [s, guest]);
   await s.ctx.close();
   await guest.ctx.close();

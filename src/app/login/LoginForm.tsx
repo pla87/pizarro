@@ -4,11 +4,12 @@ import { AUTH_TEXT_LINK } from "@/components/auth/AuthCard";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
 import { login, type LoginState } from "@/actions/auth";
 import { reloadForNewVersion } from "@/components/VersionWatcher";
 import { useT } from "@/i18n/client";
 import { guardFormAction } from "@/lib/guard-action";
+import { taskIdFromHash } from "@/lib/task-link";
 
 interface Props {
   next: string;
@@ -34,13 +35,20 @@ function GoogleLogo() {
   );
 }
 
-export function LoginForm({ next, google, password, emergency, notice, info = null }: Props) {
+const subscribeNothing = () => () => {};
+const hashSnapshot = () => (taskIdFromHash(window.location.hash) ? window.location.hash : "");
+
+export function LoginForm({ next: nextPath, google, password, emergency, notice, info = null }: Props) {
   const t = useT();
   // guardFormAction: tras un despliegue esta página puede ser de la versión anterior; entonces se recarga en vez de romper.
   const guarded = useMemo(() => guardFormAction(login, t, reloadForNewVersion), [t]);
   const [state, action, pending] = useActionState<LoginState, FormData>(guarded, {});
   // Controlado: React restablece los formularios tras cada acción y se perdería el email.
   const [email, setEmail] = useState("");
+  // El proxy manda a /login?next=… y el navegador conserva el `#task=<id>` de la dirección original: se suma a `next` para
+  // volver a la tarea abierta (el servidor no ve el fragmento).
+  const hash = useSyncExternalStore(subscribeNothing, hashSnapshot, () => "");
+  const next = nextPath && !nextPath.includes("#") ? nextPath + hash : nextPath;
   const form = (
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />

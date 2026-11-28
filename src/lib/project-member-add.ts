@@ -4,6 +4,7 @@ import { sendProjectAddedMail } from "./auth-mail";
 import { db } from "./db";
 import { AppError } from "./errors";
 import { appUrl, emailEnabled, sendMailInBackground } from "./mail";
+import { clearAccessRequestNotices } from "./notify";
 import { rateLimit, rateLimitReached } from "./rate-limit";
 import type { CurrentUser } from "./session";
 import { invitePendingFrom } from "./user-entered";
@@ -33,6 +34,8 @@ export async function addMemberToProject(
     if (pick) await tx.adminProjectPick.createMany({ data: [{ projectId: project.id, userId: target.id }], skipDuplicates: true });
     // Una petición de acceso pendiente de esta persona ya no tiene objeto (se añada por donde se añada).
     await tx.projectAccessRequest.deleteMany({ where: { projectId: project.id, userId: target.id } });
+    // …y los avisos de «pide acceso» que tenían los aprobadores (ya no hay nada que resolver).
+    await clearAccessRequestNotices(tx, project.id, target.id);
     return count === 1;
   });
   const link = `${appUrl()}/p/${project.id}`;

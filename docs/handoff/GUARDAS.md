@@ -116,6 +116,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   lo recoge esa recarga de cada hora. Un ping antiguo (solo la hora) deja los plazos de antes.
 - (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
 - (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
+- (Ronda 78) La tarea abierta va en el fragmento `#task=<id>` (`setTaskHash` en `Board.tsx`), puesto tras la entrada del diálogo en el historial; nunca cambiar la búsqueda con la tarea abierta (un `?task=` de enlace se quita solo al cerrar); `initialTaskId` solo vale si la dirección aún lleva ese `?task=`; Adelante reabre solo si la entrada lleva `pzModals` y no se cerró una hace menos de 400 ms (heurísticas: si cambia `useBackToClose`, revisar estos efectos); `safeNextPath` y el login conservan `#task=<id>`. Lo vigila `e2e/cuentas-acceso-e2e.mjs` (partes `url` y `hash`).
 
 ## Navegador e interfaz
 
@@ -198,7 +199,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - Migraciones y P3009 (`scripts/migrate.mjs`): una migración posterior a `20261126100000` que falla se marca como
   revertida y se reintenta una vez solo si `transactionProblem` la da por buena (entera entre `BEGIN;`/`COMMIT;`, sin otra
   sentencia de control de transacción ni `CONCURRENTLY` en medio).
-- Migrador de la imagen Docker (`scripts/migrator-deps.mjs`, etapa `migrator` del `Dockerfile`): el `package-lock.json`
+- (Histórico, retirado en la v1.81) Migrador de la imagen Docker (`scripts/migrator-deps.mjs`, etapa `migrator` del `Dockerfile`): el `package-lock.json`
   del migrador sale del del proyecto (solo `prisma` y lo que necesita) y se instala con `npm ci`; después se poda lo que
   `migrate deploy` no lee (Studio, `prisma dev`/PGlite, compiladores de consultas…; lista `UNUSED`, medida con un gancho
   de módulos y `strace`). El `Dockerfile` comprueba tras podar que `prisma --version` y `prisma migrate diff` funcionan:
@@ -222,7 +223,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 72) Prisma 7 no pone LIMIT a un `take` anidado: lee todas las filas hijas y recorta en memoria. Para listas que
   pueden ser largas (comentarios), consulta aparte de primer nivel con `take` (`getTaskDetail`) o SQL con
   `ROW_NUMBER() OVER (PARTITION BY …)` para un tope por padre (`latestComments` en `share-out.ts`).
-- (Ronda 77) Migrador propio (`applyNative`): bloqueo 72707369 (`LOCK_PRISMA_MIGRATE` en `advisory-locks.ts`, `PRISMA_MIGRATE_KEY` en el script), `SET search_path TO public`, una consulta por fichero, fila sin `finished_at` y `logs` si falla. v1.81: quitar la etapa `migrator`, `scripts/migrator-deps.mjs`, `tests/migrator-deps.test.ts` y `PIZARRO_MIGRATOR`; borrar la columna `User.noteMentionEmail`; empezar a escribir `ACCESS_REQUEST`.
+- (Ronda 77) Migrador propio (`applyNative`): bloqueo 72707369 (`LOCK_PRISMA_MIGRATE` en `advisory-locks.ts`, `PRISMA_MIGRATE_KEY` en el script), `SET search_path TO public`, una consulta por fichero, fila sin `finished_at` y `logs` si falla. Hecho en la v1.81: sin la CLI de Prisma en la imagen (el migrador crea la base si no existe; P3009 con SQL, INSTALL §8.1), columna `User.noteMentionEmail` borrada y `ACCESS_REQUEST` escrito (a quien pidió, con `excerpt` «approved»).
 
 ## Base de datos
 

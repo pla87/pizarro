@@ -30,6 +30,8 @@ interface Item {
   task: { id: string; title: string; projectId: string; projectName: string } | null;
   /** Aviso de un proyecto (PROJECT_TO_TEAM, REPORT_UNSUBSCRIBED): lleva al proyecto o a sus ajustes (projectNoticePath). */
   project?: { id: string; name: string } | null;
+  /** Petición de acceso aprobada: la tarea del enlace, que se abre al pulsar el aviso. */
+  taskId?: string | null;
   /** Mención en una nota de Documentación (v1.77): lleva a la nota. */
   doc?: { id: string; name: string; projectId: string; projectName: string } | null;
 }
@@ -165,7 +167,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
     if (item.task) router.push(`/p/${item.task.projectId}?task=${item.task.id}`);
     // Si la nota está en la papelera, Documentación lo dice al abrirla.
     else if (item.doc) router.push(`/p/${item.doc.projectId}/docs?doc=${item.doc.id}`);
-    else if (item.project) router.push(projectNoticePath(item.type, item.project.id));
+    else if (item.project) router.push(projectNoticePath(item.type, item.project.id, { excerpt: item.excerpt, taskId: item.taskId }));
     // Su tarea (o su proyecto, en los avisos de proyecto) se borró: no hay a dónde ir, y sin decirlo parece que el botón no
     // hace nada.
     else toast(isProjectNotice(item.type) ? t("El proyecto ya no existe.") : t("Esa tarea ya no existe."), "info");
@@ -234,7 +236,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
                       {n.project
                         // Aviso de proyecto: la cuenta borrada (o quien se dio de baja del informe) va en el extracto y el
                         // proyecto en lugar de la tarea.
-                        ? notificationHeadline(n.type, t, { actor: projectNoticeActor(n.type, n.excerpt) || t("Usuario eliminado"), task: t("«{title}»", { title: n.project.name }), excerpt: n.excerpt })
+                        ? notificationHeadline(n.type, t, { actor: n.type === "ACCESS_REQUEST" ? noticeActorName(n.actor?.name, n.excerpt, t("Alguien")) : projectNoticeActor(n.type, n.excerpt) || t("Usuario eliminado"), task: t("«{title}»", { title: n.project.name }), excerpt: n.excerpt })
                         : n.doc
                           ? notificationHeadline(n.type, t, { actor: noticeActorName(n.actor?.name, n.excerpt, t("Alguien")), task: t("«{title}»", { title: n.doc.name }), excerpt: n.excerpt, note: true })
                           : notificationHeadline(n.type, t, { actor: noticeActorName(n.actor?.name, n.excerpt, t("Alguien")), task: n.task ? t("«{title}»", { title: n.task.title }) : t("una tarea borrada"), excerpt: n.excerpt })}

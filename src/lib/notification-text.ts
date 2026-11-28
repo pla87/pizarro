@@ -8,10 +8,26 @@ export type NotificationKind = "MENTION" | "ASSIGNED" | "DUE_CHANGED" | "COMMENT
 export const quotesWriting = (kind: NotificationKind | undefined): boolean => kind === undefined || kind === "MENTION" || kind === "COMMENT" || kind === "REPLY";
 
 /** Avisos de un proyecto, no de una tarea: llevan al proyecto y en `task` va el nombre del proyecto. */
-export const isProjectNotice = (kind: NotificationKind): boolean => kind === "PROJECT_TO_TEAM" || kind === "REPORT_UNSUBSCRIBED" || kind === "SHARE_REVOKED";
+export const isProjectNotice = (kind: NotificationKind): boolean => kind === "PROJECT_TO_TEAM" || kind === "REPORT_UNSUBSCRIBED" || kind === "SHARE_REVOKED" || kind === "ACCESS_REQUEST";
 
-/** Adónde lleva un aviso de proyecto: al tablero o, la baja del informe semanal, a Ajustes del proyecto → Informes. */
-export function projectNoticePath(kind: NotificationKind, projectId: string): string {
+/**
+ * Marca del extracto de un aviso ACCESS_REQUEST que va a quien pidió acceso («te ha dado acceso a…»). El de los
+ * aprobadores («pide acceso a…») lleva el extracto vacío. Mismo tipo de enum para los dos: un valor nuevo exigiría otra versión.
+ */
+export const ACCESS_APPROVED_EXCERPT = "approved";
+
+/** ¿Es el aviso de que te han dado acceso (y no el de que alguien lo pide)? */
+export const isAccessApproved = (kind: NotificationKind, excerpt: string | undefined): boolean => kind === "ACCESS_REQUEST" && excerpt === ACCESS_APPROVED_EXCERPT;
+
+/**
+ * Adónde lleva un aviso de proyecto: al tablero (o a la tarea del enlace, si te han dado acceso), a Ajustes del proyecto →
+ * Informes (la baja del informe semanal) o, la petición de acceso de otra persona, a Avisos, donde se aprueba.
+ */
+export function projectNoticePath(kind: NotificationKind, projectId: string, opts: { excerpt?: string; taskId?: string | null } = {}): string {
+  if (kind === "ACCESS_REQUEST") {
+    if (!isAccessApproved(kind, opts.excerpt)) return "/notifications";
+    return opts.taskId ? `/p/${projectId}?task=${encodeURIComponent(opts.taskId)}` : `/p/${projectId}`;
+  }
   return kind === "REPORT_UNSUBSCRIBED" ? `/p/${projectId}/settings?tab=informes` : `/p/${projectId}`;
 }
 
@@ -35,7 +51,7 @@ export function shareRevokedParts(excerpt: string): { who: string; column: strin
 }
 
 /** Quien provoca un aviso de proyecto: lo que guarda el extracto (la cuenta borrada, quien se dio de baja, quien revocó). */
-export const projectNoticeActor = (kind: NotificationKind, excerpt: string): string => (kind === "SHARE_REVOKED" ? shareRevokedParts(excerpt).who : excerpt);
+export const projectNoticeActor = (kind: NotificationKind, excerpt: string): string => (kind === "SHARE_REVOKED" ? shareRevokedParts(excerpt).who : kind === "ACCESS_REQUEST" ? "" : excerpt);
 
 /**
  * Frase de cabecera del aviso, con `{actor}` y `{task}` ya sustituidos por los textos recibidos. En un aviso de proyecto
@@ -50,6 +66,7 @@ export function notificationHeadline(kind: NotificationKind, t: T, { note, ...va
     case "PROJECT_TO_TEAM": return t("El proyecto {task} de {actor} ha pasado a ser de equipo al borrarse su cuenta", vars);
     case "REPORT_UNSUBSCRIBED": return t("{actor} se ha dado de baja del informe semanal de {task}", vars);
     case "SHARE_REVOKED": return t("{actor} ha revocado el enlace de la web de «{column}»", { actor: vars.actor, column: vars.column ?? shareRevokedParts(vars.excerpt ?? "").column });
+    case "ACCESS_REQUEST": return isAccessApproved(kind, vars.excerpt) ? t("{actor} te ha dado acceso a {task}", vars) : t("{actor} pide acceso a {task}", vars);
     case "ASSIGNED": {
       // Un lote (alta masiva o importación): un solo aviso que enlaza a la primera tarea; la cabecera dice cuántas son.
       const n = vars.excerpt === undefined ? null : assignedBatchCount(vars.excerpt);
@@ -111,6 +128,8 @@ export function notificationBody(kind: NotificationKind, excerpt: string, t: T, 
     // El extracto guarda quién se dio de baja (ya va en la cabecera).
     case "REPORT_UNSUBSCRIBED": return t("El informe ya no se envía. Solo esa persona puede volver a activarlo para sí misma; puedes elegir otro destinatario en Ajustes del proyecto → Informes.");
     case "SHARE_REVOKED": return t("Esa web ya no está disponible. Puedes generar otra desde la columna.");
+    // El extracto de «te han dado acceso» es solo la marca; el de «pide acceso» va vacío.
+    case "ACCESS_REQUEST": return isAccessApproved(kind, excerpt) ? "" : t("Apruébalo o recházalo en Avisos, en «Peticiones de acceso».");
     case "DUE_CHANGED": return dueChangeText(excerpt, t, locale);
     case "WAITING": return waitingText(excerpt, t);
     case "ASSIGNED": {

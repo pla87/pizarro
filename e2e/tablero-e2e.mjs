@@ -845,7 +845,7 @@ if (only.includes("det")) {
   await mConfirm.getByRole("button", { name: "Descartar cambios" }).click();
   await md.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   await sleep(500);
-  L.check("R43 móvil: tras descartar sigue en el tablero", (await m.page.locator("[role=dialog]").count()) === 0 && m.page.url().split("?")[0] === boardUrl.split("?")[0], m.page.url());
+  L.check("R43 móvil: tras descartar sigue en el tablero", (await m.page.locator("[role=dialog]").count()) === 0 && m.page.url().split(/[?#]/)[0] === boardUrl.split(/[?#]/)[0], m.page.url());
   L.assertNoErrors("R43 móvil", [m]);
   await m.ctx.close();
 
@@ -1357,7 +1357,7 @@ if (only.includes("r46")) {
   await mSub.getByRole("button", { name: "Descartar cambios" }).tap();
   await d.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   await sleep(800);
-  L.eq("R46b móvil: «Descartar cambios» no guarda el renombrado y sigue en el tablero", [await subTitle(), await mp.locator("[role=dialog]").count(), mp.url().split("?")[0]], ["Sub guardada", 0, boardUrl.split("?")[0]]);
+  L.eq("R46b móvil: «Descartar cambios» no guarda el renombrado y sigue en el tablero", [await subTitle(), await mp.locator("[role=dialog]").count(), mp.url().split(/[?#]/)[0]], ["Sub guardada", 0, boardUrl.split(/[?#]/)[0]]);
   // Título en edición con la descripción a medias: «Descartar» descarta la descripción y el título se guarda al cerrar
   // (como al salir del campo, igual que en escritorio).
   await U.openTask(mp, "Detalle R46");

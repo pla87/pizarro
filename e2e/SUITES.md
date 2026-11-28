@@ -635,15 +635,21 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2
 
 ### Una URL por tarea y pedir acceso a un proyecto (ronda 77)
 
-- `url`: el enlace con `?task=<id>` abre el tablero con la tarea y cerrarla quita `?task=`; abrir una tarea desde el tablero
-  no cambia la dirección (con `?task=` Next volvía a montar el tablero en cada refresco); «Copiar enlace» copia la dirección
-  absoluta, también la de una tarea abierta desde «Bloqueada por» (permisos de portapapeles de Playwright).
+- `url`: el enlace con `?task=<id>` abre el tablero con la tarea y la dirección suma `#task=<id>` (el fragmento no cambia la
+  clave del segmento de la página; cambiar la búsqueda sí, y Next volvía a montar el tablero en cada refresco); cerrarla
+  quita los dos. Abrir una tarea desde el tablero pone `#task=<id>` (conservando `?vista=`); «Atrás» cierra el detalle y lo
+  quita, «Adelante» lo reabre, recargar con el fragmento reabre la tarea y un fragmento de una tarea que no está da el aviso
+  de siempre. Con la tarea abierta y el título cambiado, otra persona cambia otra tarjeta en vivo: el detalle sigue abierto,
+  lo escrito sigue ahí y el fragmento también. «Copiar enlace» sigue copiando `?task=` (también el de la tarea abierta desde
+  «Bloqueada por», cuya dirección lleva el fragmento de la nueva; permisos de portapapeles de Playwright).
+- `hash`: sin sesión, el login conserva `#task=<id>` y al entrar vuelve a la tarea abierta; con sesión y sin acceso,
+  «Pedir acceso» apunta en la petición la tarea del fragmento.
 - `ctrl`: Ctrl+clic en una tarjeta abre una pestaña nueva con la tarea abierta y no abre el diálogo en la actual.
 - `noaccess`: una persona sin acceso abre el enlace de una tarea de un proyecto privado: «No tienes acceso a este
   proyecto», sin el nombre del proyecto ni en el HTML ni en el título; «Pedir acceso» deja «Ya has pedido acceso…» (también
   tras recargar, y con la tarea del enlace en la petición); un proyecto que no existe da la página «No encontrado».
 - `approve`: el miembro ve el bocadillo junto a «Avisos» con «1» y la sección «Peticiones de acceso» en Avisos; «Aprobar»
-  hace miembro a la persona, borra la petición y quita el bocadillo; ella recarga el enlace y entra con la tarea abierta.
+  hace miembro a la persona, borra la petición y quita el bocadillo; ella recarga el enlace y entra con la tarea abierta, y desde Avisos (sin recargar) el aviso «… te ha dado acceso…» abre la tarea.
 - `reject`: otra petición con «Rechazar»: se borra, no es miembro y vuelve a ver «Pedir acceso».
 - `retry`: crear una tarea con la respuesta del servidor perdida (`route.fetch()` y luego `route.abort()`) y reintentar
   deja una sola tarjeta y una sola fila (la clave de reintento), también tras recargar.
@@ -651,7 +657,7 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2
 Crea su propio proyecto privado (`acc77_proj`) y usa la segunda persona de QA como quien pide acceso. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,ctrl,noaccess,approve,reject,retry
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,ctrl,noaccess,approve,reject,retry
 ```
 
 ## Interfaz y textos

@@ -131,7 +131,7 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
   if (missing.length) throw new Error(`Faltan tablas en la base de datos (¿migraciones sin aplicar?): ${missing.join(", ")}`);
   const current = await lastMigration(client);
   if (current !== m.migration) {
-    throw new Error(`La base de datos está en la migración «${current ?? "ninguna"}» y la copia en «${m.migration ?? "ninguna"}». Aplica la misma versión de la app (prisma migrate deploy) antes de restaurar.`);
+    throw new Error(`La base de datos está en la migración «${current ?? "ninguna"}» y la copia en «${m.migration ?? "ninguna"}». Arranca antes esa misma versión de la app sobre la base vacía (aplica sus migraciones) y vuelve a restaurar.`);
   }
   // «Vacía» = sin datos de usuario. Las migraciones siembran algunas filas (p. ej. los tipos de tarea):
   // esas se reemplazan por las de la copia dentro de la misma transacción.

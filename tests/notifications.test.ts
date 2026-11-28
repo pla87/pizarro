@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { announceUnreadCount, latestOnly, onUnreadCount, restoreUnread, UNREAD_COUNT_CAP } from "../src/lib/unread-core";
 import { readFileSync } from "node:fs";
-import { isProjectNotice, notificationBody, notificationHeadline, projectNoticeActor, projectNoticePath, shareRevokedExcerpt } from "../src/lib/notification-text";
+import { ACCESS_APPROVED_EXCERPT, isProjectNotice, notificationBody, notificationHeadline, projectNoticeActor, projectNoticePath, shareRevokedExcerpt } from "../src/lib/notification-text";
 import { channelWants, DEFAULT_CHANNEL_PREFS, noticeLinkLabel } from "../src/lib/messaging-core";
+import { noticeEmailKind } from "../src/lib/unsubscribe-core";
 import { makeT } from "../src/i18n/core";
 
 /** `window` de mentira (EventTarget) durante `fn`: las pruebas corren en Node. */
@@ -63,6 +64,25 @@ test("aviso de baja del informe semanal: de proyecto, lleva a Ajustes → Inform
   assert.equal(noticeLinkLabel({ type: "REPORT_UNSUBSCRIBED" }, es), "Abrir los informes del proyecto");
   assert.equal(channelWants("REPORT_UNSUBSCRIBED", DEFAULT_CHANNEL_PREFS), true);
   assert.equal(channelWants("REPORT_UNSUBSCRIBED", { ...DEFAULT_CHANNEL_PREFS, notifyMention: false }), false);
+});
+
+test("aviso de petición de acceso: «pide acceso» lleva a Avisos; «te ha dado acceso» (extracto approved), al proyecto o a la tarea", () => {
+  const es = makeT("es");
+  const en = makeT("en");
+  assert.equal(isProjectNotice("ACCESS_REQUEST"), true);
+  assert.equal(projectNoticePath("ACCESS_REQUEST", "p1", { excerpt: "", taskId: "t1" }), "/notifications");
+  assert.equal(projectNoticePath("ACCESS_REQUEST", "p1", { excerpt: ACCESS_APPROVED_EXCERPT }), "/p/p1");
+  assert.equal(projectNoticePath("ACCESS_REQUEST", "p1", { excerpt: ACCESS_APPROVED_EXCERPT, taskId: "t1" }), "/p/p1?task=t1");
+  assert.equal(notificationHeadline("ACCESS_REQUEST", es, { actor: "Rita", task: "«Huerto»", excerpt: "" }), "Rita pide acceso a «Huerto»");
+  assert.equal(notificationHeadline("ACCESS_REQUEST", en, { actor: "Rita", task: "“Huerto”", excerpt: "" }), "Rita is asking for access to “Huerto”");
+  assert.equal(notificationHeadline("ACCESS_REQUEST", es, { actor: "Rita", task: "«Huerto»", excerpt: ACCESS_APPROVED_EXCERPT }), "Rita te ha dado acceso a «Huerto»");
+  assert.equal(notificationBody("ACCESS_REQUEST", "", es, "es-ES"), "Apruébalo o recházalo en Avisos, en «Peticiones de acceso».");
+  assert.equal(notificationBody("ACCESS_REQUEST", ACCESS_APPROVED_EXCERPT, es, "es-ES"), "");
+  assert.equal(noticeLinkLabel({ type: "ACCESS_REQUEST", excerpt: "" }, es), "Abrir las peticiones de acceso");
+  assert.equal(noticeLinkLabel({ type: "ACCESS_REQUEST", excerpt: ACCESS_APPROVED_EXCERPT }, es), "Abrir el proyecto");
+  // Email: administración (siempre al momento); push: como las menciones; sin casilla propia.
+  assert.equal(noticeEmailKind("ACCESS_REQUEST"), "admin");
+  assert.equal(channelWants("ACCESS_REQUEST", DEFAULT_CHANNEL_PREFS), true);
 });
 
 test("aviso de enlace revocado: quién y qué columna van en el extracto, sin que el separador venga de un nombre", () => {
