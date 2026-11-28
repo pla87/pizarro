@@ -531,7 +531,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (failed) toast(failed, "error");
     if (sent.clipped || titleClipped) toast(t("Título recortado a {max} caracteres", { max: titleClipped ?? sent.limit ?? MAX_TITLE }));
     if (elsewhere) toast(t("Tarea creada en «{project}»", { project: form.project.name }), "success", { label: t("Ir al proyecto"), onClick: () => router.push(`/p/${projectId}`) });
-    else if (!failed) toast(t("Tarea creada"));
+    else if (!failed) toast(board.hiddenByFilter(task) ? t("Tarea creada (oculta por el filtro)") : t("Tarea creada"));
     onClose();
     if (!elsewhere && alive.current) board.revealTask(task.id);
   };

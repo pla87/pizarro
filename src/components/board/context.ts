@@ -43,8 +43,10 @@ export interface BoardApi {
   openTask: (id: string) => void;
   /** `evergreen`: crear la tarea como fija en la columna (la de la release o una de plan para IA). */
   openNewTask: (columnId?: string, evergreen?: boolean, files?: File[]) => void;
-  /** Tras crear una tarea en móvil: muestra su columna y la lleva a la vista con un destello breve (en escritorio, nada). */
+  /** Tras crear una tarea: en móvil muestra su columna; en todas partes lleva la tarjeta a la vista (sin mover lo que ya se ve) con un destello breve. */
   revealTask: (id: string) => void;
+  /** ¿La oculta ahora el buscador o el filtro activo? (lectura puntual, para avisarlo al crear). */
+  hiddenByFilter: (task: BoardTask) => boolean;
   openRelease: (columnId: string) => void;
   /** Selección actual, lectura puntual. Para dibujar, `useIsSelected` / `useSelectionSize`. */
   getSelected: () => ReadonlySet<string>;
