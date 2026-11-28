@@ -9,6 +9,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { DescriptionTools, descriptionTooLong } from "../ui/DescriptionTools";
 import type { BoardTask, ProjectFormData } from "@/lib/types";
 import { clampTitle } from "@/lib/title-clamp";
+import { retryKeys } from "@/lib/retry-key";
 import { cn } from "../ui/cn";
 import { overTitleLimit, TITLE_INPUT_LIMIT, TITLE_INVALID_CLASSES, TitleLimitHint } from "./TitleLimit";
 import { useLocale, useT, useIntlLocale } from "@/i18n/client";
@@ -474,6 +475,8 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setSubtaskDraft("");
   };
 
+  // Clave de reintento: el mismo envío tras un fallo de red lleva la misma clave; si cambia algo, otra.
+  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || busyRef.current || loading || !title.trim() || !columnId) return;
@@ -490,23 +493,23 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     const sent = clampTitle(title.trim());
     const pending = subtaskDraft.trim().slice(0, 200);
     const subtaskTitles = pending && subtasks.length < MAX_NEW_SUBTASKS ? [...subtasks, pending] : subtasks;
-    const res = await board.track(
-      createTask({
-        projectId, columnId, title: sent.value, kindId, description,
-        assigneeId: assigneeId || null, dueDate: dueDate || null, deliverableId: deliverableId || null,
-        evergreen: isReleaseColumn && evergreen,
-        recurrence, recurrenceDay,
-        color: color as never, linkUrl: link || null,
-        labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
-        subtasks: subtaskTitles,
-        ...fieldsForCreate(fieldsForm, form.project.taskFields),
-      }),
-    ).catch((e) => actionThrowResult(e, t));
+    const payload = {
+      projectId, columnId, title: sent.value, kindId, description,
+      assigneeId: assigneeId || null, dueDate: dueDate || null, deliverableId: deliverableId || null,
+      evergreen: isReleaseColumn && evergreen,
+      recurrence, recurrenceDay,
+      color: color as never, linkUrl: link || null,
+      labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
+      subtasks: subtaskTitles,
+      ...fieldsForCreate(fieldsForm, form.project.taskFields),
+    };
+    const res = await board.track(createTask({ ...payload, clientRequestId: retry.keyFor(payload) })).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
       busyRef.current = false;
       return toast(res.error, "error");
     }
+    retry.done();
     rememberKind(board.currentUserId, projectId, kindId);
     const { titleClipped, ...created } = res.data;
     let task: BoardTask = created;

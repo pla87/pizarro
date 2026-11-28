@@ -145,14 +145,32 @@ const createSchema = z.object({
   recurrence: z.enum(RECURRENCES).default("NONE"),
   recurrenceDay: z.number().int().min(1).max(31).nullable().default(null),
   subtasks: z.array(v.title).max(50).default([]),
+  /** Clave de reintento del navegador (uuid): si el envío se repite, no se crea otra tarea. */
+  clientRequestId: z.uuid().optional(),
   ...taskFieldShape,
 });
+
+/** P2002 de la clave de reintento (otra petición con la misma clave ganó la carrera). */
+function isRetryKeyConflict(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && JSON.stringify(err.meta ?? {}).includes("clientRequestId");
+}
 
 export async function createTask(input: z.input<typeof createSchema>) {
   return runAction({ name: "tasks.createTask", args: [input] }, async () => {
     const user = await requireUser();
     const data = createSchema.parse(input);
     await assertProjectAccess(user, data.projectId);
+    // Reintento de un envío que ya llegó: se devuelve la tarea de la primera vez, sin crear otra ni avisar de nuevo.
+    const retryKey = data.clientRequestId;
+    const earlier = async () => {
+      if (!retryKey) return null;
+      const found = await db.task.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, projectId: true, createdById: true } });
+      if (!found) return null;
+      if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
+      return withClip(await loadBoardTask(found.id), clipOf(input.title));
+    };
+    const already = await earlier();
+    if (already) return already;
     const optional = pickTaskFields(data);
     // Solo se admite evergreen en la columna de la release o en una de plan de trabajo para IA.
     const evergreenColumn = data.evergreen ? db.column.count({ where: { id: data.columnId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } }) : Promise.resolve(0);
@@ -174,7 +192,9 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const evergreen = data.evergreen && (await evergreenColumn) > 0;
     const repeat = normalizeRecurrence(data.recurrence, data.recurrenceDay, data.dueDate, todayIso(appTimeZone()));
     assertTaskCreateRate(user.id);
-    const { task, assigneeId } = await db.$transaction(async (tx) => {
+    let created: { task: { id: string }; assigneeId: string | null };
+    try {
+      created = await db.$transaction(async (tx) => {
       await assertTaskCapacity(tx, data.projectId);
       // Al final de la columna, con la columna bloqueada: dos altas a la vez no comparten posición.
       await lockColumns(tx, [data.columnId]);
@@ -203,6 +223,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
           ...fieldData(optional),
           position,
           createdById: user.id,
+          clientRequestId: retryKey ?? null,
           labels: { create: [...new Set(data.labelIds)].map((labelId) => ({ labelId })) },
           // Subtareas iniciales en el orden recibido (misma transacción que la tarea).
           subtasks: { create: data.subtasks.map((title, i) => ({ title, position: (i + 1) * POSITION_STEP })) },
@@ -210,7 +231,16 @@ export async function createTask(input: z.input<typeof createSchema>) {
         select: { id: true },
       });
       return { task, assigneeId: assigned.assigneeId };
-    });
+      });
+    } catch (err) {
+      // Dos peticiones con la misma clave a la vez: la que pierde devuelve la tarea de la que ganó.
+      if (retryKey && isRetryKeyConflict(err)) {
+        const winner = await earlier();
+        if (winner) return winner;
+      }
+      throw err;
+    }
+    const { task, assigneeId } = created;
     noteTask(task.id);
     addUndo({ t: "task.remove", id: task.id });
     describeAction(
@@ -1851,12 +1881,23 @@ export async function getRecentComments(taskId: string) {
 const commentBody = z.string().trim().min(1, "El comentario está vacío.").max(10_000, "El comentario es demasiado largo.");
 
 /** `parentId`: comentario al que responde (un solo nivel: si es una respuesta, se cuelga del comentario raíz). */
-export async function addComment(taskId: string, body: string, parentId?: string | null) {
-  return runAction({ name: "tasks.addComment", args: [taskId, body, parentId] }, async (): Promise<CommentInfo> => {
+export async function addComment(taskId: string, body: string, parentId?: string | null, clientRequestId?: string) {
+  return runAction({ name: "tasks.addComment", args: [taskId, body, parentId, clientRequestId] }, async (): Promise<CommentInfo> => {
     const user = await requireUser();
     const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true });
     assertNotArchivedRow(task);
     const { projectId } = task;
+    // Reintento de un envío que ya llegó: se devuelve el comentario de la primera vez, sin crear otro ni avisar de nuevo.
+    const retryKey = clientRequestId === undefined || clientRequestId === null ? undefined : z.uuid().parse(clientRequestId);
+    const earlier = async () => {
+      if (!retryKey) return null;
+      const found = await db.taskComment.findUnique({ where: { clientRequestId: retryKey }, select: { ...commentSelect, taskId: true } });
+      if (!found) return null;
+      if (found.authorId !== user.id || found.taskId !== taskId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
+      return toCommentInfo(found);
+    };
+    const already = await earlier();
+    if (already) return already;
     const text = commentBody.parse(body);
     // Los comentarios borrados que conservan respuestas no cuentan para el máximo (ajuste de administración).
     const maxComments = await getMaxCommentsPerTask();
@@ -1864,14 +1905,24 @@ export async function addComment(taskId: string, body: string, parentId?: string
     const parent = parentId ? await db.taskComment.findFirst({ where: { id: v.id.parse(parentId), taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } }) : null;
     if (parentId && !parent) throw new AppError("El comentario al que respondes ya no existe.");
     // Recuento y alta con la tarea bloqueada: dos comentarios a la vez no pueden pasarse del máximo.
-    const comment = await db.$transaction(async (tx) => {
+    let comment;
+    try {
+      comment = await db.$transaction(async (tx) => {
       await lockTaskRow(tx, taskId);
       if ((await tx.taskComment.count({ where: { taskId, deletedAt: null } })) >= maxComments) {
         const t = await getT();
         throw new AppError(maxComments === 1 ? t("Esta tarea ya tiene el máximo de 1 comentario.") : t("Esta tarea ya tiene el máximo de {n} comentarios.", { n: maxComments }));
       }
-      return tx.taskComment.create({ data: { taskId, authorId: user.id, body: text, parentId: parent ? (parent.parentId ?? parent.id) : null }, select: commentSelect });
-    });
+      return tx.taskComment.create({ data: { taskId, authorId: user.id, body: text, parentId: parent ? (parent.parentId ?? parent.id) : null, clientRequestId: retryKey ?? null }, select: commentSelect });
+      });
+    } catch (err) {
+      // Dos peticiones con la misma clave a la vez: la que pierde devuelve el comentario de la que ganó.
+      if (retryKey && isRetryKeyConflict(err)) {
+        const winner = await earlier();
+        if (winner) return winner;
+      }
+      throw err;
+    }
     addUndo({ t: "comment.remove", id: comment.id });
     const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(text), text, commentId: comment.id });
     // Quien comenta sigue la tarea. Avisos: respuesta al autor del comentario; comentario a quien la sigue (sin repetir a nadie).

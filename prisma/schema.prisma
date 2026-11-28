@@ -442,6 +442,9 @@ model Task {
   /// Última columna con rol ROUTINES en la que estuvo (la mantiene un disparador): de ahí sale su siguiente aparición.
   routineColumnId String?
   recurrenceFromId String?   @unique
+  /// Clave que genera el navegador al crear la tarea: si el envío se repite (la conexión se cortó antes de la respuesta),
+  /// no se crea otra. No se exporta ni se copia.
+  clientRequestId String?    @unique
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -720,6 +723,8 @@ model TaskComment {
   parentId  String?
   /// Borrado con respuestas: la fila se queda (vacía) para no romper el hilo; se muestra como «Comentario borrado».
   deletedAt DateTime?
+  /// Clave que genera el navegador al comentar (ver `Task.clientRequestId`). No se exporta ni se copia.
+  clientRequestId String? @unique
   task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author    User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
   parent    TaskComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
