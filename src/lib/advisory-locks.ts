@@ -37,6 +37,12 @@ export function columnsLockName(projectId: string): string {
 }
 
 /**
+ * El de `prisma migrate deploy`, que también toma el migrador propio (`scripts/migrate.mjs`, PRISMA_MIGRATE_KEY: no puede
+ * importar este módulo). Aquí solo para que ninguna clave de la app coincida con él.
+ */
+export const LOCK_PRISMA_MIGRATE = 72_707_369;
+
+/**
  * Nombre del bloqueo de los administradores (para `pg_advisory_xact_lock(hashtext(…))`): borrar una cuenta (eraseUser) y
  * quitar el rol o desactivar a un administrador lo toman, así la instalación nunca se queda sin ninguno activo.
  */
@@ -51,4 +57,5 @@ export const ADVISORY_LOCKS: Readonly<Record<string, number>> = {
   LOCK_MAIL,
   LOCK_BACKUP,
   LOCK_INSTANCE,
+  LOCK_PRISMA_MIGRATE,
 };

@@ -29,6 +29,7 @@ export function stubBoard(form: ProjectFormData, currentUserId: string, editorMo
     patchTask: noop,
     removeTask: noop,
     revealTask: noop,
+    hiddenByFilter: () => false,
     track: passthrough,
     trackRaw: passthrough,
     settle: async () => {},

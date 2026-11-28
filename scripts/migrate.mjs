@@ -1,6 +1,22 @@
 // Paso de migraciones del arranque del contenedor (scripts/start.sh): espera a que PostgreSQL responda y aplica las
-// migraciones con el Prisma CLI aislado de migrator/ (etapa «migrator» del Dockerfile). Solo usa node:* y pg (que la
-// salida standalone de Next ya trae en /app/node_modules). Se ejecuta desde /app: `node scripts/migrate.mjs`.
+// migraciones pendientes. Solo usa node:* y pg (que la salida standalone de Next ya trae en /app/node_modules).
+// Se ejecuta desde /app: `node scripts/migrate.mjs`.
+//
+// MIGRADOR PROPIO (applyNative): aplica él mismo las migraciones de migrator/prisma/migrations con pg, sobre la misma
+// tabla _prisma_migrations y con el mismo candado (el bloqueo consultivo 72707369) que `prisma migrate deploy`, de modo que
+// una instalación puede alternar entre los dos. Es el camino por defecto. `PIZARRO_MIGRATOR=prisma` fuerza el camino
+// antiguo (el Prisma CLI aislado de migrator/, etapa «migrator» del Dockerfile), que sigue en la imagen como red de
+// seguridad. CONTRAER: en la versión siguiente se quitan la etapa «migrator» del Dockerfile, migrator-deps.mjs y el
+// camino del Prisma CLI de este fichero (runPrisma, la ayuda de P3009 con `prisma migrate resolve` pasaría a SQL).
+// También cae al Prisma CLI, con un aviso, si la base aún no existe (Prisma la crea), si no deja conectar o si DATABASE_URL
+// lleva `?schema=` distinto de public (pg no lo aplica).
+//
+// Lo que Prisma hace y se reproduce (comprobado con `prisma migrate deploy` 7): crea _prisma_migrations si falta; ignora
+// sin avisar las filas de migraciones que no están en la carpeta y un checksum distinto en una ya aplicada (aquí se avisa
+// en el log, pero se sigue); ante una fila sin terminar ni revertir (P3009) no aplica nada; por cada pendiente, en orden de
+// nombre de carpeta, inserta la fila (started_at), ejecuta el migration.sql y la termina (finished_at, applied_steps_count=1);
+// si falla, la fila queda sin finished_at. Diferencia: el SQL va en un solo `query` (Prisma lo parte por sentencias), así
+// que un fichero sin BEGIN/COMMIT (anterior a LAST_WITHOUT_TRANSACTION) se ejecuta en una transacción implícita.
 //
 // Antes, con la base aún arrancando o caída, `prisma migrate deploy` fallaba al segundo (P1001, en inglés) y el
 // contenedor salía: Railway lo daba por «Crashed» tras 5 reinicios. Ahora se reintenta cada 3 s durante 3 min, con
@@ -17,7 +33,7 @@
 // pending migrations to apply» costaba de uno a varios segundos en cada despliegue (ver migrationsUpToDate). Ante cualquier
 // duda (una pendiente, una a medias o fallida, otro checksum, la tabla sin crear, un error al leer) se lanza como siempre.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -28,6 +44,10 @@ const DEFAULT_WAIT_S = 180;
 /** Cada cuánto se repite en el log que la base sigue sin responder. */
 const LOG_EVERY_MS = 30_000;
 const PRISMA = "./node_modules/.bin/prisma";
+/** El candado que toma `prisma migrate deploy` (bloqueo consultivo 72707369; en src/lib/advisory-locks.ts, LOCK_PRISMA_MIGRATE): mismo número, para no chocar con él. */
+export const PRISMA_MIGRATE_KEY = 72707369;
+const MIGRATOR_WAIT_MS = 10 * 60_000;
+const MIGRATOR_POLL_MS = 1000;
 /**
  * Última migración publicada sin BEGIN;/COMMIT; (v1.62.0). Las posteriores van enteras en una transacción
  * (tests/migrations.test.ts lo exige): si fallan o se cortan, no dejan nada a medias.
@@ -398,6 +418,126 @@ function readMigrationSql(migratorDir, name) {
   }
 }
 
+/** Los dos arranques que pueden elegir el camino: `PIZARRO_MIGRATOR=prisma` fuerza el Prisma CLI. */
+export function nativeMigratorEnabled(env = process.env) {
+  return (env.PIZARRO_MIGRATOR ?? "").trim().toLowerCase() !== "prisma";
+}
+
+/** Lo mismo que Prisma al crear la tabla (copiado de su motor de migraciones; comprobado con pg_dump -s). */
+const CREATE_MIGRATIONS_TABLE = `CREATE TABLE _prisma_migrations (
+    id                      VARCHAR(36) PRIMARY KEY NOT NULL,
+    checksum                VARCHAR(64) NOT NULL,
+    finished_at             TIMESTAMPTZ,
+    migration_name          VARCHAR(255) NOT NULL,
+    logs                    TEXT,
+    rolled_back_at          TIMESTAMPTZ,
+    started_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    applied_steps_count     INTEGER NOT NULL DEFAULT 0
+)`;
+
+/** Migraciones de la carpeta con su SQL y su checksum (como localMigrations, pero leyendo el texto). Lanza si no se puede. */
+function readLocalMigrations(migratorDir) {
+  const dir = path.join(migratorDir, "prisma", "migrations");
+  const names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  return names.map((name) => {
+    const buf = readFileSync(path.join(dir, name, "migration.sql"));
+    return { name, checksum: createHash("sha256").update(buf).digest("hex"), sql: buf.toString("utf8") };
+  });
+}
+
+/**
+ * Aplica las migraciones pendientes de `migratorDir` con pg, sobre _prisma_migrations, bajo el candado de Prisma.
+ * `rollBack`: nombres de migraciones fallidas que se marcan como revertidas (lo que hace `prisma migrate resolve
+ * --rolled-back`) antes de aplicar, ya con el candado (reintento de P3009).
+ * Devuelve { fallback: motivo } si no se puede usar este camino (se lanza el Prisma CLI), o
+ * { code, applied, failed, lockWaitedMs }: failed = nombres con P3009 (sin aplicar nada), y code 1 si falló una migración
+ * (su error ya está en el log) o hay P3009.
+ */
+export async function applyNative(url, migratorDir, { rollBack = [], say = log, complain = err, lockWaitMs = MIGRATOR_WAIT_MS } = {}) {
+  let pg;
+  let local;
+  try {
+    pg = (await import("pg")).default;
+    local = readLocalMigrations(migratorDir);
+  } catch (e) {
+    return { fallback: `no se pueden leer las migraciones o el módulo pg (${e?.message ?? e})` };
+  }
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: ATTEMPT_TIMEOUT_MS, keepAlive: true });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    // Como Prisma con la URL sin ?schema=: todo en public (un esquema con el nombre del rol no desvía la tabla).
+    await client.query("SET search_path TO public");
+  } catch (e) {
+    await client.end().catch(() => {});
+    return { fallback: `no se pudo conectar con pg (${dbErrorReason(e)})` };
+  }
+  let lockWaitedMs = 0;
+  let locked = false;
+  try {
+    // Sin esperar si está libre; si no, se avisa y se espera su turno (otra réplica, o `prisma migrate deploy`, migrando).
+    const tryLock = async () => (await client.query("SELECT pg_try_advisory_lock($1) AS ok", [PRISMA_MIGRATE_KEY])).rows[0].ok;
+    locked = await tryLock();
+    if (!locked) {
+      const t0 = Date.now();
+      say("Otra instancia está migrando la base de datos (o `prisma migrate deploy`): se espera a que termine...");
+      while (!locked && Date.now() - t0 < lockWaitMs) {
+        await sleep(MIGRATOR_POLL_MS);
+        locked = await tryLock();
+      }
+      lockWaitedMs = Date.now() - t0;
+      if (!locked) {
+        complain(`ERROR: otra instancia sigue migrando la base de datos tras ${duration(Math.round(lockWaitMs / 1000))}. El contenedor se reiniciará y lo volverá a intentar.`);
+        return { code: 1, applied: 0, failed: [], lockWaitedMs };
+      }
+      say(`La otra instancia terminó (tras ${seconds(lockWaitedMs)}).`);
+    }
+    // Con el candado: si otra instancia ya terminó, aquí no queda nada pendiente.
+    const hasTable = (await client.query("SELECT to_regclass('_prisma_migrations') AS t")).rows[0].t !== null;
+    if (!hasTable) await client.query(CREATE_MIGRATIONS_TABLE);
+    if (rollBack.length) {
+      await client.query("UPDATE _prisma_migrations SET rolled_back_at = now() WHERE migration_name = ANY($1) AND finished_at IS NULL AND rolled_back_at IS NULL", [rollBack]);
+    }
+    const { rows } = await client.query('SELECT id, checksum, finished_at, migration_name, rolled_back_at FROM _prisma_migrations ORDER BY started_at ASC');
+    const failed = [...new Set(rows.filter((r) => !r.finished_at && !r.rolled_back_at).map((r) => r.migration_name))];
+    if (failed.length) return { code: 1, applied: 0, failed, lockWaitedMs };
+    const live = new Map();
+    for (const r of rows) if (!r.rolled_back_at) live.set(r.migration_name, r);
+    const folder = new Set(local.map((m) => m.name));
+    for (const m of local) {
+      const r = live.get(m.name);
+      if (r && r.checksum !== m.checksum) say(`AVISO: el fichero de la migración ${m.name} ha cambiado desde que se aplicó (otro checksum). Se deja como está, igual que Prisma.`);
+    }
+    const unknown = [...live.keys()].filter((n) => !folder.has(n));
+    if (unknown.length) say(`AVISO: la base tiene ${unknown.length === 1 ? "1 migración" : `${unknown.length} migraciones`} que no está${unknown.length === 1 ? "" : "n"} en esta versión (${unknown.slice(0, 3).join(", ")}${unknown.length > 3 ? ", …" : ""}); se ignoran.`);
+    const pending = local.filter((m) => !live.has(m.name));
+    let applied = 0;
+    for (const m of pending) {
+      const t0 = Date.now();
+      say(`Aplicando la migración ${m.name}...`);
+      const id = randomUUID();
+      await client.query("INSERT INTO _prisma_migrations (id, checksum, started_at, migration_name) VALUES ($1, $2, now(), $3)", [id, m.checksum, m.name]);
+      try {
+        await client.query(m.sql);
+      } catch (e) {
+        // Una transacción abortada (BEGIN sin COMMIT) impediría guardar el motivo.
+        await client.query("ROLLBACK").catch(() => {});
+        const reason = [e?.message ?? String(e), e?.detail, e?.where].filter(Boolean).join("\n");
+        await client.query("UPDATE _prisma_migrations SET logs = $1 WHERE id = $2", [reason, id]).catch(() => {});
+        complain(`ERROR: la migración ${m.name} ha fallado: ${reason}`);
+        return { code: 1, applied, failed: [m.name], lockWaitedMs, ownFailure: true };
+      }
+      await client.query("UPDATE _prisma_migrations SET applied_steps_count = applied_steps_count + 1, finished_at = now() WHERE id = $1", [id]);
+      applied++;
+      say(`Migración ${m.name} aplicada (${seconds(Date.now() - t0)}).`);
+    }
+    return { code: 0, applied, failed: [], lockWaitedMs };
+  } finally {
+    if (locked) await client.query("SELECT pg_advisory_unlock($1)", [PRISMA_MIGRATE_KEY]).catch(() => {});
+    await client.end().catch(() => {});
+  }
+}
+
 /** Opciones (solo para las pruebas): --wait <segundos>. */
 function parseArgs(argv) {
   let waitS = DEFAULT_WAIT_S;
@@ -408,6 +548,44 @@ function parseArgs(argv) {
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+
+/**
+ * El migrador propio con el tratamiento de P3009 de siempre. Devuelve el código de salida, o null si hay que seguir con el
+ * Prisma CLI (applyNative no se puede usar: base sin crear, sin conexión por pg...).
+ */
+async function migrateNative(url, migrator, started, waitedNote) {
+  let r = await applyNative(url, migrator);
+  if (r.fallback) {
+    log(`AVISO: el migrador propio no se puede usar (${r.fallback}); se usa el Prisma CLI.`);
+    return null;
+  }
+  let retried = false;
+  if (r.code !== 0 && r.failed.length && !r.ownFailure) {
+    const names = r.failed;
+    const sqlOf = (n) => readMigrationSql(migrator, n);
+    let plan = autoResolvePlan(names, sqlOf, []);
+    if (plan.ok) plan = autoResolvePlan(names, sqlOf, await migrationRows(url, names));
+    if (plan.ok) {
+      log(`La migración ${names.join(", ")} falló en un arranque anterior, pero va entera en una transacción (BEGIN/COMMIT): PostgreSQL deshizo lo que hizo y no quedó nada a medias. Se marca como revertida y se vuelve a aplicar (solo esta vez).`);
+      retried = true;
+      r = await applyNative(url, migrator, { rollBack: names });
+      if (r.fallback) return null;
+      if (r.code === 0) log(`La migración ${names.join(", ")} se ha aplicado bien al reintentarla.`);
+      else {
+        err(`La migración ${names.join(", ")} ha vuelto a fallar al reintentarla (el error está justo encima): no se reintentará sola otra vez.`);
+        for (const l of p3009Help(names)) err(l);
+        return r.code || 1;
+      }
+    } else log(`La migración fallida no se reintenta sola: ${plan.reason}.`);
+  }
+  if (r.code === 0) {
+    const note = r.lockWaitedMs >= 1000 ? `; esperó a otra instancia: ${seconds(r.lockWaitedMs)}` : "";
+    log(`Base de datos al día (migraciones: ${seconds(Date.now() - started)}, ${r.applied} aplicadas${waitedNote}${note}${retried ? "; con un reintento" : ""}).`);
+    return 0;
+  }
+  if (r.failed.length && !r.ownFailure) for (const l of p3009Help(r.failed)) err(l);
+  return r.code || 1;
+}
 
 async function main() {
   const { waitS } = parseArgs(process.argv.slice(2));
@@ -428,6 +606,10 @@ async function main() {
   }
   log(state.reason ? `Aplicando migraciones (${state.reason})...` : "Aplicando migraciones...");
   const started = Date.now();
+  if (nativeMigratorEnabled() && defaultSchema(url)) {
+    const r = await migrateNative(url, migrator, started, waitedNote);
+    if (r !== null) return r;
+  } else if (!nativeMigratorEnabled()) log("PIZARRO_MIGRATOR=prisma: se usa el Prisma CLI.");
   let { code, out } = await runPrisma(migrator, ["migrate", "deploy"]);
   let retried = false;
   if (code !== 0 && /\bP3009\b/.test(out)) {

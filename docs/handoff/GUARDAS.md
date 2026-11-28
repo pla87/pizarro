@@ -115,6 +115,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   aviso perdido, se recarga en el acto (`missedByPing`). Un cambio que no pase por `publishChange` no lo ve el número: solo
   lo recoge esa recarga de cada hora. Un ping antiguo (solo la hora) deja los plazos de antes.
 - (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
+- (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
 
 ## Navegador e interfaz
 
@@ -221,6 +222,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 72) Prisma 7 no pone LIMIT a un `take` anidado: lee todas las filas hijas y recorta en memoria. Para listas que
   pueden ser largas (comentarios), consulta aparte de primer nivel con `take` (`getTaskDetail`) o SQL con
   `ROW_NUMBER() OVER (PARTITION BY …)` para un tope por padre (`latestComments` en `share-out.ts`).
+- (Ronda 77) Migrador propio (`applyNative`): bloqueo 72707369 (`LOCK_PRISMA_MIGRATE` en `advisory-locks.ts`, `PRISMA_MIGRATE_KEY` en el script), `SET search_path TO public`, una consulta por fichero, fila sin `finished_at` y `logs` si falla. v1.81: quitar la etapa `migrator`, `scripts/migrator-deps.mjs`, `tests/migrator-deps.test.ts` y `PIZARRO_MIGRATOR`; borrar la columna `User.noteMentionEmail`; empezar a escribir `ACCESS_REQUEST`.
 
 ## Base de datos
 
@@ -408,6 +410,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   códigos de 2FA por email, 10/h por persona solo desde navegadores desconocidos, y la pantalla de verificación dice si el
   tope impidió enviarlo (`emailCodeStatus`).
 - (Ronda 76) `Permissions-Policy`: `camera=()` (nada usa `getUserMedia`; «Hacer foto» es `<input capture>`), pero `microphone=(self)`: el dictado por voz lo necesita. Notas: `createNote` 30/min, `saveNote` 240/min, `searchNotes` 60/min por persona, con código `rate_limited`, que `NoteEditor` reintenta solo a los 15 s (copia antes al borrador local).
+- (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 10/h por persona (`access-request:` en el mapa de seguridad).
 
 ## Emails y mensajería
 

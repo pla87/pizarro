@@ -1,6 +1,57 @@
 {
   "versions": [
     {
+      "version": "1.80.0",
+      "date": "2026-11-28",
+      "releasedAt": "2026-11-28T17:47:05+01:00",
+      "summary": "Una URL por tarea y pedir acceso a un proyecto, sin duplicados al reintentar, migrador propio, «Cerrar sin guardar», revisión y caza de bugs",
+      "changes": {
+        "nuevas": [
+          "Una URL por tarea: «Copiar enlace» en el detalle copia el enlace de la tarea, que abre su tablero con ella abierta para editarla; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.",
+          "Pedir acceso: quien abre el enlace de un proyecto en el que no está ve «No tienes acceso a este proyecto» (sin datos del proyecto) con «Pedir acceso»; los miembros del proyecto (y, en los de equipo, los administradores) lo ven con un bocadillo ámbar junto a «Avisos» y lo aprueban o rechazan arriba en «Avisos»."
+        ],
+        "mejoras": [
+          "Crear una tarea o comentar con la conexión cortada justo al enviar ya no duplica al reintentar.",
+          "Al crear una tarea en el ordenador, la vista se acerca a su tarjeta con un destello; si un filtro la oculta, el aviso lo dice.",
+          "El botón «Deshacer todo» del detalle pasa a llamarse «Cerrar sin guardar» («No guardar» si no cabe).",
+          "Arranque: las migraciones se aplican con un migrador propio, más rápido y sin la herramienta de Prisma (que se queda una versión más como reserva)."
+        ],
+        "correcciones": [
+          "«Varias tareas»: dos líneas con el mismo título pueden tener cada una su tipo."
+        ],
+        "tecnicos": [
+          "Tabla ProjectAccessRequest y valor ACCESS_REQUEST de NotificationType (se escribirá en la v1.81).",
+          "Columnas Task.clientRequestId y TaskComment.clientRequestId (únicas) para reconocer un envío repetido.",
+          "noteMentionEmail fuera del esquema; la columna se borra en la v1.81 (expandir y contraer).",
+          "PIZARRO_MIGRATOR=prisma fuerza la CLI de Prisma en esta versión."
+        ]
+      },
+      "en": {
+        "summary": "One URL per task and requesting access to a project, no duplicates on retry, own migrator, «Close without saving», code review and bug hunt",
+        "changes": {
+          "nuevas": [
+            "One URL per task: «Copy link» in the task detail copies the task's link, which opens its board with the task open for editing; Ctrl+click or middle click on a card opens it in another tab.",
+            "Request access: whoever opens a link to a project they are not in sees «You don't have access to this project» (with no project data) and «Request access»; project members (and, in team projects, admins) see it with an amber bubble next to «Notifications» and approve or reject it at the top of «Notifications»."
+          ],
+          "mejoras": [
+            "Creating a task or commenting while the connection drops right on sending no longer duplicates it on retry.",
+            "After creating a task on desktop, the view scrolls to its card with a flash; if a filter hides it, the notice says so.",
+            "The task detail «Undo all» button is now «Close without saving» («Don't save» when it does not fit).",
+            "Startup: migrations are applied by Pizarro's own migrator, faster and without the Prisma tool (kept one more version as a fallback)."
+          ],
+          "correcciones": [
+            "«Several tasks»: two lines with the same title can each have their own type."
+          ],
+          "tecnicos": [
+            "ProjectAccessRequest table and ACCESS_REQUEST value of NotificationType (written from v1.81).",
+            "Unique Task.clientRequestId and TaskComment.clientRequestId columns to recognise a repeated submission.",
+            "noteMentionEmail out of the schema; the column is dropped in v1.81 (expand and contract).",
+            "PIZARRO_MIGRATOR=prisma forces the Prisma CLI in this version."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.79.1",
       "date": "2026-11-28",
       "releasedAt": "2026-11-28T15:36:17+01:00",

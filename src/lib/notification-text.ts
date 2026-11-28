@@ -2,7 +2,7 @@
 import type { T } from "../i18n/core";
 import { formatDay } from "./dates";
 
-export type NotificationKind = "MENTION" | "ASSIGNED" | "DUE_CHANGED" | "COMMENT" | "REPLY" | "WAITING" | "PROJECT_TO_TEAM" | "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED";
+export type NotificationKind = "MENTION" | "ASSIGNED" | "DUE_CHANGED" | "COMMENT" | "REPLY" | "WAITING" | "PROJECT_TO_TEAM" | "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED" | "ACCESS_REQUEST";
 
 /** Avisos cuyo extracto es lo que alguien ha escrito (un comentario, una respuesta o el texto con la mención). */
 export const quotesWriting = (kind: NotificationKind | undefined): boolean => kind === undefined || kind === "MENTION" || kind === "COMMENT" || kind === "REPLY";

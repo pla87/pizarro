@@ -81,7 +81,7 @@ Estado tras la ronda 70 (v1.73.1):
 - Lo creado en la instalación de prueba por esas sesiones (no se ha borrado nada; preguntar antes): proyecto «Casa R69»
   y, en «Proyecto de prueba», la columna «Proveedor», Persona Prueba como miembro y la etiqueta «informes».
 
-## 1. Pruebas en real de la v1.73.0 a la v1.79.1 (instalación de prueba)
+## 1. Pruebas en real de la v1.73.0 a la v1.80.0 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el
 propietario: el prompt le pide que los haga y apunta lo que le diga.
@@ -145,6 +145,9 @@ Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0
 52. Pestaña Avisos (v1.79.1): en Mi perfil → Avisos, las dos tarjetas («Avisos por email» y «Avisos en este dispositivo») listan las mismas cuatro casillas en el mismo orden («Menciones en tareas y notas», «Tareas que me asignan», «Cambios de fecha límite y recordatorios», «Comentarios y respuestas en tareas que sigo») y su botón dice «Guardar»; la ayuda de «Probar» sale en la misma fila. No guardes nada.
 53. Exportar sin adjuntos (v1.79.1): en Ajustes del proyecto → Exportar proyecto, la opción «Sin adjuntos» avisa de que tampoco se incluyen las imágenes de descripciones, comentarios, releases y notas. Cierra sin exportar.
 54. Borrar varias (v1.79.1): en un proyecto de prueba, selecciona dos tarjetas creadas por ti y bórralas; Ctrl+Z las devuelve.
+55. URL por tarea (v1.80.0): abre una tarea y pulsa «Copiar enlace» (bajo «Seguir»): sale «Enlace copiado»; pega el enlace en otra pestaña: se abre el tablero con esa tarea; ciérrala: la dirección pierde el «?task=…».
+56. Pedir acceso (v1.80.0): pídeme que, como Persona Prueba (sin acceso a un proyecto privado tuyo de prueba), abra el enlace de una de sus tareas y pulse «Pedir acceso». Cuando diga «listo», recarga: junto a «Avisos» hay un bocadillo ámbar con «1»; en Avisos, «Peticiones de acceso» → «Aprobar». Pídeme que recargue el enlace: entra con la tarea abierta.
+57. Cerrar sin guardar (v1.80.0): en el detalle de una tarea de prueba cambia el título; el botón del pie dice «No guardar» o «Cerrar sin guardar»; púlsalo: pregunta «¿Cerrar sin guardar?»; confirma: el título vuelve a ser el de antes.
 
 Informe en español: para cada punto, «bien», «mal» o «no se pudo», con el texto exacto de los avisos y, si algo falla, una captura descrita. Al final, lo que te haya parecido confuso. No borres nada de lo creado: pregúntame.
 ```
@@ -160,7 +163,7 @@ Dónde: la instalación de PRUEBA en Railway (proyecto `pizarro-prueba-instalaci
 
 0. En Historial de versiones, comprueba que es la v1.73.0 (si no: Railway, servicio de Pizarro, rama `stable`, «Deploy»).
 1. Compartir fuera, como una familia con un fontanero: en un proyecto «Casa y familia», activa «Compartir fuera» (Ajustes del proyecto → Tablero), crea una columna «Fontanero» con ese rol y dos o tres tareas con fotos y notas, genera la web y ábrela en otra pestaña como si fueras el fontanero: márcalas, cambia una fecha, comenta. ¿Se entiende el diálogo (la dirección, «Copiar», «Abrir», «Enviar por email»), el pie corto, el botón «Link» y la caducidad? ¿Se entiende qué se publica, cuánto dura el enlace y qué pasa al actualizar o revocar (y quién lo revocó)? ¿El aviso «Hay cambios sin publicar» llega cuando lo necesitas? ¿Se entiende la página sin saber qué es Pizarro, con «Compartida por …» arriba y las miniaturas de las fotos?
-2. Crea tareas de varios tipos (también con «Varias tareas»), cambia de tipo en el detalle con y sin la descripción a medias, usa «Deshacer todo», pega una imagen en la descripción (Ctrl+V lo hago yo) y escribe texto antes y después de ella, enlaza tareas con «Bloqueada por» y navega con «Bloquea a» y «← Volver». ¿Se entiende «Guardar y cerrar»?
+2. Crea tareas de varios tipos (también con «Varias tareas»), cambia de tipo en el detalle con y sin la descripción a medias, usa «Cerrar sin guardar», pega una imagen en la descripción (Ctrl+V lo hago yo) y escribe texto antes y después de ella, enlaza tareas con «Bloqueada por» y navega con «Bloquea a» y «← Volver». ¿Se entiende «Guardar y cerrar»?
 3. Mi perfil: cambia el orden de los proyectos y edita una plantilla sin guardar antes de cambiar de pestaña. ¿Se entiende cada opción?
 4. Calendario (con varios proyectos y entregables), Mis tareas y Avisos: ¿se entiende qué tienes pendiente y para cuándo? ¿Se entiende la leyenda?
 5. Releases y plan de trabajo para IA en el proyecto «Proyecto de prueba» (con imágenes y adjuntos en las descripciones): ¿el texto descargado se entiende y las imágenes se encuentran en el ZIP?

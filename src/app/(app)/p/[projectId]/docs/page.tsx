@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { DOCUMENTS_MAX_PER_PROJECT } from "@/lib/document-kind";
@@ -6,6 +5,7 @@ import { listProjectDocumentsOf, listTrashedDocumentsOf } from "@/lib/documents"
 import { projectUsers } from "@/lib/board";
 import { requireUserPage } from "@/lib/session";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
+import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
 import { DocsManager } from "./DocsManager";
@@ -22,7 +22,7 @@ export default async function ProjectDocsPage({ params, searchParams }: { params
     where: { id: projectId, ...visibleProjectsWhere(user) },
     select: { id: true, name: true, fileMaxMb: true, isPrivate: true },
   });
-  if (!project) notFound();
+  if (!project) return <NoProjectAccess projectId={projectId} />;
   const [documents, trashed, me, users, { doc }] = await Promise.all([
     listProjectDocumentsOf(project.id),
     listTrashedDocumentsOf(project.id),

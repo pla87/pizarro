@@ -3,7 +3,7 @@
 import { BrandMark } from "@/components/ui/BrandMark";
 import { useFocusRingScroll } from "@/components/ui/useFocusRingScroll";
 import {
-  Archive, Bell, CalendarDays, ChevronsUpDown, FileText, FolderKanban, LayoutDashboard, ListChecks, LogOut, Menu, Plus, Rocket,
+  Archive, Bell, CalendarDays, ChevronsUpDown, FileText, FolderKanban, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircleQuestion, Plus, Rocket,
   Settings, Shield, SlidersHorizontal, X,
 } from "lucide-react";
 import Link from "next/link";
@@ -58,6 +58,8 @@ interface Props {
   projects: { id: string; name: string; isPrivate?: boolean; outside?: boolean }[];
   version: string;
   unread: number;
+  /** Peticiones de acceso a proyectos que esta persona puede aprobar (con tope de 100): el bocadillo junto a «Avisos». */
+  accessRequests?: number;
   /** Último proyecto visitado (cookie ya validada contra los visibles): se mantiene seleccionado fuera de /p/…. */
   lastProjectId?: string | null;
   /** Administrador en un proyecto de equipo que no está en su lista (al cargar la página en /p/…): se muestra igualmente. */
@@ -92,7 +94,7 @@ export function AppShell(props: Props) {
   );
 }
 
-function Shell({ user, projects: listed, version, unread: serverUnread, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, licenseNudge = null, feedback = null, children }: Props) {
+function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, licenseNudge = null, feedback = null, children }: Props) {
   useFocusRingScroll();
   useServerReleaseNav(releaseNav);
   const t = useT();
@@ -152,7 +154,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, lastProj
   if (licenseNudge && licenseNudge !== nudgeHref) setNudgeHref(licenseNudge);
 
   const sidebar = (
-    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} releaseNav={releaseNav} />
+    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} accessRequests={accessRequests} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} releaseNav={releaseNav} />
   );
 
   return (
@@ -197,8 +199,9 @@ function Shell({ user, projects: listed, version, unread: serverUnread, lastProj
             {current && inProject && <UndoButton projectId={current.id} className="shrink-0" />}
           </div>
           {current && inProject && <Presence projectId={current.id} compact />}
+          {accessRequests > 0 && <AccessRequestsBubble count={accessRequests} className="ml-auto" />}
           {unread > 0 && (
-            <HoverPrefetchLink href="/notifications" className="ml-auto flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white" aria-label={unread > 99 ? t("Más de 99 avisos sin leer") : unread === 1 ? t("1 aviso sin leer") : t("{n} avisos sin leer", { n: unread })}>
+            <HoverPrefetchLink href="/notifications" className={`${accessRequests > 0 ? "" : "ml-auto "}flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white`} aria-label={unread > 99 ? t("Más de 99 avisos sin leer") : unread === 1 ? t("1 aviso sin leer") : t("{n} avisos sin leer", { n: unread })}>
               <Bell size={13} /> {unread > 99 ? "99+" : unread}
             </HoverPrefetchLink>
           )}
@@ -323,9 +326,35 @@ function DocsNavLink({ projectId, active }: { projectId: string; active: boolean
   return <NavLink href={`/p/${projectId}/docs`} icon={FileText} active={active} extra={extra} highlight={over}>{t("Documentación")}</NavLink>;
 }
 
-function Sidebar({ user, projects, current, version, pathname, unread, backupAlert, updateAvailable, diskLow, releaseNav }: {
+/**
+ * El bocadillo de las peticiones de acceso pendientes (las que esta persona puede aprobar): llamativo y distinto del número
+ * de avisos sin leer. Dentro de un enlace a Avisos (donde se aprueban) es un <span>; en la cabecera del móvil, un enlace.
+ */
+function AccessRequestsBubble({ count, className }: { count: number; className?: string }) {
+  const t = useT();
+  const shown = count > 99 ? "99+" : String(count);
+  const label = count > 99 ? t("Más de 99 peticiones de acceso pendientes") : count === 1 ? t("1 petición de acceso pendiente") : t("{n} peticiones de acceso pendientes", { n: count });
+  const style = "flex shrink-0 items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-900 shadow-sm ring-2 ring-amber-300/60";
+  // Sin className (dentro del enlace «Avisos»): solo el dibujo; con className (cabecera del móvil): enlace propio.
+  if (className === undefined) {
+    return (
+      <>
+        <span className={`${style} mr-1`} aria-hidden data-access-requests-bubble><MessageCircleQuestion size={13} /> {shown}</span>
+        <span className="sr-only">{label}</span>
+      </>
+    );
+  }
+  return (
+    <HoverPrefetchLink href="/notifications" className={`${style} ${className}`} aria-label={label} data-access-requests-bubble>
+      <MessageCircleQuestion size={13} /> {shown}
+    </HoverPrefetchLink>
+  );
+}
+
+function Sidebar({ user, projects, current, version, pathname, unread, accessRequests, backupAlert, updateAvailable, diskLow, releaseNav }: {
   releaseNav: Props["releaseNav"];
   unread: number;
+  accessRequests: number;
   backupAlert: boolean | "shrunk";
   updateAvailable: boolean;
   diskLow: boolean;
@@ -364,6 +393,7 @@ function Sidebar({ user, projects, current, version, pathname, unread, backupAle
         )}
         <NavLink href="/notifications" icon={Bell} active={pathname === "/notifications"}>
           <span className="flex-1">{t("Avisos")}</span>
+          {accessRequests > 0 && <AccessRequestsBubble count={accessRequests} />}
           {unread > 0 && (
             <>
               {/* Un aria-label en un <span> sin rol no cuenta para el nombre del enlace (quedaba «Avisos» a secas): el número

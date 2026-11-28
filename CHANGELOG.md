@@ -2,6 +2,33 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.80.0 — 2026-11-28 17:47
+
+Una URL por tarea y pedir acceso a un proyecto, sin duplicados al reintentar, migrador propio, «Cerrar sin guardar», revisión y caza de bugs
+
+### Nuevas funcionalidades
+
+- Una URL por tarea: «Copiar enlace» en el detalle copia el enlace de la tarea, que abre su tablero con ella abierta para editarla; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.
+- Pedir acceso: quien abre el enlace de un proyecto en el que no está ve «No tienes acceso a este proyecto» (sin datos del proyecto) con «Pedir acceso»; los miembros del proyecto (y, en los de equipo, los administradores) lo ven con un bocadillo ámbar junto a «Avisos» y lo aprueban o rechazan arriba en «Avisos».
+
+### Mejoras
+
+- Crear una tarea o comentar con la conexión cortada justo al enviar ya no duplica al reintentar.
+- Al crear una tarea en el ordenador, la vista se acerca a su tarjeta con un destello; si un filtro la oculta, el aviso lo dice.
+- El botón «Deshacer todo» del detalle pasa a llamarse «Cerrar sin guardar» («No guardar» si no cabe).
+- Arranque: las migraciones se aplican con un migrador propio, más rápido y sin la herramienta de Prisma (que se queda una versión más como reserva).
+
+### Correcciones
+
+- «Varias tareas»: dos líneas con el mismo título pueden tener cada una su tipo.
+
+### Cambios técnicos / DB
+
+- Tabla ProjectAccessRequest y valor ACCESS_REQUEST de NotificationType (se escribirá en la v1.81).
+- Columnas Task.clientRequestId y TaskComment.clientRequestId (únicas) para reconocer un envío repetido.
+- noteMentionEmail fuera del esquema; la columna se borra en la v1.81 (expandir y contraer).
+- PIZARRO_MIGRATOR=prisma fuerza la CLI de Prisma en esta versión.
+
 ## v1.79.1 — 2026-11-28 15:36
 
 Pestaña Avisos más armoniosa, menú del móvil con borde, borrado de tareas sin choques, revisión y caza de bugs

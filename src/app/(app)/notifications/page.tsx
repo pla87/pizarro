@@ -7,6 +7,7 @@ import { overdueMyTasksCount } from "@/lib/my-tasks-server";
 import { mentionsToPlain } from "@/lib/mentions";
 import { requireUserPage } from "@/lib/session";
 import { getT } from "@/i18n/server";
+import { approvableRequestsWhere } from "@/lib/access-requests";
 import { NotificationList } from "./NotificationList";
 
 export async function generateMetadata() {
@@ -21,7 +22,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const sp = await searchParams;
   const rawLimit = Number(Array.isArray(sp.limit) ? sp.limit[0] : sp.limit);
   const limit = Number.isFinite(rawLimit) && rawLimit >= PAGE_STEP ? Math.min(Math.floor(rawLimit), 5000) : PAGE_STEP;
-  const [rows, unreadTotal, overdue] = await Promise.all([db.notification.findMany({
+  const [rows, unreadTotal, overdue, requests] = await Promise.all([db.notification.findMany({
     // Solo avisos de tareas (o de proyectos) que el usuario sigue pudiendo ver.
     where: visibleNotificationsWhere(user),
     orderBy: { createdAt: "desc" },
@@ -45,7 +46,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   // El mismo número que el del layout (memoizado por petición: una sola consulta).
   unreadCount(user.id, user.role),
   // Sin avisos nuevos no se dice «Estás al día» a secas si hay tareas vencidas en «Mis tareas» (un count barato).
-  overdueMyTasksCount(user, todayIso(appTimeZone()))]);
+  overdueMyTasksCount(user, todayIso(appTimeZone())),
+  // Peticiones de acceso que esta persona puede aprobar (las más antiguas primero; sección destacada arriba).
+  db.projectAccessRequest.findMany({ where: approvableRequestsWhere(user), orderBy: { createdAt: "asc" }, take: 50, select: { id: true, createdAt: true, user: { select: { id: true, name: true } }, project: { select: { id: true, name: true } } } })]);
   const hasMore = rows.length > limit;
   return (
     <NotificationList
@@ -53,6 +56,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       unreadTotal={unreadTotal}
       unreadCap={UNREAD_COUNT_CAP}
       overdueTasks={overdue}
+      accessRequests={requests.map((r) => ({ id: r.id, createdAt: r.createdAt.toISOString(), user: r.user, project: r.project }))}
       items={rows.slice(0, limit).map((n) => ({
         id: n.id,
         type: n.type,

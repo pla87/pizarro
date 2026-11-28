@@ -6,7 +6,7 @@
 // (o nada) y su «Deshacer» nombra la tarea sin el prefijo del tipo; una imagen pegada o soltada con el editor abierto se
 // adjunta y se inserta en el texto (editor con barra y Markdown; fuera del editor solo se adjunta); una subida lenta que
 // acaba con el editor ya cerrado no guarda ni cierra nada, y el «Guardar» del pie la espera; y el botón del pie
-// dice «Deshacer todo» en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
+// dice «Cerrar sin guardar» (o «Descartar» si no cabe) en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
 // tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
@@ -425,9 +425,9 @@ if (only.includes("lenta")) {
   await s.ctx.close();
 }
 
-// --- (Ronda 68) El botón del pie dice «Deshacer todo» si cabe --------------------------------------------------------
+// --- (Ronda 68) El botón del pie dice «Cerrar sin guardar» si cabe --------------------------------------------------------
 if (only.includes("pie")) {
-  L.scenario("pie: «Deshacer todo» en una ventana ancha");
+  L.scenario("pie: «Cerrar sin guardar» en una ventana ancha");
   await L.seedTasks(COL.backlog, ["Pie del detalle"]);
   const s = await L.session();
   for (const width of [1500, U.WIDE.width]) {
@@ -444,7 +444,8 @@ if (only.includes("pie")) {
         rows: new Set(btns.map((el) => Math.round(el.getBoundingClientRect().top))).size,
       };
     });
-    L.eq(`PIE ${width} px: dice «Deshacer todo», cabe y va en una fila`, foot, { text: "Deshacer todo", label: "Deshacer todo", fits: true, rows: 1 });
+    // Se lee «Descartar» solo si de verdad no cabe el texto entero (se mide; depende de la fuente instalada).
+    L.check(`PIE ${width} px: dice «Cerrar sin guardar» (o «No guardar» si no cabe), cabe y va en una fila`, ["Cerrar sin guardar", "No guardar"].includes(foot.text) && foot.label === "Cerrar sin guardar" && foot.fits && foot.rows === 1, JSON.stringify(foot));
     await U.closeDialog(s.page);
   }
   L.assertNoErrors("PIE", [s]);

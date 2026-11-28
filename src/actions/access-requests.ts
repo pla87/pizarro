@@ -1,0 +1,83 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { describeAction, noteProject } from "@/lib/action-context";
+import { runAction } from "@/lib/action";
+import { visibleProjectsWhere } from "@/lib/access";
+import { db } from "@/lib/db";
+import { AppError, notFound } from "@/lib/errors";
+import { addMemberToProject } from "@/lib/project-member-add";
+import { rateLimit } from "@/lib/rate-limit";
+import { isRowId } from "@/lib/row-id";
+import { requireUser } from "@/lib/session";
+import * as v from "@/lib/validation";
+
+/**
+ * Pide acceso a un proyecto que existe y que la persona no ve (la pantalla «No tienes acceso»). Una petición por persona y
+ * proyecto: pedir otra vez la renueva (fecha nueva). `taskId`: la tarea del enlace, solo para que el email de «te han
+ * añadido» lleve a ella. No dice nada del proyecto: solo que se ha pedido.
+ */
+export async function requestProjectAccess(projectId: string, taskId?: string | null) {
+  return runAction({ name: "accessRequests.requestProjectAccess", args: [projectId, taskId] }, async () => {
+    const user = await requireUser();
+    if (!isRowId(projectId)) throw notFound();
+    if (!rateLimit(`access-request:${user.id}`, 10, 60 * 60_000)) throw new AppError("Demasiadas peticiones. Espera un rato antes de pedir otra vez.");
+    const project = await db.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isPrivate: true } });
+    if (!project) throw notFound();
+    if (await db.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
+    const task = typeof taskId === "string" && isRowId(taskId) ? taskId : null;
+    await db.projectAccessRequest.upsert({
+      where: { projectId_userId: { projectId: project.id, userId: user.id } },
+      create: { projectId: project.id, userId: user.id, taskId: task },
+      update: { taskId: task, createdAt: new Date() },
+    });
+    describeAction("Pidió acceso al proyecto «{project}»", { project: project.name });
+    revalidatePath("/", "layout");
+    return { requested: true as const };
+  });
+}
+
+/** Carga una petición que `user` puede resolver (404 si no existe o no es de un proyecto suyo: no se distingue). */
+async function resolvable(user: Awaited<ReturnType<typeof requireUser>>, id: string) {
+  const request = await db.projectAccessRequest.findFirst({
+    where: { id: v.id.parse(id), project: visibleProjectsWhere(user), userId: { not: user.id } },
+    select: { id: true, projectId: true, userId: true, taskId: true, project: { select: { id: true, name: true, isPrivate: true } }, user: { select: { name: true, active: true } } },
+  });
+  if (!request) throw notFound();
+  noteProject(request.project.id, request.project.isPrivate);
+  return request;
+}
+
+/**
+ * Aprueba una petición: la persona pasa a ser miembro del proyecto (como `addProjectMember`, con su email de «te han
+ * añadido», que lleva a la tarea si la petición venía de un enlace) y la petición se borra. Pueden los miembros y, en un
+ * proyecto de equipo, los administradores. Si la persona ya no está activa, la petición se descarta con un mensaje.
+ */
+export async function approveAccessRequest(requestId: string) {
+  return runAction({ name: "accessRequests.approveAccessRequest", args: [requestId] }, async () => {
+    const user = await requireUser();
+    const request = await resolvable(user, requestId);
+    if (!request.user.active) {
+      await db.projectAccessRequest.deleteMany({ where: { id: request.id } });
+      revalidatePath("/", "layout");
+      throw new AppError("Esa persona ya no está activa: se ha descartado su petición.");
+    }
+    const taskId = request.taskId && (await db.task.count({ where: { id: request.taskId, projectId: request.projectId } })) ? request.taskId : null;
+    // Borra la petición en la misma transacción que añade al miembro (addMemberToProject).
+    await addMemberToProject(user, request.project, request.userId, { taskId });
+    revalidatePath("/", "layout");
+    return { projectName: request.project.name, userName: request.user.name };
+  });
+}
+
+/** Rechaza una petición: se borra, sin avisar a quien la hizo. Mismos permisos que aprobar. */
+export async function rejectAccessRequest(requestId: string) {
+  return runAction({ name: "accessRequests.rejectAccessRequest", args: [requestId] }, async () => {
+    const user = await requireUser();
+    const request = await resolvable(user, requestId);
+    await db.projectAccessRequest.deleteMany({ where: { id: request.id } });
+    describeAction("Rechazó la petición de acceso de «{name}» al proyecto «{project}»", { name: request.user.name, project: request.project.name });
+    revalidatePath("/", "layout");
+    return { projectName: request.project.name, userName: request.user.name };
+  });
+}

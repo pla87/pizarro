@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { ADVISORY_LOCKS, LOCK_MAIL, LOCK_TRANSFER_CLAIM } from "../src/lib/advisory-locks";
+import { ADVISORY_LOCKS, LOCK_MAIL, LOCK_PRISMA_MIGRATE, LOCK_TRANSFER_CLAIM } from "../src/lib/advisory-locks";
 
 function sources(dir: string): string[] {
   const out: string[] = [];
@@ -45,4 +45,10 @@ test("ningún otro fichero define claves numéricas de bloqueo", () => {
     }
   }
   assert.deepEqual(problems, []);
+});
+
+test("el migrador propio usa la clave de Prisma registrada aquí", () => {
+  const text = readFileSync(path.resolve("scripts/migrate.mjs"), "utf8");
+  const m = /PRISMA_MIGRATE_KEY\s*=\s*([\d_]+)/.exec(text);
+  assert.equal(Number(m?.[1]?.replaceAll("_", "")), LOCK_PRISMA_MIGRATE);
 });

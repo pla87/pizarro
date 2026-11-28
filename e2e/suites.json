@@ -417,6 +417,15 @@
       "src/app/(app)/admin/users/**",
       "src/app/api/auth/google/**"
     ],
+    "cuentas-acceso-e2e": [
+      "src/actions/access-requests.ts",
+      "src/lib/access-requests.ts",
+      "src/lib/project-member-add.ts",
+      "src/lib/task-link.ts",
+      "src/components/project/**",
+      "src/components/board/CopyTaskLink.tsx",
+      "src/app/(app)/notifications/AccessRequestsPanel.tsx"
+    ],
     "cuentas-invitar-e2e": [
       "src/actions/users.ts",
       "src/actions/projects.ts",

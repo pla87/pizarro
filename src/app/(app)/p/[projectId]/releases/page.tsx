@@ -5,6 +5,7 @@ import { COLUMN_ROLE_LABEL } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { searchReleaseIds } from "@/lib/release-search";
 import { requireUserPage } from "@/lib/session";
+import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
 import { ReleasesList } from "./ReleasesList";
@@ -38,7 +39,7 @@ export default async function ReleasesPage({
   const rawLimit = Number(Array.isArray(sp.limit) ? sp.limit[0] : sp.limit);
   const limit = Number.isFinite(rawLimit) && rawLimit >= PAGE_STEP ? Math.min(Math.floor(rawLimit), LIST_MAX) : PAGE_STEP;
   // Primero el acceso: la búsqueda no debe tocar proyectos ajenos.
-  if (!(await db.project.count({ where: { id: projectId, ...visibleProjectsWhere(user) } }))) notFound();
+  if (!(await db.project.count({ where: { id: projectId, ...visibleProjectsWhere(user) } }))) return <NoProjectAccess projectId={projectId} />;
   // Con búsqueda se recorre todo el histórico del proyecto (hasta LIST_MAX coincidencias, las más recientes); sin ella, las últimas `limit`.
   // Sin distinguir mayúsculas ni tildes: se comparan ambos lados en minúsculas y sin acentos (con índice: release-search.ts).
   let where: { id?: { in: string[] } } = {};

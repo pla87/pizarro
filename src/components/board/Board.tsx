@@ -304,6 +304,9 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
   }, []);
   // Sin tarea abierta, la dirección no lleva ?task= (la de un enlace ya cerrado, o la de uno a una tarea que no está): al
   // recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose), que también la lleva.
+  // Al abrir una tarea NO se pone `?task=` en la dirección (ronda 77, probado y retirado): cambiar la búsqueda hace que Next
+  // tome el tablero por otra página y, en el siguiente refresco (cualquier cambio en vivo), lo vuelva a montar entero:
+  // se cerraba la tarea abierta y se perdía lo escrito. El enlace se copia con «Copiar enlace» del detalle.
   useEffect(() => {
     if (!openTaskId) afterModalHistory(dropTaskParam);
   }, [openTaskId]);
@@ -1077,10 +1080,25 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
   const getTask = useCallback((id: string) => tasksById(stores.tasks.get()).get(id), [stores]);
   // Móvil: tras crear una tarea se salta a su columna (puede no ser la visible) y la tarjeta se centra con un destello.
   const showColumnRef = useRef<(columnId: string) => void>(() => {});
+  // ¿Oculta el buscador o el filtro activo a esta tarea? Lee lo último dibujado (se usa en manejadores, no al dibujar).
+  const hiddenByFilterRef = useRef<(task: BoardTask) => boolean>(() => false);
+  useLayoutEffect(() => {
+    hiddenByFilterRef.current = (task) => {
+      if (!filtering) return false;
+      if (terms.length && !terms.every((w) => taskSearchText(task, searchNames).includes(w))) return true;
+      const ctx = { currentUserId: data.currentUserId, today: data.today, doneColumnIds: new Set(columns.filter((c) => c.isDone).map((c) => c.id)) };
+      return !taskMatchesFilters(task, activeFilters, ctx);
+    };
+  });
+  const hiddenByFilter = useCallback((task: BoardTask) => hiddenByFilterRef.current(task), []);
+  // Escritorio: sin cambiar de columna; solo se acerca la tarjeta con el menor desplazamiento («nearest»: si ya se ve, no
+  // se mueve nada) y lleva el mismo destello.
   const revealTask = useCallback((id: string) => {
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
     const task = getTask(id);
     if (!task) return;
+    // Una tarea que el filtro oculta no tiene tarjeta a la que llevar la vista.
+    if (hiddenByFilterRef.current(task)) return;
     const start = performance.now();
     // Primero se espera a que el diálogo se cierre y retire su entrada del historial (useBackToClose): si la
     // pestaña se cambiara antes, ese «atrás» se llevaría la entrada de la columna y volvería a la anterior.
@@ -1090,7 +1108,7 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
         requestAnimationFrame(whenClosed);
         return;
       }
-      showColumnRef.current(task.columnId);
+      if (mobile) showColumnRef.current(task.columnId);
       requestAnimationFrame(reveal);
     };
     let frames = 0;
@@ -1102,7 +1120,7 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
         return;
       }
       const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      card.scrollIntoView({ block: "center", inline: "nearest", behavior: smooth ? "smooth" : "auto" });
+      card.scrollIntoView({ block: mobile ? "center" : "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto" });
       delete card.dataset.flash;
       void card.offsetWidth; // reinicia la animación si ya estaba
       card.dataset.flash = "";
@@ -1249,6 +1267,7 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
       },
       openNewTask: (columnId, evergreen, files) => setNewTask({ columnId, evergreen, files }),
       revealTask,
+      hiddenByFilter,
       openRelease: (columnId) => {
         // Las evergreen van siempre incluidas y preseleccionadas (se pueden desmarcar en el diálogo).
         const { baseItems: base, evergreenByColumn: evergreen } = latest.current;
@@ -1284,7 +1303,7 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
       settle,
       refresh,
     }),
-    [setTasks, revealTask, project, users, data.currentUserId, deliverables, kinds, data.cardStyle, data.editorMode, dragHandle, google, data.today, data.canManageMembers, stableColumns, stableLabels, stores, getTask, track, trackRaw, settle, refresh, patchTask, upsertTask, cardActions, confirmLeaveReview, moveTurns],
+    [setTasks, revealTask, hiddenByFilter, project, users, data.currentUserId, deliverables, kinds, data.cardStyle, data.editorMode, dragHandle, google, data.today, data.canManageMembers, stableColumns, stableLabels, stores, getTask, track, trackRaw, settle, refresh, patchTask, upsertTask, cardActions, confirmLeaveReview, moveTurns],
   );
 
   // --- Movimiento masivo ------------------------------------------------------

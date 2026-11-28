@@ -1,8 +1,7 @@
 "use server";
 
-import { rateLimit, rateLimitReached } from "@/lib/rate-limit";
-import { sendProjectAddedMail } from "@/lib/auth-mail";
-import { appUrl, emailEnabled, sendMailInBackground } from "@/lib/mail";
+import { rateLimit } from "@/lib/rate-limit";
+import { addMemberToProject } from "@/lib/project-member-add";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
@@ -29,7 +28,6 @@ import * as v from "@/lib/validation";
 import { dateToIso, isoToDate } from "@/lib/dates";
 import type { LabelOption } from "@/lib/types";
 import { revokeProject } from "@/lib/revoke";
-import { invitePendingFrom } from "@/lib/user-entered";
 import { GOOGLE_SHARE_MODES, isDomainMode } from "@/lib/google-share";
 import { googleWorkspaceDomain } from "@/lib/google-config";
 import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapacity, assertLabelCreateRate } from "@/lib/caps";
@@ -268,42 +266,9 @@ export async function addProjectMember(projectId: string, userId: string) {
   return runAction({ name: "projects.addProjectMember", args: [projectId, userId] }, async () => {
     const user = await requireUser();
     const project = await findManageableProject(user, projectId);
-    const target = await db.user.findFirst({
-      where: { id: v.id.parse(userId), active: true },
-      select: { id: true, name: true, email: true, locale: true, role: true, emailNotices: true, notifyAdminEmail: true, mustChangePassword: true, googleSub: true, _count: { select: { sessions: true, knownDevices: true } } },
-    });
-    if (!target) throw new AppError("Usuario no válido.");
-    const pick = !project.isPrivate && target.role === "ADMIN";
-    const created = await db.$transaction(async (tx) => {
-      const { count } = await tx.projectMember.createMany({ data: [{ projectId: project.id, userId: target.id }], skipDuplicates: true });
-      if (pick) await tx.adminProjectPick.createMany({ data: [{ projectId: project.id, userId: target.id }], skipDuplicates: true });
-      return count === 1;
-    });
-    const link = `${appUrl()}/p/${project.id}`;
-    // Solo a quien entra ahora (no al repetir la asignación ni al asignarse uno mismo), con email y con esos avisos
-    // activos. El tope por persona que añade evita usar la lista de miembros para mandar correo en masa; el de cada
-    // pareja (quien añade, persona, proyecto), que añadir, quitar y volver a añadir repita el email: uno al día.
-    const pairKey = `project-added-mail:${user.id}:${target.id}:${project.id}`;
-    const emailed = created && target.id !== user.id && target.emailNotices && target.notifyAdminEmail && emailEnabled()
-      && !rateLimitReached(pairKey, 1)
-      && rateLimit(`project-added-mail:${user.id}`, 40, 60 * 60_000)
-      && rateLimit(pairKey, 1, 24 * 60 * 60_000);
-    if (emailed) sendMailInBackground("aviso de proyecto añadido", () => sendProjectAddedMail(target, user.name, project.name, link));
-    describeAction(project.isPrivate ? "Añadió a «{name}» al proyecto privado «{project}»{mail}" : "Añadió a «{name}» al proyecto «{project}»{mail}", {
-      name: target.name,
-      project: project.name,
-      mail: emailed ? { k: " (avisado por email)" } : "",
-    });
+    const res = await addMemberToProject(user, project, userId);
     revalidatePath("/", "layout");
-    // Quien aún no ha aceptado su invitación no puede abrir el tablero: a un administrador (el único que gestiona las
-    // invitaciones) se le dice si su invitación sigue valiendo o ha caducado, para darle un enlace de invitación nuevo.
-    // Con cuándo se emitió: vale 72 horas desde entonces (al crear la cuenta, reenviarla o generar un enlace nuevo), no
-    // desde que se le añade al proyecto; sin la fecha de emisión, «vale hasta las 21:53» a las 17:53 parecía un error.
-    if (user.role === "ADMIN" && invitePendingFrom(target)) {
-      const token = await db.authToken.findFirst({ where: { userId: target.id, purpose: "INVITE", expiresAt: { gt: new Date() } }, select: { expiresAt: true, createdAt: true } });
-      return { link, emailed, invite: { userId: target.id, expiresAt: token?.expiresAt.toISOString() ?? null, issuedAt: token?.createdAt.toISOString() ?? null } };
-    }
-    return { link, emailed, invite: null };
+    return res;
   });
 }
 

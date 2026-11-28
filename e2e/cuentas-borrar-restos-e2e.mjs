@@ -250,13 +250,13 @@ if (only.includes("outside")) {
 
 // --- Un miembro no ve proyectos sin acceso ------------------------------------------------------------------------------
 if (only.includes("member")) {
-  L.scenario("member: un proyecto de equipo sin acceso no existe para él");
+  L.scenario("member: un proyecto de equipo sin acceso no se le muestra (desde la v1.80, pantalla para pedir acceso)");
   if (!(await L.q(`SELECT 1 FROM "Project" WHERE id='r51c_team'`)).length) await project("r51c_team", "R51 Equipo");
   const email = await person("r51c_member", "R51 Miembro");
   const s = await L.session({ email });
   await s.page.goto(`${L.BASE}/p/r51c_team`);
   // Con loading.tsx la respuesta ya ha empezado (200): lo que cuenta es la página.
-  L.check("MEMBER: «No encontrado»", await s.page.getByText("La página no existe o no tienes acceso.").waitFor({ timeout: 15000 }).then(() => true, () => false));
+  L.check("MEMBER: «No tienes acceso a este proyecto»", await s.page.getByText("No tienes acceso a este proyecto").waitFor({ timeout: 15000 }).then(() => true, () => false));
   L.check("MEMBER: el selector no lo muestra", !(await sidebarSwitcher(s.page).innerText().catch(() => "")).includes("R51 Equipo"));
   L.eq("MEMBER: sin marca de «fuera de la lista»", await s.page.getByTestId("outside-list-notice").count(), 0);
   L.check("MEMBER: ni en el HTML", !(await (await s.page.request.get(`${L.BASE}/p/r51c_team`)).text()).includes("R51 Equipo"));

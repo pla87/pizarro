@@ -50,6 +50,7 @@ import { RecurrencePicker } from "./RecurrencePicker";
 import { TaskViewers } from "./TaskViewers";
 import { Comments } from "./TaskComments";
 import { FollowToggle } from "./FollowToggle";
+import { CopyTaskLink } from "./CopyTaskLink";
 import { TaskHistory } from "./TaskHistory";
 import { TitleField } from "./TitleField";
 import { BlockerPicker } from "./BlockerPicker";
@@ -437,7 +438,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
 
   /**
    * Vuelve a leer la tarea (p. ej. si otra persona cambió su texto mientras se editaba, o tras deshacer). `discardTyped`:
-   * la persona ya ha aceptado descartar lo escrito en la descripción («Pegar tarea», «Deshacer todo»).
+   * la persona ya ha aceptado descartar lo escrito en la descripción («Pegar tarea», «Cerrar sin guardar»).
    */
   const reload = async (discardTyped = false) => {
     // Sin red la acción lanza: no se recarga (y no queda una promesa rechazada sin atender).
@@ -575,7 +576,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   };
 
   /**
-   * Botón «Descartar cambios»: deshace lo que has hecho en la tarea desde que abriste el diálogo (una sola acción,
+   * Botón «Cerrar sin guardar» (antes «Deshacer todo»): deshace lo que has hecho en la tarea desde que abriste el diálogo (una sola acción,
    * deshacible) y cierra; lo que hayan cambiado otras personas entretanto se queda. Lo que se esté escribiendo sin
    * confirmar se descarta al cerrar. Si hay algo tuyo que descartar, pregunta antes (en el móvil no se ve el tooltip que lo
    * explicaba); sin cambios cierra sin preguntar.
@@ -589,9 +590,9 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       if (edited || typedUnsaved()) {
         closeGuard.current = "confirming";
         const ok = await confirm({
-          title: t("¿Deshacer todos los cambios?"),
+          title: t("¿Cerrar sin guardar?"),
           message: t("Se desharán los cambios que has hecho en esta tarea desde que la abriste, también lo escrito sin guardar, y se cerrará. Los comentarios y lo que hayan cambiado otras personas se quedan como están."),
-          confirmLabel: t("Deshacer todo"),
+          confirmLabel: t("Cerrar sin guardar"),
           cancelLabel: t("Seguir editando"),
           danger: true,
         }).catch(() => false);
@@ -1213,10 +1214,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   };
 
 
-  // Archivar, Duplicar y Borrar solo con icono (con tooltip y atajo) para que, con «Deshacer todo» y Guardar, quepan en una línea
+  // Archivar, Duplicar y Borrar solo con icono (con tooltip y atajo) para que, con «Cerrar sin guardar» y Guardar, quepan en una línea
   // tanto en la columna lateral (~300 px) como en el pie móvil (360 px). Todos del mismo alto (h-8) y sin saltos de línea:
-  // solo si de verdad no cabe «Deshacer todo» se lee «Deshacer» (ver DiscardAllButton) y el nombre accesible sigue entero.
-  // Los tres iconos, con poco relleno en la columna de campos: así caben «Deshacer todo» y «Guardar y cerrar» (≈16 px de margen
+  // solo si de verdad no cabe «Cerrar sin guardar» se lee «Descartar» (ver DiscardAllButton) y el nombre accesible sigue entero.
+  // Los tres iconos, con poco relleno en la columna de campos: así caben «Cerrar sin guardar» y «Guardar y cerrar» (≈16 px de margen
   // a 21rem); en pantallas táctiles, el área de pulsación la da `touch-target`.
   const actionButtons = (
     <div className="@container w-full min-w-0">
@@ -1225,7 +1226,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
         <button className="btn-secondary touch-target px-2 @max-[24rem]:px-1 md:px-1" onClick={() => void board.duplicateTask(task.id)} aria-label={t("Duplicar")} title={`${t("Duplicar")} (${sc("Alt+Shift+D")})`}><Copy size={15} /></button>
         <button className="btn-ghost touch-target px-2 @max-[24rem]:px-1 md:px-1 text-red-600" onClick={remove} aria-label={t("Borrar")} title={t("Borrar")}><Trash2 size={15} /></button>
         <DiscardAllButton onClick={discardEdits} disabled={cancelling} />
-        {/* La columna de campos del escritorio (≈21rem) cabe justa con «Deshacer» corto; por debajo de 20,5rem (móvil estrecho) se lee
+        {/* La columna de campos del escritorio (≈21rem) cabe justa con «Descartar» corto; por debajo de 20,5rem (móvil estrecho) se lee
             «Guardar» y el nombre accesible sigue siendo «Guardar y cerrar». */}
         <button className="btn-primary shrink-0 px-3 whitespace-nowrap @max-[24rem]:px-2" onClick={() => void saveAndClose()} title={`${t("Guarda los cambios pendientes y cierra la tarea")} (${sc("Alt+S")})`}><Check size={15} className="@max-[18.5rem]:hidden md:hidden" /> <span className="@max-[20.5rem]:sr-only">{t("Guardar y cerrar")}</span><span aria-hidden className="hidden @max-[20.5rem]:inline">{t("Guardar")}</span></button>
       </div>
@@ -1614,6 +1615,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
           )}
           <div className="col-span-2">
             <FollowToggle taskId={task.id} following={detail?.following} />
+            <div className="mt-1.5"><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
           </div>
           </div>
           </div>
@@ -1689,7 +1691,7 @@ export function ColorPopover({ value, onChange }: { value: string | null; onChan
 }
 
 /**
- * «Deshacer todo» del pie del detalle. Se lee «Deshacer» solo cuando «Deshacer todo» no cabe en lo que deja libre la fila
+ * «Cerrar sin guardar» del pie del detalle. Se lee «Descartar» solo cuando «Cerrar sin guardar» no cabe en lo que deja libre la fila
  * (se mide: el texto entero, en una copia invisible, frente al ancho de la fila menos el de los demás botones). Antes lo
  * decidía una consulta de contenedor con un ancho fijo (24 rem) y en la columna de campos del escritorio, que es más
  * estrecha, se leía siempre «Deshacer», también en una ventana muy ancha. La medida no depende del texto que se muestra,
@@ -1729,12 +1731,12 @@ function DiscardAllButton({ onClick, disabled }: { onClick: () => void; disabled
       className="btn-secondary relative ml-auto min-w-0 overflow-hidden px-2 whitespace-nowrap"
       onClick={onClick}
       disabled={disabled}
-      aria-label={t("Deshacer todo")}
+      aria-label={t("Cerrar sin guardar")}
       title={t("Deshace los cambios hechos desde que abriste la tarea y la cierra")}
       data-discard-all
     >
-      <span>{short ? t("Deshacer") : t("Deshacer todo")}</span>
-      <span ref={fullRef} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 whitespace-nowrap">{t("Deshacer todo")}</span>
+      <span>{short ? t("No guardar") : t("Cerrar sin guardar")}</span>
+      <span ref={fullRef} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 whitespace-nowrap">{t("Cerrar sin guardar")}</span>
     </button>
   );
 }
@@ -1755,8 +1757,8 @@ type KindTemplateChange = ReturnType<typeof kindDescriptionChange>;
 /** Ver `crowdedAside` en el detalle. */
 const CROWDED_ASIDE_ITEMS = 12;
 const CROWDED_ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24rem]";
-/** Columna de campos normal: 18 rem y, en una ventana muy ancha, 21 rem (cabe «Deshacer todo» en el pie; ver DiscardAllButton). */
-const ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]";
+/** Columna de campos normal: 18 rem y, en una ventana muy ancha, 24 rem (cabe «Cerrar sin guardar» en el pie; ver DiscardAllButton). */
+const ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_24rem]";
 
 /**
  * Campo lateral del detalle con su etiqueta. Con una función como contenido, la etiqueta es un <label> del control que
