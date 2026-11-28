@@ -57,33 +57,34 @@ const bubble = (page) => page.locator(`nav a[href="/notifications"] [data-access
 
 // --- Una URL por tarea ---------------------------------------------------------------------------------------------------
 if (only.includes("url")) {
-  L.scenario("url: la tarea abierta lleva ?task= en la dirección");
+  L.scenario("url: el enlace de la tarea abre el tablero con ella y «Copiar enlace» lo copia");
   const s = await L.session();
   const { page } = s;
   await s.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
-  await openBoard(page);
-  L.eq("URL: sin tarea abierta, sin ?task=", taskParam(page), null);
-  await L.cardLoc(page, TITLE_A).click();
-  await U.dialog(page).waitFor({ timeout: 10000 });
-  await L.eqEventually("URL: al abrir la tarea la dirección lleva su id", async () => taskParam(page), T_A);
-  await page.goBack();
-  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
-  await L.eqEventually("URL: Atrás cierra el detalle y quita ?task=", async () => taskParam(page), null);
-  // Recargar con ?task= la reabre.
+  // El enlace (?task=) abre el tablero con la tarea; cerrarla quita ?task= (recargar no la reabre).
   await openBoard(page, taskUrl(T_A));
   await U.dialog(page).waitFor({ timeout: 15000 });
-  L.check("URL: recargar con ?task= reabre la tarea", (await dialogTitle(page)) === TITLE_A && taskParam(page) === T_A, page.url());
-  // «Bloqueada por»: abrir la tarea que bloquea deja la dirección de la nueva.
+  L.check("URL: el enlace abre la tarea", (await dialogTitle(page)) === TITLE_A, page.url());
+  await page.keyboard.press("Escape");
+  await U.dialog(page).waitFor({ state: "detached", timeout: 10000 });
+  await L.eqEventually("URL: al cerrarla se quita ?task=", async () => taskParam(page), null);
+  // Al abrir una tarea desde el tablero la dirección no cambia (ronda 77: ?task= hacía que Next volviera a montar el
+  // tablero en cada refresco y se cerraba la tarea); «Copiar enlace» da su dirección.
+  await L.cardLoc(page, TITLE_A).click();
+  await U.dialog(page).waitFor({ timeout: 10000 });
+  L.eq("URL: abrir una tarea desde el tablero no cambia la dirección", taskParam(page), null);
+  await U.dialog(page).getByRole("button", { name: "Copiar enlace" }).click();
+  await L.checkEventually("URL: «Copiar enlace» copia la dirección absoluta", async () => {
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    return [text === taskUrl(T_A), text];
+  });
+  // «Bloqueada por»: abrir la tarea que bloquea y copiar su enlace.
   await openBoard(page, taskUrl(T_C));
   await U.dialog(page).waitFor({ timeout: 15000 });
   await U.dialog(page).locator("[data-blocker-picker]").getByRole("button", { name: TITLE_B }).click();
-  await L.checkEventually("URL: abrir otra desde «Bloqueada por» deja la dirección de la nueva", async () => {
-    const ok = taskParam(page) === T_B && (await dialogTitle(page)) === TITLE_B;
-    return [ok, page.url()];
-  });
-  // «Copiar enlace»: la dirección absoluta de la tarea abierta.
+  await L.checkEventually("URL: abrir otra desde «Bloqueada por» la muestra", async () => [(await dialogTitle(page)) === TITLE_B, await dialogTitle(page)]);
   await U.dialog(page).getByRole("button", { name: "Copiar enlace" }).click();
-  await L.checkEventually("URL: «Copiar enlace» copia la dirección absoluta", async () => {
+  await L.checkEventually("URL: «Copiar enlace» copia la de la nueva", async () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     return [text === taskUrl(T_B), text];
   });

@@ -20,7 +20,7 @@ para el dictado (SÍ, se queda); 2 duplicados al reintentar (ARREGLAR: clave `cl
 plantillas de release en la carga del tablero (se deja); 5 tope de avisos de mención (se deja por ahora); 6 candidatos de
 «Añadir miembro» (se deja); 7 quitar `User.noteMentionEmail` (SÍ, en dos pasos: fuera del esquema en la v1.80, la columna se
 borra en la v1.81, porque la v1.79 aún la lee al volver atrás). R73F1: publicada la v1.79.1 desde la sesión; **una URL por
-tarea** (la dirección lleva `?task=` al abrirla, «Copiar enlace», Ctrl+clic/clic central) y **pedir acceso** (pantalla sin
+tarea** («Copiar enlace», Ctrl+clic/clic central; poner `?task=` en la dirección al abrirla se probó y se retiró: Next volvía a montar el tablero en cada refresco) y **pedir acceso** (pantalla sin
 datos del proyecto, `ProjectAccessRequest`, aprueban los miembros y en equipo los admins —decisión explícita del propietario:
 aprobar deja a un miembro añadir a quien pidió aunque en equipo añadir a mano sea de admins—, bocadillo ámbar junto a
 «Avisos» y sección destacada en Avisos; sin email ni push a los miembros en esta versión: `NotificationType.ACCESS_REQUEST` se

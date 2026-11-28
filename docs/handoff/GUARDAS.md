@@ -115,7 +115,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   aviso perdido, se recarga en el acto (`missedByPing`). Un cambio que no pase por `publishChange` no lo ve el número: solo
   lo recoge esa recarga de cada hora. Un ping antiguo (solo la hora) deja los plazos de antes.
 - (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
-- (Ronda 77) La tarea abierta pone `?task=` con `afterModalHistory(() => setTaskParam(id))` (si no, el retroceso silencioso del diálogo anterior devuelve la URL vieja). Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
+- (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
 
 ## Navegador e interfaz
 

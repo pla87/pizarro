@@ -174,14 +174,6 @@ function dropTaskParam(): void {
   replaceUrlKeepingState(url);
 }
 
-/** Pone `?task=` en la dirección de la tarea abierta (para copiarla, recargar o compartirla), sin pedir la página. */
-function setTaskParam(id: string): void {
-  const url = new URL(window.location.href);
-  if (url.searchParams.get("task") === id) return;
-  url.searchParams.set("task", id);
-  replaceUrlKeepingState(url);
-}
-
 /** Pantalla táctil: las tarjetas se arrastran con su asa para que el resto de la tarjeta deje hacer scroll. */
 const COARSE_QUERY = "(pointer: coarse)";
 function useCoarsePointer(): boolean {
@@ -312,11 +304,11 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
   }, []);
   // Sin tarea abierta, la dirección no lleva ?task= (la de un enlace ya cerrado, o la de uno a una tarea que no está): al
   // recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose), que también la lleva.
+  // Al abrir una tarea NO se pone `?task=` en la dirección (ronda 77, probado y retirado): cambiar la búsqueda hace que Next
+  // tome el tablero por otra página y, en el siguiente refresco (cualquier cambio en vivo), lo vuelva a montar entero:
+  // se cerraba la tarea abierta y se perdía lo escrito. El enlace se copia con «Copiar enlace» del detalle.
   useEffect(() => {
     if (!openTaskId) afterModalHistory(dropTaskParam);
-    // También tras el retroceso silencioso del diálogo anterior (abrir otra tarea desde «Bloqueada por»): si no, ese
-    // retroceso devolvía la dirección de la tarea anterior.
-    else afterModalHistory(() => setTaskParam(openTaskId));
   }, [openTaskId]);
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);

@@ -7,7 +7,7 @@
       "summary": "Una URL por tarea y pedir acceso a un proyecto, sin duplicados al reintentar, migrador propio, «Cerrar sin guardar», revisión y caza de bugs",
       "changes": {
         "nuevas": [
-          "Una URL por tarea: al abrir una tarea, la dirección del navegador es la suya (para copiarla, recargar o compartirla); «Copiar enlace» en el detalle; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.",
+          "Una URL por tarea: «Copiar enlace» en el detalle copia el enlace de la tarea, que abre su tablero con ella abierta para editarla; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.",
           "Pedir acceso: quien abre el enlace de un proyecto en el que no está ve «No tienes acceso a este proyecto» (sin datos del proyecto) con «Pedir acceso»; los miembros del proyecto (y, en los de equipo, los administradores) lo ven con un bocadillo ámbar junto a «Avisos» y lo aprueban o rechazan arriba en «Avisos»."
         ],
         "mejoras": [
@@ -30,7 +30,7 @@
         "summary": "One URL per task and requesting access to a project, no duplicates on retry, own migrator, «Close without saving», code review and bug hunt",
         "changes": {
           "nuevas": [
-            "One URL per task: opening a task puts its address in the browser bar (to copy, reload or share it); «Copy link» in the task detail; Ctrl+click or middle click on a card opens it in another tab.",
+            "One URL per task: «Copy link» in the task detail copies the task's link, which opens its board with the task open for editing; Ctrl+click or middle click on a card opens it in another tab.",
             "Request access: whoever opens a link to a project they are not in sees «You don't have access to this project» (with no project data) and «Request access»; project members (and, in team projects, admins) see it with an amber bubble next to «Notifications» and approve or reject it at the top of «Notifications»."
           ],
           "mejoras": [

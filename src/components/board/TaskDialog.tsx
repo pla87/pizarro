@@ -1757,8 +1757,8 @@ type KindTemplateChange = ReturnType<typeof kindDescriptionChange>;
 /** Ver `crowdedAside` en el detalle. */
 const CROWDED_ASIDE_ITEMS = 12;
 const CROWDED_ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24rem]";
-/** Columna de campos normal: 18 rem y, en una ventana muy ancha, 21 rem (cabe «Cerrar sin guardar» en el pie; ver DiscardAllButton). */
-const ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]";
+/** Columna de campos normal: 18 rem y, en una ventana muy ancha, 24 rem (cabe «Cerrar sin guardar» en el pie; ver DiscardAllButton). */
+const ASIDE_COLS = "md:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_24rem]";
 
 /**
  * Campo lateral del detalle con su etiqueta. Con una función como contenido, la etiqueta es un <label> del control que

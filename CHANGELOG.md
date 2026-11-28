@@ -8,7 +8,7 @@ Una URL por tarea y pedir acceso a un proyecto, sin duplicados al reintentar, mi
 
 ### Nuevas funcionalidades
 
-- Una URL por tarea: al abrir una tarea, la dirección del navegador es la suya (para copiarla, recargar o compartirla); «Copiar enlace» en el detalle; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.
+- Una URL por tarea: «Copiar enlace» en el detalle copia el enlace de la tarea, que abre su tablero con ella abierta para editarla; Ctrl+clic o clic central en una tarjeta la abre en otra pestaña.
 - Pedir acceso: quien abre el enlace de un proyecto en el que no está ve «No tienes acceso a este proyecto» (sin datos del proyecto) con «Pedir acceso»; los miembros del proyecto (y, en los de equipo, los administradores) lo ven con un bocadillo ámbar junto a «Avisos» y lo aprueban o rechazan arriba en «Avisos».
 
 ### Mejoras

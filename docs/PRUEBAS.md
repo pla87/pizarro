@@ -992,7 +992,7 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 
 ### 26.1 Una URL por tarea y pedir acceso (necesitas una segunda cuenta sin acceso a un proyecto)
 
-1. Abre una tarea: la dirección del navegador cambia a la de la tarea. Pulsa **Copiar enlace** (en el detalle, bajo *Seguir*) y pégalo en otra pestaña: se abre el tablero con esa tarea. Ctrl+clic en una tarjeta la abre en otra pestaña.
+1. Abre una tarea y pulsa **Copiar enlace** (en el detalle, bajo *Seguir*) y pégalo en otra pestaña: se abre el tablero con esa tarea. Ctrl+clic en una tarjeta la abre en otra pestaña.
 2. Manda ese enlace a alguien con cuenta que **no** esté en el proyecto (o ábrelo con esa cuenta en una ventana de incógnito): ve «No tienes acceso a este proyecto» sin el nombre del proyecto y **Pedir acceso**. Que lo pulse.
 3. Tú (miembro del proyecto): sale un **bocadillo ámbar** con «1» junto a *Avisos* (en el móvil también arriba). En *Avisos*, la tarjeta **Peticiones de acceso**: **Aprobar**. La otra persona recarga el enlace y entra con la tarea abierta (y le llega el email de «te han añadido» si tiene esos avisos).
 4. Repite con otra cuenta o proyecto y pulsa **Rechazar**: desaparece y esa persona puede volver a pedirlo.
