@@ -112,7 +112,7 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
     changeRef.current = onValueChange;
     uploadsRef.current = onUploadsChange;
   });
-  // ¿Sigue montado el campo? Una subida que acaba con el editor ya cerrado (Cancelar, cerrar el detalle, «Deshacer todo»)
+  // ¿Sigue montado el campo? Una subida que acaba con el editor ya cerrado (Cancelar, cerrar el detalle, «Cerrar sin guardar»)
   // no avisa a quien lo pintaba: su `onUploadsChange` es el del último dibujo con el editor abierto y, si se había pedido
   // guardar, guardaba (o cerraba el editor abierto después) aunque se hubiera descartado lo escrito.
   const alive = useRef(true);
