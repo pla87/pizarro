@@ -19,7 +19,7 @@ import { assertDiskRoom, uploadWriteError } from "@/lib/disk-space";
 import { uploadDir } from "@/lib/upload-dir";
 import { IMAGE_QUEUE_FULL_MESSAGE, imageQueueFull, newFileId, processImage, removeAttachmentFiles, sanitizeMime, saveAttachmentFiles, saveRawAttachmentFile } from "@/lib/uploads";
 import { attachmentTotals } from "@/lib/board";
-import { acquireUploadSlot, BodyTooLargeError, withUploadCapHeader, declaredLength, readBodyLimited, UPLOAD_TOO_SLOW_MESSAGE, UploadTooSlowError } from "@/lib/upload-slots";
+import { acquireUploadSlot, clientGone, BodyTooLargeError, withUploadCapHeader, declaredLength, readBodyLimited, UPLOAD_TOO_SLOW_MESSAGE, UploadTooSlowError } from "@/lib/upload-slots";
 import { effectiveFileMaxMb, MULTIPART_OVERHEAD_BYTES } from "@/lib/upload-size";
 import type { UploadedAttachment } from "@/lib/types";
 import { cleanFileName } from "@/lib/file-name";
@@ -169,6 +169,8 @@ async function handlePost(req: Request, ctx: { params: Promise<{ taskId: string 
     // Contadores reales de la tarea (solo filas existentes): el cliente los aplica tal cual, sin sumar a ciegas.
     return NextResponse.json<UploadedAttachment>({ ...attachment, totals: await attachmentTotals(taskId) }, { status: 201 });
   } catch (err) {
+    // El cliente cortó la subida (red caída, pestaña cerrada): nadie lee la respuesta y no es un fallo del servidor.
+    if (clientGone(req, err)) return new Response(null, { status: 499 });
     const user = await getCurrentUser().catch(() => null);
     logEvent({
       level: err instanceof AppError ? "warn" : "error", category: "api", action: "attachments.uploadFailed",
