@@ -431,4 +431,23 @@ describe("notas: título automático (v1.77)", () => {
       expectFail(await createNote(f.project.id), /Demasiadas notas/);
     });
   });
+
+  test("mandar a la papelera una nota que otra persona edita no cambia su versión: el borrador local sigue valiendo al restaurarla", async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const f = await makeProject({ members: [a, b] });
+    const note = await asUser(a, async () => expectOk(await createNote(f.project.id)));
+    const saved = await asUser(a, async () => expectOk(await saveNote(note.id, "uno", 0)));
+    assert.equal(saved.status, "saved");
+    const version = (await doc(note.id)).noteVersion;
+    await asUser(b, async () => expectOk(await deleteDocument(note.id)));
+    await asUser(a, async () => {
+      const res = await saveNote(note.id, "uno y lo que escribía", version);
+      expectFail(res);
+      assert.equal((res as { code?: string }).code, "note_trashed");
+      expectOk(await restoreDocument(note.id));
+    });
+    assert.equal((await doc(note.id)).noteVersion, version);
+    assert.equal((await doc(note.id)).noteContent, "uno");
+  });
 });

@@ -97,4 +97,7 @@ export const documentacion: Record<string, string> = {
   "Demasiadas notas creadas seguidas. Espera un momento.": "Too many notes created in a row. Wait a moment.",
   "Demasiados guardados seguidos. Se reintentará en unos segundos.": "Too many saves in a row. It will retry in a few seconds.",
   "Demasiadas búsquedas seguidas. Espera un momento.": "Too many searches in a row. Wait a moment.",
+  // Nota abierta que se envía a la papelera desde otro sitio
+  "Esta nota se ha enviado a la papelera (otra persona, u otra pestaña). Si estabas escribiendo, lo escrito se ha guardado en este navegador: restáurala desde la papelera y ábrela para recuperarlo.":
+    "This note was sent to the trash (by someone else, or from another tab). If you were typing, what you wrote is saved in this browser: restore it from the trash and open it to get it back.",
 };
