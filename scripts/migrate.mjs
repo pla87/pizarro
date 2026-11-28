@@ -1,15 +1,11 @@
 // Paso de migraciones del arranque del contenedor (scripts/start.sh): espera a que PostgreSQL responda y aplica las
 // migraciones pendientes. Solo usa node:* y pg (que la salida standalone de Next ya trae en /app/node_modules).
-// Se ejecuta desde /app: `node scripts/migrate.mjs`.
+// Se ejecuta desde /app: `node scripts/migrate.mjs`; las migraciones están en /app/migrator/prisma/migrations.
 //
-// MIGRADOR PROPIO (applyNative): aplica él mismo las migraciones de migrator/prisma/migrations con pg, sobre la misma
-// tabla _prisma_migrations y con el mismo candado (el bloqueo consultivo 72707369) que `prisma migrate deploy`, de modo que
-// una instalación puede alternar entre los dos. Es el camino por defecto. `PIZARRO_MIGRATOR=prisma` fuerza el camino
-// antiguo (el Prisma CLI aislado de migrator/, etapa «migrator» del Dockerfile), que sigue en la imagen como red de
-// seguridad. CONTRAER: en la versión siguiente se quitan la etapa «migrator» del Dockerfile, migrator-deps.mjs y el
-// camino del Prisma CLI de este fichero (runPrisma, la ayuda de P3009 con `prisma migrate resolve` pasaría a SQL).
-// También cae al Prisma CLI, con un aviso, si la base aún no existe (Prisma la crea), si no deja conectar o si DATABASE_URL
-// lleva `?schema=` distinto de public (pg no lo aplica).
+// MIGRADOR PROPIO (applyNative): aplica él mismo las migraciones con pg, sobre la misma tabla _prisma_migrations y con el
+// mismo candado (el bloqueo consultivo 72707369) que `prisma migrate deploy`, de modo que una instalación puede alternar
+// entre los dos (la CLI de Prisma sigue en devDependencies para desarrollo: `migrate dev`, y las pruebas la usan como
+// referencia). Ya no hay otro camino: la imagen no lleva la CLI de Prisma.
 //
 // Lo que Prisma hace y se reproduce (comprobado con `prisma migrate deploy` 7): crea _prisma_migrations si falta; ignora
 // sin avisar las filas de migraciones que no están en la carpeta y un checksum distinto en una ya aplicada (aquí se avisa
@@ -18,21 +14,18 @@
 // si falla, la fila queda sin finished_at. Diferencia: el SQL va en un solo `query` (Prisma lo parte por sentencias), así
 // que un fichero sin BEGIN/COMMIT (anterior a LAST_WITHOUT_TRANSACTION) se ejecuta en una transacción implícita.
 //
-// Antes, con la base aún arrancando o caída, `prisma migrate deploy` fallaba al segundo (P1001, en inglés) y el
-// contenedor salía: Railway lo daba por «Crashed» tras 5 reinicios. Ahora se reintenta cada 3 s durante 3 min, con
-// un mensaje claro en español al agotarlo. Si la base responde a la primera, no añade espera.
-// Una migración que falló a medias deja P3009 en cada arranque: se reconoce y se explica qué hacer. Si es de las que van
-// enteras entre BEGIN; y COMMIT; (las posteriores a LAST_WITHOUT_TRANSACTION), PostgreSQL ya deshizo lo que hizo: se
-// marca como revertida y se vuelve a aplicar, una sola vez (ver autoResolvePlan).
+// Si la base de DATABASE_URL no existe (primer arranque con un servidor propio), se crea: conecta a la base `postgres` del
+// mismo servidor y ejecuta CREATE DATABASE (si el rol no puede, error claro). Un `?schema=` distinto de public se rechaza
+// con un error: la app lee siempre de public (pg no aplica ese parámetro), así que nunca funcionó.
 //
-// Las líneas informativas que Prisma escribe en stderr («Loaded Prisma config…», «Prisma schema loaded…») pasan a stdout:
-// Railway pinta en rojo todo lo que llega por stderr y parecían errores.
+// Con la base aún arrancando o caída se reintenta cada 3 s durante 3 min, con un mensaje claro en español al agotarlo (antes
+// el contenedor salía enseguida y Railway lo daba por «Crashed» tras 5 reinicios). Si la base responde a la primera, no
+// añade espera. Una migración que falló a medias deja P3009 en cada arranque: se reconoce y se explica qué hacer (una
+// sentencia SQL). Si es de las que van enteras entre BEGIN; y COMMIT; (las posteriores a LAST_WITHOUT_TRANSACTION),
+// PostgreSQL ya deshizo lo que hizo: se marca como revertida y se vuelve a aplicar, una sola vez (ver autoResolvePlan).
 //
-// Si _prisma_migrations ya tiene aplicadas y terminadas todas las migraciones de migrator/prisma/migrations, con el mismo
-// checksum (sha256 del migration.sql, el que guarda Prisma), no se lanza el Prisma CLI: arrancarlo para que diga «No
-// pending migrations to apply» costaba de uno a varios segundos en cada despliegue (ver migrationsUpToDate). Ante cualquier
-// duda (una pendiente, una a medias o fallida, otro checksum, la tabla sin crear, un error al leer) se lanza como siempre.
-import { spawn } from "node:child_process";
+// Si _prisma_migrations ya tiene aplicadas y terminadas todas las migraciones de la carpeta, con el mismo checksum (sha256
+// del migration.sql, el que guarda Prisma), no se toma el candado ni se ejecuta nada (ver migrationsUpToDate).
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -43,7 +36,6 @@ const ATTEMPT_TIMEOUT_MS = 5000;
 const DEFAULT_WAIT_S = 180;
 /** Cada cuánto se repite en el log que la base sigue sin responder. */
 const LOG_EVERY_MS = 30_000;
-const PRISMA = "./node_modules/.bin/prisma";
 /** El candado que toma `prisma migrate deploy` (bloqueo consultivo 72707369; en src/lib/advisory-locks.ts, LOCK_PRISMA_MIGRATE): mismo número, para no chocar con él. */
 export const PRISMA_MIGRATE_KEY = 72707369;
 const MIGRATOR_WAIT_MS = 10 * 60_000;
@@ -94,12 +86,6 @@ export function dbTarget(url) {
 
 const duration = (s) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
 const onRailway = (env) => Boolean(env.RAILWAY_ENVIRONMENT || env.RAILWAY_PROJECT_ID);
-
-/** Nombres de las migraciones que `prisma migrate deploy` da por fallidas (P3009), sin repetir. */
-export function failedMigrations(output) {
-  if (!/\bP3009\b/.test(output)) return [];
-  return [...new Set([...output.matchAll(/The `([^`]+)` migration started at [^\n]*? failed/g)].map((m) => m[1]))];
-}
 
 /** Las sentencias de verdad: sin líneas vacías ni comentarios de línea (`-- …`) al principio y al final. */
 function sqlBody(sql) {
@@ -158,26 +144,33 @@ export function autoResolvePlan(names, sqlOf, rows) {
   return { ok: true };
 }
 
+/** La sentencia que marca una migración fallida como revertida (lo que hacía `prisma migrate resolve --rolled-back`). */
+export const rolledBackSql = (name) => `UPDATE "_prisma_migrations" SET rolled_back_at = now() WHERE migration_name = '${name}' AND finished_at IS NULL;`;
+
 /** Qué hacer ante P3009, con el comando de Docker Compose o el de Railway. */
 export function p3009Help(names, env = process.env) {
   const list = names.length ? names : ["<nombre de la migración>"];
   const lines = [
     `ERROR: una migración de la base de datos falló a medias (P3009): ${list.join(", ")}.`,
-    "Prisma no aplicará ninguna otra hasta resolverlo, y la app no arranca. Qué hacer:",
+    "No se aplicará ninguna otra hasta resolverlo, y la app no arranca. Qué hacer:",
     "  1. Busca más arriba, o en el log del arranque anterior, el error de esa migración y corrige la causa (p. ej. disco lleno).",
-    "     Si Prisma solo dice «current transaction is aborted», el error de verdad está en el log de PostgreSQL (la sentencia que falló).",
+    "     Si solo dice «current transaction is aborted», el error de verdad está en el log de PostgreSQL (la sentencia que falló).",
     `  2. Mira qué hace: prisma/migrations/${list[0]}/migration.sql (en el repositorio).`,
-    "     Si no llegó a cambiar nada, o deshaces a mano lo que hizo, márcala como revertida y arranca de nuevo: se volverá a aplicar.",
+    "     Si no llegó a cambiar nada, o deshaces a mano lo que hizo, márcala como revertida con esta sentencia SQL y arranca de nuevo:",
+    "     se volverá a aplicar.",
   ];
-  const resolve = (n) => `./node_modules/.bin/prisma migrate resolve --rolled-back ${n}`;
+  for (const n of list) lines.push(`       ${rolledBackSql(n)}`);
   if (onRailway(env)) {
-    lines.push("     Con la CLI de Railway, en el servicio de la app:  railway ssh");
-    for (const n of list) lines.push(`     y dentro:  cd /app/migrator && ${resolve(n)}`);
-    lines.push("     Después, «Redeploy» del último despliegue. Si no hay ningún despliegue en marcha: docs/INSTALL.md, sección 8.");
+    lines.push(
+      "     Ejecútala en el servicio de PostgreSQL de Railway: pestaña Data → Query; o con la CLI de Railway y psql:  railway connect <servicio de PostgreSQL>",
+      "     Después, «Redeploy» del último despliegue.",
+    );
   } else {
-    lines.push("     En la carpeta deploy (p. ej. cd /opt/pizarro/deploy):");
-    for (const n of list) lines.push(`     docker compose run --rm --no-deps -w /app/migrator app ${resolve(n)}`);
-    lines.push("     docker compose up -d");
+    lines.push(
+      "     En la carpeta deploy (p. ej. cd /opt/pizarro/deploy) abre psql en la base y pega la sentencia:",
+      `       docker compose exec postgres sh -c 'psql -U "\${APP_DB_USER:-pizarro}" pizarro'`,
+      "     Después:  docker compose up -d",
+    );
   }
   lines.push(
     "  3. Si no sabes qué dejó hecho, restaura la copia de antes de actualizar (docs/INSTALL.md, sección 6).",
@@ -223,14 +216,65 @@ async function tryConnect(pg, url) {
   }
 }
 
-/** Espera a que la base acepte conexiones. true si responde (o no se puede comprobar), false si se agota el tope. */
+/** El nombre de la base de DATABASE_URL, o "" si no lleva. */
+export function dbName(url) {
+  try {
+    return decodeURIComponent(new URL(url).pathname.replace(/^\//, ""));
+  } catch {
+    return "";
+  }
+}
+
+/** `CREATE DATABASE` con el nombre entre comillas dobles (las comillas del nombre, duplicadas). */
+export const createDatabaseSql = (name) => `CREATE DATABASE "${name.replaceAll('"', '""')}"`;
+
+/**
+ * Crea la base de DATABASE_URL conectando a la base `postgres` del mismo servidor (la que trae todo PostgreSQL). true si
+ * queda creada (o ya la creó otra instancia a la vez); false, con un error que dice qué hacer, si no se puede.
+ */
+export async function createDatabase(pg, url, { say = log, complain = err } = {}) {
+  const name = dbName(url);
+  if (!name) {
+    complain("ERROR: DATABASE_URL no lleva el nombre de la base de datos (postgresql://usuario:clave@servidor:5432/<base>).");
+    return false;
+  }
+  let adminUrl;
+  try {
+    const u = new URL(url);
+    u.pathname = "/postgres";
+    adminUrl = u.toString();
+  } catch {
+    complain("ERROR: DATABASE_URL no es una URL válida.");
+    return false;
+  }
+  say(`La base de datos «${name}» no existe en ${dbTarget(url)}: se crea.`);
+  const client = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: ATTEMPT_TIMEOUT_MS });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    await client.query(createDatabaseSql(name));
+    say(`Base de datos «${name}» creada.`);
+    return true;
+  } catch (e) {
+    // 42P04: otra instancia la creó entre medias.
+    if (e?.code === "42P04") return true;
+    complain(`ERROR: la base de datos «${name}» no existe y no se ha podido crear: ${dbErrorReason(e)}.`);
+    if (e?.code === "42501") complain("El usuario de DATABASE_URL no tiene permiso para crear bases de datos (CREATEDB).");
+    complain(`Créala tú, como administrador de PostgreSQL:  ${createDatabaseSql(name)};  o pon en DATABASE_URL el nombre de una base que exista.`);
+    return false;
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+/** Espera a que la base acepte conexiones (y la crea si no existe). true si responde, false si no se puede o se agota el tope. */
 export async function waitForDb(url, { waitS = DEFAULT_WAIT_S, env = process.env } = {}) {
   let pg;
   try {
     pg = (await import("pg")).default;
-  } catch {
-    log("AVISO: no se puede comprobar PostgreSQL antes de migrar (falta el módulo pg); se migra directamente.");
-    return true;
+  } catch (e) {
+    err(`ERROR: falta el módulo pg (${e?.message ?? e}); no se pueden aplicar las migraciones.`);
+    return false;
   }
   const start = Date.now();
   const deadline = start + waitS * 1000;
@@ -242,12 +286,12 @@ export async function waitForDb(url, { waitS = DEFAULT_WAIT_S, env = process.env
       if (waited) log(`PostgreSQL ya responde (tras ${Math.round((Date.now() - start) / 1000)} s).`);
       return true;
     }
-    // Base inexistente: `prisma migrate deploy` la crea (primer arranque con una base vacía en un servidor propio).
-    if (e?.code === "3D000") return true;
+    // Base inexistente (primer arranque con un servidor propio): se crea, como hacía Prisma.
+    if (e?.code === "3D000") return createDatabase(pg, url);
     if (!transientDbError(e)) {
-      // Responde pero no deja entrar (usuario o contraseña, TLS): esperar no lo arregla. Prisma da el detalle.
-      log(`AVISO: PostgreSQL (${dbTarget(url)}) responde pero ${dbErrorReason(e)}. Revisa DATABASE_URL.`);
-      return true;
+      // Responde pero no deja entrar (usuario o contraseña, TLS): esperar no lo arregla.
+      err(`ERROR: PostgreSQL (${dbTarget(url)}) responde pero ${dbErrorReason(e)}. Revisa DATABASE_URL.`);
+      return false;
     }
     const now = Date.now();
     if (now >= deadline) {
@@ -265,60 +309,6 @@ export async function waitForDb(url, { waitS = DEFAULT_WAIT_S, env = process.env
     waited = true;
     await sleep(Math.min(RETRY_MS, Math.max(0, deadline - now)));
   }
-}
-
-/**
- * Líneas que Prisma escribe en stderr sin ser errores: la configuración y el esquema cargados, el origen de las variables
- * y las líneas en blanco entre ellas. Van a stdout (Railway pinta stderr en rojo). Todo lo demás sigue en stderr.
- */
-const PRISMA_INFO = /^(Loaded Prisma config from |Prisma schema loaded from |Environment variables loaded from |Datasource "|\s*$)/;
-
-export function isPrismaInfoLine(line) {
-  return PRISMA_INFO.test(line);
-}
-
-/** Reparte por líneas lo que llega por stderr: las informativas a `info`, el resto a `error`. */
-function lineRouter(info, error) {
-  let pending = "";
-  const emit = (line) => (isPrismaInfoLine(line) ? info : error)(`${line}\n`);
-  return {
-    write(chunk) {
-      pending += chunk.toString("utf8");
-      const lines = pending.split("\n");
-      pending = lines.pop() ?? "";
-      for (const l of lines) emit(l);
-    },
-    end() {
-      if (pending) emit(pending);
-      pending = "";
-    },
-  };
-}
-
-/** El Prisma CLI de migrator/ con `args`, mostrando su salida y guardando el final para reconocer P3009. */
-function runPrisma(cwd, args) {
-  return new Promise((resolve) => {
-    // Sin el aviso de versión nueva de Prisma: la versión va fijada en la imagen y quien instala no puede cambiarla.
-    const child = spawn(PRISMA, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { PRISMA_HIDE_UPDATE_MESSAGE: "1", ...process.env } });
-    let out = "";
-    const keep = (chunk) => {
-      out = (out + chunk.toString("utf8")).slice(-65_536);
-    };
-    const stderr = lineRouter((l) => process.stdout.write(l), (l) => process.stderr.write(l));
-    child.stdout.on("data", (c) => {
-      process.stdout.write(c);
-      keep(c);
-    });
-    child.stderr.on("data", (c) => {
-      stderr.write(c);
-      keep(c);
-    });
-    child.on("error", (e) => resolve({ code: 1, out: `${out}\n${e.message}` }));
-    child.on("close", (code) => {
-      stderr.end();
-      resolve({ code: code ?? 1, out });
-    });
-  });
 }
 
 /**
@@ -418,11 +408,6 @@ function readMigrationSql(migratorDir, name) {
   }
 }
 
-/** Los dos arranques que pueden elegir el camino: `PIZARRO_MIGRATOR=prisma` fuerza el Prisma CLI. */
-export function nativeMigratorEnabled(env = process.env) {
-  return (env.PIZARRO_MIGRATOR ?? "").trim().toLowerCase() !== "prisma";
-}
-
 /** Lo mismo que Prisma al crear la tabla (copiado de su motor de migraciones; comprobado con pg_dump -s). */
 const CREATE_MIGRATIONS_TABLE = `CREATE TABLE _prisma_migrations (
     id                      VARCHAR(36) PRIMARY KEY NOT NULL,
@@ -449,9 +434,9 @@ function readLocalMigrations(migratorDir) {
  * Aplica las migraciones pendientes de `migratorDir` con pg, sobre _prisma_migrations, bajo el candado de Prisma.
  * `rollBack`: nombres de migraciones fallidas que se marcan como revertidas (lo que hace `prisma migrate resolve
  * --rolled-back`) antes de aplicar, ya con el candado (reintento de P3009).
- * Devuelve { fallback: motivo } si no se puede usar este camino (se lanza el Prisma CLI), o
- * { code, applied, failed, lockWaitedMs }: failed = nombres con P3009 (sin aplicar nada), y code 1 si falló una migración
- * (su error ya está en el log) o hay P3009.
+ * Devuelve { code, applied, failed, lockWaitedMs }: failed = nombres con P3009 (sin aplicar nada), y code 1 si falló una
+ * migración (su error ya está en el log) o hay P3009. Con code 1 también puede llevar `connectError` (no se pudo conectar:
+ * main espera y reintenta si es pasajero) o `fatal` (motivo: sin migraciones legibles o sin pg).
  */
 export async function applyNative(url, migratorDir, { rollBack = [], say = log, complain = err, lockWaitMs = MIGRATOR_WAIT_MS } = {}) {
   let pg;
@@ -460,7 +445,7 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
     pg = (await import("pg")).default;
     local = readLocalMigrations(migratorDir);
   } catch (e) {
-    return { fallback: `no se pueden leer las migraciones o el módulo pg (${e?.message ?? e})` };
+    return { code: 1, applied: 0, failed: [], lockWaitedMs: 0, fatal: `no se pueden leer las migraciones de ${path.join(migratorDir, "prisma", "migrations")} o falta el módulo pg (${e?.message ?? e})` };
   }
   const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: ATTEMPT_TIMEOUT_MS, keepAlive: true });
   client.on("error", () => {});
@@ -470,7 +455,7 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
     await client.query("SET search_path TO public");
   } catch (e) {
     await client.end().catch(() => {});
-    return { fallback: `no se pudo conectar con pg (${dbErrorReason(e)})` };
+    return { code: 1, applied: 0, failed: [], lockWaitedMs: 0, connectError: e };
   }
   let lockWaitedMs = 0;
   let locked = false;
@@ -549,16 +534,35 @@ function parseArgs(argv) {
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
 
+/** Error de DATABASE_URL con `?schema=` distinto de public: la app (pg) lee siempre de public. */
+export function schemaHelp(url) {
+  let schema = "";
+  try {
+    schema = new URL(url).searchParams.get("schema") ?? "";
+  } catch {}
+  return [
+    `ERROR: DATABASE_URL lleva ?schema=${schema}, y Pizarro solo funciona con el esquema public: la app lee siempre de public, así que las tablas creadas en otro esquema no se verían.`,
+    "Quita «?schema=…» de DATABASE_URL (o usa ?schema=public). Si quieres separar los datos de otra aplicación, usa otra base de datos en el mismo servidor.",
+  ];
+}
+
 /**
- * El migrador propio con el tratamiento de P3009 de siempre. Devuelve el código de salida, o null si hay que seguir con el
- * Prisma CLI (applyNative no se puede usar: base sin crear, sin conexión por pg...).
+ * El migrador propio con el tratamiento de P3009 de siempre. Devuelve el código de salida. Si no consigue conectar y el
+ * motivo es pasajero (la base se cayó entre la espera y la migración), vuelve a esperar a la base y lo reintenta.
  */
-async function migrateNative(url, migrator, started, waitedNote) {
+async function migrateNative(url, migrator, started, waitedNote, waitS) {
+  const connectFailed = (r) => {
+    if (r.connectError) err(`ERROR: no se pudo conectar con PostgreSQL (${dbTarget(url)}): ${dbErrorReason(r.connectError)}.`);
+    else if (r.fatal) err(`ERROR: ${r.fatal}.`);
+    return Boolean(r.connectError || r.fatal);
+  };
   let r = await applyNative(url, migrator);
-  if (r.fallback) {
-    log(`AVISO: el migrador propio no se puede usar (${r.fallback}); se usa el Prisma CLI.`);
-    return null;
+  for (let tries = 0; r.connectError && transientDbError(r.connectError) && tries < 3; tries++) {
+    log(`AVISO: se perdió la conexión con PostgreSQL (${dbErrorReason(r.connectError)}); se espera a que responda.`);
+    if (!(await waitForDb(url, { waitS }))) return 1;
+    r = await applyNative(url, migrator);
   }
+  if (connectFailed(r)) return 1;
   let retried = false;
   if (r.code !== 0 && r.failed.length && !r.ownFailure) {
     const names = r.failed;
@@ -569,7 +573,7 @@ async function migrateNative(url, migrator, started, waitedNote) {
       log(`La migración ${names.join(", ")} falló en un arranque anterior, pero va entera en una transacción (BEGIN/COMMIT): PostgreSQL deshizo lo que hizo y no quedó nada a medias. Se marca como revertida y se vuelve a aplicar (solo esta vez).`);
       retried = true;
       r = await applyNative(url, migrator, { rollBack: names });
-      if (r.fallback) return null;
+      if (connectFailed(r)) return 1;
       if (r.code === 0) log(`La migración ${names.join(", ")} se ha aplicado bien al reintentarla.`);
       else {
         err(`La migración ${names.join(", ")} ha vuelto a fallar al reintentarla (el error está justo encima): no se reintentará sola otra vez.`);
@@ -590,64 +594,26 @@ async function migrateNative(url, migrator, started, waitedNote) {
 async function main() {
   const { waitS } = parseArgs(process.argv.slice(2));
   const url = process.env.DATABASE_URL ?? "";
+  if (!defaultSchema(url)) {
+    for (const l of schemaHelp(url)) err(l);
+    return 1;
+  }
   const waitStart = Date.now();
   if (!(await waitForDb(url, { waitS }))) return 1;
   const migrator = path.resolve("migrator");
-  // Solo lectura y sin bloqueo: si otro arranque está migrando, su fila sin terminar (o la que aún falta) manda a Prisma,
+  // Solo lectura y sin bloqueo: si otro arranque está migrando, su fila sin terminar (o la que aún falta) manda al migrador,
   // que espera a su bloqueo. Sin migraciones en la carpeta no se consulta la base.
   const checkStart = Date.now();
   const local = localMigrations(migrator);
-  const state = local?.length && defaultSchema(url) ? migrationsUpToDate(local, await migrationRows(url)) : { ok: false, reason: null };
+  const state = local?.length ? migrationsUpToDate(local, await migrationRows(url)) : { ok: false, reason: null };
   const waited = checkStart - waitStart;
   const waitedNote = waited >= 1000 ? `; espera a PostgreSQL: ${seconds(waited)}` : "";
   if (state.ok) {
-    log(`Base de datos al día: ${state.count} migraciones aplicadas, sin lanzar Prisma (comprobación: ${seconds(Date.now() - checkStart)}${waitedNote}).`);
+    log(`Base de datos al día: ${state.count} migraciones aplicadas (comprobación: ${seconds(Date.now() - checkStart)}${waitedNote}).`);
     return 0;
   }
   log(state.reason ? `Aplicando migraciones (${state.reason})...` : "Aplicando migraciones...");
-  const started = Date.now();
-  if (nativeMigratorEnabled() && defaultSchema(url)) {
-    const r = await migrateNative(url, migrator, started, waitedNote);
-    if (r !== null) return r;
-  } else if (!nativeMigratorEnabled()) log("PIZARRO_MIGRATOR=prisma: se usa el Prisma CLI.");
-  let { code, out } = await runPrisma(migrator, ["migrate", "deploy"]);
-  let retried = false;
-  if (code !== 0 && /\bP3009\b/.test(out)) {
-    const names = failedMigrations(out);
-    const sqlOf = (n) => readMigrationSql(migrator, n);
-    // La base solo se consulta si la migración es de las que van en una transacción.
-    let plan = autoResolvePlan(names, sqlOf, []);
-    if (plan.ok) plan = autoResolvePlan(names, sqlOf, await migrationRows(url, names));
-    if (plan.ok) {
-      log(`La migración ${names.join(", ")} falló en un arranque anterior, pero va entera en una transacción (BEGIN/COMMIT): PostgreSQL deshizo lo que hizo y no quedó nada a medias. Se marca como revertida y se vuelve a aplicar (solo esta vez).`);
-      let resolved = true;
-      for (const n of names) {
-        const r = await runPrisma(migrator, ["migrate", "resolve", "--rolled-back", n]);
-        if (r.code !== 0) {
-          err(`No se pudo marcar ${n} como revertida (código ${r.code}).`);
-          resolved = false;
-          break;
-        }
-      }
-      if (resolved) {
-        retried = true;
-        ({ code, out } = await runPrisma(migrator, ["migrate", "deploy"]));
-        if (code === 0) log(`La migración ${names.join(", ")} se ha aplicado bien al reintentarla.`);
-        else {
-          err(`La migración ${names.join(", ")} ha vuelto a fallar al reintentarla (el error está justo encima): no se reintentará sola otra vez.`);
-          for (const l of p3009Help(names)) err(l);
-          return code || 1;
-        }
-      }
-    } else if (names.length) log(`La migración fallida no se reintenta sola: ${plan.reason}.`);
-  }
-  if (code === 0) {
-    // Cuánto ha tardado cada parte: así se ve en el log si el arranque espera a la base o a las migraciones.
-    log(`Base de datos al día (migraciones: ${seconds(Date.now() - started)}${waitedNote}${retried ? "; con un reintento" : ""}).`);
-    return 0;
-  }
-  if (/\bP3009\b/.test(out)) for (const l of p3009Help(failedMigrations(out))) err(l);
-  return code || 1;
+  return migrateNative(url, migrator, Date.now(), waitedNote, waitS);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

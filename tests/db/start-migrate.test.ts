@@ -1,17 +1,17 @@
-// Arranque del contenedor, paso de migraciones (scripts/migrate.mjs) con el Prisma CLI y PostgreSQL de verdad: una
-// migración fallida (P3009) que va entera entre BEGIN; y COMMIT; se marca como revertida y se vuelve a aplicar una sola
-// vez; una antigua (sin transacción) no. Cada caso en una base propia (pizarro_test_<base de las pruebas>_<n>), que se
-// borra al terminar, con una carpeta de migraciones de prueba en un migrador falso (migrator/ con el node_modules del
-// proyecto), como el de la imagen. Y con la base al día (todas aplicadas, mismo checksum) no se lanza Prisma.
-// Los primeros casos fuerzan el camino del Prisma CLI (PIZARRO_MIGRATOR=prisma, la red de seguridad); los del final son
-// del migrador propio (por defecto): mismo resultado en _prisma_migrations que `prisma migrate deploy`, intercambiables,
-// el mismo candado y el mismo tratamiento de P3009.
+// Arranque del contenedor, paso de migraciones (scripts/migrate.mjs, el migrador propio con pg) con PostgreSQL de verdad:
+// mismo resultado en _prisma_migrations que `prisma migrate deploy` (la CLI está en devDependencies y sirve de referencia
+// en estas pruebas, no en la imagen), intercambiables, el mismo candado y el mismo tratamiento de P3009: una migración
+// fallida que va entera entre BEGIN; y COMMIT; se marca como revertida y se vuelve a aplicar una sola vez; una antigua
+// (sin transacción) no. Con la base al día (todas aplicadas, mismo checksum) no se toma el candado. Y una base que no
+// existe se crea. Cada caso en una base propia (pizarro_test_<base de las pruebas>_<n>), que se borra al terminar, con
+// una carpeta de migraciones de prueba en migrator/prisma/migrations, como la imagen.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, readdirSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import pg from "pg";
@@ -62,8 +62,8 @@ async function setup(name: string, migrations: Record<string, string>): Promise<
 }
 
 type Run = { status: number | null; stdout: string; stderr: string };
-/** Arranca scripts/migrate.mjs; por defecto con el Prisma CLI (los casos antiguos), o con el migrador propio si `extraEnv` lo pide. */
-function start(dir: string, url: string, extraEnv: Record<string, string> = { PIZARRO_MIGRATOR: "prisma" }): Promise<Run> {
+/** Arranca scripts/migrate.mjs en la carpeta `dir` (con migrator/ dentro) contra la base `url`. */
+function start(dir: string, url: string, extraEnv: Record<string, string> = {}): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: url, ...extraEnv };
   for (const k of Object.keys(env)) if (k.startsWith("RAILWAY_")) delete env[k];
   const child = spawn(process.execPath, [resolve("scripts/migrate.mjs"), "--wait", "5"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -82,83 +82,24 @@ const INIT = { "20260101000000_init": 'CREATE TABLE "Permiso" (id int);\n' };
 /** Falla mientras "Permiso" esté vacía (división por cero): un fallo pasajero que se arregla insertando una fila. */
 const UNTIL_ROW = '-- Prueba\nBEGIN;\nCREATE TABLE "Nueva" (id int);\nSELECT 1 / (SELECT count(*) FROM "Permiso");\nCOMMIT;\n';
 
-test("migrate.mjs + Prisma: una migración en una transacción que falló se marca como revertida y se aplica al arrancar otra vez", async () => {
-  const name = "20270101000000_nueva";
-  const { dir, url } = await setup("retry", { ...INIT, [name]: UNTIL_ROW });
-  const first = await start(dir, url);
-  assert.equal(first.status, 1, first.stdout + first.stderr);
-  // La transacción se deshizo entera: nada de la migración quedó aplicado.
-  assert.equal(await tableExists(url, "Nueva"), false);
-  assert.equal((await rowsOf(url, name)).length, 1);
-  // Arreglada la causa (p. ej. el disco lleno), el arranque siguiente la vuelve a aplicar sola.
-  await admin('INSERT INTO "Permiso" VALUES (1)', url);
-  const second = await start(dir, url);
-  assert.equal(second.status, 0, second.stdout + second.stderr);
-  assert.match(second.stdout, /La migración 20270101000000_nueva falló en un arranque anterior, pero va entera en una transacción/);
-  assert.match(second.stdout, /se ha aplicado bien al reintentarla/);
-  assert.match(second.stdout, /Base de datos al día \(migraciones: [\d,]+ s; con un reintento\)/);
-  // La salida de Prisma (P3009) se ve tal cual, pero sin la ayuda para resolverlo a mano.
-  assert.doesNotMatch(second.stderr, /falló a medias/);
-  // Las líneas informativas de Prisma salen por stdout, no por stderr.
-  assert.match(second.stdout, /Loaded Prisma config/);
-  assert.doesNotMatch(second.stderr, /Loaded Prisma config|Prisma schema loaded/);
-  assert.equal(await tableExists(url, "Nueva"), true);
-  const rows = await rowsOf(url, name);
-  assert.equal(rows.length, 2);
-  assert.ok(rows[0]!.rolled_back_at && !rows[0]!.finished_at);
-  assert.ok(rows[1]!.finished_at && !rows[1]!.rolled_back_at);
-});
-
-test("migrate.mjs + Prisma: si vuelve a fallar al reintentarla, se explica qué hacer y no se reintenta en cada arranque", async () => {
-  const name = "20270101000000_nueva";
-  const { dir, url } = await setup("again", { ...INIT, [name]: UNTIL_ROW });
-  assert.equal((await start(dir, url)).status, 1);
-  const second = await start(dir, url);
-  assert.equal(second.status, 1);
-  assert.match(second.stdout, /Se marca como revertida y se vuelve a aplicar \(solo esta vez\)/);
-  assert.match(second.stderr, /ha vuelto a fallar al reintentarla/);
-  assert.match(second.stderr, /migrate resolve --rolled-back 20270101000000_nueva/);
-  const third = await start(dir, url);
-  assert.equal(third.status, 1);
-  assert.match(third.stdout, /no se reintenta sola: 20270101000000_nueva ya se volvió a aplicar una vez y falló de nuevo/);
-  assert.match(third.stderr, /falló a medias \(P3009\): 20270101000000_nueva/);
-  // Una sola fila revertida (la del reintento): el tercer arranque no la ha vuelto a marcar.
-  const rows = await rowsOf(url, name);
-  assert.equal(rows.filter((r) => r.rolled_back_at).length, 1);
-  assert.equal(rows.length, 2);
-});
-
-test("migrate.mjs + Prisma: una migración antigua (sin BEGIN;/COMMIT;) que falló no se reintenta sola", async () => {
-  const name = "20261120000000_vieja";
-  const { dir, url } = await setup("old", { ...INIT, [name]: 'CREATE TABLE "Vieja" (id int);\nSELECT 1 / (SELECT count(*) FROM "Permiso");\n' });
-  assert.equal((await start(dir, url)).status, 1);
-  await admin('INSERT INTO "Permiso" VALUES (1)', url);
-  const second = await start(dir, url);
-  assert.equal(second.status, 1);
-  assert.match(second.stdout, /no se reintenta sola: 20261120000000_vieja es de las antiguas/);
-  assert.match(second.stderr, /falló a medias \(P3009\): 20261120000000_vieja/);
-  assert.equal((await rowsOf(url, name)).filter((r) => r.rolled_back_at).length, 0);
-});
-
-test("migrate.mjs + Prisma: con todas las migraciones aplicadas y el mismo checksum no lanza Prisma; si falta una o cambia el fichero, sí", async () => {
+test("migrate.mjs: con todas las migraciones aplicadas y el mismo checksum no toma el candado ni ejecuta nada; si falta una o cambia el fichero, sí", async () => {
   const nueva = "20270101000000_nueva";
   const sqls = { ...INIT, [nueva]: 'BEGIN;\nCREATE TABLE "Nueva" (id int);\nCOMMIT;\n' };
   const { dir, url } = await setup("aldia", sqls);
   const migrations = join(dir, "migrator", "prisma", "migrations");
-  // Primer arranque: base vacía, sin _prisma_migrations; lo aplica Prisma.
+  // Primer arranque: base vacía, sin _prisma_migrations.
   const first = await start(dir, url);
   assert.equal(first.status, 0, first.stdout + first.stderr);
   assert.match(first.stdout, /Aplicando migraciones \(2 pendientes, desde 20260101000000_init\)\.\.\./);
-  assert.match(first.stdout, /Loaded Prisma config/);
   // El sha256 del fichero tal cual es el checksum que guarda Prisma.
   const { rows } = await admin("SELECT migration_name, checksum FROM _prisma_migrations ORDER BY migration_name", url);
   assert.deepEqual(rows, Object.entries(sqls).map(([n, sql]) => ({ migration_name: n, checksum: createHash("sha256").update(sql).digest("hex") })));
-  // Segundo: al día, sin lanzar Prisma.
+  // Segundo: al día, sin aplicar nada.
   const second = await start(dir, url);
   assert.equal(second.status, 0, second.stdout + second.stderr);
-  assert.match(second.stdout, /^\[start\] Base de datos al día: 2 migraciones aplicadas, sin lanzar Prisma \(comprobación: [\d,]+ s(; espera a PostgreSQL: [\d,]+ s)?\)\.$/m);
-  assert.doesNotMatch(second.stdout + second.stderr, /Loaded Prisma config|Aplicando migraciones/);
-  // Migración nueva (versión siguiente): la aplica Prisma.
+  assert.match(second.stdout, /^\[start\] Base de datos al día: 2 migraciones aplicadas \(comprobación: [\d,]+ s(; espera a PostgreSQL: [\d,]+ s)?\)\.$/m);
+  assert.doesNotMatch(second.stdout + second.stderr, /Aplicando migraciones/);
+  // Migración nueva (versión siguiente): la aplica.
   const otra = "20270201000000_otra";
   mkdirSync(join(migrations, otra));
   writeFileSync(join(migrations, otra, "migration.sql"), 'BEGIN;\nCREATE TABLE "Otra" (id int);\nCOMMIT;\n');
@@ -166,18 +107,19 @@ test("migrate.mjs + Prisma: con todas las migraciones aplicadas y el mismo check
   assert.equal(third.status, 0, third.stdout + third.stderr);
   assert.match(third.stdout, /Aplicando migraciones \(1 pendiente: 20270201000000_otra\)\.\.\./);
   assert.equal(await tableExists(url, "Otra"), true);
-  assert.match((await start(dir, url)).stdout, /sin lanzar Prisma/);
-  // Un fichero ya aplicado que cambia (otro checksum): se lanza Prisma, como antes.
+  assert.match((await start(dir, url)).stdout, /Base de datos al día: 3 migraciones/);
+  // Un fichero ya aplicado que cambia (otro checksum): se pasa por el migrador, que avisa y lo deja como está.
   writeFileSync(join(migrations, otra, "migration.sql"), 'BEGIN;\nCREATE TABLE "Otra" (id int);\nCOMMIT;\n-- comentario\n');
   const fourth = await start(dir, url);
   assert.equal(fourth.status, 0, fourth.stdout + fourth.stderr);
   assert.match(fourth.stdout, /Aplicando migraciones \(el checksum de 20270201000000_otra no coincide con el aplicado\)\.\.\./);
-  assert.match(fourth.stdout, /Base de datos al día \(migraciones: [\d,]+ s\)/);
+  assert.match(fourth.stdout, /AVISO: el fichero de la migración 20270201000000_otra ha cambiado/);
+  assert.match(fourth.stdout, /Base de datos al día \(migraciones: [\d,]+ s, 0 aplicadas\)/);
 });
 
-// --- Migrador propio (por defecto) ------------------------------------------------------------------------------------
+// --- Migrador propio ------------------------------------------------------------------------------------
 
-const NATIVE = { PIZARRO_MIGRATOR: "" };
+const NATIVE = {};
 const realNames = () => readdirSync("prisma/migrations", { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 /** Las migraciones de verdad del proyecto (las `count` primeras, por orden, o todas) en una carpeta de migrator/. */
 async function setupReal(name: string, count?: number): Promise<{ dir: string; url: string; migrations: string }> {
@@ -230,7 +172,7 @@ test("migrador propio: base vacía → todas aplicadas y _prisma_migrations idé
   assert.match(after.stdout, /No pending migrations to apply/);
   assert.doesNotMatch(after.stdout + after.stderr, /drift|failed|P30\d\d/i);
   const again = await start(b.dir, b.url, NATIVE);
-  assert.match(again.stdout, /Base de datos al día: \d+ migraciones aplicadas, sin lanzar Prisma/);
+  assert.match(again.stdout, /Base de datos al día: \d+ migraciones aplicadas/);
 });
 
 test("migrador propio: a medio migrar (con la CLI) aplica solo las pendientes y deja intactas las filas anteriores", async () => {
@@ -287,7 +229,8 @@ test("migrador propio: una migración que falla deja la fila sin terminar y el s
   assert.equal(second.status, 1);
   assert.match(second.stdout, /Se marca como revertida y se vuelve a aplicar \(solo esta vez\)/);
   assert.match(second.stderr, /ha vuelto a fallar al reintentarla/);
-  assert.match(second.stderr, /migrate resolve --rolled-back 20270101000000_nueva/);
+  assert.match(second.stderr, /UPDATE "_prisma_migrations" SET rolled_back_at = now\(\) WHERE migration_name = '20270101000000_nueva' AND finished_at IS NULL;/);
+  assert.doesNotMatch(second.stderr, /prisma migrate|\.bin\/prisma/);
   const third = await start(dir, url, NATIVE);
   assert.equal(third.status, 1);
   assert.match(third.stdout, /no se reintenta sola: 20270101000000_nueva ya se volvió a aplicar una vez y falló de nuevo/);
@@ -327,7 +270,7 @@ test("migrador propio: comparte el candado de Prisma (pg_advisory_lock 72707369)
   let out = "";
   let released = false;
   try {
-    const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: url, PIZARRO_MIGRATOR: "" };
+    const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: url };
     const child = spawn(process.execPath, [resolve("scripts/migrate.mjs"), "--wait", "5"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (c: Buffer) => (out += c.toString()));
     child.stderr.on("data", (c: Buffer) => (out += c.toString()));
@@ -353,15 +296,90 @@ test("migrador propio: comparte el candado de Prisma (pg_advisory_lock 72707369)
   assert.equal((await rowsOf(two.url, "20270101000000_nueva")).length, 1);
 });
 
-test("PIZARRO_MIGRATOR=prisma fuerza el Prisma CLI", async () => {
-  const { dir, url } = await setup("forced", { ...INIT });
-  const run = await start(dir, url, { PIZARRO_MIGRATOR: "prisma" });
+test("la base de DATABASE_URL no existe: se crea (conectando a «postgres») y se migra; Prisma la reconoce", async () => {
+  const dbName = `${baseName}_nueva_${process.pid}`;
+  created.push(dbName);
+  await admin(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+  const { dir } = await setup("creada", { ...INIT, "20270101000000_nueva": NUEVA });
+  const url = withDb(dbName);
+  const run = await start(dir, url);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.match(run.stdout, /PIZARRO_MIGRATOR=prisma: se usa el Prisma CLI/);
-  assert.match(run.stdout, /Loaded Prisma config/);
-  const native = await setup("notforced", { ...INIT });
-  const run2 = await start(native.dir, native.url, NATIVE);
-  assert.equal(run2.status, 0, run2.stdout + run2.stderr);
-  assert.doesNotMatch(run2.stdout, /Loaded Prisma config/);
-  assert.deepEqual(await dump(url), await dump(native.url));
+  assert.match(run.stdout, new RegExp(`La base de datos «${dbName}» no existe en .*: se crea\\.`));
+  assert.match(run.stdout, new RegExp(`Base de datos «${dbName}» creada\\.`));
+  assert.match(run.stdout, /Base de datos al día \(migraciones: [\d,]+ s, 2 aplicadas/);
+  assert.equal(await tableExists(url, "Nueva"), true);
+  assert.equal((await admin(`SELECT 1 FROM pg_database WHERE datname = '${dbName}'`)).rowCount, 1);
+  // Otro arranque: ya existe, no vuelve a crearla.
+  const again = await start(dir, url);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.doesNotMatch(again.stdout, /se crea/);
+  assert.match((await prismaDeploy(dir, url)).stdout, /No pending migrations to apply/);
+});
+
+test("el nombre de la base que no existe puede llevar comillas dobles y espacios: se crea con el nombre escapado", async () => {
+  const dbName = `${baseName}_raro "x" ${process.pid}`;
+  created.push(dbName.replaceAll('"', '""'));
+  await admin(`DROP DATABASE IF EXISTS "${dbName.replaceAll('"', '""')}" WITH (FORCE)`);
+  const { dir } = await setup("rara", { ...INIT });
+  const u = new URL(base);
+  u.pathname = `/${encodeURIComponent(dbName)}`;
+  const run = await start(dir, u.toString());
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal((await admin(`SELECT 1 FROM pg_database WHERE datname = '${dbName}'`)).rowCount, 1);
+});
+
+test("la base no existe y el rol no puede crearla: error claro con la sentencia a ejecutar, sin migrar", async () => {
+  const role = `pz_sinperm_${process.pid}`;
+  await admin(`DROP ROLE IF EXISTS ${role}`);
+  await admin(`CREATE ROLE ${role} LOGIN PASSWORD 'sinperm' NOCREATEDB`);
+  try {
+    const { dir } = await setup("sinperm", { ...INIT });
+    const u = new URL(withDb(`${baseName}_no_existe_${process.pid}`));
+    u.username = role;
+    u.password = "sinperm";
+    const run = await start(dir, u.toString());
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /ERROR: la base de datos «.*» no existe y no se ha podido crear/);
+    assert.match(run.stderr, /no tiene permiso para crear bases de datos \(CREATEDB\)/);
+    assert.match(run.stderr, /CREATE DATABASE "pizarro_test_[0-9a-f]+_no_existe_\d+";/);
+    assert.doesNotMatch(run.stdout + run.stderr, /:sinperm@/);
+  } finally {
+    await admin(`DROP ROLE IF EXISTS ${role}`);
+  }
+});
+
+test("DATABASE_URL con ?schema= distinto de public: error claro y no toca la base", async () => {
+  const { dir, url } = await setup("esquema", { ...INIT });
+  const run = await start(dir, `${url}?schema=otro`);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /DATABASE_URL lleva \?schema=otro, y Pizarro solo funciona con el esquema public/);
+  assert.equal(await tableExists(url, "Permiso"), false);
+  // ?schema=public sí se admite.
+  const ok = await start(dir, `${url}?schema=public`);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
+test("usuario o contraseña mal: error claro y sale (esperar no lo arregla)", async () => {
+  const { dir, url } = await setup("clave", { ...INIT });
+  const u = new URL(url);
+  u.password = "otra-clave-mala";
+  const run = await start(dir, u.toString());
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /responde pero no acepta el usuario o la contraseña de DATABASE_URL/);
+  assert.doesNotMatch(run.stdout + run.stderr, /otra-clave-mala/);
+});
+
+test("la sentencia SQL de la ayuda de P3009 deja la migración como revertida y el siguiente arranque la aplica", async () => {
+  const name = "20270101000000_nueva";
+  const { dir, url } = await setup("sqlayuda", { ...INIT, [name]: UNTIL_ROW });
+  // Falla; el segundo arranque la reintenta una vez y vuelve a fallar; el tercero ya no la reintenta.
+  for (let i = 0; i < 3; i++) assert.equal((await start(dir, url)).status, 1);
+  await admin('INSERT INTO "Permiso" VALUES (1)', url);
+  // La instrucción de la ayuda, tal cual, sobre las filas sin terminar (la que quedó sin revertir).
+  const { rolledBackSql } = (await import(pathToFileURL(resolve("scripts/migrate.mjs")).href)) as { rolledBackSql: (n: string) => string };
+  await admin(rolledBackSql(name), url);
+  assert.ok((await rowsOf(url, name)).every((r) => r.rolled_back_at));
+  const run = await start(dir, url);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(await tableExists(url, "Nueva"), true);
 });

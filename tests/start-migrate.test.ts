@@ -1,9 +1,10 @@
 // Arranque del contenedor, paso de migraciones (scripts/migrate.mjs, llamado por scripts/start.sh): espera a que
-// PostgreSQL responda (hasta 3 min, sin esperar si ya responde), aplica `prisma migrate deploy` y explica P3009.
-// Sin Docker ni base de datos: un PostgreSQL falso (solo el saludo del protocolo) y un `prisma` falso en migrator/.
+// PostgreSQL responda (hasta 3 min, sin esperar si ya responde), aplica las migraciones con el migrador propio (pg) y
+// explica P3009 con una sentencia SQL. Sin Docker ni base de datos: solo lo que no necesita PostgreSQL (los casos con
+// base de verdad, en tests/db/start-migrate.test.ts).
 import assert from "node:assert/strict";
 import { type ChildProcessByStdio, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import type { Readable } from "node:stream";
@@ -11,12 +12,14 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 type Mod = {
-  failedMigrations: (out: string) => string[];
+  rolledBackSql: (name: string) => string;
+  dbName: (url: string) => string;
+  createDatabaseSql: (name: string) => string;
+  schemaHelp: (url: string) => string[];
   p3009Help: (names: string[], env?: Record<string, string | undefined>) => string[];
   transientDbError: (e: unknown) => boolean;
   dbTarget: (url: string | undefined) => string;
   autoResolvePlan: (names: string[], sqlOf: (name: string) => string | null, rows: { migration_name: string; rolled_back_at: Date | null }[] | null) => { ok: boolean; reason?: string };
-  isPrismaInfoLine: (line: string) => boolean;
   migrationsUpToDate: (
     local: { name: string; checksum: string }[] | null,
     rows: { migration_name: string; checksum: string; finished_at: Date | null; rolled_back_at: Date | null }[] | null,
@@ -26,40 +29,19 @@ type Mod = {
 const SCRIPT = new URL("../scripts/migrate.mjs", import.meta.url);
 const m = (await import(SCRIPT.href)) as Mod;
 
-// Salida real de `prisma migrate deploy` (Prisma 7) con una migración fallida en _prisma_migrations.
-const P3009_OUT = `Loaded Prisma config from prisma.config.ts.
-
-Prisma schema loaded from prisma/schema.prisma.
-Datasource "db": PostgreSQL database "pizarro", schema "public" at "postgres:5432"
-
-70 migrations found in prisma/migrations
-
-Error: P3009
-
-migrate found failed migrations in the target database, new migrations will not be applied. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
-The \`20261126100000_quitar_indice\` migration started at 2026-11-20 22:42:39.063033 UTC failed
-`;
-
 const root = mkdtempSync(join(tmpdir(), "pz-migrate-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
-/** Carpeta de trabajo con migrator/node_modules/.bin/prisma falso: anota que se le llamó, imprime OUT y sale con RC. */
-function workdir(name: string, out: string, rc: number): string {
+/** Carpeta de trabajo vacía. */
+function workdir(name: string): string {
   const dir = join(root, name);
-  const bin = join(dir, "migrator", "node_modules", ".bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(dir, "out.txt"), out);
-  writeFileSync(join(bin, "prisma"), `#!/bin/sh\necho "$*" > "${dir}/llamado"\ncat "${dir}/out.txt" >&2\nexit ${rc}\n`);
-  chmodSync(join(bin, "prisma"), 0o755);
+  mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/** PostgreSQL falso: responde al arranque de sesión con AuthenticationOk y ReadyForQuery. */
+/** Un servidor que acepta y cierra: ocupa un puerto para sacar uno libre después. */
 function fakePg(port = 0): Promise<Server> {
-  const srv = createServer((sock) => {
-    sock.once("data", () => sock.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49])));
-    sock.on("error", () => {});
-  });
+  const srv = createServer((sock) => sock.destroy());
   return new Promise((resolve) => srv.listen(port, "127.0.0.1", () => resolve(srv)));
 }
 const portOf = (s: Server) => (s.address() as { port: number }).port;
@@ -95,24 +77,26 @@ function run(cwd: string, port: number, args: string[] = [], env: Record<string,
   );
 }
 
-test("migrate.mjs: reconoce P3009 y saca el nombre de la migración", () => {
-  assert.deepEqual(m.failedMigrations(P3009_OUT), ["20261126100000_quitar_indice"]);
-  assert.deepEqual(m.failedMigrations("Error: P1001\nCan't reach database server"), []);
-  assert.deepEqual(m.failedMigrations(`${P3009_OUT}${P3009_OUT}`), ["20261126100000_quitar_indice"]);
-});
-
-test("migrate.mjs: la ayuda de P3009 da el comando de Docker Compose o el de Railway", () => {
-  const docker = m.p3009Help(["20261126100000_quitar_indice"], {}).join("\n");
+test("migrate.mjs: la ayuda de P3009 da la sentencia SQL y cómo ejecutarla en Docker Compose o en Railway, sin la CLI de Prisma", () => {
+  const nombre = "20261126100000_quitar_indice";
+  const sql = `UPDATE "_prisma_migrations" SET rolled_back_at = now() WHERE migration_name = '${nombre}' AND finished_at IS NULL;`;
+  assert.equal(m.rolledBackSql(nombre), sql);
+  const docker = m.p3009Help([nombre], {}).join("\n");
   assert.match(docker, /P3009/);
-  assert.match(docker, /docker compose run --rm --no-deps -w \/app\/migrator app \.\/node_modules\/\.bin\/prisma migrate resolve --rolled-back 20261126100000_quitar_indice/);
+  assert.ok(docker.includes(sql));
+  assert.match(docker, /docker compose exec postgres sh -c 'psql -U "\$\{APP_DB_USER:-pizarro\}" pizarro'/);
+  assert.match(docker, /docker compose up -d/);
   assert.match(docker, /docs\/INSTALL\.md, sección 8/);
-  assert.doesNotMatch(docker, /railway ssh/);
-  const railway = m.p3009Help(["20261126100000_quitar_indice"], { RAILWAY_ENVIRONMENT: "production" }).join("\n");
-  assert.match(railway, /railway ssh/);
-  assert.match(railway, /cd \/app\/migrator && \.\/node_modules\/\.bin\/prisma migrate resolve --rolled-back 20261126100000_quitar_indice/);
+  assert.doesNotMatch(docker, /railway/i);
+  const railway = m.p3009Help([nombre], { RAILWAY_ENVIRONMENT: "production" }).join("\n");
+  assert.ok(railway.includes(sql));
+  assert.match(railway, /Data → Query/);
+  assert.match(railway, /railway connect/);
   assert.doesNotMatch(railway, /docker compose/);
+  // Ninguna ayuda manda ya a la CLI de Prisma (la imagen no la lleva).
+  assert.doesNotMatch(docker + railway, /prisma migrate|node_modules\/\.bin\/prisma|\/app\/migrator/);
   // Sin nombre (salida inesperada) se explica igual, con un hueco para el nombre.
-  assert.match(m.p3009Help([], {}).join("\n"), /--rolled-back <nombre de la migración>/);
+  assert.match(m.p3009Help([], {}).join("\n"), /migration_name = '<nombre de la migración>'/);
 });
 
 test("migrate.mjs: espera ante errores pasajeros, no ante una contraseña mala; el log no lleva credenciales", () => {
@@ -122,8 +106,29 @@ test("migrate.mjs: espera ante errores pasajeros, no ante una contraseña mala; 
   assert.equal(m.dbTarget("postgresql://u:secreto@postgres:5432/pizarro"), "postgres:5432, base pizarro");
 });
 
-test("migrate.mjs: con la base caída reintenta, se rinde al tope con un mensaje en español y no llama a prisma", async () => {
-  const dir = workdir("caida", "", 0);
+test("migrate.mjs: el nombre de la base se saca de DATABASE_URL y CREATE DATABASE lo lleva entre comillas dobles escapadas", () => {
+  assert.equal(m.dbName("postgresql://u:p@h:5432/pizarro"), "pizarro");
+  assert.equal(m.dbName("postgresql://u:p@h:5432/mi%20base?sslmode=require"), "mi base");
+  assert.equal(m.dbName("postgresql://u:p@h:5432/"), "");
+  assert.equal(m.dbName("no es una url"), "");
+  assert.equal(m.createDatabaseSql("pizarro"), 'CREATE DATABASE "pizarro"');
+  assert.equal(m.createDatabaseSql('raro"; DROP DATABASE x; --'), 'CREATE DATABASE "raro""; DROP DATABASE x; --"');
+});
+
+test("migrate.mjs: con ?schema= distinto de public sale con un error claro, sin tocar la base", async () => {
+  const dir = workdir("schema");
+  for (const url of ["postgresql://u:secreto@127.0.0.1:1/pizarro?schema=otro", "postgresql://u:secreto@127.0.0.1:1/pizarro?sslmode=disable&schema=app"]) {
+    const r = await run(dir, 1, [], { DATABASE_URL: url });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /DATABASE_URL lleva \?schema=(otro|app), y Pizarro solo funciona con el esquema public/);
+    assert.match(r.stderr, /Quita «\?schema=…»/);
+    assert.doesNotMatch(r.stdout + r.stderr, /secreto|no responde/);
+  }
+  assert.match(m.schemaHelp("postgresql://u:p@h/db?schema=otro").join("\n"), /\?schema=otro/);
+});
+
+test("migrate.mjs: con la base caída reintenta y se rinde al tope con un mensaje en español", async () => {
+  const dir = workdir("caida");
   const r = await run(dir, await closedPort(), ["--wait", "4"]);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.ok(r.ms >= 3500, `esperó ${r.ms} ms`);
@@ -131,65 +136,8 @@ test("migrate.mjs: con la base caída reintenta, se rinde al tope con un mensaje
   assert.match(r.stderr, /ERROR: No se puede conectar con PostgreSQL \(127\.0\.0\.1:\d+, base pizarro\) tras 4 s/);
   assert.match(r.stderr, /docker compose logs --tail 50 postgres/);
   assert.doesNotMatch(r.stdout + r.stderr, /secreto/);
-  assert.equal(existsSync(join(dir, "llamado")), false);
   const rw = await run(dir, await closedPort(), ["--wait", "1"], { RAILWAY_PROJECT_ID: "x" });
   assert.match(rw.stderr, /\$\{\{Postgres\.DATABASE_URL\}\}/);
-});
-
-test("migrate.mjs: si la base responde a la primera no espera y migra", async () => {
-  const pg = await fakePg();
-  try {
-    const dir = workdir("lista", "All migrations have been successfully applied.\n", 0);
-    const r = await run(dir, portOf(pg));
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(readFileSync(join(dir, "llamado"), "utf8").trim(), "migrate deploy");
-    assert.doesNotMatch(r.stdout, /no responde/);
-    assert.match(r.stdout, /Aplicando migraciones/);
-    assert.ok(r.ms < 5000, `tardó ${r.ms} ms`);
-  } finally {
-    await close(pg);
-  }
-});
-
-test("migrate.mjs: sale en cuanto la base responde", async () => {
-  const port = await closedPort();
-  const dir = workdir("tarde", "", 0);
-  const p = run(dir, port, ["--wait", "60"]);
-  await new Promise((r) => setTimeout(r, 1500));
-  const pg = await fakePg(port);
-  try {
-    const r = await p;
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /aún no responde/);
-    assert.match(r.stdout, /PostgreSQL ya responde \(tras \d+ s\)/);
-    assert.ok(r.ms < 15_000, `tardó ${r.ms} ms`);
-    assert.equal(existsSync(join(dir, "llamado")), true);
-  } finally {
-    await close(pg);
-  }
-});
-
-test("migrate.mjs: P3009 de prisma sale con error y la explicación en español", async () => {
-  const pg = await fakePg();
-  try {
-    const dir = workdir("p3009", P3009_OUT, 1);
-    const r = await run(dir, portOf(pg));
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /Error: P3009/, "la salida de prisma se muestra tal cual");
-    assert.match(r.stderr, /falló a medias \(P3009\): 20261126100000_quitar_indice/);
-    assert.match(r.stderr, /migrate resolve --rolled-back 20261126100000_quitar_indice/);
-    // Otro fallo de prisma: su código de salida, sin la ayuda de P3009.
-    // Es de las antiguas (sin BEGIN;/COMMIT;): no se marca como revertida sola, y se dice por qué.
-    assert.match(r.stdout, /no se reintenta sola: 20261126100000_quitar_indice es de las antiguas/);
-    assert.doesNotMatch(r.stdout, /se vuelve a aplicar/);
-    assert.equal(readFileSync(join(dir, "llamado"), "utf8").trim(), "migrate deploy");
-    const dir2 = workdir("otro", "Error: P3018\n", 1);
-    const r2 = await run(dir2, portOf(pg));
-    assert.equal(r2.status, 1);
-    assert.doesNotMatch(r2.stderr, /falló a medias/);
-  } finally {
-    await close(pg);
-  }
 });
 
 test("migrate.mjs: solo se reintenta sola una migración en una transacción, posterior a la v1.62.0 y por primera vez", () => {
@@ -210,24 +158,7 @@ test("migrate.mjs: solo se reintenta sola una migración en una transacción, po
   assert.match(m.autoResolvePlan([nueva], sql(tx), null).reason!, /estado/);
 });
 
-test("migrate.mjs: las líneas informativas de Prisma van a stdout (Railway pinta stderr en rojo); los errores siguen en stderr", async () => {
-  for (const l of ["Loaded Prisma config from prisma.config.ts.", "", "Prisma schema loaded from prisma/schema.prisma.", 'Datasource "db": PostgreSQL database "pizarro"']) assert.equal(m.isPrismaInfoLine(l), true, l);
-  for (const l of ["Error: P3009", "migrate found failed migrations", "Error: ERROR: current transaction is aborted"]) assert.equal(m.isPrismaInfoLine(l), false, l);
-  const pg = await fakePg();
-  try {
-    const dir = workdir("info", "Loaded Prisma config from prisma.config.ts.\n\nPrisma schema loaded from prisma/schema.prisma.\nwarn algo raro\n", 0);
-    const r = await run(dir, portOf(pg));
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /Loaded Prisma config from prisma\.config\.ts\.\n\nPrisma schema loaded from prisma\/schema\.prisma\./);
-    assert.doesNotMatch(r.stderr, /Loaded Prisma config|Prisma schema loaded/);
-    assert.match(r.stderr, /^warn algo raro$/m);
-    assert.match(r.stdout, /Base de datos al día \(migraciones: \d+,\d s\)/);
-  } finally {
-    await close(pg);
-  }
-});
-
-test("migrate.mjs: no lanza Prisma solo si todas las migraciones de la carpeta están aplicadas, terminadas y con el mismo checksum", () => {
+test("migrate.mjs: no aplica nada solo si todas las migraciones de la carpeta están aplicadas, terminadas y con el mismo checksum", () => {
   const local = [{ name: "20260101000000_init", checksum: "a".repeat(64) }, { name: "20270101000000_nueva", checksum: "b".repeat(64) }];
   const t = new Date();
   const row = (name: string, checksum: string, finished: Date | null = t, rolledBack: Date | null = null) => ({ migration_name: name, checksum, finished_at: finished, rolled_back_at: rolledBack });
@@ -243,9 +174,9 @@ test("migrate.mjs: no lanza Prisma solo si todas las migraciones de la carpeta e
   // A medias o fallida (la de P3009), aunque sea de una migración que no está en la carpeta.
   assert.deepEqual(m.migrationsUpToDate(local, [...applied, row("20280101000000_futura", "c".repeat(64), null)]), { ok: false, reason: "20280101000000_futura quedó a medias o falló" });
   assert.equal(m.migrationsUpToDate(local, [applied[0]!, row("20270101000000_nueva", "b".repeat(64), null)]).ok, false);
-  // Otro checksum (alguien editó una migración publicada): que lo vea Prisma.
+  // Otro checksum (alguien editó una migración publicada): que lo vea el migrador (avisa en el log).
   assert.deepEqual(m.migrationsUpToDate(local, [applied[0]!, row("20270101000000_nueva", "d".repeat(64))]), { ok: false, reason: "el checksum de 20270101000000_nueva no coincide con el aplicado" });
-  // Sin poder leer la carpeta o la base, o sin migraciones: se lanza Prisma, sin más explicación.
+  // Sin poder leer la carpeta o la base, o sin migraciones: se aplica el migrador, sin más explicación.
   assert.deepEqual(m.migrationsUpToDate(null, applied), { ok: false, reason: null });
   assert.deepEqual(m.migrationsUpToDate([], applied), { ok: false, reason: null });
   assert.deepEqual(m.migrationsUpToDate(local, null), { ok: false, reason: null });
@@ -261,4 +192,7 @@ test("start.sh usa migrate.mjs y el Dockerfile lo copia a la imagen", () => {
   assert.match(sh, /trap - TERM INT\n/);
   assert.doesNotMatch(sh, /prisma migrate deploy\)/);
   assert.match(readFileSync("Dockerfile", "utf8"), /^COPY scripts\/start\.sh scripts\/migrate\.mjs \.\/scripts\/$/m);
+  // Sin la CLI de Prisma (v1.81): migrate.mjs no la lanza ni la nombra como camino, y no queda PIZARRO_MIGRATOR.
+  const migrate = readFileSync("scripts/migrate.mjs", "utf8");
+  assert.doesNotMatch(migrate, /child_process|runPrisma|PIZARRO_MIGRATOR|\.bin\/prisma/);
 });
