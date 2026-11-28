@@ -63,7 +63,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Hay que elegir el tipo; se preselecciona el de la columna o, si no hay alternativa, el único.
   const [kindId, setKindId] = useState(() => startKind(boardForm, columnId));
-  // Tipo distinto para líneas concretas (por título).
+  // Tipo distinto para líneas concretas (por título y número de aparición: dos líneas iguales tienen cada una el suyo).
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   // Columna «Asignación a persona»: el servidor asigna las tareas a su persona; se propone como responsable (como en «Nueva tarea»).
   const [assigneeId, setAssigneeId] = useState(() => columnPerson(boardForm, columnId)?.id ?? "");
@@ -126,12 +126,21 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const { lines, limits } = useMemo(() => parseTaskLinesInfo(text), [text]);
   const looksJson = useMemo(() => !!onImport && /^\s*[[{]/.test(text) && parseTasksText(text).tasks.length > 0, [onImport, text]);
   const tooMany = lines.length > MAX_BULK_TASKS;
-  const kindOf = (title: string) => overrides[title] || kindId;
-  const missingKind = lines.some((l) => !kindOf(l));
+  // «Llamar», «Llamar#2»…: la clave de cada línea para su tipo propio.
+  const lineKeys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return lines.map((l) => {
+      const n = (seen.get(l) ?? 0) + 1;
+      seen.set(l, n);
+      return n === 1 ? l : `${l}#${n}`;
+    });
+  }, [lines]);
+  const kindOf = (key: string) => overrides[key] || kindId;
+  const missingKind = lineKeys.some((l) => !kindOf(l));
   // «Tipo para todas» resalta el tipo solo si todas las líneas lo tienen; con alguna cambiada a otro, ninguno («varios»).
-  const mixedKinds = lines.some((l) => kindOf(l) !== kindId);
+  const mixedKinds = lineKeys.some((l) => kindOf(l) !== kindId);
   // Solo se ofrece si algún tipo elegido tiene subtareas predefinidas.
-  const templated = lines.some((l) => (kindById.get(kindOf(l))?.subtaskTemplate.length ?? 0) > 0);
+  const templated = lineKeys.some((l) => (kindById.get(kindOf(l))?.subtaskTemplate.length ?? 0) > 0);
   const priorityOn = form.project.taskFields.includes("priority");
   const clientOn = form.project.taskFields.includes("client");
   const extras = [assigneeId, dueDate, deliverableId, priorityOn && priority, clientOn && client.trim()].filter(Boolean).length + (labelIds.length ? 1 : 0);
@@ -144,7 +153,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
       createTasks({
         projectId,
         columnId,
-        tasks: lines.map((title) => ({ title, kindId: kindOf(title) })),
+        tasks: lines.map((title, i) => ({ title, kindId: kindOf(lineKeys[i]!) })),
         assigneeId: assigneeId || null,
         dueDate: dueDate || null,
         deliverableId: deliverableId || null,
@@ -284,18 +293,19 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
             )}
             <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
               {lines.map((title, i) => {
-                const kind = kindById.get(kindOf(title));
+                const key = lineKeys[i]!;
+                const kind = kindById.get(kindOf(key));
                 return (
                   <li key={`${i}-${title}`} className="flex items-center gap-2 px-2 py-1">
                     <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
                     <select
                       className="shrink-0 rounded-md border border-slate-300 bg-white py-0.5 pr-6 pl-1.5 text-xs font-medium focus-visible:outline-offset-0 dark:border-slate-700 dark:bg-slate-900"
                       style={kind ? { color: kind.color } : undefined}
-                      value={kindOf(title)}
-                      onChange={(e) => setOverrides((o) => ({ ...o, [title]: e.target.value }))}
+                      value={kindOf(key)}
+                      onChange={(e) => setOverrides((o) => ({ ...o, [key]: e.target.value }))}
                       aria-label={t("Tipo de «{title}»", { title })}
                     >
-                      {!kindOf(title) && <option value="">{t("Tipo…")}</option>}
+                      {!kindOf(key) && <option value="">{t("Tipo…")}</option>}
                       {form.kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
                     </select>
                   </li>
