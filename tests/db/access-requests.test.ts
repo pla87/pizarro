@@ -278,7 +278,7 @@ describe("avisos de las peticiones de acceso", () => {
     assert.equal((await notices(admin.id, priv.project.id)).length, 0);
   });
 
-  test("renovar la petición antes de 24 h no vuelve a avisar; pasadas 24 h, sí", async () => {
+  test("renovar la petición antes de 24 h no vuelve a avisar; pasadas 24 h, sí (sustituye al aviso anterior, sin duplicarlo)", async () => {
     const member = await makeUser();
     const requester = await makeUser();
     const f = await makeProject({ members: [member] });
@@ -286,8 +286,11 @@ describe("avisos de las peticiones de acceso", () => {
     await ask(requester, f.project.id);
     assert.equal((await notices(member.id, f.project.id)).length, 1);
     await db.projectAccessRequest.update({ where: { projectId_userId: { projectId: f.project.id, userId: requester.id } }, data: { createdAt: new Date(Date.now() - 25 * 3600_000) } });
+    const before = (await notices(member.id, f.project.id)).map((n) => n.id);
     await ask(requester, f.project.id);
-    assert.equal((await notices(member.id, f.project.id)).length, 2);
+    const after = (await notices(member.id, f.project.id)).map((n) => n.id);
+    assert.equal(after.length, 1);
+    assert.notDeepEqual(after, before, "el aviso es nuevo (avisa otra vez)");
   });
 
   test("como mucho 20 destinatarios: primero los miembros, luego los administradores", async () => {
