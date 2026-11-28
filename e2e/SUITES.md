@@ -633,6 +633,27 @@ propios proyectos y la persona invitada (`inv59_*`). Misma base y servidor que `
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2e.mjs   # PART=assign,admin,invite,member,mobile
 ```
 
+### Una URL por tarea y pedir acceso a un proyecto (ronda 77)
+
+- `url`: la tarea abierta lleva `?task=<id>` en la dirección; Atrás cierra el detalle y la quita; recargar con `?task=` la
+  reabre; abrir otra desde «Bloqueada por» deja la dirección de la nueva; «Copiar enlace» copia la dirección absoluta
+  (permisos de portapapeles de Playwright).
+- `ctrl`: Ctrl+clic en una tarjeta abre una pestaña nueva con la tarea abierta y no abre el diálogo en la actual.
+- `noaccess`: una persona sin acceso abre el enlace de una tarea de un proyecto privado: «No tienes acceso a este
+  proyecto», sin el nombre del proyecto ni en el HTML ni en el título; «Pedir acceso» deja «Ya has pedido acceso…» (también
+  tras recargar, y con la tarea del enlace en la petición); un proyecto que no existe da la página «No encontrado».
+- `approve`: el miembro ve el bocadillo junto a «Avisos» con «1» y la sección «Peticiones de acceso» en Avisos; «Aprobar»
+  hace miembro a la persona, borra la petición y quita el bocadillo; ella recarga el enlace y entra con la tarea abierta.
+- `reject`: otra petición con «Rechazar»: se borra, no es miembro y vuelve a ver «Pedir acceso».
+- `retry`: crear una tarea con la respuesta del servidor perdida (`route.fetch()` y luego `route.abort()`) y reintentar
+  deja una sola tarjeta y una sola fila (la clave de reintento), también tras recargar.
+
+Crea su propio proyecto privado (`acc77_proj`) y usa la segunda persona de QA como quien pide acceso. Misma base y servidor:
+
+```sh
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,ctrl,noaccess,approve,reject,retry
+```
+
 ## Interfaz y textos
 
 ### Carga de proyecto y «Adjuntos y límites» (ronda 49)
