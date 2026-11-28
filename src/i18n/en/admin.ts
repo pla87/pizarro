@@ -827,4 +827,7 @@ export const admin: Record<string, string> = {
     "To restore a backup: “Restore” steps in the installation guide (BACKUP_KEY variable and node dist/restore.mjs).",
   // Ronda 71: prueba de restauración sin disco para la base temporal
   "Sin espacio para restaurar entera: se ha comprobado el archivo.": "Not enough space to restore it in full: the file was checked instead.",
+  // Ronda 79: resumen diario rechazado para siempre por el servidor de correo.
+  "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana":
+    "Daily digest not sent to {name}: the mail server rejects the address ({error}). Not retried until tomorrow",
 };

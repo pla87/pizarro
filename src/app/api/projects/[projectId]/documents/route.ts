@@ -18,7 +18,7 @@ import { createDocumentWithinLimit, documentLimitProblem, type DocumentLimitProb
 import { assertDiskRoom, uploadWriteError } from "@/lib/disk-space";
 import { uploadDir } from "@/lib/upload-dir";
 import { IMAGE_QUEUE_FULL_MESSAGE, imageQueueFull, newFileId, processImage, removeDocumentFiles, sanitizeMime, saveDocumentFile } from "@/lib/uploads";
-import { acquireUploadSlot, BodyTooLargeError, withUploadCapHeader, declaredLength, readBodyLimited, UPLOAD_TOO_SLOW_MESSAGE, UploadTooSlowError } from "@/lib/upload-slots";
+import { acquireUploadSlot, clientGone, BodyTooLargeError, withUploadCapHeader, declaredLength, readBodyLimited, UPLOAD_TOO_SLOW_MESSAGE, UploadTooSlowError } from "@/lib/upload-slots";
 import { effectiveFileMaxMb, MULTIPART_OVERHEAD_BYTES } from "@/lib/upload-size";
 import { logSize } from "@/lib/format-size";
 
@@ -137,6 +137,8 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
     publishChange({ projectId, userId: user.id, action: "documents.upload" });
     return NextResponse.json(document, { status: 201 });
   } catch (err) {
+    // El cliente cortó la subida (red caída, pestaña cerrada): nadie lee la respuesta y no es un fallo del servidor.
+    if (clientGone(req, err)) return new Response(null, { status: 499 });
     const user = await getCurrentUser().catch(() => null);
     logEvent({
       level: err instanceof AppError ? "warn" : "error", category: "api", action: "documents.uploadFailed",

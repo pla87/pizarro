@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { afterDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, withSmtpDown } from "./helpers";
+import { afterDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, withSmtpDown, withSmtpRejecting } from "./helpers";
 import { flushLogs } from "../../src/lib/log";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { gatherDigest, sendDueDigests } from "../../src/lib/periodic-mail";
@@ -329,6 +329,26 @@ describe("resumen diario con el SMTP caído", () => {
       else process.env.MAIL_OUTBOX_DIR = prevOutbox;
       await rm(outbox, { recursive: true, force: true });
     }
+  });
+
+  // Antes, con una dirección que el servidor de correo rechaza para siempre, la reserva se devolvía y se reintentaba cada
+  // hora, todos los días, con un error en Logs cada vez.
+  test("un rechazo permanente del servidor de correo (550) no se reintenta hasta mañana y se avisa una sola vez", async () => {
+    const a = await makeUser();
+    const other = await makeUser();
+    const f = await makeProject({ members: [a, other] });
+    await makeTask(f, { title: "Novedad", createdById: other.id });
+    await db.user.updateMany({ where: { id: { not: a.id } }, data: { dailyDigest: false } });
+    await db.user.update({ where: { id: a.id }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: null } });
+    const now = new Date();
+    await withSmtpRejecting(async () => {
+      for (const h of [0, 1, 2]) assert.equal(await sendDueDigests(new Date(now.getTime() + h * 3_600_000)), 0);
+    });
+    const row = await db.user.findUniqueOrThrow({ where: { id: a.id }, select: { lastDigestAt: true } });
+    assert.equal(row.lastDigestAt?.getTime(), now.getTime(), "queda la reserva de hoy");
+    await flushLogs();
+    assert.equal(await db.appLog.count({ where: { action: "digest.rejected", userId: a.id, level: "warn" } }), 1);
+    assert.equal(await db.appLog.count({ where: { action: "digest.failed", userId: a.id } }), 0);
   });
 
   test("un ETIMEDOUT de la base al reunir el resumen no corta la pasada ni se anota como SMTP caído", async () => {

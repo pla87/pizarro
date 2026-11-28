@@ -3,6 +3,7 @@
 // corta en cuanto supera el tope del proyecto (también sin Content-Length): las rutas de subida no pasan por el proxy
 // de Next (src/proxy.ts), así que nadie más pone un techo a lo que se recibe.
 
+import { AppError } from "./errors";
 import { forgetUserActivity, noteUserActivity, recentlyActiveUsers } from "./user-activity";
 import { UPLOAD_PER_USER_HEADER } from "./upload-queue";
 
@@ -167,6 +168,18 @@ export class UploadTooSlowError extends Error {
     super("upload too slow");
     this.name = "UploadTooSlowError";
   }
+}
+
+/**
+ * El cliente cortó la subida (red caída, pestaña cerrada): la señal de la petición está abortada, o el flujo falló con el
+ * error de un corte (AbortError, ECONNRESET, «aborted»). No es un fallo del servidor: nadie lee la respuesta.
+ */
+export function clientGone(req: Request, err: unknown): boolean {
+  if (err instanceof AppError) return false;
+  if (req.signal.aborted) return true;
+  const e = err as { name?: string; code?: string; message?: string; cause?: unknown } | null;
+  const cut = (x: typeof e) => !!x && (x.name === "AbortError" || x.code === "ECONNRESET" || x.code === "ERR_STREAM_PREMATURE_CLOSE" || x.message === "aborted");
+  return cut(e) || cut(e?.cause as typeof e);
 }
 
 /** Mensaje (clave i18n) para la respuesta 408 cuando se corta una subida lenta. */
