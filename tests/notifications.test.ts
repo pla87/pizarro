@@ -76,7 +76,7 @@ test("aviso de petición de acceso: «pide acceso» lleva a Avisos; «te ha dado
   assert.equal(notificationHeadline("ACCESS_REQUEST", es, { actor: "Rita", task: "«Huerto»", excerpt: "" }), "Rita pide acceso a «Huerto»");
   assert.equal(notificationHeadline("ACCESS_REQUEST", en, { actor: "Rita", task: "“Huerto”", excerpt: "" }), "Rita is asking for access to “Huerto”");
   assert.equal(notificationHeadline("ACCESS_REQUEST", es, { actor: "Rita", task: "«Huerto»", excerpt: ACCESS_APPROVED_EXCERPT }), "Rita te ha dado acceso a «Huerto»");
-  assert.equal(notificationBody("ACCESS_REQUEST", "", es, "es-ES"), "Apruébalo o recházalo arriba, en «Peticiones de acceso».");
+  assert.equal(notificationBody("ACCESS_REQUEST", "", es, "es-ES"), "Apruébalo o recházalo en Avisos, en «Peticiones de acceso».");
   assert.equal(notificationBody("ACCESS_REQUEST", ACCESS_APPROVED_EXCERPT, es, "es-ES"), "");
   assert.equal(noticeLinkLabel({ type: "ACCESS_REQUEST", excerpt: "" }, es), "Abrir las peticiones de acceso");
   assert.equal(noticeLinkLabel({ type: "ACCESS_REQUEST", excerpt: ACCESS_APPROVED_EXCERPT }, es), "Abrir el proyecto");

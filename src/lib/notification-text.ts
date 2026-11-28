@@ -129,7 +129,7 @@ export function notificationBody(kind: NotificationKind, excerpt: string, t: T, 
     case "REPORT_UNSUBSCRIBED": return t("El informe ya no se envía. Solo esa persona puede volver a activarlo para sí misma; puedes elegir otro destinatario en Ajustes del proyecto → Informes.");
     case "SHARE_REVOKED": return t("Esa web ya no está disponible. Puedes generar otra desde la columna.");
     // El extracto de «te han dado acceso» es solo la marca; el de «pide acceso» va vacío.
-    case "ACCESS_REQUEST": return isAccessApproved(kind, excerpt) ? "" : t("Apruébalo o recházalo arriba, en «Peticiones de acceso».");
+    case "ACCESS_REQUEST": return isAccessApproved(kind, excerpt) ? "" : t("Apruébalo o recházalo en Avisos, en «Peticiones de acceso».");
     case "DUE_CHANGED": return dueChangeText(excerpt, t, locale);
     case "WAITING": return waitingText(excerpt, t);
     case "ASSIGNED": {
