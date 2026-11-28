@@ -1,6 +1,6 @@
+import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
 import { visibleProjectsWhere } from "@/lib/access";
@@ -47,7 +47,8 @@ export default async function BoardPage({ params, searchParams }: Params) {
   const user = await requireUserPage();
   const { projectId } = await params;
   const project = await visibleProject(projectId);
-  if (!project) notFound();
+  // Sin acceso a un proyecto que existe: la pantalla para pedirlo (sin datos del proyecto); si no existe, 404.
+  if (!project) return <NoProjectAccess projectId={projectId} taskId={(await searchParams).task ?? null} />;
   // «Usados recientemente» (orden de los proyectos): después de responder y como mucho una escritura cada pocos minutos.
   after(() => noteProjectVisit(user.id, project.id));
   // Antes de leer el tablero: un aviso publicado mientras se lee hará que la pestaña refresque al conectar (no se pierde).

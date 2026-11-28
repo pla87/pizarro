@@ -1,5 +1,6 @@
 "use client";
 
+import { taskPath } from "@/lib/task-link";
 import type { DraggableSyntheticListeners } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { AlignLeft, Loader2, CalendarClock, Check, CheckSquare, ExternalLink, FileText, GripVertical, Hourglass, Image as ImageIcon, Lock, MessageSquare, Paperclip, Repeat } from "lucide-react";
@@ -295,7 +296,24 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
       aria-keyshortcuts={overlay || pending ? undefined : CARD_SHORTCUTS}
       aria-disabled={pending || undefined}
       aria-busy={pending || undefined}
-      onClick={() => openTask(task.id)}
+      onClick={(e) => {
+        // Ctrl/⌘+clic: la tarea en otra pestaña, como un enlace (la tarjeta es un botón por el arrastre, no un <a>).
+        if (!overlay && !pending && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          window.open(taskPath(project.id, task.id), "_blank", "noopener");
+          return;
+        }
+        openTask(task.id);
+      }}
+      // Clic central: lo mismo, sin el desplazamiento automático del navegador.
+      onAuxClick={(e) => {
+        if (overlay || pending || e.button !== 1) return;
+        e.preventDefault();
+        window.open(taskPath(project.id, task.id), "_blank", "noopener");
+      }}
+      onMouseDown={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
       onKeyDown={onKeyDown}
       {...(overlay ? {} : fileDrop.handlers)}
       className={cn(

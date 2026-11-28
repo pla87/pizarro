@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, Bell, CalendarClock, Check, CheckCheck, FolderInput, Link2Off, Mail, MailX, MessageCircle, MessageSquare, Reply, Send, UserPlus, Hourglass } from "lucide-react";
+import { AtSign, Bell, CalendarClock, Check, CheckCheck, FolderInput, Link2Off, Mail, MailX, MessageCircle, MessageCircleQuestion, MessageSquare, Reply, Send, UserPlus, Hourglass } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { announceUnreadCount, latestOnly, restoreUnread } from "@/lib/unread-cor
 import { useToast } from "@/components/ui/Toast";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { useActionTransition } from "@/components/useActionTransition";
+import { AccessRequestsPanel, type AccessRequestItem } from "./AccessRequestsPanel";
 
 interface Item {
   id: string;
@@ -43,6 +44,7 @@ const ICONS: Record<NotificationKind, typeof AtSign> = {
   PROJECT_TO_TEAM: FolderInput,
   REPORT_UNSUBSCRIBED: MailX,
   SHARE_REVOKED: Link2Off,
+  ACCESS_REQUEST: MessageCircleQuestion,
 };
 
 /**
@@ -55,7 +57,7 @@ const readHere = new Set<string>();
  * `unreadTotal`: sin leer de verdad (contados en el servidor con tope `unreadCap`), no solo los cargados. A partir del
  * tope se dice «Más de 99 sin leer», como la insignia de la cabecera («99+»).
  */
-export function NotificationList({ items: initial, moreHref, unreadTotal, unreadCap, overdueTasks = 0 }: { items: Item[]; moreHref: string | null; unreadTotal: number; unreadCap: number; overdueTasks?: number }) {
+export function NotificationList({ items: initial, moreHref, unreadTotal, unreadCap, overdueTasks = 0, accessRequests = [] }: { items: Item[]; moreHref: string | null; unreadTotal: number; unreadCap: number; overdueTasks?: number; accessRequests?: AccessRequestItem[] }) {
   const router = useRouter();
   const safeRefresh = useSafeRefresh();
   const t = useT();
@@ -197,6 +199,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
           </button>
         )}
       </div>
+      <AccessRequestsPanel requests={accessRequests} />
       {items.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 p-10 text-sm text-slate-500">
           <Bell size={32} className="text-slate-300" /> {t("Aquí aparecerán las menciones, asignaciones, cambios de fecha y comentarios que te afecten.")}
