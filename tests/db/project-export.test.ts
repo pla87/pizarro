@@ -1389,6 +1389,28 @@ describe("importar: con los topes de la aplicación", () => {
     assert.ok(s.warnings.includes("2 nombres de etiqueta pasaban de 40 caracteres y se han recortado."), s.warnings.join(" | "));
   });
 
+  test("plantillas de cabecera y pie: 20 por tipo (las primeras por posición) y nombres de 60, con aviso", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const tpl = (kind: "HEADER" | "FOOTER", i: number, name = `Plantilla ${i}`) => ({ kind, name, content: `c${i}`, position: i });
+    const data = minimal([], {
+      releaseTemplates: [
+        ...Array.from({ length: 25 }, (_, i) => tpl("HEADER", 25 - i)),
+        tpl("FOOTER", 1, "P".repeat(100)),
+        tpl("FOOTER", 2),
+      ],
+    });
+    const s = await importProjectFile(await craft(data), asImporter(admin), { isPrivate: false });
+    const rows = await db.projectReleaseTemplate.findMany({ where: { projectId: s.projectId }, orderBy: [{ kind: "asc" }, { position: "asc" }] });
+    const headers = rows.filter((r) => r.kind === "HEADER");
+    assert.equal(headers.length, 20);
+    assert.deepEqual([headers[0]!.position, headers.at(-1)!.position], [1, 20]);
+    const footers = rows.filter((r) => r.kind === "FOOTER");
+    assert.equal(footers.length, 2);
+    assert.equal(footers[0]!.name, "P".repeat(60));
+    assert.ok(s.warnings.includes("5 plantillas de cabecera o pie pasaban del máximo de 20 por tipo y no se han importado."), s.warnings.join(" | "));
+    assert.ok(s.warnings.includes("1 nombre de plantilla pasaba de 60 caracteres y se ha recortado."), s.warnings.join(" | "));
+  });
+
   test("un archivo dentro de los topes se importa igual, sin avisos", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const columns = Array.from({ length: 30 }, (_, i) => ({ ref: `c${i + 1}`, name: `C${i + 1}`, position: i + 1, role: "NONE", isDone: false, waitingDays: null, routineTargetRef: null })) as ProjectExportData["columns"];

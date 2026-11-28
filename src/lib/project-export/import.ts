@@ -7,7 +7,7 @@ import type { T } from "@/i18n/core";
 import { visibleProjectsWhere } from "../access";
 import { knownTemplateKey } from "../builtin-templates";
 import { FILE_MAX_MAX_MB, FILE_MAX_MIN_MB, effectiveFileMaxMb } from "../upload-size";
-import { RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
+import { MAX_RELEASE_TEMPLATES_PER_KIND, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
 import { isoToDate, todayIso } from "../dates";
 import { db } from "../db";
 import { confirmDocumentKind, documentMime, looksLikeText, NOTE_MAX_CHARS, noteBytes, sanitizeDocumentName } from "../document-kind";
@@ -41,7 +41,7 @@ import { mapMentions } from "./mentions";
 import { openProjectArchive, type ProjectArchive } from "./read";
 import type { ProjectExportData } from "./types";
 import { cutText } from "../graphemes";
-import { fitImportLimits, IMPORT_MAX_COLUMNS, IMPORT_MAX_NAME } from "./fit-limits";
+import { fitImportLimits, IMPORT_MAX_COLUMNS, IMPORT_MAX_NAME, IMPORT_MAX_TEMPLATE_NAME } from "./fit-limits";
 
 export interface ImportUser {
   id: string;
@@ -191,6 +191,16 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     warnings.push(fit.cutLabelNames === 1
       ? t("1 nombre de etiqueta pasaba de {max} caracteres y se ha recortado.", { max: IMPORT_MAX_NAME })
       : t("{n} nombres de etiqueta pasaban de {max} caracteres y se han recortado.", { n: fit.cutLabelNames, max: IMPORT_MAX_NAME }));
+  }
+  if (fit.droppedTemplates) {
+    warnings.push(fit.droppedTemplates === 1
+      ? t("1 plantilla de cabecera o pie pasaba del máximo de {max} por tipo y no se ha importado.", { max: MAX_RELEASE_TEMPLATES_PER_KIND })
+      : t("{n} plantillas de cabecera o pie pasaban del máximo de {max} por tipo y no se han importado.", { n: fit.droppedTemplates, max: MAX_RELEASE_TEMPLATES_PER_KIND }));
+  }
+  if (fit.cutTemplateNames) {
+    warnings.push(fit.cutTemplateNames === 1
+      ? t("1 nombre de plantilla pasaba de {max} caracteres y se ha recortado.", { max: IMPORT_MAX_TEMPLATE_NAME })
+      : t("{n} nombres de plantilla pasaban de {max} caracteres y se han recortado.", { n: fit.cutTemplateNames, max: IMPORT_MAX_TEMPLATE_NAME }));
   }
   const zipTimeZone = manifest.timeZone;
   // Una columna «Programa del curso» admite como mucho PROGRAM_MAX_SESSIONS sesiones (como al crear o mover tareas).
