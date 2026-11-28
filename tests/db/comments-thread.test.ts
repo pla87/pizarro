@@ -1,5 +1,6 @@
 // Comentarios: paginación con cursor, máximo configurable y borrado que conserva el hilo, contra PostgreSQL real.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
 import { addComment, deleteComment, getOlderComments, getTaskDetail } from "../../src/actions/tasks";
@@ -280,5 +281,48 @@ describe("máximo de comentarios: el aviso", () => {
     expectFail(await addComment(task.id, "Segundo"), /^Esta tarea ya tiene el máximo de 1 comentario\.$/);
     await db.appState.deleteMany({ where: { key: COMMENT_LIMIT_KEY } });
     invalidateAppSettings();
+  });
+});
+
+describe("addComment: clave de reintento", () => {
+
+  test("el mismo envío dos veces deja un solo comentario y devuelve el mismo, sin deshacer repetido", async () => {
+    const KEY = randomUUID();
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    const task = await makeTask(f);
+    await loginAs(user);
+    const first = expectOk(await addComment(task.id, "Hola", null, KEY));
+    const undoBefore = await db.undoEntry.count();
+    const again = expectOk(await addComment(task.id, "Hola", null, KEY));
+    assert.equal(again.id, first.id);
+    assert.equal(await db.taskComment.count({ where: { taskId: task.id } }), 1);
+    assert.equal(await db.undoEntry.count(), undoBefore);
+  });
+
+  test("dos peticiones a la vez con la misma clave crean un solo comentario", async () => {
+    const KEY = randomUUID();
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    const task = await makeTask(f);
+    await loginAs(user);
+    const [a, b] = await Promise.all([addComment(task.id, "A la vez", null, KEY), addComment(task.id, "A la vez", null, KEY)]);
+    assert.equal(expectOk(a).id, expectOk(b).id);
+    assert.equal(await db.taskComment.count({ where: { taskId: task.id } }), 1);
+  });
+
+  test("la clave de otra persona da error; sin clave se comenta como siempre", async () => {
+    const KEY = randomUUID();
+    const user = await makeUser();
+    const other = await makeUser();
+    const f = await makeProject({ members: [user, other] });
+    const task = await makeTask(f);
+    await loginAs(user);
+    expectOk(await addComment(task.id, "Mío", null, KEY));
+    await loginAs(other);
+    expectFail(await addComment(task.id, "Mío", null, KEY));
+    expectOk(await addComment(task.id, "Uno"));
+    expectOk(await addComment(task.id, "Uno"));
+    assert.equal(await db.taskComment.count({ where: { taskId: task.id } }), 3);
   });
 });

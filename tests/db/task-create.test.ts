@@ -1,5 +1,6 @@
 // Crear una tarea («Nueva tarea») con etiquetas, color y enlace: lo que guarda y lo que rechaza.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
 import { createTask, createTasks } from "../../src/actions/tasks";
@@ -87,5 +88,47 @@ describe("createTasks: texto inicial del tipo", () => {
     assert.equal(by.get("Con plantilla"), "**Qué:**\n\n**Dónde:**\n");
     assert.equal(by.get("Sin plantilla"), "");
     assert.equal(rows.find((r) => r.title === "Con plantilla")?.hasDescription, true);
+  });
+});
+
+describe("createTask: clave de reintento", () => {
+
+  test("el mismo envío dos veces deja una sola tarea y devuelve la misma, sin otra entrada de deshacer", async () => {
+    const KEY = randomUUID();
+    const { f } = await setup();
+    const first = expectOk(await createTask({ ...base(f), clientRequestId: KEY }));
+    const undoBefore = await db.undoEntry.count();
+    const again = expectOk(await createTask({ ...base(f), clientRequestId: KEY }));
+    assert.equal(again.id, first.id);
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+    assert.equal(await db.undoEntry.count(), undoBefore);
+  });
+
+  test("dos peticiones a la vez con la misma clave crean una sola tarea", async () => {
+    const KEY = randomUUID();
+    const { f } = await setup();
+    const [a, b] = await Promise.all([createTask({ ...base(f), clientRequestId: KEY }), createTask({ ...base(f), clientRequestId: KEY })]);
+    assert.equal(expectOk(a).id, expectOk(b).id);
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+  });
+
+  test("la clave de otra persona (o de otro proyecto) da error y no crea nada", async () => {
+    const KEY = randomUUID();
+    const { f, other } = await setup();
+    expectOk(await createTask({ ...base(f), clientRequestId: KEY }));
+    expectFail(await createTask({ ...base(other), clientRequestId: KEY }));
+    const intruder = await makeUser();
+    await db.projectMember.create({ data: { projectId: f.project.id, userId: intruder.id } });
+    await loginAs(intruder);
+    expectFail(await createTask({ ...base(f), clientRequestId: KEY }));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+  });
+
+  test("sin clave crea siempre; una clave que no es uuid se rechaza", async () => {
+    const { f } = await setup();
+    expectOk(await createTask(base(f)));
+    expectOk(await createTask(base(f)));
+    expectFail(await createTask({ ...base(f), clientRequestId: "no-es-uuid" }));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 2);
   });
 });

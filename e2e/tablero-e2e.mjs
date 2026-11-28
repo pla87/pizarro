@@ -1386,17 +1386,17 @@ if (only.includes("r46")) {
       heights: new Set(btns.map((b) => Math.round(b.getBoundingClientRect().height))).size,
       rows: new Set(btns.map((b) => Math.round(b.getBoundingClientRect().top))).size,
       inside: !!r && btns.every((b) => b.getBoundingClientRect().left >= r.left - 0.5 && b.getBoundingClientRect().right <= r.right + 0.5),
-      discard: btns.find((b) => b.getAttribute("aria-label") === "Deshacer todo")?.innerText.trim(),
+      discard: btns.find((b) => b.getAttribute("aria-label") === "Cerrar sin guardar")?.innerText.trim(),
     };
   });
-  // (Ronda 68) «Deshacer» solo cuando de verdad no cabe «Deshacer todo» (se mide): depende de la fuente instalada, también
-  // a 430 px (en el servidor de la nube sale «Deshacer»). Se exige que quepa y que diga una de las dos.
+  // (Ronda 68) «Descartar» solo cuando de verdad no cabe «Cerrar sin guardar» (se mide): depende de la fuente instalada, también
+  // a 430 px (en el servidor de la nube sale «Descartar»). Se exige que quepa y que diga una de las dos.
   for (const [width, label] of [[430, "any"], [390, null], [320, null]]) {
     await mp.setViewportSize({ width, height: 844 });
     await sleep(300);
     const fit = await footFit();
     L.eq(`R61C1 móvil ${width} px: pie del detalle con cinco botones del mismo alto, en una fila y dentro`, [fit.n, fit.heights, fit.rows, fit.inside], [5, 1, 1, true]);
-    if (label) L.check(`R61C1 móvil ${width} px: el botón de deshacer todo dice «Deshacer todo» o, si no cabe, «Deshacer»`, ["Deshacer todo", "Deshacer"].includes(fit.discard), fit.discard);
+    if (label) L.check(`R61C1 móvil ${width} px: el botón de cerrar sin guardar dice «Cerrar sin guardar» o, si no cabe, «Descartar»`, ["Cerrar sin guardar", "Descartar"].includes(fit.discard), fit.discard);
   }
   await mp.setViewportSize({ width: 390, height: 844 });
   await U.closeDialog(mp);

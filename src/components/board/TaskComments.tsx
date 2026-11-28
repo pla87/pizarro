@@ -20,6 +20,7 @@ import { actionThrowResult } from "@/lib/stale-action";
 import { mergeComments } from "./comment-list";
 import { applyFirstPage } from "@/lib/comment-refresh";
 import { cutText } from "@/lib/graphemes";
+import { retryKeys } from "@/lib/retry-key";
 
 /** Igual que en el servidor (tasks.ts): el texto guardado, con las menciones completas. */
 const MAX_COMMENT = 10_000;
@@ -181,6 +182,8 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setDetail((d) => (d ? { ...d, comments: mergeComments(res.data.comments, d.comments), olderComments: res.data.olderComments } : d));
   };
 
+  // Clave de reintento: el mismo envío (mismo texto y respuesta) tras un fallo de red lleva la misma clave.
+  const [retry] = useState(retryKeys);
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -188,10 +191,12 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setSending(true);
     // Al terminar se relee la primera página: así llegan también los comentarios que otras personas enviaron a la vez
     // (anteriores al nuestro) aunque su aviso en vivo se cruce con el envío.
-    const res = await local(board.track(addComment(taskId, body, replyTo?.id ?? null)).catch((e) => actionThrowResult(e, t)));
+    const key = retry.keyFor({ taskId, body, parent: replyTo?.id ?? null });
+    const res = await local(board.track(addComment(taskId, body, replyTo?.id ?? null, key)).catch((e) => actionThrowResult(e, t)));
     setSending(false);
     // Si falla, el texto (y su borrador) se quedan para reintentar.
     if (!res.ok) return toast(res.error, "error");
+    retry.done();
     // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
     // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
     const current = draftRef.current.text.trimStart();

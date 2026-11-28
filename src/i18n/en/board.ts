@@ -76,6 +76,7 @@ export const board: Record<string, string> = {
   // NewTaskDialog
   "Captura": "Capture",
   "Tarea creada": "Task created",
+  "Tarea creada (oculta por el filtro)": "Task created (hidden by the filter)",
   "Crear tarea": "Create task",
   "Título": "Title",
   "Tipo": "Type",
