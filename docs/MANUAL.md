@@ -694,6 +694,8 @@ En ambos casos:
 
 Solo en ordenador. Los atajos con Alt usan la tecla física, así que en Mac funcionan con ⌥ aunque esa combinación escriba otro carácter. Salvo los indicados, no actúan mientras escribes en un campo. **?** muestra esta lista dentro de Pizarro, y los botones indican su atajo al pasar el ratón.
 
+Al cerrar el detalle de una tarea (Esc, la X o «Cerrar sin guardar»), el foco vuelve a su tarjeta para seguir con el teclado (desde la v1.81.1).
+
 | Acción | Windows / Linux | Mac |
 |---|---|---|
 | Nueva tarea (con una tarea abierta, abre otra al lado) | Alt+N | ⌥+N |
