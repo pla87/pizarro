@@ -1426,6 +1426,12 @@ describe("importar: numeración de las releases", () => {
     assert.equal(releaseFloorFromImport([], [2, 9, 5]), 9);
     assert.equal(releaseFloorFromImport(["nada"], []), 0);
   });
+
+  test("el número de una release importada pasa de 1.000.000: el archivo se rechaza (no deja el proyecto sin poder desplegar)", () => {
+    const release = (number: number) => ({ ref: "r1", number, title: "R", content: "", createdBy: null, deployedAt: "2026-01-01T00:00:00.000Z", tasks: [], attachments: [] });
+    assert.ok(projectDataSchema.safeParse(minimal([], { releases: [release(1_000_000)] })).success);
+    assert.ok(!projectDataSchema.safeParse(minimal([], { releases: [release(2_147_483_647)] })).success);
+  });
 });
 
 describe("importar y exportar: hilos de comentarios, disco, años y número de ficheros", () => {
