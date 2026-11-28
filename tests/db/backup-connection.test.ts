@@ -4,11 +4,12 @@
 // previa de espacio en el disco.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import fsp, { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
-import { after, describe, test } from "node:test";
+import { after, describe, mock, test } from "node:test";
 import { db, makeUser } from "./helpers";
 
 const { connectPg, dumpDatabaseOwnConnection } = await import("../../src/lib/backup-pg");
@@ -324,11 +325,21 @@ describe("copia diaria con el disco lleno", () => {
       await utimes(path.join(uploads, "grande.bin"), later, later);
       // Cabe el volcado × 1,2 con 32 MB de holgura, pero no los 64 MB de «ficheros nuevos» encima.
       const dump = Math.ceil((await readStatus()).lastBackup!.bytes! * 1.2);
-      const free = (await diskStats(path.join(uploads, "backups")))!.free;
-      process.env.DISK_MIN_FREE_MB = String(Math.floor((free - dump - 32 * MB) / MB));
-      await new Promise((r) => setTimeout(r, 1100)); // los nombres de las copias van por segundos
-      const again = await createBackup();
-      assert.equal(again.ok, true, again.error);
+      // El espacio libre se fija al medido aquí: las demás pruebas, en paralelo, escriben en el mismo disco y movían más de
+      // los 32 MB de holgura entre esta medida y la de la copia (fallaba según el orden, en la Release de la v1.81.0).
+      const measured = await fsp.statfs(path.join(uploads, "backups"));
+      mock.method(fsp, "statfs", async () => measured);
+      syncBuiltinESMExports();
+      try {
+        const free = (await diskStats(path.join(uploads, "backups")))!.free;
+        process.env.DISK_MIN_FREE_MB = String(Math.floor((free - dump - 32 * MB) / MB));
+        await new Promise((r) => setTimeout(r, 1100)); // los nombres de las copias van por segundos
+        const again = await createBackup();
+        assert.equal(again.ok, true, again.error);
+      } finally {
+        mock.restoreAll();
+        syncBuiltinESMExports();
+      }
     });
   });
 });
