@@ -87,9 +87,16 @@ if (only.includes("foco")) {
   await p.keyboard.press("Enter");
   await L.checkEventually("se abre de nuevo", () => p.evaluate(() => !!document.querySelector("[role=dialog]")));
   await p.keyboard.press("Escape");
-  await p.locator("#contenido").evaluate((el) => el.focus());
+  // En cuanto se cierra (antes de los dos fotogramas que espera restoreCardFocus), el usuario enfoca otra tarjeta.
+  await p.evaluate(() => new Promise((done) => {
+    const tick = () => {
+      if (document.querySelector("[role=dialog]")) return requestAnimationFrame(tick);
+      [...document.querySelectorAll("[data-task-card]")].find((el) => el.textContent.includes("Foco A"))?.focus();
+      done();
+    };
+    tick();
+  }));
   await L.checkEventually("cerrado", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
-  await L.cardLoc(p, "Foco A").focus();
   await L.sleep(300);
   L.check("el foco que puso el usuario en otra tarjeta se respeta", await onCard("Foco A"));
   L.assertNoErrors("foco", [s]);

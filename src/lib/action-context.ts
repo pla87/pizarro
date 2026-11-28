@@ -93,17 +93,22 @@ export function noteTasks(taskIds: Iterable<string>): void {
 }
 
 /** Proyecto afectado por la acción (lo anotan las comprobaciones de acceso). */
-/** La acción la hace alguien de fuera del proyecto (p. ej. pedir acceso): no cuenta como presencia en su tablero. */
-export function noteOutsider(): void {
-  const store = actionContext.getStore();
-  if (store) store.noPresence = true;
-}
-
 export function noteProject(projectId: string | null | undefined, isPrivate?: boolean): void {
   const store = actionContext.getStore();
   if (!store || !projectId) return;
   if (!store.projectId) store.projectId = projectId;
   if (isPrivate && store.projectId === projectId) store.projectIsPrivate = true;
+}
+
+/**
+ * La acción la hace alguien de fuera del proyecto (p. ej. pedir acceso): no cuenta como presencia en su tablero ni hace
+ * refrescar los tableros de sus miembros (no cambia nada que vean).
+ */
+export function noteOutsider(): void {
+  const store = actionContext.getStore();
+  if (!store) return;
+  store.noPresence = true;
+  store.noPublish = true;
 }
 
 /**

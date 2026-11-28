@@ -301,7 +301,7 @@ async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean
   } catch (err) {
     if (sending && smtpRejected(err)) {
       // El servidor de correo rechaza al destinatario para siempre: devolver la reserva lo reintentaría cada hora, todos
-      // los días. Como con el informe semanal, la reserva se queda (el próximo resumen es el de mañana) y se avisa una vez.
+      // los días. Como con el informe semanal, la reserva se queda (el próximo resumen es el de mañana) y se avisa una vez por día (no cada hora).
       digestFailures.clear(u.id);
       logEvent({ level: "warn", category: "notify", action: "digest.rejected", label: { k: "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana", p: { name: u.name, error: logText(maskEmailsIn((err as Error).message)) } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
       return false;

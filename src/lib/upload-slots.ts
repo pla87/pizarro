@@ -176,7 +176,20 @@ export class UploadTooSlowError extends Error {
  */
 export function clientGone(req: Request, err: unknown): boolean {
   if (err instanceof AppError) return false;
-  if (req.signal.aborted) return true;
+  // Por la forma del error, solo si falló al leer el cuerpo (BodyCutError): un ECONNRESET posterior puede ser de la base
+  // de datos y no debe ocultarse.
+  return req.signal.aborted || err instanceof BodyCutError;
+}
+
+/** El flujo del cuerpo se cortó mientras se leía (AbortError, ECONNRESET, «aborted»): el cliente se fue. */
+export class BodyCutError extends Error {
+  constructor(cause: unknown) {
+    super("aborted", { cause });
+    this.name = "BodyCutError";
+  }
+}
+
+function looksLikeCut(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string; cause?: unknown } | null;
   const cut = (x: typeof e) => !!x && (x.name === "AbortError" || x.code === "ECONNRESET" || x.code === "ERR_STREAM_PREMATURE_CLOSE" || x.message === "aborted");
   return cut(e) || cut(e?.cause as typeof e);
@@ -271,6 +284,7 @@ export async function readBodyLimited(req: Request, maxBytes: number, as: "formD
     if (tooSlow) throw new UploadTooSlowError();
     // formData() puede envolver el error del flujo en el suyo propio: lo que manda es si se superó el tope.
     if (exceeded) throw new BodyTooLargeError(maxBytes);
+    if (looksLikeCut(err)) throw new BodyCutError(err);
     throw err;
   }
   finally {
