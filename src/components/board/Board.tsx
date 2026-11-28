@@ -314,7 +314,9 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
   // recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose), que también la lleva.
   useEffect(() => {
     if (!openTaskId) afterModalHistory(dropTaskParam);
-    else setTaskParam(openTaskId);
+    // También tras el retroceso silencioso del diálogo anterior (abrir otra tarea desde «Bloqueada por»): si no, ese
+    // retroceso devolvía la dirección de la tarea anterior.
+    else afterModalHistory(() => setTaskParam(openTaskId));
   }, [openTaskId]);
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);

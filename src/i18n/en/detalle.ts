@@ -45,6 +45,7 @@ export const detalle: Record<string, string> = {
 
   // «Cerrar sin guardar» del detalle (antes «Deshacer todo»): pide confirmación si hay cambios tuyos
   "¿Cerrar sin guardar?": "Close without saving?",
+  "No guardar": "Don't save",
   "Cerrar sin guardar": "Close without saving",
   "Se desharán los cambios que has hecho en esta tarea desde que la abriste, también lo escrito sin guardar, y se cerrará. Los comentarios y lo que hayan cambiado otras personas se quedan como están.": "The changes you have made to this task since you opened it, including anything typed and not yet saved, will be undone and the task will close. Comments and changes made by other people stay as they are.",
 

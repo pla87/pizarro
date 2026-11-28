@@ -6,7 +6,7 @@ export const peticionesAcceso: Record<string, string> = {
   "No tienes acceso a este proyecto": "You don't have access to this project",
   "Un miembro del proyecto tiene que darte acceso.": "A project member has to give you access.",
   "Pedir acceso": "Request access",
-  "Ya has pedido acceso; te avisaremos cuando un miembro lo apruebe.": "You've already requested access; we'll let you know when a member approves it.",
+  "Ya has pedido acceso. Cuando un miembro lo apruebe, podrás entrar con este mismo enlace.": "You've already requested access. Once a member approves it, you can come in with this same link.",
   // Acciones
   "Demasiadas peticiones. Espera un rato antes de pedir otra vez.": "Too many requests. Wait a while before asking again.",
   "Ya tienes acceso a este proyecto.": "You already have access to this project.",

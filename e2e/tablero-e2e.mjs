@@ -1396,7 +1396,7 @@ if (only.includes("r46")) {
     await sleep(300);
     const fit = await footFit();
     L.eq(`R61C1 móvil ${width} px: pie del detalle con cinco botones del mismo alto, en una fila y dentro`, [fit.n, fit.heights, fit.rows, fit.inside], [5, 1, 1, true]);
-    if (label) L.check(`R61C1 móvil ${width} px: el botón de cerrar sin guardar dice «Cerrar sin guardar» o, si no cabe, «Descartar»`, ["Cerrar sin guardar", "Descartar"].includes(fit.discard), fit.discard);
+    if (label) L.check(`R61C1 móvil ${width} px: el botón de cerrar sin guardar dice «Cerrar sin guardar» o, si no cabe, «No guardar»`, ["Cerrar sin guardar", "No guardar"].includes(fit.discard), fit.discard);
   }
   await mp.setViewportSize({ width: 390, height: 844 });
   await U.closeDialog(mp);

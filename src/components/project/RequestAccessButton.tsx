@@ -15,7 +15,7 @@ export function RequestAccessButton({ projectId, taskId, requested: already }: {
   if (requested) {
     return (
       <p role="status" className="flex max-w-md items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-        <Check size={16} className="shrink-0" /> {t("Ya has pedido acceso; te avisaremos cuando un miembro lo apruebe.")}
+        <Check size={16} className="shrink-0" /> {t("Ya has pedido acceso. Cuando un miembro lo apruebe, podrás entrar con este mismo enlace.")}
       </p>
     );
   }

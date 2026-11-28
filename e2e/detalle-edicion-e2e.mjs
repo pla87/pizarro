@@ -445,7 +445,7 @@ if (only.includes("pie")) {
       };
     });
     // Se lee «Descartar» solo si de verdad no cabe el texto entero (se mide; depende de la fuente instalada).
-    L.check(`PIE ${width} px: dice «Cerrar sin guardar» (o «Descartar» si no cabe), cabe y va en una fila`, ["Cerrar sin guardar", "Descartar"].includes(foot.text) && foot.label === "Cerrar sin guardar" && foot.fits && foot.rows === 1, JSON.stringify(foot));
+    L.check(`PIE ${width} px: dice «Cerrar sin guardar» (o «No guardar» si no cabe), cabe y va en una fila`, ["Cerrar sin guardar", "No guardar"].includes(foot.text) && foot.label === "Cerrar sin guardar" && foot.fits && foot.rows === 1, JSON.stringify(foot));
     await U.closeDialog(s.page);
   }
   L.assertNoErrors("PIE", [s]);

@@ -1735,7 +1735,7 @@ function DiscardAllButton({ onClick, disabled }: { onClick: () => void; disabled
       title={t("Deshace los cambios hechos desde que abriste la tarea y la cierra")}
       data-discard-all
     >
-      <span>{short ? t("Descartar") : t("Cerrar sin guardar")}</span>
+      <span>{short ? t("No guardar") : t("Cerrar sin guardar")}</span>
       <span ref={fullRef} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 whitespace-nowrap">{t("Cerrar sin guardar")}</span>
     </button>
   );
