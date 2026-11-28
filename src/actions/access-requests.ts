@@ -40,7 +40,7 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
 /** Carga una petición que `user` puede resolver (404 si no existe o no es de un proyecto suyo: no se distingue). */
 async function resolvable(user: Awaited<ReturnType<typeof requireUser>>, id: string) {
   const request = await db.projectAccessRequest.findFirst({
-    where: { id: v.id.parse(id), project: visibleProjectsWhere(user) },
+    where: { id: v.id.parse(id), project: visibleProjectsWhere(user), userId: { not: user.id } },
     select: { id: true, projectId: true, userId: true, taskId: true, project: { select: { id: true, name: true, isPrivate: true } }, user: { select: { name: true, active: true } } },
   });
   if (!request) throw notFound();

@@ -466,6 +466,8 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
   client.on("error", () => {});
   try {
     await client.connect();
+    // Como Prisma con la URL sin ?schema=: todo en public (un esquema con el nombre del rol no desvía la tabla).
+    await client.query("SET search_path TO public");
   } catch (e) {
     await client.end().catch(() => {});
     return { fallback: `no se pudo conectar con pg (${dbErrorReason(e)})` };
