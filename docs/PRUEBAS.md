@@ -1000,10 +1000,27 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 ### 26.2 Arranque con el migrador propio (Railway)
 
 1. Tras desplegar la v1.80, en el log del despliegue sale «Aplicando la migración …» para las 3 nuevas y «Base de datos al día». La app arranca normal.
-2. Si algo fallara al migrar, pon la variable `PIZARRO_MIGRATOR=prisma` en el servicio y vuelve a desplegar (usa la herramienta de Prisma como antes), y avísame con el log.
+2. Si algo fallara al migrar, avísame con el log (desde la v1.81 ya no existe la vuelta a la herramienta de Prisma).
 
 ### 26.3 Detalle y duplicados
 
 1. En el detalle de una tarea, el botón del pie dice **No guardar** (o **Cerrar sin guardar** si cabe); tras cambiar algo pregunta «¿Cerrar sin guardar?».
 2. En el ordenador, crea una tarea en una columna larga: la vista baja hasta la tarjeta nueva con un destello.
 3. (Opcional) En el móvil, crea una tarea con muy mala cobertura y, si dice que no se guardó, pulsa otra vez **Crear tarea**: solo queda una.
+
+## 27. Novedades de la v1.81.0
+
+### 27.1 La tarea en la dirección
+
+1. Abre una tarea: la dirección termina en `#task=…`. Recarga: sigue abierta. Atrás: se cierra; Adelante: se vuelve a abrir.
+2. Con un cambio en vivo de otra persona (otra tarjeta) mientras escribes en la tarea abierta: no se cierra ni pierdes lo escrito.
+3. Copia la dirección con la tarea abierta, cierra sesión y pégala: tras entrar, vuelves a esa tarea.
+
+### 27.2 Avisos de las peticiones de acceso
+
+1. Repite §26.1 con otra cuenta: al pedir acceso, a ti te llega el aviso en la campana, el email («Avisos de administración / importantes») y, si tienes los avisos del dispositivo activados, la notificación.
+2. Aprueba: el aviso desaparece y la otra persona recibe «… te ha dado acceso a …» en la app y en su dispositivo.
+
+### 27.3 Despliegue sin la herramienta de Prisma (Railway)
+
+1. Tras desplegar la v1.81, el log dice «Aplicando la migración 20261212100000_quitar_aviso_notas…» y «Base de datos al día». La app arranca normal.

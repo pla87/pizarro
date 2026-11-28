@@ -1,6 +1,45 @@
 {
   "versions": [
     {
+      "version": "1.81.0",
+      "date": "2026-11-28",
+      "releasedAt": "2026-11-28T21:52:51+01:00",
+      "summary": "La tarea abierta en la dirección, avisos de las peticiones de acceso, imagen sin la herramienta de Prisma",
+      "changes": {
+        "nuevas": [
+          "Al abrir una tarea, la dirección del navegador lleva «#task=…»: se puede copiar de la barra, recargar sin perderla, y Atrás/Adelante la cierran y la vuelven a abrir. Sin sesión, al entrar vuelves a esa tarea.",
+          "Avisos de las peticiones de acceso: quienes pueden aprobar reciben un aviso en la app, por email al momento (con «Avisos de administración / importantes») y en sus dispositivos; quien pidió recibe un aviso cuando se lo dan. Al aprobar o rechazar, el aviso desaparece para todos."
+        ],
+        "mejoras": [
+          "La imagen de Docker ya no lleva la herramienta de Prisma: unos 144 MB menos. El arranque crea la base de datos si aún no existe."
+        ],
+        "correcciones": [],
+        "tecnicos": [
+          "Borrada la columna User.noteMentionEmail (sin uso desde la v1.79).",
+          "NotificationType.ACCESS_REQUEST se escribe ya (excerpt «approved» para el aviso a quien pidió).",
+          "Una migración fallida (P3009) se resuelve con una sentencia SQL (INSTALL §8.1); ya no existe PIZARRO_MIGRATOR."
+        ]
+      },
+      "en": {
+        "summary": "Open task in the address bar, access request notifications, image without the Prisma tool",
+        "changes": {
+          "nuevas": [
+            "Opening a task adds «#task=…» to the browser address: it can be copied from the bar, survives a reload, and Back/Forward close and reopen it. Without a session, you return to that task after signing in.",
+            "Access request notifications: whoever can approve gets an in-app notice, an immediate email (with «Admin / important notices») and a push to their devices; the requester is notified when access is granted. Once approved or rejected, the notice disappears for everyone."
+          ],
+          "mejoras": [
+            "The Docker image no longer ships the Prisma tool: about 144 MB smaller. Startup creates the database if it does not exist yet."
+          ],
+          "correcciones": [],
+          "tecnicos": [
+            "Dropped the User.noteMentionEmail column (unused since v1.79).",
+            "NotificationType.ACCESS_REQUEST is now written (excerpt «approved» for the notice to the requester).",
+            "A failed migration (P3009) is resolved with an SQL statement (INSTALL §8.1); PIZARRO_MIGRATOR no longer exists."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.80.0",
       "date": "2026-11-28",
       "releasedAt": "2026-11-28T17:47:05+01:00",

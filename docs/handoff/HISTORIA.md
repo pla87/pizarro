@@ -14,6 +14,13 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Decisiones de la ronda 78 (ya aplicadas, v1.81.0):** respuestas a la v1.80.0: 1 la tarea en la dirección, SÍ (con el
+fragmento `#task=`, que no hace a Next volver a montar el tablero); 2 aprobar cualquier miembro también en equipo (SÍ, se
+queda); 3 avisar a quienes aprueban (SÍ: campana, email importante al momento y push; no Telegram/WhatsApp; máx. 20; sin
+repetir antes de 24 h; los admins solo si tienen el proyecto elegido); 4 avisar a quien pidió al aprobar (SÍ: campana y push,
+`ACCESS_REQUEST` con `excerpt` «approved»); 5 duplicados en «Varias tareas»/importar/pegar (NO). Publicada la v1.80.0 desde la
+sesión. Contraer: CLI de Prisma fuera de la imagen (598 → 454 MB), columna `noteMentionEmail` borrada.
+
 **Decisiones de la ronda 77 (ya aplicadas, v1.80.0; el propietario la llamó «R73»):** respuestas a la v1.79.1: 1 micrófono
 para el dictado (SÍ, se queda); 2 duplicados al reintentar (ARREGLAR: clave `clientRequestId` única en `Task` y `TaskComment`,
 `src/lib/retry-key.ts`; «Varias tareas», importar y pegar no la llevan); 3 vista a la tarea nueva en escritorio (SÍ); 4

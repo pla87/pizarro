@@ -2,6 +2,25 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.81.0 — 2026-11-28 21:52
+
+La tarea abierta en la dirección, avisos de las peticiones de acceso, imagen sin la herramienta de Prisma
+
+### Nuevas funcionalidades
+
+- Al abrir una tarea, la dirección del navegador lleva «#task=…»: se puede copiar de la barra, recargar sin perderla, y Atrás/Adelante la cierran y la vuelven a abrir. Sin sesión, al entrar vuelves a esa tarea.
+- Avisos de las peticiones de acceso: quienes pueden aprobar reciben un aviso en la app, por email al momento (con «Avisos de administración / importantes») y en sus dispositivos; quien pidió recibe un aviso cuando se lo dan. Al aprobar o rechazar, el aviso desaparece para todos.
+
+### Mejoras
+
+- La imagen de Docker ya no lleva la herramienta de Prisma: unos 144 MB menos. El arranque crea la base de datos si aún no existe.
+
+### Cambios técnicos / DB
+
+- Borrada la columna User.noteMentionEmail (sin uso desde la v1.79).
+- NotificationType.ACCESS_REQUEST se escribe ya (excerpt «approved» para el aviso a quien pidió).
+- Una migración fallida (P3009) se resuelve con una sentencia SQL (INSTALL §8.1); ya no existe PIZARRO_MIGRATOR.
+
 ## v1.80.0 — 2026-11-28 17:47
 
 Una URL por tarea y pedir acceso a un proyecto, sin duplicados al reintentar, migrador propio, «Cerrar sin guardar», revisión y caza de bugs

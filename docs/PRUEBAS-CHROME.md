@@ -81,7 +81,7 @@ Estado tras la ronda 70 (v1.73.1):
 - Lo creado en la instalación de prueba por esas sesiones (no se ha borrado nada; preguntar antes): proyecto «Casa R69»
   y, en «Proyecto de prueba», la columna «Proveedor», Persona Prueba como miembro y la etiqueta «informes».
 
-## 1. Pruebas en real de la v1.73.0 a la v1.80.0 (instalación de prueba)
+## 1. Pruebas en real de la v1.73.0 a la v1.81.0 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el
 propietario: el prompt le pide que los haga y apunta lo que le diga.
@@ -148,6 +148,8 @@ Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0
 55. URL por tarea (v1.80.0): abre una tarea y pulsa «Copiar enlace» (bajo «Seguir»): sale «Enlace copiado»; pega el enlace en otra pestaña: se abre el tablero con esa tarea; ciérrala: la dirección pierde el «?task=…».
 56. Pedir acceso (v1.80.0): pídeme que, como Persona Prueba (sin acceso a un proyecto privado tuyo de prueba), abra el enlace de una de sus tareas y pulse «Pedir acceso». Cuando diga «listo», recarga: junto a «Avisos» hay un bocadillo ámbar con «1»; en Avisos, «Peticiones de acceso» → «Aprobar». Pídeme que recargue el enlace: entra con la tarea abierta.
 57. Cerrar sin guardar (v1.80.0): en el detalle de una tarea de prueba cambia el título; el botón del pie dice «No guardar» o «Cerrar sin guardar»; púlsalo: pregunta «¿Cerrar sin guardar?»; confirma: el título vuelve a ser el de antes.
+58. Tarea en la dirección (v1.81.0): abre una tarea: la dirección termina en «#task=…»; recarga: sigue abierta; Atrás la cierra y Adelante la reabre.
+59. Avisos de peticiones (v1.81.0): con el punto 56, al pedir acceso Persona Prueba, en tu campana sale «Persona Prueba pide acceso a «…»»; al pulsarlo se abre Avisos; tras aprobar, el aviso desaparece.
 
 Informe en español: para cada punto, «bien», «mal» o «no se pudo», con el texto exacto de los avisos y, si algo falla, una captura descrita. Al final, lo que te haya parecido confuso. No borres nada de lo creado: pregúntame.
 ```
