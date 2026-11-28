@@ -976,6 +976,18 @@ describe("permisos", () => {
     assert.equal((await est.json()).tasks, 0);
   });
 
+  test("un proyecto cuyo contenido estimado supera el tope se rechaza de entrada, sin encolar ni leer nada", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject({ members: [] });
+    const task = await makeTask(f);
+    await db.$executeRaw`UPDATE "Task" SET "description" = repeat('a', 85000000) WHERE "id" = ${task.id}`;
+    await loginAs(admin);
+    const res = await exportPost(new Request(`http://localhost/api/projects/${f.project.id}/export`, { method: "POST", body: JSON.stringify({ attachments: "without", scope: "all" }), headers: { origin: "http://localhost", host: "localhost" } }), params(f.project.id));
+    assert.equal(res.status, 413);
+    assert.match((await res.json()).error ?? "", /demasiado grande/);
+    assert.equal(await db.projectTransferJob.count({ where: { projectId: f.project.id } }), 0);
+  });
+
   test("exportar queda en el registro de actividad", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const f = await makeProject({ members: [] });
@@ -1377,6 +1389,28 @@ describe("importar: con los topes de la aplicación", () => {
     assert.ok(s.warnings.includes("2 nombres de etiqueta pasaban de 40 caracteres y se han recortado."), s.warnings.join(" | "));
   });
 
+  test("plantillas de cabecera y pie: 20 por tipo (las primeras por posición) y nombres de 60, con aviso", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const tpl = (kind: "HEADER" | "FOOTER", i: number, name = `Plantilla ${i}`) => ({ kind, name, content: `c${i}`, position: i });
+    const data = minimal([], {
+      releaseTemplates: [
+        ...Array.from({ length: 25 }, (_, i) => tpl("HEADER", 25 - i)),
+        tpl("FOOTER", 1, "P".repeat(100)),
+        tpl("FOOTER", 2),
+      ],
+    });
+    const s = await importProjectFile(await craft(data), asImporter(admin), { isPrivate: false });
+    const rows = await db.projectReleaseTemplate.findMany({ where: { projectId: s.projectId }, orderBy: [{ kind: "asc" }, { position: "asc" }] });
+    const headers = rows.filter((r) => r.kind === "HEADER");
+    assert.equal(headers.length, 20);
+    assert.deepEqual([headers[0]!.position, headers.at(-1)!.position], [1, 20]);
+    const footers = rows.filter((r) => r.kind === "FOOTER");
+    assert.equal(footers.length, 2);
+    assert.equal(footers[0]!.name, "P".repeat(60));
+    assert.ok(s.warnings.includes("5 plantillas de cabecera o pie pasaban del máximo de 20 por tipo y no se han importado."), s.warnings.join(" | "));
+    assert.ok(s.warnings.includes("1 nombre de plantilla pasaba de 60 caracteres y se ha recortado."), s.warnings.join(" | "));
+  });
+
   test("un archivo dentro de los topes se importa igual, sin avisos", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const columns = Array.from({ length: 30 }, (_, i) => ({ ref: `c${i + 1}`, name: `C${i + 1}`, position: i + 1, role: "NONE", isDone: false, waitingDays: null, routineTargetRef: null })) as ProjectExportData["columns"];
@@ -1413,6 +1447,12 @@ describe("importar: numeración de las releases", () => {
     assert.equal(releaseFloorFromImport(["R12F1: a", "x R14OT3: b", "R2D2 robot", "PR30F1: no", "R99999999F1: no"], [4]), 14);
     assert.equal(releaseFloorFromImport([], [2, 9, 5]), 9);
     assert.equal(releaseFloorFromImport(["nada"], []), 0);
+  });
+
+  test("el número de una release importada pasa de 1.000.000: el archivo se rechaza (no deja el proyecto sin poder desplegar)", () => {
+    const release = (number: number) => ({ ref: "r1", number, title: "R", content: "", createdBy: null, deployedAt: "2026-01-01T00:00:00.000Z", tasks: [], attachments: [] });
+    assert.ok(projectDataSchema.safeParse(minimal([], { releases: [release(1_000_000)] })).success);
+    assert.ok(!projectDataSchema.safeParse(minimal([], { releases: [release(2_147_483_647)] })).success);
   });
 });
 

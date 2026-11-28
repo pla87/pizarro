@@ -692,7 +692,7 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 
 ### 14.3 Avisos y usuarios
 
-- *Mi perfil → Avisos*: una sola tarjeta de email con un solo «Guardar avisos».
+- *Mi perfil → Avisos*: una sola tarjeta de email con un solo «Guardar» (desde la v1.79.1; antes «Guardar avisos»).
 - Sin email configurado: en los miembros del proyecto, una invitación pendiente muestra «Generar enlace de invitación nuevo» con confirmación.
 - *Administración → Usuarios*: «N usuarios activos» sin «de 10» (salvo que tengas `MAX_USERS`).
 
@@ -970,3 +970,20 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 1. *Mi perfil → Avisos → Avisos por email*: casilla principal, tu casilla de administración y las cuatro de proyectos con **Frecuencia de los emails**. Comprueba que lo que tenías marcado sigue igual.
 2. Con **Resumen diario**, al día siguiente llega un solo email con lo marcado (y no emails sueltos de proyectos).
 
+
+## 25. Novedades de la v1.79.1
+
+### 25.1 Hacer foto en Android (cabecera sin cámara)
+
+1. En el móvil (Chrome en Android), abre una tarea → adjuntos → **Hacer foto** (o el **+** flotante → *Cámara*): se abre la cámara del sistema, haces la foto y se adjunta como siempre. Si en vez de eso sale un error de permisos, avísame: se volvería a permitir la cámara.
+2. **Dictado por voz** (micrófono en una descripción o un título): sigue funcionando (el micrófono se mantiene a propósito).
+
+### 25.2 Pestaña Avisos y menú del móvil
+
+1. En el ordenador, *Mi perfil → Avisos*: las tarjetas de email y de este dispositivo tienen las mismas casillas, en el mismo orden, y el mismo botón **Guardar**; la ayuda de **Probar** sale a su lado si el dispositivo no está activado.
+2. En el móvil, en modo oscuro, abre el menú lateral: tiene un borde a la derecha y la página de detrás se ve más oscura.
+
+### 25.3 Notas y comentarios
+
+1. Abre una nota de Documentación en un navegador y escribe. Desde otro (u otra persona), mándala a la papelera: en el primero sale un aviso y el visor se cierra. Restaura la nota y ábrela: lo que escribiste aparece como «Sin guardar» y se guarda solo.
+2. En un comentario, pulsa **Comentar** y sigue escribiendo enseguida: lo nuevo se queda en la caja (sin el texto ya enviado).

@@ -81,7 +81,7 @@ Estado tras la ronda 70 (v1.73.1):
 - Lo creado en la instalación de prueba por esas sesiones (no se ha borrado nada; preguntar antes): proyecto «Casa R69»
   y, en «Proyecto de prueba», la columna «Proveedor», Persona Prueba como miembro y la etiqueta «informes».
 
-## 1. Pruebas en real de la v1.73.0 a la v1.79.0 (instalación de prueba)
+## 1. Pruebas en real de la v1.73.0 a la v1.79.1 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el
 propietario: el prompt le pide que los haga y apunta lo que le diga.
@@ -142,6 +142,9 @@ Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0
 49. Avisos en el dispositivo (v1.78.0): en Mi perfil → Avisos está «Avisos en este dispositivo» con su interruptor (o, si el navegador no lo admite o el permiso está bloqueado, la explicación). No aceptes permisos ni actives nada: solo describe lo que ves.
 50. Avisos por email (v1.79.0): en Mi perfil → Avisos, «Avisos por email» tiene la casilla «Recibir avisos por email»; desmárcala y comprueba que se ocultan las opciones (no guardes); márcala: «Emails de administración de Pizarro», «Emails sobre proyectos» con cuatro casillas cortas y «Frecuencia de los emails» (Al momento / Resumen diario, con la hora). Describe si algo se entiende mal.
 51. Avisos en el dispositivo (v1.79.0): el texto es solo «Notificaciones del navegador o del móvil»; «Probar» está apagado si este dispositivo no tiene los avisos activados, con su explicación. No actives nada.
+52. Pestaña Avisos (v1.79.1): en Mi perfil → Avisos, las dos tarjetas («Avisos por email» y «Avisos en este dispositivo») listan las mismas cuatro casillas en el mismo orden («Menciones en tareas y notas», «Tareas que me asignan», «Cambios de fecha límite y recordatorios», «Comentarios y respuestas en tareas que sigo») y su botón dice «Guardar»; la ayuda de «Probar» sale en la misma fila. No guardes nada.
+53. Exportar sin adjuntos (v1.79.1): en Ajustes del proyecto → Exportar proyecto, la opción «Sin adjuntos» avisa de que tampoco se incluyen las imágenes de descripciones, comentarios, releases y notas. Cierra sin exportar.
+54. Borrar varias (v1.79.1): en un proyecto de prueba, selecciona dos tarjetas creadas por ti y bórralas; Ctrl+Z las devuelve.
 
 Informe en español: para cada punto, «bien», «mal» o «no se pudo», con el texto exacto de los avisos y, si algo falla, una captura descrita. Al final, lo que te haya parecido confuso. No borres nada de lo creado: pregúntame.
 ```

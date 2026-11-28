@@ -1,6 +1,59 @@
 {
   "versions": [
     {
+      "version": "1.79.1",
+      "date": "2026-11-28",
+      "releasedAt": "2026-11-28T15:36:17+01:00",
+      "summary": "Pestaña Avisos más armoniosa, menú del móvil con borde, borrado de tareas sin choques, revisión y caza de bugs",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "Mi perfil → Avisos: las tarjetas de email, de este dispositivo y de Telegram/WhatsApp usan los mismos textos, el mismo orden de casillas y el mismo botón «Guardar»; la ayuda de «Probar» va a su lado y la lista de dispositivos queda separada.",
+          "Móvil: el menú lateral tiene un borde discreto y, en modo oscuro, el fondo de detrás se oscurece más, para que no se mezcle con la página.",
+          "Exportar «Sin adjuntos» avisa de que tampoco van las imágenes de descripciones, comentarios, releases y notas.",
+          "«Probar» los avisos push solo prueba este dispositivo (ya no hay prueba a todos).",
+          "Si otra persona (u otra pestaña) manda a la papelera la nota que tienes abierta, se avisa y lo escrito queda guardado en el navegador para recuperarlo al restaurarla.",
+          "Exportar un proyecto enorme se rechaza al momento (con la sugerencia de «Solo el tablero») en vez de cargarlo todo en memoria."
+        ],
+        "correcciones": [
+          "Borrar tareas a la vez que otra persona las mueve ya no puede dar un error raro: se espera a que termine.",
+          "Un comentario: lo que escribes mientras se envía el anterior ya no se borra al terminar el envío.",
+          "Calendario: «Mes anterior/siguiente» en los extremos (enero de 2000, diciembre de 2100) ya no salta al mes actual.",
+          "Importar un proyecto: las plantillas de cabecera y pie se ajustan a los topes de la aplicación (20 por tipo, nombres de 60) con aviso, y un número de release desmesurado se rechaza."
+        ],
+        "tecnicos": [
+          "Cabecera Permissions-Policy sin cámara (la app no la usa; «Hacer foto» abre la cámara del sistema); el micrófono se mantiene para el dictado por voz.",
+          "Límites de ritmo para crear, guardar y buscar notas (el editor reintenta solo).",
+          "La limpieza diaria de ficheros huérfanos saca los ids de las entradas de deshacer en la base, sin cargar sus datos en memoria."
+        ]
+      },
+      "en": {
+        "summary": "More consistent Notifications tab, mobile menu with an edge, task deletion without clashes, code review and bug hunt",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "My profile → Notifications: the email, this-device and Telegram/WhatsApp cards use the same wording, checkbox order and «Save» button; the «Test» hint sits next to it and the device list is set apart.",
+            "Mobile: the side menu has a subtle edge and, in dark mode, the page behind is dimmed more, so they no longer blend.",
+            "Export «Without attachments» warns that images in descriptions, comments, releases and notes are not included either.",
+            "«Test» for push notifications only tests this device (no more test to all).",
+            "If someone else (or another tab) trashes the note you have open, you are told and your text stays saved in the browser to recover it after restoring.",
+            "Exporting a huge project is refused right away (suggesting «Board only») instead of loading it all in memory."
+          ],
+          "correcciones": [
+            "Deleting tasks while someone else moves them no longer can fail with an odd error: it waits for the move to finish.",
+            "Comments: what you type while the previous one is being sent is no longer wiped when the send finishes.",
+            "Calendar: «Previous/next month» at the ends of the range (January 2000, December 2100) no longer jumps to the current month.",
+            "Project import: header and footer templates are fitted to the app limits (20 per type, 60-character names) with a warning, and an absurd release number is rejected."
+          ],
+          "tecnicos": [
+            "Permissions-Policy header without camera (the app does not use it; «Take photo» opens the system camera); microphone kept for voice dictation.",
+            "Rate limits for creating, saving and searching notes (the editor retries on its own).",
+            "The daily orphan-file cleanup extracts the ids of undo entries in the database, without loading their data in memory."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.79.0",
       "date": "2026-11-28",
       "releasedAt": "2026-11-28T13:34:25+01:00",

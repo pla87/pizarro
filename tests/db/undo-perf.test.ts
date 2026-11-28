@@ -160,4 +160,25 @@ describe("descartar entradas con cientos de adjuntos huérfanos y miles de entra
     assert.ok(m.ms < 2500, `demasiado lento: ${m.ms} ms`);
     assert.ok(m.queries <= 6, `demasiadas consultas: ${m.queries}`);
   });
+
+  test("el mantenimiento saca de la base solo los ids que retienen las entradas, con el mismo conjunto que antes", async () => {
+    const { undoReferencedTokens } = await import("../../src/lib/maintenance");
+    const me = await makeUser();
+    const f = await makeProject({ members: [me] });
+    await db.undoEntry.deleteMany({});
+    const ids = ["ckabcdefghij0123456789ab", "cmzyxwvutsrqponmlkjihgfe", "cn0000000000000000000001"];
+    const ops = [
+      { t: "attachment.restore", row: { id: ids[0], name: "a.png" } },
+      { t: "task.restore", snap: { task: { id: "corto" }, attachments: [{ id: ids[1] }] } },
+      { t: "task.update", note: "texto " + "x".repeat(50) + "-corto " + ids[2] },
+    ];
+    await db.undoEntry.create({ data: { userId: me.id, projectId: f.project.id, label: "e", ops: ops as never } });
+    // Lo que calculaba antes el servidor: la regexp sobre el JSON de todas las entradas.
+    const before = new Set<string>();
+    for (const e of await db.undoEntry.findMany({ select: { ops: true } })) for (const m of JSON.stringify([e.ops]).matchAll(/[a-z0-9]{20,}/gi)) before.add(m[0]);
+    const now = await undoReferencedTokens();
+    assert.deepEqual([...now].sort(), [...before].sort());
+    for (const id of ids) assert.ok(now.has(id), id);
+    assert.ok(!now.has("corto"));
+  });
 });

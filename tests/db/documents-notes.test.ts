@@ -397,4 +397,57 @@ describe("notas: título automático (v1.77)", () => {
     assert.equal(nameOf(await saveNote(note.id, "Weekly sync", 0)), "Weekly sync");
     assert.equal(nameOf(await saveNote(note.id, "", 1)), "Untitled note");
   });
+
+  test("topes de ritmo por persona: 60 búsquedas, 30 notas nuevas y 240 guardados por minuto, con el código rate_limited", async () => {
+    const m = await makeUser();
+    const other = await makeUser();
+    const f = await makeProject({ members: [m, other] });
+    await asUser(m, async () => {
+      for (let i = 0; i < 60; i++) expectOk(await searchNotes(f.project.id, "algo"));
+      const blocked = await searchNotes(f.project.id, "algo");
+      expectFail(blocked, /Demasiadas búsquedas/);
+      assert.equal((blocked as { code?: string }).code, "rate_limited");
+      const note = expectOk(await createNote(f.project.id));
+      // Los guardados tienen su propio contador (sin cuota que moleste: nota corta, versión que avanza).
+      let version = 0;
+      for (let i = 0; i < 240; i++) {
+        const out = expectOk(await saveNote(note.id, `texto ${i}`, version));
+        if (out.status === "saved") version = out.version;
+      }
+      const over = await saveNote(note.id, "uno más", version);
+      expectFail(over, /Demasiados guardados/);
+      assert.equal((over as { code?: string }).code, "rate_limited");
+      // El texto del guardado frenado no se escribió.
+      assert.equal((await doc(note.id)).noteContent, "texto 239");
+    });
+    // Otra persona no se ve afectada.
+    await asUser(other, async () => {
+      expectOk(await searchNotes(f.project.id, "algo"));
+      expectOk(await createNote(f.project.id));
+    });
+    // Notas nuevas: 29 más (ya creó una) y la siguiente se frena.
+    await asUser(m, async () => {
+      for (let i = 0; i < 29; i++) expectOk(await createNote(f.project.id));
+      expectFail(await createNote(f.project.id), /Demasiadas notas/);
+    });
+  });
+
+  test("mandar a la papelera una nota que otra persona edita no cambia su versión: el borrador local sigue valiendo al restaurarla", async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const f = await makeProject({ members: [a, b] });
+    const note = await asUser(a, async () => expectOk(await createNote(f.project.id)));
+    const saved = await asUser(a, async () => expectOk(await saveNote(note.id, "uno", 0)));
+    assert.equal(saved.status, "saved");
+    const version = (await doc(note.id)).noteVersion;
+    await asUser(b, async () => expectOk(await deleteDocument(note.id)));
+    await asUser(a, async () => {
+      const res = await saveNote(note.id, "uno y lo que escribía", version);
+      expectFail(res);
+      assert.equal((res as { code?: string }).code, "note_trashed");
+      expectOk(await restoreDocument(note.id));
+    });
+    assert.equal((await doc(note.id)).noteVersion, version);
+    assert.equal((await doc(note.id)).noteContent, "uno");
+  });
 });

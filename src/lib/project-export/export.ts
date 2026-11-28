@@ -22,6 +22,8 @@ import {
 
 /** Tope de project.json: se arma en memoria. */
 const MAX_PROJECT_JSON_BYTES = 64 * 1024 * 1024;
+/** Rechazo de entrada por la estimación: el tope más el 25 % de error que se le tolera, para no leer nada de un proyecto enorme. */
+export const MAX_ESTIMATED_JSON_BYTES = Math.round(MAX_PROJECT_JSON_BYTES * 1.25);
 const CHUNK = 400;
 
 export interface ProjectExport {
@@ -139,7 +141,7 @@ function must<T>(map: Map<string, T>, key: string): T {
   return v;
 }
 
-const tooBigForJson = () => new AppError("El proyecto es demasiado grande para exportarlo (el contenido supera 64 MB). Prueba con «Solo el tablero».", 413);
+export const tooBigForJson = () => new AppError("El proyecto es demasiado grande para exportarlo (el contenido supera 64 MB). Prueba con «Solo el tablero».", 413);
 
 /**
  * Lee todas las filas que van en el archivo dentro de la transacción (una sola foto coherente), sin tocar el disco. Las

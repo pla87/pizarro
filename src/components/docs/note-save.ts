@@ -14,6 +14,9 @@ export function noteSaveDelay(chars: number): number {
 /** Espera para copiar lo escrito al borrador local (cada copia serializa el texto entero). */
 export const NOTE_DRAFT_DELAY_MS = 300;
 
+/** Espera para reintentar un guardado que el servidor frenó por ritmo (código rate_limited). */
+export const NOTE_RETRY_MS = 15_000;
+
 /**
  * Por qué se dejó de guardar solo: la nota está en la papelera, no cabe en la cuota o pasa del máximo de caracteres.
  * Reintentar en cada pausa no lo arregla (y cada fallo queda en Logs).

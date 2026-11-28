@@ -192,9 +192,15 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setSending(false);
     // Si falla, el texto (y su borrador) se quedan para reintentar.
     if (!res.ok) return toast(res.error, "error");
-    persist({ text: "", replyTo: null });
-    setTextState("");
-    setReplyToState(null);
+    // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
+    // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
+    const current = draftRef.current.text.trimStart();
+    if (current.startsWith(body)) {
+      const rest = current.slice(body.length).trimStart();
+      persist({ text: rest, replyTo: null });
+      setTextState(rest);
+      setReplyToState(null);
+    }
     unlisted.current.add(res.data.id);
     // En su sitio por fecha (no al final): puede haber comentarios de otras personas posteriores que ya llegaron.
     setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + 1 } : d));
