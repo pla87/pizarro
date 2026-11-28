@@ -210,6 +210,26 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const open = documents.find((d) => d.id === openId) ?? null;
   const openTrashed = trashed.find((d) => d.id === openId) ?? null;
   const full = documents.length >= maxCount;
+  // Nota abierta que otra persona (o este mismo editor al enterarse) manda a la papelera: tras el refresco desaparece de la lista
+  // y el visor se cerraría sin decir nada. Quien la cierra o la envía desde el visor pone antes openId a null, así que no
+  // pasa por aquí. Lo escrito sin guardar queda en el borrador local (NoteEditor lo escribe al cerrarse) y, al restaurarla y
+  // abrirla, se recupera (el borrador dura 7 días, lo mismo que la papelera).
+  const openNote = useRef<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      openNote.current = open.note ? open.id : null;
+      return;
+    }
+    if (!openId || openNote.current !== openId) {
+      openNote.current = null;
+      return;
+    }
+    openNote.current = null;
+    if (!trashed.some((d) => d.id === openId)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacciona a un cambio de la lista tras el refresco
+    setOpenId(null);
+    toast(t("Esta nota se ha enviado a la papelera (otra persona, u otra pestaña). Si estabas escribiendo, lo escrito se ha guardado en este navegador: restáurala desde la papelera y ábrela para recuperarlo."), "error");
+  }, [open, openId, trashed, toast, t]);
 
   /** Envía a la papelera desde la lista, sin abrir el visor; mismo aviso con Deshacer que el botón Borrar del visor. */
   async function trashFromList(d: DocumentRow) {

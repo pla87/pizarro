@@ -72,11 +72,16 @@ async function purgeAuthData(now: Date = new Date()): Promise<number> {
   return (await purgeExpiredTokens(now)) + (await purgeOldDevices(now)) + (await purgeExpiredChallenges(now)) + (await purgeEndedShares(now));
 }
 
-/** Ids de fichero (cuid) que mencionan las entradas de deshacer: sus ficheros se retienen aunque la fila ya no exista. */
-function undoReferencedTokens(ops: unknown[]): Set<string> {
-  const out = new Set<string>();
-  for (const m of JSON.stringify(ops).matchAll(/[a-z0-9]{20,}/gi)) out.add(m[0]);
-  return out;
+/**
+ * Ids de fichero (cuid) que mencionan las entradas de deshacer: sus ficheros se retienen aunque la fila ya no exista.
+ * Los saca la propia base con una expresión regular sobre `ops` como texto (como discardEntries y stillRetained en
+ * undo.ts): solo viajan los ids, no las operaciones, que pueden pesar MB cada una.
+ */
+export async function undoReferencedTokens(): Promise<Set<string>> {
+  const { db } = await import("@/lib/db");
+  const rows = await db.$queryRaw<{ token: string }[]>`
+    SELECT DISTINCT (regexp_matches(u."ops"::text, '[a-zA-Z0-9]{20,}', 'g'))[1] AS "token" FROM "UndoEntry" u`;
+  return new Set(rows.map((r) => r.token));
 }
 
 /**
@@ -100,14 +105,8 @@ async function purgeOrphanFiles(): Promise<number> {
     db.releaseAttachment.findMany({ select: { id: true } }),
     db.projectDocument.findMany({ select: { id: true } }),
   ]);
-  // Entradas de deshacer por tandas: solo se guardan los ids que mencionan, no todos sus datos a la vez.
-  const retained = new Set<string>();
-  for (let cursor: string | undefined; ; ) {
-    const page = await db.undoEntry.findMany({ select: { id: true, ops: true }, orderBy: { id: "asc" }, take: 200, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
-    for (const token of undoReferencedTokens(page.map((u) => u.ops))) retained.add(token);
-    if (page.length < 200) break;
-    cursor = page[page.length - 1]!.id;
-  }
+  // Entradas de deshacer: solo los ids que mencionan, extraídos en la base (sin traer sus datos).
+  const retained = await undoReferencedTokens();
   const report = await cleanOrphanFiles(uploadDir(), {
     attachments: new Set(attachments.map((a) => a.id)),
     releaseAttachments: new Set(releaseAttachments.map((a) => a.id)),

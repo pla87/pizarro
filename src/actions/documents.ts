@@ -7,6 +7,8 @@ import { assertProjectAccess } from "@/lib/access";
 import { createNoteRow, deleteTrashedDocumentRow, discardEmptyNoteRow, getNoteForUser, renameDocumentRow, restoreDocumentRow, saveNoteRow, searchNoteIds, setDocumentPinnedRow, trashDocumentRow } from "@/lib/documents";
 import { NOTE_MAX_CHARS, sanitizeDocumentName } from "@/lib/document-kind";
 import { getT } from "@/i18n/server";
+import { AppError } from "@/lib/errors";
+import { rateLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 
@@ -56,6 +58,7 @@ export async function renameDocument(documentId: string, name: string) {
 export async function createNote(projectId: string) {
   return runAction({ name: "documents.createNote", args: [projectId] }, async () => {
     const user = await requireUser();
+    if (!rateLimit(`note:create:${user.id}`, 30, 60_000)) throw new AppError("Demasiadas notas creadas seguidas. Espera un momento.", 429, "rate_limited");
     const id = v.id.parse(projectId);
     await assertProjectAccess(user, id);
     const t = await getT();
@@ -97,6 +100,8 @@ export async function saveNote(documentId: string, content: string, baseVersion:
   // En el registro, solo el tamaño del texto (no el texto entero en cada fallo).
   return runAction({ name: "documents.saveNote", args: [documentId, `${String(content).length}`, baseVersion] }, async () => {
     const user = await requireUser();
+    // Holgado: el autoguardado va cada 1,2-5 s y puede haber varias pestañas. El editor reintenta solo (code rate_limited).
+    if (!rateLimit(`note:save:${user.id}`, 240, 60_000)) throw new AppError("Demasiados guardados seguidos. Se reintentará en unos segundos.", 429, "rate_limited");
     // El tope de caracteres lo da saveNoteRow con su propio mensaje; aquí solo se corta lo desmesurado.
     const text = z.string().max(NOTE_MAX_CHARS * 2).parse(content);
     return saveNoteRow(user, v.id.parse(documentId), text, z.number().int().min(0).parse(baseVersion));
@@ -118,6 +123,7 @@ export async function setDocumentPinned(documentId: string, pinned: boolean) {
 export async function searchNotes(projectId: string, q: string) {
   return runAction({ name: "documents.searchNotes", args: [projectId, q] }, async () => {
     const user = await requireUser();
+    if (!rateLimit(`note:search:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas búsquedas seguidas. Espera un momento.", 429, "rate_limited");
     const id = v.id.parse(projectId);
     await assertProjectAccess(user, id);
     return searchNoteIds(id, z.string().max(200).parse(q));
