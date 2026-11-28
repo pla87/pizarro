@@ -8,7 +8,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { addComment } from "../../src/actions/tasks";
 import { sendProjectAddedMail } from "../../src/lib/auth-mail";
-import { afterDone, asUser, db, expectOk, makeProject, makeTask, makeUser } from "./helpers";
+import { afterDone, asUser, db, expectFail, expectOk, makeProject, makeTask, makeUser } from "./helpers";
 import { mentionToken } from "../../src/lib/mentions";
 import { deliver, emailWanted, notifyReportUnsubscribed, notifyShareRevoked } from "../../src/lib/notify";
 import { gatherDigest, sendDueDigests } from "../../src/lib/periodic-mail";
@@ -55,13 +55,11 @@ describe("conversión de las cuentas existentes (migración 20261210100000)", ()
     const dueOnly = await mk({ notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: true, notifyCommentEmail: false, dailyDigest: false });
     // Con resumen y menciones marcadas (recibía los emails al momento además del resumen): ahora solo en el resumen.
     const digestAndMentions = await mk({ notifyEmail: true, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: true });
-    // noteMentionEmail (v1.77) no se convierte: las menciones quedan como estaban en notifyEmail, sea cual sea la opción de notas.
-    const noteOffMentions = await mk({ notifyEmail: true, noteMentionEmail: "OFF", notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: false });
-    const noteNowNoMentions = await mk({ notifyEmail: false, noteMentionEmail: "NOW", notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: false });
+    // (La columna noteMentionEmail de la v1.77 ya no existe: esta migración no la convertía y se quitó en 20261211300000.)
     // Administrador y no administrador se convierten igual (la casilla de administración es de todos).
     const adminRole = await makeUser({ role: "ADMIN" });
     await db.user.update({ where: { id: adminRole.id }, data: { emailNotices: true, notifyAdminEmail: true, notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, dailyDigest: false } });
-    const ids = [mentionsOnly, nothing, digestOnly, dueOnly, digestAndMentions, noteOffMentions, noteNowNoMentions, adminRole.id];
+    const ids = [mentionsOnly, nothing, digestOnly, dueOnly, digestAndMentions, adminRole.id];
     // Las mismas sentencias de la migración, acotadas a estas cuatro cuentas (en una transacción que se deshace).
     const sentinel = new Error("rollback");
     const rows = await db
@@ -89,9 +87,6 @@ describe("conversión de las cuentas existentes (migración 20261210100000)", ()
     assert.deepEqual([by(dueOnly).emailNotices, by(dueOnly).notifyAdminEmail, by(dueOnly).notifyAssignedEmail, by(dueOnly).notifyCommentEmail], [true, false, false, false]);
     // Resumen con menciones: sigue en resumen, con las menciones y la administración como estaban.
     assert.deepEqual([by(digestAndMentions).emailNotices, by(digestAndMentions).dailyDigest, by(digestAndMentions).notifyEmail, by(digestAndMentions).notifyAdminEmail], [true, true, true, true]);
-    // noteMentionEmail se ignora: «No» en notas con menciones marcadas deja las menciones; «Al momento» en notas sin menciones, nada.
-    assert.deepEqual([by(noteOffMentions).emailNotices, by(noteOffMentions).notifyEmail], [true, true]);
-    assert.deepEqual([by(noteNowNoMentions).emailNotices, by(noteNowNoMentions).notifyEmail, by(noteNowNoMentions).notifyAdminEmail], [false, false, false]);
     // Una administradora con las menciones apagadas: la administración (que viajaba con notifyEmail) se copia, apagada.
     assert.deepEqual([by(adminRole.id).notifyAdminEmail, by(adminRole.id).notifyEmail], [false, false]);
   });
@@ -224,12 +219,15 @@ describe("revisión de «Avisos por email» (vuelta 2)", () => {
     assert.equal(await db.notification.count({ where: { userId: quiet.id, type: "REPORT_UNSUBSCRIBED" } }), 1);
   });
 
-  test("collab-prefs: un miembro guarda «Avisos importantes» y se acepta (e ignora) noteMentionEmail", async () => {
+  test("collab-prefs: un miembro guarda «Avisos importantes»; el campo retirado noteMentionEmail se rechaza", async () => {
     const u = await prep({});
     const base = { notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true, dailyDigest: false, digestHour: 8 };
-    await asUser(u, async () => expectOk(await updateEmailPrefs({ ...base, emailNotices: true, notifyAdminEmail: false, noteMentionEmail: "OFF" })));
-    const row = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { notifyAdminEmail: true, noteMentionEmail: true } });
-    assert.deepEqual(row, { notifyAdminEmail: false, noteMentionEmail: null });
+    await asUser(u, async () => expectOk(await updateEmailPrefs({ ...base, emailNotices: true, notifyAdminEmail: false })));
+    const row = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { notifyAdminEmail: true } });
+    assert.deepEqual(row, { notifyAdminEmail: false });
+    // Una pestaña vieja que aún mande el campo retirado recibe un error y no cambia nada.
+    await asUser(u, async () => expectFail(await updateEmailPrefs({ ...base, emailNotices: true, notifyAdminEmail: true, noteMentionEmail: "OFF" } as never)));
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { notifyAdminEmail: true } })).notifyAdminEmail, false);
   });
 
   test("resumen: cambios de fecha y recordatorios de «Esperando» llegan en su sección, solo con la casilla de fechas", async () => {
