@@ -114,6 +114,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   respaldo y la de volver a la ventana pasan a una de seguridad cada hora (`LIVE_CHECKED_REFRESH_MS`); si el ping muestra un
   aviso perdido, se recarga en el acto (`missedByPing`). Un cambio que no pase por `publishChange` no lo ve el número: solo
   lo recoge esa recarga de cada hora. Un ping antiguo (solo la hora) deja los plazos de antes.
+- (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
 
 ## Navegador e interfaz
 
@@ -312,6 +313,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 70) Exportar lleva las imágenes del histórico de releases y el import reescribe sus referencias. Un tipo propio
   con el nombre de un tipo general entra como «Nombre (2)» (aviso) y las columnas y tareas que lo usaban lo conservan;
   una columna con el tipo por defecto renombrado queda con el tipo del proyecto.
+- (Ronda 76) `createExportJob` rechaza con `tooBigForJson()` si la estimación supera `MAX_ESTIMATED_JSON_BYTES` (64 MB × 1,25) antes de leer nada. `fitImportLimits` recorta las plantillas de cabecera/pie a 20 por tipo y nombres de 60; `releaseSchema.number` ≤ 1.000.000.
 
 ## i18n
 
@@ -405,6 +407,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   repetidos desde navegadores desconocidos cuentan (5 al día por dirección, 100 al día en total, `reset:repeat-day`). Los
   códigos de 2FA por email, 10/h por persona solo desde navegadores desconocidos, y la pantalla de verificación dice si el
   tope impidió enviarlo (`emailCodeStatus`).
+- (Ronda 76) `Permissions-Policy`: `camera=()` (nada usa `getUserMedia`; «Hacer foto» es `<input capture>`), pero `microphone=(self)`: el dictado por voz lo necesita. Notas: `createNote` 30/min, `saveNote` 240/min, `searchNotes` 60/min por persona, con código `rate_limited`, que `NoteEditor` reintenta solo a los 15 s (copia antes al borrador local).
 
 ## Emails y mensajería
 
@@ -469,6 +472,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   sesión por huella); si no puede, `push-sync-core.ts` resincroniza al cargar con la huella de `localStorage`
   (`pz-push-hash`), nunca reactiva lo quitado. `badge` = `public/push-badge.png` (silueta, `scripts/push-badge.mjs`), fuera
   del matcher del proxy.
+- (Ronda 76) Las cuatro casillas de temas de avisos salen de `src/app/(app)/settings/notice-labels.ts` (email, dispositivo, Telegram/WhatsApp); en Telegram/WhatsApp `noticeLabels(t, { notes: false })` («Menciones en tareas»: las de notas no salen por ahí). `testPush` exige la huella del dispositivo.
+
 ## Tareas de fondo y copias
 
 - (Ronda 62) Tareas de fondo que no hacen nada: devuelven `{ skipped: "<motivo>" }` y `runJob` lo guarda en `JobRun.lastError` con el
@@ -482,6 +487,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 71) Prueba de restauración mensual: antes de crear la base temporal, `roomForTemporaryDatabase` pide el tamaño de
   la base ×1,2 libre en el disco de las copias; si no cabe, modo «verify» con `limit: "disk"`. Si la medida falla, restaura
   como antes.
+- (Ronda 76) `purgeOrphanFiles` saca los ids de `UndoEntry.ops` en SQL (`undoReferencedTokens`), sin traer `ops` (puede pesar MB por entrada).
 
 ## Plantillas y tipos
 

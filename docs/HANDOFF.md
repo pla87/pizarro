@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.79.0 (`stable` y la etiqueta `v1.79.0`). Rondas 73-75 de un tirón en la nube:
+**Versión publicada:** la v1.79.0 (`stable` y la etiqueta `v1.79.0`); la v1.79.1 (ronda 76, que el propietario llamó «R72») queda fusionada en `main` para publicar. Ronda 76: respuestas a las opcionales de la v1.79.0, pestaña Avisos unificada, borde del menú móvil y 3 vueltas de revisión y caza de bugs sin nada medio ni alto (detalle en `HISTORIA.md`). Rondas 73-75 de un tirón en la nube:
 - v1.75.1: revisión y caza de bugs, tope diario de WhatsApp, ping del canal en vivo con la posición, sesiones cerradas al
   restaurar. v1.76.0: **notas generales en Documentación** (`ProjectDocument.noteContent`, `noteVersion`, `pinnedAt`).
   v1.77.0: menciones en notas y título automático. v1.78.0: **avisos push** (`PushSubscription` atada a la sesión).
@@ -256,16 +256,16 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
   pruebas del informe semanal no deben sumar horas a «ahora» sin `sameDayNow()` (fallaban de noche).
 
 **Pendiente del propietario:**
-- Probar en real lo de la v1.79.0: `docs/PRUEBAS.md` §24 (push en el PC: marcar la casilla en ese ordenador; ventana
+- Probar en real lo de la v1.79.1: `docs/PRUEBAS.md` §25 (sobre todo «Hacer foto» en Android sin el permiso de cámara). Lo de la v1.79.0: `docs/PRUEBAS.md` §24 (push en el PC: marcar la casilla en ese ordenador; ventana
   emergente en Android desde los ajustes de notificaciones; avisos por email) y lo que falte de §23 (Edge, Firefox,
   Safari, iPhone instalado, cerrar sesión, quitar un dispositivo, mención en una nota).
 - La prueba del prompt para que una IA agéntica instale en Railway (crea un proyecto de pago): con el propietario delante.
 
 **Siguiente (aprobado por el propietario):** rondas propias de **una URL por tarea** y del **migrador sin Prisma**.
-Preguntas opcionales sin contestar de la ronda 75 (en el informe de esa ronda y en `HISTORIA.md`): tareas nuevas y
-terminadas siempre en el resumen diario; imágenes de las notas al exportar «Sin adjuntos»; `lockTaskRowsForDelete` al
-borrar tareas; `Permissions-Policy` de cámara y micrófono; botones flotantes solo con el teclado realmente abierto;
-retirar «Probar a todos» de `testPush`; en una versión posterior, quitar la columna `User.noteMentionEmail`.
+Preguntas opcionales sin contestar de la ronda 76 (en el informe de esa ronda y en `HISTORIA.md`): confirmar que el
+micrófono se queda para el dictado; idempotencia al crear tarea o comentar; llevar la vista a la tarjeta nueva en
+escritorio; plantillas de release sin contenido en la carga del tablero; tope de avisos de mención; candidatos de «Añadir
+miembro» para quien no es admin; quitar la columna `User.noteMentionEmail` (ya se puede: la v1.79.0 dejó de usarla).
 
 Decisiones ya aplicadas de cada ronda, ideas pospuestas, límites conocidos y menores sin numerar:
 `docs/handoff/HISTORIA.md`.

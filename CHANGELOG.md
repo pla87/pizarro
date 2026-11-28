@@ -2,6 +2,32 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.79.1 — 2026-11-28 15:36
+
+Pestaña Avisos más armoniosa, menú del móvil con borde, borrado de tareas sin choques, revisión y caza de bugs
+
+### Mejoras
+
+- Mi perfil → Avisos: las tarjetas de email, de este dispositivo y de Telegram/WhatsApp usan los mismos textos, el mismo orden de casillas y el mismo botón «Guardar»; la ayuda de «Probar» va a su lado y la lista de dispositivos queda separada.
+- Móvil: el menú lateral tiene un borde discreto y, en modo oscuro, el fondo de detrás se oscurece más, para que no se mezcle con la página.
+- Exportar «Sin adjuntos» avisa de que tampoco van las imágenes de descripciones, comentarios, releases y notas.
+- «Probar» los avisos push solo prueba este dispositivo (ya no hay prueba a todos).
+- Si otra persona (u otra pestaña) manda a la papelera la nota que tienes abierta, se avisa y lo escrito queda guardado en el navegador para recuperarlo al restaurarla.
+- Exportar un proyecto enorme se rechaza al momento (con la sugerencia de «Solo el tablero») en vez de cargarlo todo en memoria.
+
+### Correcciones
+
+- Borrar tareas a la vez que otra persona las mueve ya no puede dar un error raro: se espera a que termine.
+- Un comentario: lo que escribes mientras se envía el anterior ya no se borra al terminar el envío.
+- Calendario: «Mes anterior/siguiente» en los extremos (enero de 2000, diciembre de 2100) ya no salta al mes actual.
+- Importar un proyecto: las plantillas de cabecera y pie se ajustan a los topes de la aplicación (20 por tipo, nombres de 60) con aviso, y un número de release desmesurado se rechaza.
+
+### Cambios técnicos / DB
+
+- Cabecera Permissions-Policy sin cámara (la app no la usa; «Hacer foto» abre la cámara del sistema); el micrófono se mantiene para el dictado por voz.
+- Límites de ritmo para crear, guardar y buscar notas (el editor reintenta solo).
+- La limpieza diaria de ficheros huérfanos saca los ids de las entradas de deshacer en la base, sin cargar sus datos en memoria.
+
 ## v1.79.0 — 2026-11-28 13:34
 
 Avisos por email más simples, avisos push que se prueban en este dispositivo y se renuevan solos, icono de silueta, revisión y caza de bugs

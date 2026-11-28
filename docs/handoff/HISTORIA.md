@@ -14,6 +14,22 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Decisiones de la ronda 76 (ya aplicadas, v1.79.1; el propietario la llamó «R72»):** respuestas a las opcionales de la v1.79.0:
+1 = SÍ, las tareas nuevas y terminadas siguen saliendo siempre en el resumen diario (sin cambios); 2 = SÍ, exportar «Sin adjuntos»
+avisa de que no van las imágenes de descripciones, comentarios, releases y notas; 3 = SÍ, todo borrado de tareas toma
+`lockTaskRowsForDelete` (borrar una y varias, deshacer, recurrentes al restaurar, `purgeProject`); 4 = SÍ, `Permissions-Policy`
+con `camera=()`, **pero el micrófono se queda en `(self)`**: el dictado por voz (`DictationButton`, `SpeechRecognition`) lo usa
+(pendiente de que el propietario lo confirme); 5 = no tocar los botones flotantes; 6 = SÍ, `testPush` exige la huella del
+dispositivo. R72C1: Mi perfil → Avisos con una sola lista de temas (`settings/notice-labels.ts`: mismos textos y orden en email,
+dispositivo y Telegram/WhatsApp, que dice «Menciones en tareas» porque las de notas no salen por ahí) y el mismo botón «Guardar».
+R72M1: borde derecho en el menú lateral del móvil y velo más oscuro en modo oscuro. R72M2/M3: 3 vueltas de revisión y caza de
+bugs con agentes de modelo más sencillo revisados por la sesión principal (seguridad, tablero, rendimiento; importar/exportar,
+administración; calendario, compartir, móvil y el diff de la ronda). Nada de gravedad media o alta. Lo evidente aplicado (ver
+changelog v1.79.1). Pendiente de decidir (opcional): idempotencia al crear tarea o comentar con la respuesta perdida; llevar la
+vista a la tarjeta nueva también en escritorio; mandar las plantillas de release sin su contenido en cada carga del tablero; tope
+de avisos de mención por persona que menciona; candidatos de «Añadir miembro» para quien no es admin (hoy ve a todas las
+personas de la instalación). knip estaba bloqueado por el clasificador de permisos de la sesión en esta ronda: no se pasó.
+
 **Decisiones de la ronda 75 (ya aplicadas, v1.79.0):** el propietario probó los push: Android bien (instalada y web en
 incógnito); en Chrome de Windows «Probar» sonó en el móvil porque el PC no estaba suscrito (casilla sin marcar) y
 «Probar» enviaba a todos. Hecho: «Probar» solo a este dispositivo y errores claros al activar (R71C1), textos cortos
