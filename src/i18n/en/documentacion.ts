@@ -93,4 +93,8 @@ export const documentacion: Record<string, string> = {
   "{n} aviso(s) de mención en una nota creados ({external} por email al momento)": "{n} note mention notification(s) created ({external} by email right away)",
   // Cerrar «Nueva nota» sin escribir: se descarta
   "Descartó la nota vacía «{name}»": "Discarded the empty note “{name}”",
+  // Topes de ritmo de las notas
+  "Demasiadas notas creadas seguidas. Espera un momento.": "Too many notes created in a row. Wait a moment.",
+  "Demasiados guardados seguidos. Se reintentará en unos segundos.": "Too many saves in a row. It will retry in a few seconds.",
+  "Demasiadas búsquedas seguidas. Espera un momento.": "Too many searches in a row. Wait a moment.",
 };

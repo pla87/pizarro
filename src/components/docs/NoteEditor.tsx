@@ -12,7 +12,7 @@ import { loadWhenOnline, refreshWhenOnline } from "@/lib/connection";
 import { isUntypedImage, NOTE_MAX_CHARS } from "@/lib/document-kind";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { EditorModeValue, UserOption } from "@/lib/types";
-import { NOTE_DRAFT_DELAY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, type NoteSaveStop } from "./note-save";
+import { NOTE_DRAFT_DELAY_MS, NOTE_RETRY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, type NoteSaveStop } from "./note-save";
 import { uploadDocument } from "./uploadDocuments";
 
 // Editor de una nota de Documentación (texto en la base, sin fichero): el mismo campo que las descripciones (modo visual o
@@ -161,9 +161,17 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
         flushDraft();
         refreshWhenOnline(() => void saveRef.current(), saveRef);
         if (alive.current) setStatus("offline");
-      } else if (alive.current) {
-        setStatus("error");
-        setError(res.error);
+      } else {
+        // Tope de guardados (rate_limited): lo escrito sigue en el borrador local y se reintenta en unos segundos, aunque
+        // no se siga escribiendo.
+        if ("code" in res && res.code === "rate_limited") {
+          flushDraft();
+          if (!timer.current) timer.current = setTimeout(() => void saveRef.current(), NOTE_RETRY_MS);
+        }
+        if (alive.current) {
+          setStatus("error");
+          setError(res.error);
+        }
       }
       return;
     }
