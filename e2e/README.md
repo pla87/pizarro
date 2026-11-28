@@ -65,7 +65,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Borrar mi cuenta (escritorio, móvil, Google y Administración) | `e2e/cuentas-borrar-e2e.mjs` | 61 | ~1 min |
 | Lo que queda al borrar una cuenta: Google pide la contraseña, aviso a los administradores y proyecto fuera de la lista (ronda 51), y baja con Google en un servidor sin email (caza de bugs 50b) | `e2e/cuentas-borrar-restos-e2e.mjs` | 99 | ~1 min |
 | Miembros de un proyecto: asignar administradores, «Invitar por email» y «Copiar enlace» (ronda 59) | `e2e/cuentas-invitar-e2e.mjs` | 38 | ~40 s |
-| Una URL por tarea (`?task=`, Atrás, recargar, «Bloqueada por», «Copiar enlace», Ctrl+clic) y pedir acceso a un proyecto (pantalla sin acceso, bocadillo en «Avisos», aprobar y rechazar) y crear con la respuesta perdida (ronda 77) | `e2e/cuentas-acceso-e2e.mjs` | 46 | ~1 min |
+| Una URL por tarea (enlace con `?task=`, cerrar la quita, «Bloqueada por», «Copiar enlace», Ctrl+clic) y pedir acceso a un proyecto (pantalla sin acceso, bocadillo en «Avisos», aprobar y rechazar) y crear con la respuesta perdida (ronda 77) | `e2e/cuentas-acceso-e2e.mjs` | 46 | ~1 min |
 | [**Interfaz y textos**](SUITES.md#interfaz-y-textos) | | **335** | |
 | Carga de proyecto y «Adjuntos y límites» (ronda 49) | `e2e/interfaz-carga-e2e.mjs` | 38 | ~1 min |
 | Esqueletos de carga, icono de la app, HTML sin `<link>` y copias con segundos (ronda 51) | `e2e/interfaz-esqueletos-e2e.mjs` | 53 | ~1,5 min |
