@@ -635,9 +635,9 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2
 
 ### Una URL por tarea y pedir acceso a un proyecto (ronda 77)
 
-- `url`: la tarea abierta lleva `?task=<id>` en la dirección; Atrás cierra el detalle y la quita; recargar con `?task=` la
-  reabre; abrir otra desde «Bloqueada por» deja la dirección de la nueva; «Copiar enlace» copia la dirección absoluta
-  (permisos de portapapeles de Playwright).
+- `url`: el enlace con `?task=<id>` abre el tablero con la tarea y cerrarla quita `?task=`; abrir una tarea desde el tablero
+  no cambia la dirección (con `?task=` Next volvía a montar el tablero en cada refresco); «Copiar enlace» copia la dirección
+  absoluta, también la de una tarea abierta desde «Bloqueada por» (permisos de portapapeles de Playwright).
 - `ctrl`: Ctrl+clic en una tarjeta abre una pestaña nueva con la tarea abierta y no abre el diálogo en la actual.
 - `noaccess`: una persona sin acceso abre el enlace de una tarea de un proyecto privado: «No tienes acceso a este
   proyecto», sin el nombre del proyecto ni en el HTML ni en el título; «Pedir acceso» deja «Ya has pedido acceso…» (también
