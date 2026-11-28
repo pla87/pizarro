@@ -7,6 +7,7 @@ import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { addMemberToProject } from "@/lib/project-member-add";
+import { ACCESS_REQUEST_RENEW_MS, clearAccessRequestNotices, notifyAccessApproved, notifyAccessRequested } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { isRowId } from "@/lib/row-id";
 import { requireUser } from "@/lib/session";
@@ -15,7 +16,8 @@ import * as v from "@/lib/validation";
 /**
  * Pide acceso a un proyecto que existe y que la persona no ve (la pantalla «No tienes acceso»). Una petición por persona y
  * proyecto: pedir otra vez la renueva (fecha nueva). `taskId`: la tarea del enlace, solo para que el email de «te han
- * añadido» lleve a ella. No dice nada del proyecto: solo que se ha pedido.
+ * añadido» lleve a ella. No dice nada del proyecto: solo que se ha pedido. Avisa a quienes pueden aprobarla (campana, email
+ * y push, `notifyAccessRequested`), salvo si es una renovación de una petición de hace menos de 24 h (no repetir avisos).
  */
 export async function requestProjectAccess(projectId: string, taskId?: string | null) {
   return runAction({ name: "accessRequests.requestProjectAccess", args: [projectId, taskId] }, async () => {
@@ -26,11 +28,14 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
     if (!project) throw notFound();
     if (await db.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
     const task = typeof taskId === "string" && isRowId(taskId) ? taskId : null;
+    const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true } });
+    const renewed = !!previous && Date.now() - previous.createdAt.getTime() < ACCESS_REQUEST_RENEW_MS;
     await db.projectAccessRequest.upsert({
       where: { projectId_userId: { projectId: project.id, userId: user.id } },
       create: { projectId: project.id, userId: user.id, taskId: task },
       update: { taskId: task, createdAt: new Date() },
     });
+    if (!renewed) await notifyAccessRequested({ requesterId: user.id, projectId: project.id, taskId: task });
     describeAction("Pidió acceso al proyecto «{project}»", { project: project.name });
     revalidatePath("/", "layout");
     return { requested: true as const };
@@ -58,13 +63,17 @@ export async function approveAccessRequest(requestId: string) {
     const user = await requireUser();
     const request = await resolvable(user, requestId);
     if (!request.user.active) {
-      await db.projectAccessRequest.deleteMany({ where: { id: request.id } });
+      await db.$transaction(async (tx) => {
+        await tx.projectAccessRequest.deleteMany({ where: { id: request.id } });
+        await clearAccessRequestNotices(tx, request.projectId, request.userId);
+      });
       revalidatePath("/", "layout");
       throw new AppError("Esa persona ya no está activa: se ha descartado su petición.");
     }
     const taskId = request.taskId && (await db.task.count({ where: { id: request.taskId, projectId: request.projectId } })) ? request.taskId : null;
     // Borra la petición en la misma transacción que añade al miembro (addMemberToProject).
     await addMemberToProject(user, request.project, request.userId, { taskId });
+    await notifyAccessApproved({ approverId: user.id, userId: request.userId, projectId: request.projectId, taskId });
     revalidatePath("/", "layout");
     return { projectName: request.project.name, userName: request.user.name };
   });
@@ -75,7 +84,10 @@ export async function rejectAccessRequest(requestId: string) {
   return runAction({ name: "accessRequests.rejectAccessRequest", args: [requestId] }, async () => {
     const user = await requireUser();
     const request = await resolvable(user, requestId);
-    await db.projectAccessRequest.deleteMany({ where: { id: request.id } });
+    await db.$transaction(async (tx) => {
+      await tx.projectAccessRequest.deleteMany({ where: { id: request.id } });
+      await clearAccessRequestNotices(tx, request.projectId, request.userId);
+    });
     describeAction("Rechazó la petición de acceso de «{name}» al proyecto «{project}»", { name: request.user.name, project: request.project.name });
     revalidatePath("/", "layout");
     return { projectName: request.project.name, userName: request.user.name };

@@ -11,7 +11,7 @@ import { ellipsize } from "./graphemes";
 import { logEvent, logText } from "./log";
 import { maskEmail, maskEmailsIn } from "./mask-email";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain } from "./mentions";
-import { noticeActorName, notificationHeadline, projectNoticeActor, projectNoticePath, quotesWriting, shareRevokedExcerpt, shareRevokedParts, type NotificationKind } from "./notification-text";
+import { ACCESS_APPROVED_EXCERPT, isAccessApproved, noticeActorName, notificationHeadline, projectNoticeActor, projectNoticePath, quotesWriting, shareRevokedExcerpt, shareRevokedParts, type NotificationKind } from "./notification-text";
 import { loadMessagingConfig, type MessagingConfig } from "./messaging-config";
 import {
   CHANNEL_LIMIT_PER_HOUR, channelUsable, channelWants, classifyFailure, maskPhone, noticeBody, noticeLinkLabel, quoteIntro, scrubSecrets, telegramNoticeText, type ChannelPrefs, type NoticeMessage,
@@ -76,15 +76,16 @@ ${quoted ? `<p style="margin:12px 0 0;color:#475569">${escapeHtml(intro)}</p>\n`
  * Datos de un aviso de proyecto (PROJECT_TO_TEAM, REPORT_UNSUBSCRIBED) para el email y los mensajes: el proyecto ocupa
  * el lugar de la tarea y el extracto (la cuenta borrada o quien se dio de baja), el del autor.
  */
-function projectNoticeMessage(n: { type: NotificationKind; excerpt: string; project: { id: string; name: string } }, locale: Locale, t: T): MentionMessage {
+function projectNoticeMessage(n: { type: NotificationKind; excerpt: string; project: { id: string; name: string }; actor?: { name: string } | null; taskId?: string | null }, locale: Locale, t: T): MentionMessage {
   return {
     type: n.type,
     locale: intlLocale(locale),
-    actorName: projectNoticeActor(n.type, n.excerpt) || t("Usuario eliminado"),
+    // En una petición de acceso quien provoca el aviso es una persona (actor); en los demás, lo que guarda el extracto.
+    actorName: (n.type === "ACCESS_REQUEST" ? n.actor?.name : projectNoticeActor(n.type, n.excerpt)) || (n.type === "ACCESS_REQUEST" ? t("Alguien") : t("Usuario eliminado")),
     taskTitle: n.project.name,
     projectName: n.project.name,
     excerpt: n.excerpt,
-    url: `${appUrl()}${projectNoticePath(n.type, n.project.id)}`,
+    url: `${appUrl()}${projectNoticePath(n.type, n.project.id, { excerpt: n.excerpt, taskId: n.taskId })}`,
   };
 }
 
@@ -131,8 +132,12 @@ const EMAIL_PREFS_SELECT = { emailNotices: true, notifyEmail: true, notifyAssign
 const EXTERNAL_PREFS_SELECT = { ...EMAIL_PREFS_SELECT, channels: { select: CHANNEL_SELECT }, ...PUSH_USER_SELECT } as const;
 type ChannelRow = { channel: "TELEGRAM" | "WHATSAPP"; address: string; verifiedAt: Date | null; consentAt: Date | null } & ChannelPrefs;
 
-/** Canales por los que puede salir este aviso ahora: activados por el administrador, conectados y queridos para este tipo. */
+/**
+ * Canales por los que puede salir este aviso ahora: activados por el administrador, conectados y queridos para este tipo.
+ * Las peticiones de acceso (ACCESS_REQUEST) no salen por Telegram ni WhatsApp: solo campana, email y push.
+ */
 function channelsFor(type: NotificationKind, channels: ChannelRow[], cfg: MessagingConfig): ChannelRow[] {
+  if (type === "ACCESS_REQUEST") return [];
   return channels.filter((ch) =>
     (ch.channel === "TELEGRAM" ? cfg.telegram.active : cfg.whatsapp.active) && channelUsable(ch, type, cfg.whatsapp.legacy) && channelWants(type, ch));
 }
@@ -191,7 +196,8 @@ export async function deliver(notificationIds: string[]): Promise<void> {
       finishing.push(deliverNoteMention({ ...n, document: n.document }, project, locale, t).catch((err) => console.error("[notify] envío", err)));
       continue;
     }
-    const msg: MentionMessage = n.task
+    // ACCESS_REQUEST es un aviso de proyecto aunque lleve la tarea del enlace (solo para abrirla al dar el acceso).
+    const msg: MentionMessage = n.task && n.type !== "ACCESS_REQUEST"
       ? {
           type: n.type,
           locale: intlLocale(locale),
@@ -202,14 +208,15 @@ export async function deliver(notificationIds: string[]): Promise<void> {
           url: `${appUrl()}/p/${project.id}?task=${n.task.id}`,
         }
       : // Aviso de proyecto: en la cabecera va el proyecto (en lugar de la tarea) y la cuenta borrada (el extracto).
-        projectNoticeMessage({ type: n.type, excerpt: n.excerpt, project }, locale, t);
+        projectNoticeMessage({ type: n.type, excerpt: n.excerpt, project, actor: n.actor, taskId }, locale, t);
     const update: { emailSentAt?: Date; whatsappSentAt?: Date; telegramSentAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
     const errors: string[] = [];
     const base = { category: "notify", userId: n.user.id, userName: n.user.name, projectId: project.id };
     const pushing = deliverPush(n, msg, t, project.id, taskId, update, errors).catch((err) => {
       errors.push(`push: ${(err as Error).message}`);
     });
-    if (emailEnabled() && emailWanted(n.type, n.user)) {
+    // «Te han dado acceso» solo sale en la app y por push: el email de «te han añadido» ya lo manda addMemberToProject.
+    if (emailEnabled() && emailWanted(n.type, n.user) && !isAccessApproved(n.type, n.excerpt)) {
       const t0 = performance.now();
       try {
         // Con su enlace de baja (solo este grupo de avisos) y las cabeceras de la baja en un clic.
@@ -670,5 +677,104 @@ async function notifyProjectPerson(type: "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED"
       await send();
     }
   }
+  return created.id;
+}
+
+/** Como mucho, a tantas personas llega el aviso de una petición de acceso (primero los miembros, luego los administradores). */
+export const ACCESS_REQUEST_MAX_RECIPIENTS = 20;
+/** Una petición renovada antes de este tiempo no vuelve a avisar. */
+export const ACCESS_REQUEST_RENEW_MS = 24 * 60 * 60_000;
+
+/** Envía lo ya creado tras responder (o aquí mismo, fuera de una petición: pruebas y tareas de fondo). */
+async function deliverLater(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const send = () => deliver(ids).catch((err) => console.error("[notify] envío", err));
+  try {
+    after(() => trackInFlight(send));
+  } catch {
+    await send();
+  }
+}
+
+/**
+ * Aviso a quienes pueden aprobar la petición de acceso de `requesterId` a un proyecto: sus miembros activos y, en uno de
+ * equipo, los administradores activos que lo tienen en «Proyectos en los que trabajo» (AdminProjectPick); nunca quien pide
+ * y, como mucho, ACCESS_REQUEST_MAX_RECIPIENTS (los miembros primero). `taskId`: la tarea del enlace, solo si sigue en el
+ * proyecto. En la campana siempre (lleva a Avisos, donde se aprueba); por email al momento con «Avisos de administración»
+ * y por push a quien tenga dispositivos; no por Telegram ni WhatsApp. Tope por hora de quien pide, como el resto de los
+ * avisos que provoca una persona. Devuelve a quién avisa.
+ */
+export async function notifyAccessRequested(opts: { requesterId: string; projectId: string; taskId?: string | null }): Promise<string[]> {
+  const project = await db.project.findUnique({ where: { id: opts.projectId }, select: { id: true, isPrivate: true } });
+  if (!project) return [];
+  const taskId = opts.taskId && (await db.task.count({ where: { id: opts.taskId, projectId: project.id } })) ? opts.taskId : null;
+  const select = { id: true, ...EXTERNAL_PREFS_SELECT } as const;
+  const base = { active: true, id: { not: opts.requesterId } } as const;
+  const members = await db.user.findMany({ where: { ...base, memberships: { some: { projectId: project.id } } }, orderBy: { id: "asc" }, take: ACCESS_REQUEST_MAX_RECIPIENTS, select });
+  const admins = project.isPrivate || members.length >= ACCESS_REQUEST_MAX_RECIPIENTS
+    ? []
+    : await db.user.findMany({
+        where: { ...base, role: "ADMIN", projectPicks: { some: { projectId: project.id } }, id: { notIn: [opts.requesterId, ...members.map((m) => m.id)] } },
+        orderBy: { id: "asc" },
+        take: ACCESS_REQUEST_MAX_RECIPIENTS - members.length,
+        select,
+      });
+  const people = [...members, ...admins];
+  if (!people.length) return [];
+  const created = await db.notification.createManyAndReturn({
+    data: people.map((p) => ({ userId: p.id, actorId: opts.requesterId, projectId: project.id, taskId, type: "ACCESS_REQUEST" as const, excerpt: "" })),
+    select: { id: true, userId: true },
+  });
+  const messaging = await loadMessagingConfig();
+  const wanted = new Set(people.filter((p) => externalWanted("ACCESS_REQUEST", p, messaging)).map((p) => p.id));
+  const toDeliver: string[] = [];
+  for (const c of created) {
+    if (!wanted.has(c.userId)) continue;
+    if (!rateLimit(`notify:${opts.requesterId}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000)) {
+      console.error("[notify] Límite de envíos externos alcanzado para", opts.requesterId);
+      break;
+    }
+    toDeliver.push(c.id);
+  }
+  logEvent({
+    category: "notify", action: "notify.access_request", label: { k: "{n} aviso(s) de petición de acceso creados ({external} con envío externo)", p: { n: created.length, external: toDeliver.length } },
+    userId: opts.requesterId, projectId: project.id,
+    details: { taskId, recipients: created.map((c) => c.userId), externalRecipients: created.filter((c) => toDeliver.includes(c.id)).map((c) => c.userId) },
+  });
+  await deliverLater(toDeliver);
+  return created.map((c) => c.userId);
+}
+
+/**
+ * Retira los avisos de «pide acceso» de esa petición (para todos los aprobadores) cuando ya está resuelta: aprobada,
+ * rechazada o la persona añadida por otra vía. Se borran (no quedan como leídos): ya no hay nada que hacer con ellos.
+ * Acepta la transacción de quien llama para hacerlo junto con el cambio que la resuelve.
+ */
+export async function clearAccessRequestNotices(client: Pick<typeof db, "notification">, projectId: string, requesterId: string): Promise<number> {
+  const { count } = await client.notification.deleteMany({ where: { type: "ACCESS_REQUEST", projectId, actorId: requesterId, excerpt: { not: ACCESS_APPROVED_EXCERPT } } });
+  return count;
+}
+
+/**
+ * Aviso a quien pidió acceso de que ya lo tiene («{actor} te ha dado acceso a {proyecto}»): en la campana (lleva al
+ * proyecto o a la tarea del enlace) y por push si tiene dispositivos. Sin email (ya sale el de «te han añadido») ni
+ * Telegram/WhatsApp. El extracto lleva la marca `approved` (ACCESS_APPROVED_EXCERPT).
+ */
+export async function notifyAccessApproved(opts: { approverId: string; userId: string; projectId: string; taskId?: string | null }): Promise<string | null> {
+  const project = await db.project.findUnique({ where: { id: opts.projectId }, select: { id: true, isPrivate: true } });
+  if (!project) return null;
+  const person = await db.user.findFirst({ where: mentionRecipientsWhere(project, [opts.userId], project.id), select: { id: true, ...EXTERNAL_PREFS_SELECT } });
+  if (!person || person.id === opts.approverId) return null;
+  const taskId = opts.taskId && (await db.task.count({ where: { id: opts.taskId, projectId: project.id } })) ? opts.taskId : null;
+  const created = await db.notification.create({
+    data: { userId: person.id, actorId: opts.approverId, projectId: project.id, taskId, type: "ACCESS_REQUEST", excerpt: ACCESS_APPROVED_EXCERPT },
+    select: { id: true },
+  });
+  const push = pushWanted("ACCESS_REQUEST", person);
+  logEvent({
+    category: "notify", action: "notify.access_approved", label: { k: push ? "Aviso a quien pidió acceso: ya lo tiene (con envío push)" : "Aviso a quien pidió acceso: ya lo tiene" },
+    userId: opts.approverId, projectId: project.id, details: { taskId, recipients: [person.id], externalRecipients: push ? [person.id] : [] },
+  });
+  if (push) await deliverLater([created.id]);
   return created.id;
 }

@@ -24,4 +24,12 @@ export const peticionesAcceso: Record<string, string> = {
   "1 petición de acceso pendiente": "1 pending access request",
   "{n} peticiones de acceso pendientes": "{n} pending access requests",
   "Más de 99 peticiones de acceso pendientes": "More than 99 pending access requests",
+  // Avisos de petición de acceso (v1.81)
+  "{actor} pide acceso a {task}": "{actor} is asking for access to {task}",
+  "{actor} te ha dado acceso a {task}": "{actor} has given you access to {task}",
+  "Apruébalo o recházalo arriba, en «Peticiones de acceso».": "Approve or reject it above, in «Access requests».",
+  "Abrir las peticiones de acceso": "Open the access requests",
+  "{n} aviso(s) de petición de acceso creados ({external} con envío externo)": "{n} access request notice(s) created ({external} with external delivery)",
+  "Aviso a quien pidió acceso: ya lo tiene": "Notice to the person who asked for access: they now have it",
+  "Aviso a quien pidió acceso: ya lo tiene (con envío push)": "Notice to the person who asked for access: they now have it (with push delivery)",
 };

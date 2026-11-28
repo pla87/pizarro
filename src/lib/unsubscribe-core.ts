@@ -48,7 +48,8 @@ export function noticeEmailKind(type: NotificationKind): "mention" | "assigned" 
     case "REPLY": return "comment";
     case "PROJECT_TO_TEAM":
     case "REPORT_UNSUBSCRIBED":
-    case "SHARE_REVOKED": return "admin";
+    case "SHARE_REVOKED":
+    case "ACCESS_REQUEST": return "admin";
     default: return "mention";
   }
 }

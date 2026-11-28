@@ -767,8 +767,10 @@ enum NotificationType {
   /// A quien generó la web de «Compartir fuera»: otra persona del proyecto revocó su enlace (projectId; excerpt =
   /// «quiencolumna», ver shareRevokedExcerpt). Lo escribe revokeShareLink desde la v1.75 (la v1.74 ya lo sabe pintar).
   SHARE_REVOKED
-  /// Petición de acceso a un proyecto (v1.80 solo lo añade: lo escribirá la versión siguiente, para avisar por push/email
-  /// a los miembros; hasta entonces las peticiones salen en Avisos desde `ProjectAccessRequest`).
+  /// Petición de acceso a un proyecto (v1.80 lo añade; lo escribe la v1.81). Dos usos, siempre con projectId (y taskId si
+  /// la petición venía de un enlace a una tarea): (1) a quienes pueden aprobar: actorId = quien pide, excerpt vacío; se
+  /// borra al resolverla (aprobar, rechazar o añadir a la persona). (2) a quien pidió, al aprobarla: actorId = quien aprueba
+  /// y excerpt = «approved» (ACCESS_APPROVED_EXCERPT en notification-text.ts). La v1.80 los pinta con el texto por defecto.
   ACCESS_REQUEST
 }
 

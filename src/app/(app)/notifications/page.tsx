@@ -36,6 +36,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       emailSentAt: true,
       whatsappSentAt: true,
       telegramSentAt: true,
+      taskId: true,
       actor: { select: { id: true, name: true } },
       task: { select: { id: true, title: true, project: { select: { id: true, name: true } } } },
       project: { select: { id: true, name: true } },
@@ -67,8 +68,10 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         viaWhatsapp: Boolean(n.whatsappSentAt),
         viaTelegram: Boolean(n.telegramSentAt),
         actor: n.actor,
-        task: n.task ? { id: n.task.id, title: mentionsToPlain(n.task.title), projectId: n.task.project.id, projectName: n.task.project.name } : null,
-        project: !n.task && n.project ? { id: n.project.id, name: n.project.name } : null,
+        // La petición de acceso (y «te han dado acceso») es un aviso de proyecto aunque lleve la tarea del enlace.
+        taskId: n.type === "ACCESS_REQUEST" ? n.taskId : null,
+        task: n.task && n.type !== "ACCESS_REQUEST" ? { id: n.task.id, title: mentionsToPlain(n.task.title), projectId: n.task.project.id, projectName: n.task.project.name } : null,
+        project: (!n.task || n.type === "ACCESS_REQUEST") && n.project ? { id: n.project.id, name: n.project.name } : null,
         doc: !n.task && n.document ? { id: n.document.id, name: n.document.name, projectId: n.document.project.id, projectName: n.document.project.name } : null,
       }))}
     />
