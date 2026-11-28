@@ -422,6 +422,8 @@
       "src/lib/access-requests.ts",
       "src/lib/project-member-add.ts",
       "src/lib/task-link.ts",
+      "src/lib/redirect.ts",
+      "src/app/login/**",
       "src/components/project/**",
       "src/components/board/CopyTaskLink.tsx",
       "src/app/(app)/notifications/AccessRequestsPanel.tsx"

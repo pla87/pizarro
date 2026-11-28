@@ -58,6 +58,7 @@ import { setLiveStream } from "./taskPresence";
 import { ListView } from "./ListView";
 import { ProjectIntroNotice, useProjectIntro } from "./ProjectIntroNotice";
 import { replaceUrlKeepingState } from "@/lib/replace-url";
+import { taskIdFromHash } from "@/lib/task-link";
 import { parseStoredView, parseViewParam, viewStorageKey, type BoardView } from "./listSort";
 import { ViewToggle } from "./ViewToggle";
 import { SelectionBar } from "./SelectionBar";
@@ -166,11 +167,30 @@ function scrollEdges(wrapper: HTMLElement | null): (() => void) | undefined {
   };
 }
 
-/** Quita `?task=` de la dirección sin pedir la página otra vez (ni recargar el tablero). */
+/**
+ * Quita `?task=` y `#task=` de la dirección sin pedir la página otra vez (ni recargar el tablero). El `?task=` es el de un
+ * enlace recién abierto; el `#task=` el que ponemos nosotros con la tarea abierta (`setTaskHash`).
+ */
 function dropTaskParam(): void {
   const url = new URL(window.location.href);
-  if (!url.searchParams.has("task")) return;
+  const hadHash = taskIdFromHash(url.hash) !== null;
+  if (!url.searchParams.has("task") && !hadHash) return;
   url.searchParams.delete("task");
+  if (hadHash) url.hash = "";
+  replaceUrlKeepingState(url);
+}
+
+/**
+ * Pone `#task=<id>` en la dirección (la tarea abierta, para recargar o compartir). Es el fragmento y no `?task=` porque la
+ * búsqueda es parte de la clave del segmento de la página: cambiarla hace que el siguiente `router.refresh()` vuelva a
+ * montar el tablero entero (ronda 77). Por eso la búsqueda no se toca al abrir (un `?task=` de un enlace se queda hasta cerrar
+ * la tarea, con el fragmento detrás). Se reescribe sin tocar el estado que Next guarda: el `replaceState` parcheado de
+ * Next adopta el fragmento como dirección actual, así que su `HistoryUpdater` lo conserva tras cada refresco.
+ */
+function setTaskHash(id: string): void {
+  const url = new URL(window.location.href);
+  if (url.hash === `#task=${id}`) return;
+  url.hash = `task=${id}`;
   replaceUrlKeepingState(url);
 }
 
@@ -260,7 +280,10 @@ function findContainer(items: Items, id: string): string | undefined {
   return Object.keys(items).find((col) => items[col]!.includes(id));
 }
 
-export function Board({ data: page, initialTaskId = null }: { data: BoardPageData; initialTaskId?: string | null }) {
+export function Board({ data: page, initialTaskId: serverTaskId = null }: { data: BoardPageData; initialTaskId?: string | null }) {
+  // El `?task=` solo vale si la dirección aún lo lleva: tras cerrar la tarea se quita y Next puede volver a montar el tablero
+  // con la respuesta de antes (que lo trae), que reabriría la tarea cerrada.
+  const [initialTaskId] = useState(() => (typeof window === "undefined" || new URL(window.location.href).searchParams.get("task") === serverTaskId ? serverTaskId : null));
   // Las tarjetas llegan sin sus campos por defecto (board-task-wire.ts): se completan una vez por dato recibido.
   const data: BoardData = useMemo(() => ({ ...page, tasks: page.tasks.map(unpackBoardTask) }), [page]);
   const router = useRouter();
@@ -302,14 +325,65 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
     // Solo al abrir el tablero.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Sin tarea abierta, la dirección no lleva ?task= (la de un enlace ya cerrado, o la de uno a una tarea que no está): al
-  // recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose), que también la lleva.
-  // Al abrir una tarea NO se pone `?task=` en la dirección (ronda 77, probado y retirado): cambiar la búsqueda hace que Next
-  // tome el tablero por otra página y, en el siguiente refresco (cualquier cambio en vivo), lo vuelva a montar entero:
-  // se cerraba la tarea abierta y se perdía lo escrito. El enlace se copia con «Copiar enlace» del detalle.
+  // Sin tarea abierta, la dirección no lleva `?task=` ni `#task=` (los de un enlace ya cerrado, o de uno a una tarea que no
+  // está): al recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose).
+  // Con una tarea abierta la dirección suma `#task=<id>`, nunca `?task=` (ronda 77: cambiar la búsqueda hace que Next tome el
+  // tablero por otra página y, en el siguiente refresco, lo vuelva a montar entero; se cerraba la tarea y se perdía lo escrito).
+  const urlTaskMounted = useRef(false);
+  /** Cuándo se cerró la última tarea: el «atrás» propio que retira su entrada no es un «Adelante» que reabra nada. */
+  const taskClosedAt = useRef(0);
   useEffect(() => {
-    if (!openTaskId) afterModalHistory(dropTaskParam);
+    if (!openTaskId) {
+      // Al montar con `#task=<id>` en la dirección, el efecto de abajo abre esa tarea: no se quita aún.
+      const first = !urlTaskMounted.current;
+      urlTaskMounted.current = true;
+      if (!first) taskClosedAt.current = Date.now();
+      if (!(first && taskIdFromHash(window.location.hash))) afterModalHistory(dropTaskParam);
+      return;
+    }
+    urlTaskMounted.current = true;
+    // Con la tarea abierta, la dirección lleva `#task=<id>` (ver `setTaskHash`), puesto en la entrada que añade el diálogo (se
+    // espera a verla, 2 s como mucho: el diálogo se carga aparte): así la de debajo queda limpia y «Atrás» vuelve al tablero
+    // sin fragmento. Al cambiar de tarea (p. ej. «Bloqueada por») deja el de la nueva, tras los retrocesos silenciosos.
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const apply = (tries: number) => afterModalHistory(() => {
+      if (!alive) return;
+      if (((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length ?? 0) > 0 || tries >= 40) setTaskHash(openTaskId);
+      else timer = setTimeout(() => apply(tries + 1), 50);
+    });
+    timer = setTimeout(() => apply(0), 0);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, [openTaskId]);
+  // Recargar o pegar el enlace con `#task=<id>` abre esa tarea (como `?task=`; si no está en el tablero, el mismo aviso), y
+  // también «Adelante» a una entrada que la lleva. Los retrocesos silenciosos del historial no llegan aquí.
+  useEffect(() => {
+    const fromHash = (first: boolean) => {
+      const id = taskIdFromHash(window.location.hash);
+      if (!id || (!first && openTaskRef.current)) return;
+      // «Adelante» a la entrada que dejó el diálogo (lleva su marca); «Atrás» a la de debajo, aunque lleve el fragmento, no.
+      if (!first && Date.now() - taskClosedAt.current < 400) return;
+      if (!first && !((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length)) return;
+      // Al montar, el fragmento (lo último que se abrió) manda sobre un `?task=` con el que se llegó.
+      if (first && id === openTaskRef.current) return;
+      if (!stores.tasks.get().some((x) => x.id === id)) {
+        toast(t("La tarea no existe, está archivada o no tienes acceso"), "error");
+        dropTaskParam();
+        return;
+      }
+      prefetchTaskDetail(id);
+      setOpenTaskId(id);
+    };
+    fromHash(true);
+    const onPop = () => fromHash(false);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // Solo al montar: lee lo último por las refs y el almacén.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);
   const [secondNew, setSecondNew] = useState<{ columnId?: string } | null>(null);
