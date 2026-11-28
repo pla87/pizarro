@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { CanonicalTabParam } from "@/components/CanonicalTabParam";
 import { visibleProjectsWhere } from "@/lib/access";
 import { appTimeZone, listKinds, projectReleaseTemplates } from "@/lib/board";
@@ -6,6 +5,7 @@ import { projectPlanTemplates } from "@/lib/ai-plan-templates";
 import { dateToIso } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { requireUserPage } from "@/lib/session";
+import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
 import { normalizeTaskFields } from "@/lib/task-fields";
@@ -65,7 +65,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
       },
     },
   });
-  if (!project) notFound();
+  if (!project) return <NoProjectAccess projectId={projectId} />;
   // Gestionan el proyecto los administradores y, si es privado, sus miembros (como en las acciones).
   const canManage = isAdmin || project.isPrivate;
   const asked = resolveProjectSettingsTab(tabParam, canManage);

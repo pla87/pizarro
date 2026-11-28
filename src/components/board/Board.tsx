@@ -174,6 +174,14 @@ function dropTaskParam(): void {
   replaceUrlKeepingState(url);
 }
 
+/** Pone `?task=` en la dirección de la tarea abierta (para copiarla, recargar o compartirla), sin pedir la página. */
+function setTaskParam(id: string): void {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("task") === id) return;
+  url.searchParams.set("task", id);
+  replaceUrlKeepingState(url);
+}
+
 /** Pantalla táctil: las tarjetas se arrastran con su asa para que el resto de la tarjeta deje hacer scroll. */
 const COARSE_QUERY = "(pointer: coarse)";
 function useCoarsePointer(): boolean {
@@ -306,6 +314,7 @@ export function Board({ data: page, initialTaskId = null }: { data: BoardPageDat
   // recargar no se reabre. Se cambia tras retirar el diálogo su entrada del historial (useBackToClose), que también la lleva.
   useEffect(() => {
     if (!openTaskId) afterModalHistory(dropTaskParam);
+    else setTaskParam(openTaskId);
   }, [openTaskId]);
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);

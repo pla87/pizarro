@@ -112,6 +112,7 @@ model User {
   loginChallenges   LoginChallenge[]
   memberships       ProjectMember[]
   projectPicks      AdminProjectPick[]
+  accessRequests    ProjectAccessRequest[]
   projectVisits     ProjectVisit[]
   privateProjects   Project[]         @relation("PrivateProjects")
   assignedTasks     Task[]            @relation("TaskAssignee")
@@ -292,6 +293,7 @@ model Project {
   updatedAt   DateTime @updatedAt
 
   members      ProjectMember[]
+  accessRequests ProjectAccessRequest[]
   adminPicks   AdminProjectPick[]
   visits       ProjectVisit[]
   columns      Column[]
@@ -323,6 +325,22 @@ model ProjectMember {
 
   @@id([projectId, userId])
   @@index([userId])
+}
+
+/// Petición de acceso a un proyecto de quien no lo ve (v1.80): un miembro la aprueba (se añade como miembro) o la
+/// rechaza (se borra) desde Avisos. Una por persona y proyecto; pedir otra vez renueva la fecha. `taskId` es la tarea del
+/// enlace que se abrió (sin clave ajena: es solo una pista para el email de «te han añadido»).
+model ProjectAccessRequest {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  taskId    String?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
 }
 
 /// Proyectos de equipo (no privados) en los que trabaja un administrador: solo esos salen en sus selectores y menús.
@@ -749,6 +767,9 @@ enum NotificationType {
   /// A quien generó la web de «Compartir fuera»: otra persona del proyecto revocó su enlace (projectId; excerpt =
   /// «quiencolumna», ver shareRevokedExcerpt). Lo escribe revokeShareLink desde la v1.75 (la v1.74 ya lo sabe pintar).
   SHARE_REVOKED
+  /// Petición de acceso a un proyecto (v1.80 solo lo añade: lo escribirá la versión siguiente, para avisar por push/email
+  /// a los miembros; hasta entonces las peticiones salen en Avisos desde `ProjectAccessRequest`).
+  ACCESS_REQUEST
 }
 
 /// Seguimiento de una tarea. Se sigue implícitamente al crearla, tener asignada, comentar o ser mencionado

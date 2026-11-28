@@ -4,6 +4,7 @@ import { lowDiskSpace } from "@/lib/health";
 import { uploadDir } from "@/lib/upload-dir";
 import { listVisibleProjects } from "@/lib/access";
 import { unreadCount } from "@/lib/notification-access";
+import { pendingAccessRequestCount } from "@/lib/access-requests";
 import { outsideListProject } from "@/lib/project-visit";
 import { getPublicContactEmail } from "@/lib/google-config";
 import { licenseNudgeFor } from "@/lib/license-registry";
@@ -25,10 +26,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Solo con un id con forma de id (una ruta inventada no lanza consultas).
   const releaseUsePromise = anyPathProject && isRowId(anyPathProject) ? releaseUse(anyPathProject).catch(() => null) : null;
   // En paralelo: estas consultas van en cada página.
-  const [projects, unread, backupAlert, updateAvailable, diskLow, licenseNudge, feedback] = await Promise.all([
+  const [projects, unread, accessRequests, backupAlert, updateAvailable, diskLow, licenseNudge, feedback] = await Promise.all([
     listVisibleProjects(user),
     // Con tope: la interfaz muestra «99+» a partir de 100, así que no hace falta contar más allá (AppShell).
     unreadCount(user.id, user.role),
+    // Peticiones de acceso que esta persona puede resolver (el bocadillo junto a «Avisos»; una consulta por índice, con tope).
+    pendingAccessRequestCount(user.id, user.role).catch(() => 0),
     // Punto de aviso en «Administración» si la copia de seguridad está atrasada o es mucho menor que la última buena
     // (solo se consulta a los admins).
     isAdmin ? getBackupAlert().then((a) => (a?.active ? (a.reason === "shrunk" ? ("shrunk" as const) : true) : false), () => false) : false,
@@ -53,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const use = anyPathProject && projects.some((p) => p.id === anyPathProject) ? await releaseUsePromise : null;
   const releaseNav = use && anyPathProject ? { id: anyPathProject, show: use.column || use.release } : null;
   return (
-    <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} licenseNudge={licenseNudge} feedback={feedback}>
+    <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} accessRequests={accessRequests} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} licenseNudge={licenseNudge} feedback={feedback}>
       {children}
     </AppShell>
   );

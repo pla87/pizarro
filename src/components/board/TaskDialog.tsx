@@ -50,6 +50,7 @@ import { RecurrencePicker } from "./RecurrencePicker";
 import { TaskViewers } from "./TaskViewers";
 import { Comments } from "./TaskComments";
 import { FollowToggle } from "./FollowToggle";
+import { CopyTaskLink } from "./CopyTaskLink";
 import { TaskHistory } from "./TaskHistory";
 import { TitleField } from "./TitleField";
 import { BlockerPicker } from "./BlockerPicker";
@@ -1614,6 +1615,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
           )}
           <div className="col-span-2">
             <FollowToggle taskId={task.id} following={detail?.following} />
+            <div className="mt-1.5"><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
           </div>
           </div>
           </div>
