@@ -270,12 +270,11 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-79, y las guardas «(Rond
    quitar `\p{Z}\p{Cc}\p{Cf}`, `⠀` y `ㅤ`; quitar los controles bidi U+202A–U+202E y U+2066–U+2069 (no U+200C/U+200D, que
    usan el persa y los emojis). En `src/lib/validation.ts` (`name`, `taskTitle`) y `name-spaces.ts`; importar y pegar
    deben limpiar igual.
-7. **Investigar la prueba de copias que se queda esperando**: en local, con la tanda completa de `npm run test:db` (3-4
-   procesos), `tests/db/backup-restore.test.ts` se ha cancelado 4 veces por tiempo (10 min) y `backup-connection` tardó
-   una vez 164 s en «copia válida… REPEATABLE READ» (normal: 7 s); sola y en la CI pasa siempre. Sospecha: algo del
-   clúster compartido entre procesos (un `CREATE DATABASE`/`DROP DATABASE` de otra prueba con su punto de control, la
-   creación de bases de prueba desde la plantilla, o un bloqueo). Reproducir con `--jobs 4` y `pg_stat_activity`
-   (`wait_event`) mientras espera; arreglar la causa, no subir el tope.
+7. ~~Investigar la prueba de copias que se queda esperando~~ **Resuelto al publicar la v1.81.1:** `readLines` (al restaurar)
+   volvía a buscar el salto de línea desde el principio del texto acumulado en cada trozo: con la tarea de 85 MB que dejaba
+   `tests/db/project-export.test.ts` en la base del proceso, minutos de CPU y la prueba cortada a los 10 min (colgó la
+   Release). Ahora `splitLines` recorre cada trozo una vez; esa prueba borra su tarea; y `backup-restore` ya no lanza la
+   CLI de Prisma con `spawnSync` (bloqueaba el proceso). Con la semilla que falló: 1391/1391 en 164 s.
 - Opcionales sin decidir (ronda 79): `#task=` cambiado a mano en la misma página no abre la tarea; comillas «» en las
   cadenas inglesas (614); `rebalanceColumn` sin las archivadas; oráculo de nombres de tipos de privados en
   `assertUniqueName`; retención local de copias con destino externo.

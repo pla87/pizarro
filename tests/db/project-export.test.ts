@@ -986,6 +986,8 @@ describe("permisos", () => {
     assert.equal(res.status, 413);
     assert.match((await res.json()).error ?? "", /demasiado grande/);
     assert.equal(await db.projectTransferJob.count({ where: { projectId: f.project.id } }), 0);
+    // Sin dejar 85 MB en la base: las pruebas que van después en el mismo proceso (copias, exportar) los arrastrarían.
+    await db.task.delete({ where: { id: task.id } });
   });
 
   test("exportar queda en el registro de actividad", async () => {
