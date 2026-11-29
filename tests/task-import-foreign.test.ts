@@ -343,10 +343,9 @@ describe("CSV de una sola columna", () => {
     assert.deepEqual(titles("\uFEFFtitle\nhola\n"), ["hola"]);
     assert.equal(read("nombre").error, "El CSV no tiene filas de tareas (solo cabecera o está vacío).");
   });
-  test("sin cabecera de título, un CSV de varias líneas dice qué falta; la prosa y el JSON no cambian", () => {
-    const r = read("Cosas\nhola\nadiós\n");
-    assert.equal(r.tasks.length, 0);
-    assert.match(r.error ?? "", /columna de título/);
+  test("sin cabecera de título, una lista de una columna no es un CSV (la tratan «Varias tareas» y el pegado normal); el JSON no cambia", () => {
+    assert.equal(read("Cosas\nhola\nadiós\n").tasks.length, 0);
+    assert.equal(read("Cosas\nhola\nadiós\n").error, undefined);
     assert.equal(read("Una frase suelta").error, undefined);
     assert.deepEqual(titles('{"title":"Uno"}'), ["Uno"]);
   });

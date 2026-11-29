@@ -18,7 +18,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
-import { foreignPriority, mapHeaders, NO_TITLE_COLUMN, parseCsv, parseCsvRows } from "./csv";
+import { foreignPriority, mapHeaders, parseCsv, parseCsvRows } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -505,14 +505,12 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
   const header = parseCsv(s.slice(0, end))[0];
   if (!header) return null;
   if (header.length < 2) {
-    // Una sola columna: es un CSV si su cabecera es un título reconocido (una lista de títulos). Si no, solo es probable
-    // que lo sea (cabecera corta, varias líneas, nada de JSON) y se avisa de qué falta; el resto es prosa y no se toca.
+    // Una sola columna: es un CSV solo si su cabecera es un título reconocido (una lista de títulos). Cualquier otro texto
+    // de una columna (una lista pegada, prosa) no es un CSV: lo tratan «Varias tareas» y el pegado normal.
     const only = header[0]?.trim() ?? "";
     if (only && mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) {
       return readForeignCsvRows(s, opts, csvTool(new Set([fold(only)]), t));
     }
-    const lines = s.split(/\r?\n/).filter((l) => l.trim());
-    if (only && only.length <= 40 && lines.length >= 2 && !/[{}[\]]/.test(s)) return { source: csvTool(new Set([fold(only)]), t), tasks: [], warnings: [], error: t(NO_TITLE_COLUMN) };
     return null;
   }
   const folded = header.map(fold);
