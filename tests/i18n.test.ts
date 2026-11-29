@@ -65,3 +65,12 @@ test("fechas: solo espacios normales (el HTML del servidor y el del navegador co
     assert.doesNotMatch(formatTimeZone("2026-11-21T19:05:09Z", locale), /[\u00a0\u2009\u202f]/, locale);
   }
 });
+
+test("inglés: comillas inglesas “…”, nunca las españolas «…» (ronda 80), también en el historial de versiones", async () => {
+  const { EN } = await import("../src/i18n/en/index");
+  const bad = Object.entries(EN).filter(([, v]) => /[«»]/.test(v)).map(([k]) => k);
+  assert.deepEqual(bad, []);
+  const { readFileSync } = await import("node:fs");
+  const log = JSON.parse(readFileSync("changelog.json", "utf8")) as { versions: { version: string; en?: unknown }[] };
+  assert.deepEqual(log.versions.filter((v) => /[«»]/.test(JSON.stringify(v.en ?? ""))).map((v) => v.version), []);
+});

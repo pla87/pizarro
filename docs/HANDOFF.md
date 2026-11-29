@@ -252,22 +252,15 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   visible y sin controles bidi.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
-`HISTORIA.md`). Preguntas abiertas de la ronda 80 (opcionales, con la recomendación entre paréntesis):
-1. Revisar los nombres y títulos ya guardados que sean invisibles o lleven controles bidi (la regla nueva solo vale para lo
-   que entra): un informe en *Administración* o una limpieza única (no: probablemente no hay ninguno; solo si aparece).
-2. El índice trigram de archivadas es de todas las instalaciones y proyectos juntos; con `btree_gin` podría ir por
-   proyecto (no, salvo que una instalación con muchos proyectos lo note).
-3. Avisar a quien pide acceso de que se le rechazó (no: hoy no se le avisa a propósito).
-- Opcionales sin decidir (ronda 79): `#task=` cambiado a mano en la misma página no abre la tarea; comillas «» en las
-  cadenas inglesas (614); `rebalanceColumn` sin las archivadas; oráculo de nombres de tipos de privados en
-  `assertUniqueName`; retención local de copias con destino externo.
+`HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
+`docs/FUTURO.md` (índice de archivadas por proyecto); 3 no (no se avisa del rechazo); 4a, 4b, 4c y 4d sí (hechos); 4e no
+(la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
 - Probar en real (`docs/PRUEBAS.md`): §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
   acceso con una segunda cuenta), §25 (v1.79.1: «Hacer foto» en Android sin el permiso de cámara) y lo que falte de §23-24.
-- Enviar a la persona que prueba en iPhone y Safari el email de `docs/PRUEBAS.md` §29 y contarnos sus respuestas.
 - La prueba del prompt para que una IA agéntica instale en Railway (crea un proyecto de pago): con el propietario delante.
 
 **Método que funcionó (rondas 75-79, «usa agentes con modelos más sencillos y revisa siempre con el principal»):**
@@ -284,14 +277,15 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   en orden al azar y en paralelo (una prueba que mida el disco real falla: fijar `statfs`); las e2e con fechas deben
   valer los días 29-31 y a medianoche.
 
-Decisiones ya aplicadas de cada ronda, ideas pospuestas, límites conocidos y menores sin numerar:
-`docs/handoff/HISTORIA.md`.
+Decisiones ya aplicadas de cada ronda: `docs/handoff/HISTORIA.md`. Ideas pospuestas, límites conocidos y menores sin numerar:
+`docs/FUTURO.md`.
 
 ## 7. Anexos: cuándo leer cada uno
 
 | Anexo | Qué tiene | Cuándo leerlo |
 |---|---|---|
 | `docs/handoff/GUARDAS.md` | Las guardas técnicas de §4 (y las de cada ronda) por tema: tablero, navegador, logs, migraciones, base de datos, PDF, subidas, importar, i18n, fechas, servidor, seguridad, emails, tareas de fondo, plantillas, deshacer, pruebas, e2e, entorno | Al repartir una ronda, la sección del tema de cada agente (cópiala a su brief); al revisar una entrega de ese tema |
+| `docs/FUTURO.md` | Arreglos y desarrollos futuros: ideas pospuestas, mejoras posibles con su coste, menores sin numerar y límites conocidos | Antes de proponer algo nuevo; al cerrar una ronda, para añadir lo que se deja para más adelante (y quitar lo que se haya hecho) |
 | `docs/handoff/HISTORIA.md` | Decisiones de cada ronda ya aplicadas, lo hecho de la paquetización, ideas pospuestas, límites conocidos y menores sin numerar | Cuando el propietario pregunte por algo ya decidido, antes de proponer algo que pudo descartarse, y al cerrar la ronda (para añadir sus decisiones) |
 | `docs/handoff/LOCAL.md` | Sesión en el PC del propietario: requisitos, puesta en marcha, trampas de Windows, recursos, publicar desde local y reglas de Claude in Chrome | Solo si la sesión corre en el PC del propietario |
 | `docs/PRUEBAS-CHROME.md` | Prompts para Claude in Chrome pendientes y lo aprendido al usarlos | Si la ronda trae informes de Claude in Chrome y al cerrarla (para actualizar los prompts) |

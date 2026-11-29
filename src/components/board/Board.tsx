@@ -363,14 +363,19 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // Recargar o pegar el enlace con `#task=<id>` abre esa tarea (como `?task=`; si no está en el tablero, el mismo aviso), y
   // también «Adelante» a una entrada que la lleva. Los retrocesos silenciosos del historial no llegan aquí.
   useEffect(() => {
-    const fromHash = (first: boolean) => {
-      const id = taskIdFromHash(window.location.hash);
-      if (!id || (!first && openTaskRef.current)) return;
-      // «Adelante» a la entrada que dejó el diálogo (lleva su marca); «Atrás» a la de debajo, aunque lleve el fragmento, no.
-      if (!first && Date.now() - taskClosedAt.current < 400) return;
-      if (!first && !((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length)) return;
-      // Al montar, el fragmento (lo último que se abrió) manda sobre un `?task=` con el que se llegó.
-      if (first && id === openTaskRef.current) return;
+    const fromHash = (first: boolean, typed: string | null = null) => {
+      const id = typed ?? taskIdFromHash(window.location.hash);
+      if (!id) return;
+      if (typed) {
+        if (id === openTaskRef.current) return;
+      } else {
+        if (!first && openTaskRef.current) return;
+        // «Adelante» a la entrada que dejó el diálogo (lleva su marca); «Atrás» a la de debajo, aunque lleve el fragmento, no.
+        if (!first && Date.now() - taskClosedAt.current < 400) return;
+        if (!first && !((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length)) return;
+        // Al montar, el fragmento (lo último que se abrió) manda sobre un `?task=` con el que se llegó.
+        if (first && id === openTaskRef.current) return;
+      }
       if (!stores.tasks.get().some((x) => x.id === id)) {
         toast(t("La tarea no existe, está archivada o no tienes acceso"), "error");
         dropTaskParam();
@@ -380,9 +385,27 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       setOpenTaskId(id);
     };
     fromHash(true);
-    const onPop = () => fromHash(false);
+    // (Ronda 80) `#task=<id>` cambiado a mano en la barra de direcciones: el navegador crea una entrada nueva sin estado y
+    // lanza `popstate` (con `state` null: las entradas de Next y las de los diálogos siempre lo llevan, así que Atrás y
+    // Adelante no cuentan) y después `hashchange`. Abre esa tarea, también si había otra abierta: el diálogo toma la entrada
+    // nueva por un «Atrás», se cierra y quita el fragmento (y para entonces la entrada ya tiene estado), así que la tarea se
+    // lee del propio `hashchange` y se abre cuando ese cierre ha terminado.
+    let typedAt = 0;
+    const onPop = (e: PopStateEvent) => {
+      if (e.state === null) typedAt = Date.now();
+      fromHash(false);
+    };
+    const onHash = (e: HashChangeEvent) => {
+      const id = taskIdFromHash(new URL(e.newURL).hash);
+      if (!id || Date.now() - typedAt > 1000) return;
+      afterModalHistory(() => setTimeout(() => fromHash(false, id), 0));
+    };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onHash);
+    };
     // Solo al montar: lee lo último por las refs y el almacén.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

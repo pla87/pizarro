@@ -118,6 +118,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
 - (Ronda 78) La tarea abierta va en el fragmento `#task=<id>` (`setTaskHash` en `Board.tsx`), puesto tras la entrada del diálogo en el historial; nunca cambiar la búsqueda con la tarea abierta (un `?task=` de enlace se quita solo al cerrar); `initialTaskId` solo vale si la dirección aún lleva ese `?task=`; Adelante reabre solo si la entrada lleva `pzModals` y no se cerró una hace menos de 400 ms (heurísticas: si cambia `useBackToClose`, revisar estos efectos); `safeNextPath` y el login conservan `#task=<id>`. Lo vigila `e2e/cuentas-acceso-e2e.mjs` (partes `url` y `hash`).
 - (Ronda 79) Toda escritura masiva de posiciones de una columna (`rebalanceColumn`, `deleteColumn`, deshacer `column.remove`) toma antes `lockColumnTaskRows` (filas por id, `FOR NO KEY UPDATE`): el `UPDATE … ROW_NUMBER` bloquea en el orden del plan y se cruzaba con `lockTaskRows` (40P01). Subtareas: lecturas con `orderBy [position, id]` y `reorderSubtask` con `lockTaskRow`.
+- (Ronda 80) Las posiciones de las archivadas no cuentan: `rebalanceColumn` renumera solo las activas (y bloquea solo sus filas), los huecos de `placeInColumn`/`placeBlockInColumn` y los empates de `resolvePositionTies` miran solo activas. Una archivada puede compartir posición con una activa; al recuperarla va al final. No vuelvas a meter las archivadas en esas consultas (con miles, renumerar era lento) sin cambiar las tres a la vez.
+- (Ronda 80) `#task=` escrito a mano en la barra: se detecta por el `popstate` con `state` null (las entradas de Next y de los diálogos siempre llevan estado) seguido de `hashchange`; la tarea se lee de `e.newURL` porque el diálogo abierto se cierra (lo toma por un «Atrás») y quita el fragmento antes.
 
 ## Navegador e interfaz
 
@@ -333,6 +335,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (el asistente volvía al paso 1). El layout raíz no se repinta en la navegación de cliente: un enlace de una pantalla
   sin sesión que puede ir en otro idioma (`/reset`, `/confirm`, `/login/verify`, `/setup` → `/login`) es un `<a href>`
   con recarga completa, no un `Link`.
+- (Ronda 80) En inglés, comillas “…”, nunca «…», también en el bloque `en` de `changelog.json` (lo comprueba `tests/i18n.test.ts`).
 
 ## Fechas y zona horaria
 
@@ -520,6 +523,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   el de la columna o se elige a mano, no si viene de «el último usado» (`NewTaskDialog.tsx`).
 - (Ronda 70) `template-apply.ts` bloquea al principio, una vez y en orden (`lockColumns`), todas las columnas que reciben o
   ceden tareas; bloquear dentro del bucle, con filas ya tomadas, se cruzaba con «Mover a…» (40P01).
+- (Ronda 80) Un tipo general solo choca con los tipos de los proyectos que ve quien lo crea o renombra (`assertUniqueName` con `visibleProjectsWhere`); en los privados que no ve y ya tienen uno con ese nombre queda oculto (`hideClashingGeneral`, salvo si allí ya tiene tareas). Toda vía que vuelva a mostrar un general en un proyecto comprueba que no hay un tipo propio con su nombre: `setGeneralKindEnabled` (error) y `showGenerals` de las plantillas (`clashesWithOwnKind`).
 
 ## Deshacer
 
