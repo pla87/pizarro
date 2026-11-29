@@ -508,7 +508,9 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
     // Una sola columna: es un CSV solo si su cabecera es un título reconocido (una lista de títulos). Cualquier otro texto
     // de una columna (una lista pegada, prosa) no es un CSV: lo tratan «Varias tareas» y el pegado normal.
     const only = header[0]?.trim() ?? "";
-    if (only && mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) {
+    // Con al menos una fila de datos: una palabra suelta («Nombre», «Tarea») pegada es texto, no un CSV vacío.
+    const hasRows = s.slice(end).split(/\r?\n/).some((l) => l.trim());
+    if (only && hasRows && mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) {
       return readForeignCsvRows(s, opts, csvTool(new Set([fold(only)]), t));
     }
     return null;

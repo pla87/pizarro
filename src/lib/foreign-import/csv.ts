@@ -222,7 +222,7 @@ interface CsvOptions {
   fileName?: string;
 }
 
-export const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
+const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
 
 /** Comprobación barata de la subida: con los primeros bytes del archivo basta para ver si hay una cabecera con título. */
 export function assertCsvHeader(head: string): void {

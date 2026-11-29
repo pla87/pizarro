@@ -57,14 +57,20 @@ const UNLOGGED_READS: ReadonlySet<string> = new Set(["tasks.getTaskDetail", "tas
 
 /** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
 function isConcurrencyAbort(err: unknown): boolean {
-  return pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
+  // P2034: el mismo caso con el código de Prisma (por si el adaptador deja de dar el de PostgreSQL).
+  return (err as { code?: unknown } | null)?.code === "P2034" || pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
 }
 
-/** Dato que PostgreSQL no admite (clase 22): NUL en un texto (22021), fecha fuera de rango (22008)… Ya no es un fallo del servidor. */
+/**
+ * Dato que PostgreSQL no admite y que solo puede venir de lo que escribió la persona: NUL o codificación inválida en un
+ * texto (22021, 22P05) o una fecha fuera de rango (22008, 22007, 22009). El resto de la clase 22 (división por cero,
+ * desbordamientos, conversiones) sería un fallo del servidor y sigue siendo un error.
+ */
+const USER_DATA_CODES: ReadonlySet<string> = new Set(["22021", "22P05", "22008", "22007", "22009"]);
 function invalidDataMessage(err: unknown): string | null {
-  const codes = pgErrorCodes(err).filter((c) => /^22[0-9A-Z]{3}$/.test(c));
+  const codes = pgErrorCodes(err).filter((c) => USER_DATA_CODES.has(c));
   if (!codes.length) return null;
-  return codes.some((c) => c === "22008" || c === "22007") ? "Fecha no válida." : "El texto contiene caracteres no válidos.";
+  return codes.some((c) => c === "22008" || c === "22007" || c === "22009") ? "Fecha no válida." : "El texto contiene caracteres no válidos.";
 }
 
 /** Ejecuta una acción, la registra en los logs y convierte los errores en un resultado serializable. */

@@ -1455,7 +1455,8 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
         renumbered = true;
         // Se renumera la lista entera dejando esta justo detrás de su vecina anterior (o la primera).
         const rest = (await tx.subtask.findMany({ where: { taskId: sub.taskId, id: { not: sub.id } }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } })).map((s) => s.id);
-        const at = prevId ? rest.indexOf(prevId) + 1 : 0;
+        // Detrás de su vecina anterior o, sin ella, justo delante de la siguiente (sin ninguna, la primera).
+        const at = prevId ? rest.indexOf(prevId) + 1 : nextId ? Math.max(0, rest.indexOf(nextId)) : 0;
         rest.splice(at, 0, sub.id);
         for (const [i, id] of rest.entries()) await tx.subtask.update({ where: { id }, data: { position: (i + 1) * POSITION_STEP } });
         return (at + 1) * POSITION_STEP;
@@ -1596,8 +1597,8 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Siempre se consulta lo que hicieron otras personas: lo que tocaron después no se revierte, ni con pilas completas.
     const others = await othersActivity(user.id, projectId, id, openedAt);
     if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), others);
-    else if (others.complete) {
-      // Sus entradas dicen todo lo que tocaron: sus campos, etiquetas y campos de subtarea quedan como los dejaron.
+    else {
+      // Lo que se sabe que tocaron otras personas (todo, si `others.complete`; si no, al menos eso) queda como lo dejaron.
       // El texto (título y descripción) no: lo protege `since` más abajo, con su aviso.
       for (const k of others.touched.fields) if (k !== "title" && k !== "description") mine.fields.delete(k);
       if (others.touched.labels) mine.labels = false;
