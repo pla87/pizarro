@@ -355,7 +355,9 @@ if (only.includes("cal")) {
   const [old] = await L.seedTasks(COL.backlog, ["Vencida antigua r56"]);
   const past = new Date(`${today}T12:00:00Z`); past.setUTCMonth(past.getUTCMonth() - 2);
   await L.q(`UPDATE "Task" SET "dueDate"=$2 WHERE id=$1`, [old, past.toISOString().slice(0, 10)]);
-  const daily = await L.seedTasks(COL.backlog, Array.from({ length: 28 }, (_, i) => `Día ${i + 1} r56`));
+  // Un día con tarea cada día del mes (la lista del móvil solo enseña días con algo): con 28 fijos, del 29 al 31 no salía hoy.
+  const monthDays = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
+  const daily = await L.seedTasks(COL.backlog, Array.from({ length: monthDays }, (_, i) => `Día ${i + 1} r56`));
   for (const [i, id] of daily.entries()) await L.q(`UPDATE "Task" SET "dueDate"=$2 WHERE id=$1`, [id, day(i + 1)]);
   await L.goto(s.page, `${L.BASE}/calendar`);
   const box = s.page.getByTestId("cal-overdue");
