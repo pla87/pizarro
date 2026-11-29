@@ -17,6 +17,13 @@ export function clipText(s: string, max: number): string {
   return c.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
 }
 
+/** SQLSTATE de PostgreSQL de un error de Prisma o de pg (en `code`, `meta`, `meta.driverAdapterError.cause` o `cause`). */
+export function pgErrorCodes(err: unknown): string[] {
+  const e = err as { code?: unknown; meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } }; cause?: { originalCode?: unknown; cause?: { originalCode?: unknown } } } | null;
+  if (!e || typeof e !== "object") return [];
+  return [e.code, e.meta?.code, e.meta?.driverAdapterError?.cause?.originalCode, e.cause?.originalCode, e.cause?.cause?.originalCode].filter((c): c is string => typeof c === "string");
+}
+
 /** Tipos de error del adaptador de PostgreSQL que dependen de la conexión o del servidor, no del contenido de la fila. */
 const CONNECTION_KINDS = new Set([
   "DatabaseNotReachable", "DatabaseDoesNotExist", "DatabaseAccessDenied", "AuthenticationFailed", "ConnectionClosed",

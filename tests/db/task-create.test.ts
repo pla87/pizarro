@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
+import { flushLogs } from "../../src/lib/log";
 import { createTask, createTasks } from "../../src/actions/tasks";
 
 async function setup() {
@@ -130,5 +131,19 @@ describe("createTask: clave de reintento", () => {
     expectOk(await createTask(base(f)));
     expectFail(await createTask({ ...base(f), clientRequestId: "no-es-uuid" }));
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 2);
+  });
+});
+
+describe("createTask: datos que PostgreSQL no admite", () => {
+  test("un carácter nulo en el título da un error claro, no crea la tarea y se registra como aviso", async () => {
+    const { f } = await setup();
+    const before = await db.task.count({ where: { projectId: f.project.id } });
+    const r = await createTask({ ...base(f), title: "a\u0000b" });
+    expectFail(r, /caracteres no válidos/);
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), before);
+    await flushLogs();
+    const log = await db.appLog.findFirst({ where: { action: "tasks.createTask", level: "warn" }, orderBy: { createdAt: "desc" } });
+    assert.ok(log, "debe haber un registro de aviso");
+    assert.equal(await db.appLog.count({ where: { action: "tasks.createTask", level: "error" } }), 0);
   });
 });

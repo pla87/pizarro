@@ -3,6 +3,7 @@ import { z } from "zod";
 import { actionContext, type ActionContext } from "./action-context";
 import { AppError, zodIssueMessage } from "./errors";
 import { logEvent } from "./log";
+import { pgErrorCodes } from "./log-clean";
 import { READ_ACTIONS } from "./log-query";
 import { publishChange } from "./realtime";
 import { LIVE_PATCH_MAX } from "@/components/board/livePatch";
@@ -56,9 +57,14 @@ const UNLOGGED_READS: ReadonlySet<string> = new Set(["tasks.getTaskDetail", "tas
 
 /** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
 function isConcurrencyAbort(err: unknown): boolean {
-  const codes = new Set(["40P01", "40001"]);
-  const e = err as { code?: unknown; meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } }; cause?: { originalCode?: unknown; cause?: { originalCode?: unknown } } };
-  return [e.code, e.meta?.code, e.meta?.driverAdapterError?.cause?.originalCode, e.cause?.originalCode, e.cause?.cause?.originalCode].some((c) => typeof c === "string" && codes.has(c));
+  return pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
+}
+
+/** Dato que PostgreSQL no admite (clase 22): NUL en un texto (22021), fecha fuera de rango (22008)… Ya no es un fallo del servidor. */
+function invalidDataMessage(err: unknown): string | null {
+  const codes = pgErrorCodes(err).filter((c) => /^22[0-9A-Z]{3}$/.test(c));
+  if (!codes.length) return null;
+  return codes.some((c) => c === "22008" || c === "22007") ? "Fecha no válida." : "El texto contiene caracteres no válidos.";
 }
 
 /** Ejecuta una acción, la registra en los logs y convierte los errores en un resultado serializable. */
@@ -118,6 +124,9 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       // serialización (40001): otra persona cambió los datos a la vez.
       level = "warn";
       result = { ok: false, error: "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo." };
+    } else if (invalidDataMessage(err)) {
+      level = "warn";
+      result = { ok: false, error: invalidDataMessage(err)! };
     } else {
       level = "error";
       console.error("[action]", err);

@@ -44,6 +44,7 @@ export const server: Record<string, string> = {
   "Error inesperado. Inténtalo de nuevo.": "Unexpected error. Please try again.",
   "Datos no válidos.": "Invalid data.",
   "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.": "The data has changed in the meantime. Reload and try again.",
+  "El texto contiene caracteres no válidos.": "The text contains invalid characters.",
   "No encontrado o sin acceso.": "Not found or no access.",
   "No tienes permiso para esta acción.": "You don't have permission to do this.",
   "Sesión caducada. Vuelve a iniciar sesión.": "Session expired. Please sign in again.",
