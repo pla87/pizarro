@@ -1582,7 +1582,19 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Si esas entradas llenan una pila, las primeras del rato pudieron descartarse (p. ej. marcar 12 subtareas): no se sabe
     // todo lo que hizo, así que vuelve todo lo que guarda la instantánea. El texto sigue protegido por `since` (más abajo).
     // Lo que otras personas hicieron en el rato no se pisa: se lee de sus entradas y de su historial.
-    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), await othersActivity(user.id, projectId, id, openedAt));
+    // Siempre se consulta lo que hicieron otras personas: lo que tocaron después no se revierte, ni con pilas completas.
+    const others = await othersActivity(user.id, projectId, id, openedAt);
+    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), others);
+    else if (others.complete) {
+      // Sus entradas dicen todo lo que tocaron: sus campos, etiquetas y campos de subtarea quedan como los dejaron.
+      // El texto (título y descripción) no: lo protege `since` más abajo, con su aviso.
+      for (const k of others.touched.fields) if (k !== "title" && k !== "description") mine.fields.delete(k);
+      if (others.touched.labels) mine.labels = false;
+      for (const [sid, ks] of others.touched.subtaskFields) {
+        const mk = mine.subtaskFields.get(sid);
+        if (mk) for (const k of ks) mk.delete(k);
+      }
+    }
     const touched = (k: TaskField) => mine.fields.has(k);
 
     // --- Campos de la tarjeta: solo los que tocó, solo si difieren y solo si el destino sigue existiendo.

@@ -61,6 +61,24 @@ describe("borrar un adjunto se puede deshacer", () => {
 });
 
 describe("Cancelar la edición (restoreTaskSnapshot)", () => {
+  test("no pisa la fecha ni la columna que otra persona cambió después en los mismos campos", async () => {
+    const { a, b, f } = await twoPeople();
+    const task = await makeTask(f);
+    await new Promise((r) => setTimeout(r, 20));
+    const snap = await snapshotOf(task.id);
+    await loginAs(a);
+    expectOk(await updateTask(task.id, { dueDate: "2030-01-10" }));
+    expectOk(await moveTask(task.id, f.columns.doing, null, null));
+    await loginAs(b);
+    expectOk(await updateTask(task.id, { dueDate: "2030-02-20" }));
+    expectOk(await moveTask(task.id, f.columns.done, null, null));
+    await loginAs(a);
+    expectOk(await restoreTaskSnapshot(task.id, snap));
+    const now = await db.task.findUniqueOrThrow({ where: { id: task.id } });
+    assert.equal(now.dueDate?.toISOString().slice(0, 10), "2030-02-20");
+    assert.equal(now.columnId, f.columns.done);
+  });
+
   test("devuelve campos, subtareas, adjuntos y columna en una sola acción deshacible", async () => {
     const user = await makeUser();
     const other = await makeUser();
