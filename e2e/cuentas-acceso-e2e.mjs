@@ -287,28 +287,49 @@ if (only.includes("approve")) {
 // --- El miembro rechaza ---------------------------------------------------------------------------------------------------
 if (only.includes("reject")) {
   L.scenario("reject: el miembro rechaza otra petición");
-  await L.q(`DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, second.id]);
-  await L.q(`DELETE FROM "ProjectAccessRequest" WHERE "projectId"=$1`, [PROJ]);
-  const guest = await L.session({ email: L.USER2 });
+  // (v1.82) Pedir acceso tiene un tope de 3 por hora por persona y los escenarios anteriores ya gastan los de la segunda:
+  // aquí pide una tercera persona, creada para el escenario (copia del administrador, como la segunda en prepareUsers)
+  // y quitada al terminar para que las demás suites sigan viendo dos personas.
+  const THIRD = "qa_user_3";
+  const dropThird = () => L.q(`DELETE FROM "User" WHERE id=$1`, [THIRD]);
+  await dropThird();
+  const [a] = await L.q(`SELECT * FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const cols = Object.keys(a).filter((c) => !["id", "email", "name", "googleSub"].includes(c));
+  await L.q(`INSERT INTO "User" (id,email,name,${cols.map((c) => `"${c}"`).join(",")}) VALUES ($1,'qa3@example.com','Tercera Persona',${cols.map((_, i) => `$${i + 2}`).join(",")})`, [THIRD, ...cols.map((c) => a[c])]);
+  // Miembro de los demás proyectos (al entrar, «/» lleva a uno de ellos), no del de la prueba.
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") SELECT id,$1 FROM "Project" WHERE id<>$2`, [THIRD, PROJ]);
+  const rows = () => L.q(`SELECT "rejectedAt" FROM "ProjectAccessRequest" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, THIRD]);
+  const notices = async () => (await L.q(`SELECT count(*)::int n FROM "Notification" WHERE type='ACCESS_REQUEST' AND "actorId"=$1`, [THIRD]))[0].n;
+  const guest = await L.session({ email: "qa3@example.com" });
   await L.goto(guest.page, taskUrl(T_B));
   await guest.page.getByRole("button", { name: "Pedir acceso" }).click();
   await guest.page.getByText("Ya has pedido acceso", { exact: false }).waitFor({ timeout: 15000 });
+  await L.checkEventually("REJECT: la petición avisa a los miembros", async () => (await notices()) > 0);
   const s = await L.session();
   const { page } = s;
   await L.goto(page, `${L.BASE}/notifications`);
   const panel = page.locator("[data-access-requests]");
   await panel.waitFor({ timeout: 20000 });
   await panel.getByRole("button", { name: "Rechazar" }).click();
-  await L.checkEventually("REJECT: la petición se borra", async () => (await requestCount()) === 0);
-  L.check("REJECT: la persona no es miembro", !(await isMember()));
+  await L.checkEventually("REJECT: la petición queda rechazada (se conserva con la fecha del rechazo)", async () => { const r = await rows(); return r.length === 1 && r[0].rejectedAt !== null; });
+  L.eq("REJECT: sus avisos desaparecen", await notices(), 0);
+  L.check("REJECT: la persona no es miembro", (await L.q(`SELECT 1 FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2`, [PROJ, THIRD])).length === 0);
   await L.eqEventually("REJECT: el bocadillo desaparece", () => bubble(page).count(), 0);
   await L.goto(guest.page, taskUrl(T_B));
   await guest.page.getByRole("button", { name: "Pedir acceso" }).waitFor({ timeout: 20000 });
   L.check("REJECT: la persona vuelve a ver «Pedir acceso»", await guest.page.getByRole("button", { name: "Pedir acceso" }).isVisible());
   L.eq("REJECT: sin «Ya has pedido acceso…»", await guest.page.getByText("Ya has pedido acceso", { exact: false }).count(), 0);
+  // Pedir otra vez antes de 24 h del rechazo: vuelve a estar pendiente, pero sin avisar otra vez.
+  await guest.page.getByRole("button", { name: "Pedir acceso" }).click();
+  await guest.page.getByText("Ya has pedido acceso", { exact: false }).waitFor({ timeout: 15000 });
+  await L.checkEventually("REJECT: pedir otra vez la deja pendiente", async () => { const r = await rows(); return r.length === 1 && r[0].rejectedAt === null; });
+  L.eq("REJECT: pedir otra vez antes de 24 h no vuelve a avisar", await notices(), 0);
+  await L.goto(page, `${L.BASE}/notifications`);
+  await L.eqEventually("REJECT: la petición vuelve a «Avisos»", () => page.locator("[data-access-requests]").count(), 1);
   L.assertNoErrors("REJECT", [s, guest]);
   await s.ctx.close();
   await guest.ctx.close();
+  await dropThird();
 }
 
 // --- Crear una tarea con la respuesta perdida -------------------------------------------------------------------------------
