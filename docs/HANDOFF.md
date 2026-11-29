@@ -236,33 +236,70 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.81.0 (`stable` y la etiqueta `v1.81.0`, publicada desde la sesión). La v1.81.1 (ronda 79: 3 vueltas de caza de bugs y mejoras operativas) queda fusionada en `main` para publicar. Ronda 78 (v1.81.0): tarea en la dirección con `#task=`, avisos de peticiones de acceso, imagen sin la CLI de Prisma. Ronda 77 (v1.80.0, «R73»): URL por tarea, pedir acceso, sin duplicados, migrador propio. Ronda 76 (v1.79.1, «R72»): Ronda 76: respuestas a las opcionales de la v1.79.0, pestaña Avisos unificada, borde del menú móvil y 3 vueltas de revisión y caza de bugs sin nada medio ni alto (detalle en `HISTORIA.md`). Rondas 73-75 de un tirón en la nube:
-- v1.75.1: revisión y caza de bugs, tope diario de WhatsApp, ping del canal en vivo con la posición, sesiones cerradas al
-  restaurar. v1.76.0: **notas generales en Documentación** (`ProjectDocument.noteContent`, `noteVersion`, `pinnedAt`).
-  v1.77.0: menciones en notas y título automático. v1.78.0: **avisos push** (`PushSubscription` atada a la sesión).
-  v1.79.0 (ronda 75): «Avisos por email» simplificado, push que se prueba en este dispositivo y se renueva solo, icono de
-  silueta, y 3 vueltas de revisión y caza de bugs. Detalle: `HISTORIA.md` (rondas 73-75) y las guardas «(Ronda 73)»,
-  «(Ronda 74)» y «(Ronda 75)» de `GUARDAS.md`.
-- Método que funcionó en la ronda 75 («usa agentes con modelos más sencillos y revisa siempre con el principal»):
-  implementadores y revisores con `model: "sonnet"` en worktrees, briefs en ficheros temporales (IMPL: normas comunes;
-  BRIEF: revisores de solo lectura con fichero:línea, gravedad, evidente/opcional y candidatos a retirar), y la sesión
-  principal revisa cada diff (sobre todo lo de seguridad), integra, pasa knip/tsc/lint/i18n/unitarias/con base y las e2e
-  completas con la build de producción antes de publicar.
-- knip ya funciona en la nube (`.claude/settings.json` en `main` permite `npx --yes knip@5`). La sesión no puede editar
-  sus propios permisos ni forzar la subida de la rama: tras una fusión aplastada, `git merge origin/main` en la rama de
-  trabajo y subir normal (PUBLICAR, «Publicar desde la sesión»).
-- Trampa vista: la CI de la Release pasa las pruebas con base en orden al azar; una prueba que compara una base
-  restaurada con la original debe excluir lo que la restauración borra a propósito (sesiones, dispositivos, push), y las
-  pruebas del informe semanal no deben sumar horas a «ahora» sin `sameDayNow()` (fallaban de noche).
+**Versión publicada:** la v1.81.1 (`stable` y la etiqueta `v1.81.1`, publicada desde la sesión al cerrar la ronda 79).
+Historia reciente (detalle en `HISTORIA.md`, rondas 73-79, y las guardas «(Ronda N)» de `GUARDAS.md`):
+- v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
+- v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
+  (`ProjectAccessRequest`), sin duplicados al reintentar (`clientRequestId`), **migrador propio** sin la CLI de Prisma.
+- v1.81.0 (ronda 78): la tarea abierta en la dirección con el fragmento `#task=` (no `?task=`: remontaba el tablero),
+  avisos de las peticiones de acceso (`ACCESS_REQUEST`), imagen Docker sin la CLI de Prisma (598 → 454 MB), columna
+  `User.noteMentionEmail` borrada.
+- v1.81.1 (ronda 79): 5 vueltas de caza de bugs y mejoras operativas (concurrencia con varias personas, datos raros,
+  subidas cortadas, tareas de fondo tras un despliegue, foco al cerrar una tarea, barrido de seguridad de todas las
+  acciones y rutas, rendimiento con 3.000 activas y 20.000 archivadas).
+
+**Siguiente ronda (aprobado por el propietario el 29-11-2026; todo SÍ):**
+1. Publicar la v1.81.1 (hecho al cerrar la ronda 79).
+2. `random_page_cost=1.1` en las conexiones de Pizarro (disco SSD): opción `options: "-c random_page_cost=1.1"` del
+   `Pool` de `pg` en `src/lib/db.ts` (y en las conexiones propias de `pg-connect.ts` si procede), sin tocar el servidor de
+   PostgreSQL. Medido: la lista de tareas activas del tablero grande, de 19,7 ms a 3,5 ms (Seq Scan → índice
+   `Task_projectId_archivedAt_idx`). Comprobar con `EXPLAIN` que el plan cambia y pasar las e2e.
+3. Búsqueda en Archivadas rápida: reescribir `archivedMatchIds` (`src/actions/tasks.ts`) como `UNION` (títulos por un lado,
+   `ReleaseTask`+`Release` por otro, `ORDER BY … LIMIT` fuera) y un índice trigram parcial en una migración nueva:
+   `CREATE INDEX "Task_title_fold_idx" ON "Task" USING gin ((translate(lower("title"), 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ', 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc')) gin_trgm_ops) WHERE "archivedAt" IS NOT NULL;`
+   (`pg_trgm` como en la migración de búsqueda de releases; no usar `search_fold()`, que es plpgsql con COST 1000). Medido:
+   98 ms → 0,24 ms con un término selectivo. Detalle: informe de rendimiento de la ronda 79 (resumido en `HISTORIA.md`).
+4. Peticiones de acceso: tope de `requestProjectAccess` de 10/h a **3/h** por persona, y no volver a avisar a los miembros
+   si la petición de esa persona a ese proyecto se rechazó hace menos de 24 h (marca de rechazo: columna nueva
+   `rejectedAt` o una fila que se conserva; expandir y contraer).
+5. Copias de seguridad sin `AppLog` ni `UndoEntry` (`SKIP_TABLES` en `src/lib/backup-db.ts`): separar «tablas que se
+   copian» de «tablas que se vacían al restaurar» (las dos deben seguir vaciándose en `restoreDatabase`). Medir antes el
+   tamaño en una base de prueba grande y documentar en el manual (4.5) que al restaurar Logs empieza vacío y no hay nada
+   que deshacer.
+6. Títulos y nombres (tarea, proyecto, etiqueta, columna, tipo, persona, perfil) con al menos un carácter visible tras
+   quitar `\p{Z}\p{Cc}\p{Cf}`, `⠀` y `ㅤ`; quitar los controles bidi U+202A–U+202E y U+2066–U+2069 (no U+200C/U+200D, que
+   usan el persa y los emojis). En `src/lib/validation.ts` (`name`, `taskTitle`) y `name-spaces.ts`; importar y pegar
+   deben limpiar igual.
+7. **Investigar la prueba de copias que se queda esperando**: en local, con la tanda completa de `npm run test:db` (3-4
+   procesos), `tests/db/backup-restore.test.ts` se ha cancelado 4 veces por tiempo (10 min) y `backup-connection` tardó
+   una vez 164 s en «copia válida… REPEATABLE READ» (normal: 7 s); sola y en la CI pasa siempre. Sospecha: algo del
+   clúster compartido entre procesos (un `CREATE DATABASE`/`DROP DATABASE` de otra prueba con su punto de control, la
+   creación de bases de prueba desde la plantilla, o un bloqueo). Reproducir con `--jobs 4` y `pg_stat_activity`
+   (`wait_event`) mientras espera; arreglar la causa, no subir el tope.
+- Opcionales sin decidir (ronda 79): `#task=` cambiado a mano en la misma página no abre la tarea; comillas «» en las
+  cadenas inglesas (614); `rebalanceColumn` sin las archivadas; oráculo de nombres de tipos de privados en
+  `assertUniqueName`; retención local de copias con destino externo.
 
 **Pendiente del propietario:**
-- Probar en real lo de la v1.81.0 (`docs/PRUEBAS.md` §27), de la v1.80.0 (§26) y de la v1.79.1 (§25: sobre todo «Hacer foto» en Android sin el permiso de cámara). Lo de la v1.79.0: `docs/PRUEBAS.md` §24 (push en el PC: marcar la casilla en ese ordenador; ventana
-  emergente en Android desde los ajustes de notificaciones; avisos por email) y lo que falte de §23 (Edge, Firefox,
-  Safari, iPhone instalado, cerrar sesión, quitar un dispositivo, mención en una nota).
+- Probar en real (`docs/PRUEBAS.md`): §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
+  red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
+  acceso con una segunda cuenta), §25 (v1.79.1: «Hacer foto» en Android sin el permiso de cámara) y lo que falte de §23-24.
+- Enviar a la persona que prueba en iPhone y Safari el email de `docs/PRUEBAS.md` §29 y contarnos sus respuestas.
 - La prueba del prompt para que una IA agéntica instale en Railway (crea un proyecto de pago): con el propietario delante.
 
-**Hecho en la ronda 77:** la URL por tarea y el migrador sin Prisma (la CLI se quita en la v1.81).
-Lo contraído de la v1.80 ya está hecho en la v1.81 (ver `HISTORIA.md`, ronda 78). Preguntas opcionales de la ronda 79: en su informe y en `HISTORIA.md`.
+**Método que funcionó (rondas 75-79, «usa agentes con modelos más sencillos y revisa siempre con el principal»):**
+- Implementadores y revisores con `model: "sonnet"`; los que tocan código, en worktrees.
+- Briefs en ficheros temporales del scratchpad: IMPL (normas comunes) y BRIEF (revisores de solo lectura con fichero:línea,
+  gravedad, evidente/opcional y candidatos a retirar).
+- La sesión principal revisa cada diff antes de fusionar (ha cazado fallos de los agentes: un `?task=` que remontaba el
+  tablero, una regla de CSV que habría roto el pegado, una columna borrada sin expandir y contraer), integra y pasa
+  tsc/lint/i18n/unitarias/con base y las e2e completas con la build de producción antes de publicar.
+- Vueltas que más hallaron: concurrencia con scripts de varias personas a la vez contra una base `pizarro_test_*`, datos
+  raros por todas partes, simulación en el navegador con Playwright (escritorio, iPhone, Pixel, inglés, red mala).
+- Trampas: knip lo bloquea a veces el clasificador de permisos de la sesión; la sesión no puede forzar la subida de la
+  rama (tras una fusión aplastada, `git merge origin/main` y subir normal); la CI de la Release pasa las pruebas con base
+  en orden al azar y en paralelo (una prueba que mida el disco real falla: fijar `statfs`); las e2e con fechas deben
+  valer los días 29-31 y a medianoche.
 
 Decisiones ya aplicadas de cada ronda, ideas pospuestas, límites conocidos y menores sin numerar:
 `docs/handoff/HISTORIA.md`.
