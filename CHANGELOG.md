@@ -2,6 +2,36 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.81.1 — 2026-11-29 00:36
+
+Revisión y caza de bugs en 5 vueltas: trabajo a la vez sin pisarse, datos raros, subidas cortadas, tareas diarias tras un despliegue, foco al cerrar una tarea
+
+### Mejoras
+
+- Al cerrar una tarea con Esc, la X o «Cerrar sin guardar», el foco vuelve a su tarjeta (para seguir con el teclado).
+- Una imagen muy grande (más de 30 megapíxeles) adjuntada a una tarea se reduce en el navegador y tiene miniatura, como en Documentación.
+
+### Correcciones
+
+- Una subida que el usuario corta (se va la red, cierra la pestaña) ya no queda como error en Logs ni en la salud del sistema.
+- Un resumen diario que el servidor de correo rechaza para siempre ya no se reintenta cada hora: un solo aviso al día en Logs.
+- Una tarea diaria de mantenimiento cortada por un despliegue se repite en la pasada siguiente en vez de esperar 23 horas.
+- Pedir acceso a un proyecto privado ya no deja su nombre a la vista de los administradores en Logs, no hace que quien pide aparezca como presente en ese tablero y no refresca los tableros de sus miembros.
+- «Cerrar sin guardar» ya no deshace lo que otra persona cambió después en la misma tarea (fecha, columna, responsable, etiquetas, subtareas…).
+- Dos personas reordenando subtareas a la vez ya no las dejan empatadas en un orden que cambia solo.
+- Mover una tarjeta mientras otra persona hace un cambio en bloque ya no puede acabar en «Error inesperado» (interbloqueo): se pide recargar.
+- Si una acción falla después de guardarse, las demás pestañas se ponen al día igualmente.
+- Un carácter invisible no válido (NUL) en cualquier texto, o una fecha fuera de rango, da un mensaje claro en vez de «Error inesperado».
+- La zona horaria «Africa/Asmera» funciona en las tareas de fondo; el servidor ya no acepta zonas como «+01:00».
+- Importar tareas desde un CSV de una sola columna llamada «Título» (o title, name…) crea una tarea por fila.
+- Las fechas de «Nueva tarea», «Varias tareas» y «Entregable» limitan el año entre 1900 y 2999.
+- Subir un adjunto sin red muestra «Sin conexión: no se ha guardado» en vez de «Failed to fetch».
+
+### Cambios técnicos / DB
+
+- Prueba de copias tras restaurar con el espacio libre fijo (fallaba según el orden en la Release).
+- Pruebas: el calendario del móvil en la e2e de auditoría ya no falla los días 29 a 31.
+
 ## v1.81.0 — 2026-11-28 21:52
 
 La tarea abierta en la dirección, avisos de las peticiones de acceso, imagen sin la herramienta de Prisma

@@ -155,3 +155,38 @@ describe("documento subido a un proyecto que se borra durante la subida", () => 
     assert.equal((await lastLog("documents.uploadFailed", "projectId", f.project.id))?.level, "warn");
   });
 });
+
+describe("subida cortada por el cliente", () => {
+  /** Petición cuyo cuerpo se corta a mitad: con la señal abortada (`signal`) o solo con el error del flujo. */
+  function cutUpload(url: string, signal: boolean): Request {
+    const ac = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        c.enqueue(new Uint8Array(1024));
+        if (signal) ac.abort();
+        c.error(new Error("aborted"));
+      },
+    }, { highWaterMark: 0 });
+    return new Request(url, { method: "POST", body, signal: ac.signal, headers: { origin: ORIGIN, host: "localhost", "content-type": "multipart/form-data; boundary=x" }, duplex: "half" } as RequestInit);
+  }
+
+  for (const signal of [true, false]) {
+    test(`tarea y documento: 499 sin anotar fallo ni error en consola (señal abortada: ${signal})`, async () => {
+      const { f, task } = await setup();
+      const spy = console.error;
+      const errors: unknown[] = [];
+      console.error = (...a: unknown[]) => void errors.push(a);
+      try {
+        const a = await attachRoute(cutUpload(`${ORIGIN}/api/tasks/${task.id}/attachments`, signal), { params: Promise.resolve({ taskId: task.id }) });
+        assert.equal(a.status, 499);
+        const d = await documentsRoute(cutUpload(`${ORIGIN}/api/projects/${f.project.id}/documents`, signal), { params: Promise.resolve({ projectId: f.project.id }) });
+        assert.equal(d.status, 499);
+      } finally {
+        console.error = spy;
+      }
+      assert.deepEqual(errors, []);
+      assert.equal(await lastLog("attachments.uploadFailed", "taskId", task.id), undefined);
+      assert.equal(await lastLog("documents.uploadFailed", "projectId", f.project.id), undefined);
+    });
+  }
+});

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { actionContext, type ActionContext } from "./action-context";
 import { AppError, zodIssueMessage } from "./errors";
 import { logEvent } from "./log";
+import { pgErrorCodes } from "./log-clean";
 import { READ_ACTIONS } from "./log-query";
 import { publishChange } from "./realtime";
 import { LIVE_PATCH_MAX } from "@/components/board/livePatch";
@@ -53,6 +54,24 @@ interface ActionMeta {
  * histórico, abrir o buscar notas. También el guardado automático de una nota, que se repite mientras se escribe.
  */
 const UNLOGGED_READS: ReadonlySet<string> = new Set(["tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "releases.getReleaseContent", "changelog.getOlderVersions", "documents.getNote", "documents.searchNotes", "documents.saveNote"]);
+
+/** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
+function isConcurrencyAbort(err: unknown): boolean {
+  // P2034: el mismo caso con el código de Prisma (por si el adaptador deja de dar el de PostgreSQL).
+  return (err as { code?: unknown } | null)?.code === "P2034" || pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
+}
+
+/**
+ * Dato que PostgreSQL no admite y que solo puede venir de lo que escribió la persona: NUL o codificación inválida en un
+ * texto (22021, 22P05) o una fecha fuera de rango (22008, 22007, 22009). El resto de la clase 22 (división por cero,
+ * desbordamientos, conversiones) sería un fallo del servidor y sigue siendo un error.
+ */
+const USER_DATA_CODES: ReadonlySet<string> = new Set(["22021", "22P05", "22008", "22007", "22009"]);
+function invalidDataMessage(err: unknown): string | null {
+  const codes = pgErrorCodes(err).filter((c) => USER_DATA_CODES.has(c));
+  if (!codes.length) return null;
+  return codes.some((c) => c === "22008" || c === "22007" || c === "22009") ? "Fecha no válida." : "El texto contiene caracteres no válidos.";
+}
 
 /** Ejecuta una acción, la registra en los logs y convierte los errores en un resultado serializable. */
 export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>>;
@@ -106,14 +125,28 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       level = "warn";
       result = { ok: false, error: zodIssueMessage(err.issues[0]?.message) };
       failure = { issues: err.issues.slice(0, 10).map((i) => ({ path: i.path.map(String).join("."), code: i.code, message: i.message })) };
-    } else if (err && typeof err === "object" && "code" in err && (err.code === "P2003" || err.code === "P2002" || err.code === "P2025")) {
-      // Clave foránea o única violada, o fila desaparecida: otra persona cambió los datos a la vez.
+    } else if ((err && typeof err === "object" && "code" in err && (err.code === "P2003" || err.code === "P2002" || err.code === "P2025")) || isConcurrencyAbort(err)) {
+      // Clave foránea o única violada, fila desaparecida o transacción abortada por interbloqueo (40P01) o fallo de
+      // serialización (40001): otra persona cambió los datos a la vez.
       level = "warn";
       result = { ok: false, error: "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo." };
+    } else if (invalidDataMessage(err)) {
+      level = "warn";
+      result = { ok: false, error: invalidDataMessage(err)! };
     } else {
       level = "error";
       console.error("[action]", err);
       result = { ok: false, error: "Error inesperado. Inténtalo de nuevo." };
+      // Puede haber fallado DESPUÉS de confirmar la transacción (avisos, siguiente aparición…): el cambio está guardado y las
+      // demás pestañas no se enterarían. Sin saber qué se escribió, se avisa de que recarguen todo (cuesta poco).
+      if (meta && ctx.projectId && !ctx.noPublish && !READ_ACTIONS.includes(meta.name) && !UNPUBLISHED_ACTIONS.has(meta.name)) {
+        try {
+          const user = await getCurrentUser().catch(() => null);
+          publishChange({ projectId: ctx.projectId, userId: user?.id ?? null, action: meta.name, taskId: ctx.taskId ?? null, full: true });
+        } catch (pubErr) {
+          console.error("[action] no se pudo avisar del cambio", pubErr);
+        }
+      }
       if (meta) {
         await logAction(meta, ctx, start, level, result.error, { error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
         return { ok: false, error: await translateError(result.error) };
@@ -152,7 +185,7 @@ async function translateError(message: string): Promise<string> {
 
 async function logAction(
   meta: ActionMeta,
-  actx: { projectId?: string | null; details?: Record<string, unknown>; message?: string; label?: Label },
+  actx: { projectId?: string | null; details?: Record<string, unknown>; message?: string; label?: Label; noPresence?: boolean },
   start: number,
   level: "info" | "warn" | "error",
   message: string,
@@ -187,6 +220,7 @@ async function logAction(
       ip: ctx.ip,
       durationMs: performance.now() - start,
       details: { args, ...details, ...extra },
+      noPresence: actx.noPresence,
     });
   } catch {
     // El registro nunca debe romper la acción.

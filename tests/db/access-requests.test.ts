@@ -12,6 +12,8 @@ import { fakeBrowser, fakePushServer, type FakeBrowser, type PushHit } from "../
 import { approveAccessRequest, rejectAccessRequest, requestProjectAccess } from "../../src/actions/access-requests";
 import { approvableRequestsWhere, pendingAccessRequestCount } from "../../src/lib/access-requests";
 import { resetRateLimit } from "../../src/lib/rate-limit";
+import { flushLogs } from "../../src/lib/log";
+import { presenceSnapshot } from "../../src/lib/presence";
 import { afterDone, asUser, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
 
 process.env.APP_URL = "https://pizarro.example.com";
@@ -55,6 +57,18 @@ describe("pedir acceso", () => {
     const again = await requestOf(f.project.id, stranger.id);
     assert.ok(again!.createdAt > first.createdAt, "fecha renovada");
     assert.equal(again!.taskId, null);
+  });
+
+  test("pedir acceso a un privado: en Logs va marcado como privado (no lo ve un admin ajeno) y no da presencia en el tablero", async () => {
+    const owner = await makeUser();
+    const stranger = await makeUser();
+    const f = await makeProject({ visibility: "PRIVATE", owner });
+    await loginAs(stranger);
+    expectOk(await requestProjectAccess(f.project.id));
+    await flushLogs();
+    const row = await db.appLog.findFirst({ where: { action: "accessRequests.requestProjectAccess", userId: stranger.id }, orderBy: { createdAt: "desc" }, select: { privateProjectId: true, projectId: true } });
+    assert.equal(row?.privateProjectId, f.project.id);
+    assert.ok(!presenceSnapshot(f.project.id).users.some((p) => p.id === stranger.id), "quien pide no sale como presente");
   });
 
   test("con acceso no se pide; un proyecto que no existe o un id mal formado es 404", async () => {

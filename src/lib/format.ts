@@ -26,8 +26,9 @@ export function validTimeZone(tz: string): boolean {
   if (known !== undefined) return known;
   let ok: boolean;
   try {
+    // Un nombre de zona, no un desplazamiento («+01:00»): Intl lo lee como UTC+1 y PostgreSQL (AT TIME ZONE) como UTC−1.
     new Intl.DateTimeFormat("es", { timeZone: tz });
-    ok = true;
+    ok = /^[A-Za-z]/.test(tz);
   } catch {
     ok = false;
   }

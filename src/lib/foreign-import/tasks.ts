@@ -503,11 +503,27 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
   while (end < s.length && end <= CSV_HEADER_MAX && s[end] !== "\n" && s[end] !== "\r") end++;
   if (end > CSV_HEADER_MAX) return null;
   const header = parseCsv(s.slice(0, end))[0];
-  if (!header || header.length < 2) return null;
+  if (!header) return null;
+  if (header.length < 2) {
+    // Una sola columna: es un CSV solo si su cabecera es un título reconocido (una lista de títulos). Cualquier otro texto
+    // de una columna (una lista pegada, prosa) no es un CSV: lo tratan «Varias tareas» y el pegado normal.
+    const only = header[0]?.trim() ?? "";
+    // Con al menos una fila de datos: una palabra suelta («Nombre», «Tarea») pegada es texto, no un CSV vacío.
+    const hasRows = s.slice(end).split(/\r?\n/).some((l) => l.trim());
+    if (only && hasRows && mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) {
+      return readForeignCsvRows(s, opts, csvTool(new Set([fold(only)]), t));
+    }
+    return null;
+  }
   const folded = header.map(fold);
   const todo = folded.includes("type") && folded.includes("content") && folded.includes("indent");
   if (!todo && !mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) return null;
-  const source = csvTool(new Set(folded), t);
+  return readForeignCsvRows(s, opts, csvTool(new Set(folded), t));
+}
+
+/** Lee todas las filas de un CSV con cabecera ya reconocida. */
+function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRead["source"]): ForeignTasksRead {
+  const { t } = opts;
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1);
     const norm = normalizeCsv(rows, t);

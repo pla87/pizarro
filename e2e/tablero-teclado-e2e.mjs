@@ -8,7 +8,7 @@
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "atajos").split(",");
+const only = (process.env.PART || "atajos,foco").split(",");
 
 await L.prepareUsers();
 
@@ -64,6 +64,42 @@ if (only.includes("atajos")) {
   slow = false;
   await p.unroute("**/*");
   L.assertNoErrors("atajos", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- Foco al cerrar el detalle ----------------------------------------------------------------------------------------
+if (only.includes("foco")) {
+  L.scenario("foco: al cerrar el detalle con Esc el foco vuelve a la tarjeta");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Foco A", "Foco B"]);
+  const s = await L.session({ viewport: U.WIDE });
+  const p = s.page;
+  await L.reload(p);
+  const onCard = (name) => p.evaluate((n) => !!document.activeElement?.hasAttribute("data-task-card") && document.activeElement.textContent.includes(n), name);
+  await L.cardLoc(p, "Foco B").focus();
+  await p.keyboard.press("Enter");
+  await L.checkEventually("Enter abre el detalle", () => p.evaluate(() => !!document.querySelector("[role=dialog]")));
+  await p.keyboard.press("Escape");
+  await L.checkEventually("Esc lo cierra", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
+  await L.checkEventually("el foco vuelve a la tarjeta abierta", () => onCard("Foco B"));
+  // Si el usuario ya ha puesto el foco en otro sitio, no se le roba.
+  await p.keyboard.press("Enter");
+  await L.checkEventually("se abre de nuevo", () => p.evaluate(() => !!document.querySelector("[role=dialog]")));
+  await p.keyboard.press("Escape");
+  // En cuanto se cierra (antes de los dos fotogramas que espera restoreCardFocus), el usuario enfoca otra tarjeta.
+  await p.evaluate(() => new Promise((done) => {
+    const tick = () => {
+      if (document.querySelector("[role=dialog]")) return requestAnimationFrame(tick);
+      [...document.querySelectorAll("[data-task-card]")].find((el) => el.textContent.includes("Foco A"))?.focus();
+      done();
+    };
+    tick();
+  }));
+  await L.checkEventually("cerrado", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
+  await L.sleep(300);
+  L.check("el foco que puso el usuario en otra tarjeta se respeta", await onCard("Foco A"));
+  L.assertNoErrors("foco", [s]);
   await s.ctx.close();
   await L.cleanBoard();
 }

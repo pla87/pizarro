@@ -1024,3 +1024,11 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 ### 27.3 Despliegue sin la herramienta de Prisma (Railway)
 
 1. Tras desplegar la v1.81, el log dice «Aplicando la migración 20261212100000_quitar_aviso_notas…» y «Base de datos al día». La app arranca normal.
+
+## 28. Novedades de la v1.81.1
+
+1. En el ordenador, abre una tarea con Intro sobre su tarjeta y ciérrala con Esc: el foco vuelve a la tarjeta (sigue con las flechas).
+2. Adjunta a una tarea una captura muy grande (por ejemplo de un monitor 4K/8K): sale con miniatura.
+3. En *Administración → Logs*, tras cortar a propósito una subida grande (cierra la pestaña mientras sube), no aparece un error.
+4. Con dos personas en la misma tarea: tú cambias la fecha; la otra persona cambia después la fecha y la columna; tú pulsas **Cerrar sin guardar**: se queda lo que puso la otra persona.
+5. Sin red en el móvil, adjunta una foto a una tarea: el aviso dice «Sin conexión: no se ha guardado».

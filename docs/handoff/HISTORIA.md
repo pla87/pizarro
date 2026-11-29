@@ -14,6 +14,18 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 79 (ya aplicada, v1.81.1; con dos vueltas más mientras el propietario dormía):** publicada la v1.81.0 (la primera Release falló por una prueba de copias que medía
+el espacio libre real del disco y dependía del orden; arreglada fijando `statfs`, PR aparte) y 3 vueltas de caza de bugs y
+mejoras operativas con agentes de modelo más sencillo revisados por la sesión principal: ficheros, operativa y coste,
+simulación en el navegador con 306 tareas (limpia), barrido de atacante de todas las acciones y rutas, rendimiento medido con
+3.000 activas y 20.000 archivadas (bien), y el diff. Hecho: subidas cortadas sin error en Logs (`clientGone`/`BodyCutError`),
+resumen rechazado para siempre sin reintento horario, tareas con `everyMs` cortadas por un despliegue, `checkPixels` en
+adjuntos, foco a la tarjeta al cerrar, pedir acceso a un privado oculto en Logs y sin presencia ni refresco
+(`noteOutsider`). Vueltas 4 y 5: concurrencia con 3 personas (sin interbloqueos en el caos aleatorio; arreglados «Cerrar sin guardar» que pisaba campos de otros, subtareas reordenadas a la vez, interbloqueo al renumerar y aviso en vivo tras un fallo), datos raros (clase 22 de PostgreSQL con mensaje claro, Africa/Asmera, zonas «+01:00», CSV de una columna con título, rango de fechas), móvil/red mala/inglés en el navegador (limpio salvo «Failed to fetch» al subir sin red). Pendiente de investigar: en local, con la tanda completa de `test:db` (3-4 procesos), `tests/db/backup-restore.test.ts` se ha cancelado 4 veces por tiempo (10 min) y en otra `backup-connection` tardó 164 s (normal: 7 s; la espera está en «copia válida… REPEATABLE READ»); sola y en la CI pasa siempre. Algo compartido del clúster (¿un `CREATE DATABASE` con su punto de control, o la creación de bases de prueba?) hace esperar al volcado. Pendiente de decidir (opcional): `#task=` cambiado a mano en la misma página; comillas «» en las cadenas inglesas; títulos solo de caracteres invisibles y controles bidi; `random_page_cost=1.1` en las conexiones de la app; índice trigram y
+`UNION` en la búsqueda de archivadas; `rebalanceColumn` sin las archivadas; no repetir avisos tras rechazar una petición
+(marca de rechazo o tope 3/h); oráculo de nombres de tipos de privados en `assertUniqueName`; copias sin `AppLog` ni
+`UndoEntry`; retención local de copias con destino externo.
+
 **Decisiones de la ronda 78 (ya aplicadas, v1.81.0):** respuestas a la v1.80.0: 1 la tarea en la dirección, SÍ (con el
 fragmento `#task=`, que no hace a Next volver a montar el tablero); 2 aprobar cualquier miembro también en equipo (SÍ, se
 queda); 3 avisar a quienes aprueban (SÍ: campana, email importante al momento y push; no Telegram/WhatsApp; máx. 20; sin

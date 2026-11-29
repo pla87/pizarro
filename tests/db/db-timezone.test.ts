@@ -57,3 +57,13 @@ describe("fechas guardadas en UTC con la base en Europe/Madrid", () => {
   });
 
 });
+
+// Cada zona que ofrece la lista del campo (con su nombre actual) la conoce PostgreSQL: waiting.ts la usa en AT TIME ZONE.
+describe("zonas horarias de la lista y PostgreSQL", () => {
+  test("ninguna zona de la lista es desconocida para pg_timezone_names", async () => {
+    const { timeZoneOptions } = await import("../../src/lib/time-zones");
+    const known = new Set((await admin("SELECT name FROM pg_timezone_names")).rows.map((r: { name: string }) => r.name));
+    const unknown = timeZoneOptions(Intl.supportedValuesOf("timeZone")).filter((z) => !known.has(z));
+    assert.deepEqual(unknown, []);
+  });
+});

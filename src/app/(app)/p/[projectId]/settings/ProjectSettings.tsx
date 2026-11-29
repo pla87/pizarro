@@ -927,7 +927,7 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
           </div>
           <div>
             <label className="label" htmlFor="dl-date">{t("Fecha objetivo (opcional)")}</label>
-            <input id="dl-date" className="input" type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
+            <input id="dl-date" className="input" type="date" min="1900-01-01" max="2999-12-31" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
           </div>
           <div>
             <label className="label" htmlFor="dl-desc">{t("Descripción (opcional)")}</label>

@@ -1,6 +1,67 @@
 {
   "versions": [
     {
+      "version": "1.81.1",
+      "date": "2026-11-29",
+      "releasedAt": "2026-11-29T00:36:28+01:00",
+      "summary": "Revisión y caza de bugs en 5 vueltas: trabajo a la vez sin pisarse, datos raros, subidas cortadas, tareas diarias tras un despliegue, foco al cerrar una tarea",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "Al cerrar una tarea con Esc, la X o «Cerrar sin guardar», el foco vuelve a su tarjeta (para seguir con el teclado).",
+          "Una imagen muy grande (más de 30 megapíxeles) adjuntada a una tarea se reduce en el navegador y tiene miniatura, como en Documentación."
+        ],
+        "correcciones": [
+          "Una subida que el usuario corta (se va la red, cierra la pestaña) ya no queda como error en Logs ni en la salud del sistema.",
+          "Un resumen diario que el servidor de correo rechaza para siempre ya no se reintenta cada hora: un solo aviso al día en Logs.",
+          "Una tarea diaria de mantenimiento cortada por un despliegue se repite en la pasada siguiente en vez de esperar 23 horas.",
+          "Pedir acceso a un proyecto privado ya no deja su nombre a la vista de los administradores en Logs, no hace que quien pide aparezca como presente en ese tablero y no refresca los tableros de sus miembros.",
+          "«Cerrar sin guardar» ya no deshace lo que otra persona cambió después en la misma tarea (fecha, columna, responsable, etiquetas, subtareas…).",
+          "Dos personas reordenando subtareas a la vez ya no las dejan empatadas en un orden que cambia solo.",
+          "Mover una tarjeta mientras otra persona hace un cambio en bloque ya no puede acabar en «Error inesperado» (interbloqueo): se pide recargar.",
+          "Si una acción falla después de guardarse, las demás pestañas se ponen al día igualmente.",
+          "Un carácter invisible no válido (NUL) en cualquier texto, o una fecha fuera de rango, da un mensaje claro en vez de «Error inesperado».",
+          "La zona horaria «Africa/Asmera» funciona en las tareas de fondo; el servidor ya no acepta zonas como «+01:00».",
+          "Importar tareas desde un CSV de una sola columna llamada «Título» (o title, name…) crea una tarea por fila.",
+          "Las fechas de «Nueva tarea», «Varias tareas» y «Entregable» limitan el año entre 1900 y 2999.",
+          "Subir un adjunto sin red muestra «Sin conexión: no se ha guardado» en vez de «Failed to fetch»."
+        ],
+        "tecnicos": [
+          "Prueba de copias tras restaurar con el espacio libre fijo (fallaba según el orden en la Release).",
+          "Pruebas: el calendario del móvil en la e2e de auditoría ya no falla los días 29 a 31."
+        ]
+      },
+      "en": {
+        "summary": "Code review and bug hunt in 5 passes: concurrent work without overwriting, odd data, cut uploads, daily jobs after a deploy, focus after closing a task",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "Closing a task with Esc, the X or «Close without saving» returns the focus to its card (to keep using the keyboard).",
+            "A very large image (over 30 megapixels) attached to a task is shrunk in the browser and gets a thumbnail, as in Documentation."
+          ],
+          "correcciones": [
+            "An upload cut by the user (network lost, tab closed) no longer shows up as an error in Logs or in the system health.",
+            "A daily digest the mail server permanently rejects is no longer retried every hour: one warning per day in Logs.",
+            "A daily maintenance job cut by a deploy runs again on the next pass instead of waiting 23 hours.",
+            "Requesting access to a private project no longer exposes its name to admins in Logs, no longer shows the requester as present on that board and no longer refreshes its members' boards.",
+            "«Close without saving» no longer undoes what someone else changed later in the same task (date, column, assignee, labels, subtasks…).",
+            "Two people reordering subtasks at once no longer leave them tied in an order that changes by itself.",
+            "Moving a card while someone else makes a bulk change can no longer end in «Unexpected error» (deadlock): you are asked to reload.",
+            "If an action fails after saving, the other tabs still catch up.",
+            "An invalid invisible character (NUL) in any text, or an out-of-range date, gives a clear message instead of «Unexpected error».",
+            "The «Africa/Asmera» time zone works in background jobs; the server no longer accepts zones like «+01:00».",
+            "Importing tasks from a single-column CSV named «Title» (or name…) creates one task per row.",
+            "The dates in «New task», «Several tasks» and «Deliverable» limit the year to 1900–2999.",
+            "Uploading an attachment while offline shows «Offline: not saved» instead of «Failed to fetch»."
+          ],
+          "tecnicos": [
+            "Backup-after-restore test with fixed free space (it failed depending on the order in the Release).",
+            "Tests: the mobile calendar in the audit e2e no longer fails on days 29 to 31."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.81.0",
       "date": "2026-11-28",
       "releasedAt": "2026-11-28T21:52:51+01:00",

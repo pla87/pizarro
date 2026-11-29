@@ -29,6 +29,24 @@ export function focusCard(taskId: string): void {
   );
 }
 
+/**
+ * Tras cerrar el detalle de una tarea: devuelve el foco a su tarjeta si sigue en el tablero y a la vista, pero solo si el
+ * foco se ha quedado «suelto» (cuerpo de la página o el contenido principal). Si el usuario ya lo ha puesto en otro sitio,
+ * o `skip()` dice que se ha abierto otra tarea (p. ej. «Bloqueada por»), no se toca.
+ */
+export function restoreCardFocus(taskId: string, skip?: () => boolean): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (skip?.() || dialogOpen()) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a.id !== "contenido") return;
+      const card = document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(taskId)}"]`);
+      if (!card || card.closest("[inert]") || card.getClientRects().length === 0) return;
+      card.focus({ preventScroll: false });
+    }),
+  );
+}
+
 /** Al montarse una tarjeta (TaskCard): si es la que espera el foco, lo recibe ya. */
 export function takeCardFocus(taskId: string, el: HTMLElement | null): void {
   if (awaitingFocus === taskId && el && document.activeElement !== el) el.focus({ preventScroll: false });

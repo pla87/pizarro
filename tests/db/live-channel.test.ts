@@ -15,6 +15,9 @@ import { LIVE_PATCH_MAX } from "../../src/components/board/livePatch";
 import { openStreamCount, subscribeProject } from "../../src/lib/realtime";
 import { activeUsers, presenceSnapshot, taskViewersExcept } from "../../src/lib/presence";
 import { destroySession } from "../../src/lib/session";
+import { runAction } from "../../src/lib/action";
+import { AppError } from "../../src/lib/errors";
+import { noteProject } from "../../src/lib/action-context";
 
 const events = (projectId: string, signal: AbortSignal) =>
   eventsRoute(new Request(`http://localhost/api/projects/${projectId}/events`, { signal }), { params: Promise.resolve({ projectId }) });
@@ -189,6 +192,32 @@ describe("tarjetas sueltas (refresco en vivo sin recargar el tablero)", () => {
       assert.deepEqual(new Set(seen[2]!.taskIds), new Set([b.id, copy.id]));
       assert.deepEqual(new Set(seen[3]!.taskIds), new Set([daily.id, moved.spawned[0]!.id]));
       assert.ok(seen.every((c) => !c.full), "sin renumerar ni crear etiquetas: solo esas tarjetas");
+    } finally {
+      stop();
+    }
+  });
+});
+
+describe("acción que falla con error inesperado después de escribir", () => {
+  test("las demás pestañas reciben un aviso full; un error de validación o de permisos no lo manda", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const seen: { action: string; full?: boolean }[] = [];
+    const stop = subscribeProject(f.project.id, (c) => seen.push(c));
+    try {
+      const boom = await runAction({ name: "tasks.updateTask" }, async () => {
+        noteProject(f.project.id);
+        throw new Error("fallo posterior a la transacción");
+      });
+      assert.ok(!boom.ok && /Error inesperado/.test(boom.error));
+      assert.deepEqual(seen.map((c) => [c.action, c.full]), [["tasks.updateTask", true]]);
+      const refused = await runAction({ name: "tasks.updateTask" }, async () => {
+        noteProject(f.project.id);
+        throw new AppError("No tienes permiso.", 403);
+      });
+      assert.ok(!refused.ok);
+      assert.equal(seen.length, 1, "un error esperado no avisa");
     } finally {
       stop();
     }

@@ -3,6 +3,7 @@
 // corta en cuanto supera el tope del proyecto (también sin Content-Length): las rutas de subida no pasan por el proxy
 // de Next (src/proxy.ts), así que nadie más pone un techo a lo que se recibe.
 
+import { AppError } from "./errors";
 import { forgetUserActivity, noteUserActivity, recentlyActiveUsers } from "./user-activity";
 import { UPLOAD_PER_USER_HEADER } from "./upload-queue";
 
@@ -169,6 +170,31 @@ export class UploadTooSlowError extends Error {
   }
 }
 
+/**
+ * El cliente cortó la subida (red caída, pestaña cerrada): la señal de la petición está abortada, o el flujo falló con el
+ * error de un corte (AbortError, ECONNRESET, «aborted»). No es un fallo del servidor: nadie lee la respuesta.
+ */
+export function clientGone(req: Request, err: unknown): boolean {
+  if (err instanceof AppError) return false;
+  // Por la forma del error, solo si falló al leer el cuerpo (BodyCutError): un ECONNRESET posterior puede ser de la base
+  // de datos y no debe ocultarse.
+  return req.signal.aborted || err instanceof BodyCutError;
+}
+
+/** El flujo del cuerpo se cortó mientras se leía (AbortError, ECONNRESET, «aborted»): el cliente se fue. */
+export class BodyCutError extends Error {
+  constructor(cause: unknown) {
+    super("aborted", { cause });
+    this.name = "BodyCutError";
+  }
+}
+
+function looksLikeCut(err: unknown): boolean {
+  const e = err as { name?: string; code?: string; message?: string; cause?: unknown } | null;
+  const cut = (x: typeof e) => !!x && (x.name === "AbortError" || x.code === "ECONNRESET" || x.code === "ERR_STREAM_PREMATURE_CLOSE" || x.message === "aborted");
+  return cut(e) || cut(e?.cause as typeof e);
+}
+
 /** Mensaje (clave i18n) para la respuesta 408 cuando se corta una subida lenta. */
 export const UPLOAD_TOO_SLOW_MESSAGE = "La subida iba demasiado lenta y se ha cortado. Inténtalo de nuevo con mejor conexión.";
 
@@ -258,6 +284,7 @@ export async function readBodyLimited(req: Request, maxBytes: number, as: "formD
     if (tooSlow) throw new UploadTooSlowError();
     // formData() puede envolver el error del flujo en el suyo propio: lo que manda es si se superó el tope.
     if (exceeded) throw new BodyTooLargeError(maxBytes);
+    if (looksLikeCut(err)) throw new BodyCutError(err);
     throw err;
   }
   finally {

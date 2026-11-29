@@ -40,7 +40,11 @@ export interface JobDef {
   /** Nombre fijo (clave de JobRun). */
   name: string;
   run: () => Promise<unknown>;
-  /** Si se indica, no se repite hasta que pase este tiempo desde el último arranque que terminó bien (guardado en JobRun). */
+  /**
+   * Si se indica, no se repite hasta que pase este tiempo desde el último arranque (guardado en JobRun). Un arranque que
+   * falló no cuenta (se reintenta en la pasada siguiente), ni el que quedó sin terminar hace más de 30 minutos (un
+   * despliegue o una caída lo cortó: la pasada va con candado, así que ya no puede seguir en marcha).
+   */
   everyMs?: number;
 }
 
@@ -58,12 +62,18 @@ const isSkip = (v: unknown): v is JobSkip => typeof v === "object" && v !== null
 
 const MAX_ERROR_CHARS = 500;
 
+/** Un arranque sin final más viejo que esto se da por interrumpido: la pasada va con candado y no dura tanto. */
+const INTERRUPTED_AFTER_MS = 30 * 60_000;
+
 /** Ejecuta una tarea y anota en JobRun cuándo empezó y cómo terminó; nunca lanza. */
 export async function runJob(job: JobDef, now: Date = new Date()): Promise<JobOutcome> {
   let previousStart: Date | null = null;
   try {
-    const last = await db.jobRun.findUnique({ where: { name: job.name }, select: { lastStartedAt: true } });
+    const last = await db.jobRun.findUnique({ where: { name: job.name }, select: { lastStartedAt: true, lastFinishedAt: true } });
     previousStart = last?.lastStartedAt ?? null;
+    // Arranque sin final (después del último final, o sin ninguno) y viejo: lo cortó un despliegue o una caída. No cuenta
+    // como ejecutada, o la tarea se saltaría everyMs enteras (p. ej. 23 h la copia diaria).
+    if (previousStart && (!last?.lastFinishedAt || last.lastFinishedAt < previousStart) && now.getTime() - previousStart.getTime() > INTERRUPTED_AFTER_MS) previousStart = null;
     if (job.everyMs && previousStart && now.getTime() - previousStart.getTime() < job.everyMs) return "skipped";
     await db.jobRun.upsert({ where: { name: job.name }, create: { name: job.name, lastStartedAt: now }, update: { lastStartedAt: now } });
   } catch (err) {

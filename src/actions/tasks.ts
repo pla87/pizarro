@@ -425,7 +425,7 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
         cost: true, costPaid: true, estimatedHours: true, actualHours: true, priority: true, client: true, startDate: true,
         columnId: true, blockedById: true, evergreen: true, evergreenEvery: true, recurrence: true,
         labels: { select: { labelId: true } },
-        subtasks: { orderBy: { position: "asc" }, select: { title: true, position: true } },
+        subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { title: true, position: true } },
         links: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { kind: true, title: true, url: true, externalId: true, createdById: true, shareStatus: true, shareFailed: true, createdAt: true } },
       },
     });
@@ -1280,7 +1280,7 @@ export async function getTaskDetail(taskId: string) {
         assigneeId: true,
         followers: { select: { userId: true, muted: true } },
         contentUpdatedAt: true,
-        subtasks: { orderBy: { position: "asc" }, select: { id: true, title: true, done: true, position: true } },
+        subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, title: true, done: true, position: true } },
         attachments: { orderBy: { createdAt: "asc" }, select: { id: true, originalName: true, mimeType: true, isImage: true, size: true, width: true, height: true } },
         links: { orderBy: { createdAt: "asc" }, select: linkSelect },
       },
@@ -1434,26 +1434,38 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
   return runAction({ name: "tasks.reorderSubtask", args: [subtaskId, prevId, nextId] }, async (): Promise<{ position: number }> => {
     const sub = await assertSubtaskAccess(subtaskId);
     addUndo({ t: "subtask.set", id: sub.id, data: { position: sub.position } });
-    const neighbour = async (id: string | null) => {
-      if (!id) return null;
-      const n = await db.subtask.findFirst({ where: { id: v.id.parse(id), taskId: sub.taskId }, select: { position: true } });
-      if (!n) throw new AppError("La subtarea no existe.");
-      return n.position;
-    };
-    const prev = await neighbour(prevId);
-    const next = await neighbour(nextId);
-    let position = positionBetween(prev, next);
-    if (needsRebalance(prev, next)) {
-      // Posiciones agotadas (muy raro): se renumera la lista y se recalcula. Cambian las posiciones de todas, no solo la
-      // devuelta: la propia pestaña también se refresca (la acción va en ECHO_SAFE_ACTIONS).
-      needOwnRefresh();
-      const all = await db.subtask.findMany({ where: { taskId: sub.taskId }, orderBy: { position: "asc" }, select: { id: true } });
-      await db.$transaction(all.map((s, i) => db.subtask.update({ where: { id: s.id }, data: { position: (i + 1) * POSITION_STEP } })));
-      const fresh = async (id: string | null) => (id ? (await db.subtask.findUnique({ where: { id }, select: { position: true } }))?.position ?? null : null);
-      position = positionBetween(await fresh(prevId), await fresh(nextId));
-    }
+    // Vecinas, cálculo y escritura con la tarea bloqueada (como addSubtask): dos reordenaciones a la vez no comparten hueco.
+    let renumbered = false;
+    const position = await db.$transaction(async (tx) => {
+      await lockTaskRow(tx, sub.taskId);
+      const neighbour = async (id: string | null) => {
+        if (!id) return null;
+        const n = await tx.subtask.findFirst({ where: { id: v.id.parse(id), taskId: sub.taskId }, select: { position: true } });
+        if (!n) throw new AppError("La subtarea no existe.");
+        return n.position;
+      };
+      const prev = await neighbour(prevId);
+      const next = await neighbour(nextId);
+      const pos = positionBetween(prev, next);
+      // Otra reordenación a la vez al mismo hueco ya ocupó esa posición (sus vecinas eran las mismas): se renumera.
+      const taken = async (p: number) => (await tx.subtask.count({ where: { taskId: sub.taskId, position: p, id: { not: sub.id } } })) > 0;
+      if (needsRebalance(prev, next) || (await taken(pos))) {
+        // Posiciones agotadas o hueco ya ocupado (muy raro): se renumera la lista. Cambian las posiciones de todas, no solo la
+        // devuelta: la propia pestaña también se refresca (la acción va en ECHO_SAFE_ACTIONS).
+        renumbered = true;
+        // Se renumera la lista entera dejando esta justo detrás de su vecina anterior (o la primera).
+        const rest = (await tx.subtask.findMany({ where: { taskId: sub.taskId, id: { not: sub.id } }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } })).map((s) => s.id);
+        // Detrás de su vecina anterior o, sin ella, justo delante de la siguiente (sin ninguna, la primera).
+        const at = prevId ? rest.indexOf(prevId) + 1 : nextId ? Math.max(0, rest.indexOf(nextId)) : 0;
+        rest.splice(at, 0, sub.id);
+        for (const [i, id] of rest.entries()) await tx.subtask.update({ where: { id }, data: { position: (i + 1) * POSITION_STEP } });
+        return (at + 1) * POSITION_STEP;
+      }
+      await tx.subtask.update({ where: { id: sub.id }, data: { position: pos } });
+      return pos;
+    });
+    if (renumbered) needOwnRefresh();
     describeAction("Reordenó la subtarea «{subtask}»", { subtask: sub.title }, { subtaskId: sub.id });
-    await db.subtask.update({ where: { id: sub.id }, data: { position } });
     return { position };
   });
 }
@@ -1582,7 +1594,19 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Si esas entradas llenan una pila, las primeras del rato pudieron descartarse (p. ej. marcar 12 subtareas): no se sabe
     // todo lo que hizo, así que vuelve todo lo que guarda la instantánea. El texto sigue protegido por `since` (más abajo).
     // Lo que otras personas hicieron en el rato no se pisa: se lee de sus entradas y de su historial.
-    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), await othersActivity(user.id, projectId, id, openedAt));
+    // Siempre se consulta lo que hicieron otras personas: lo que tocaron después no se revierte, ni con pilas completas.
+    const others = await othersActivity(user.id, projectId, id, openedAt);
+    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), others);
+    else {
+      // Lo que se sabe que tocaron otras personas (todo, si `others.complete`; si no, al menos eso) queda como lo dejaron.
+      // El texto (título y descripción) no: lo protege `since` más abajo, con su aviso.
+      for (const k of others.touched.fields) if (k !== "title" && k !== "description") mine.fields.delete(k);
+      if (others.touched.labels) mine.labels = false;
+      for (const [sid, ks] of others.touched.subtaskFields) {
+        const mk = mine.subtaskFields.get(sid);
+        if (mk) for (const k of ks) mk.delete(k);
+      }
+    }
     const touched = (k: TaskField) => mine.fields.has(k);
 
     // --- Campos de la tarjeta: solo los que tocó, solo si difieren y solo si el destino sigue existiendo.
@@ -2251,7 +2275,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
         if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
         const ops = await db.$transaction(async (tx) => {
           await lockTaskRow(tx, id);
-          const now = await tx.subtask.findMany({ where: { taskId: id }, orderBy: { position: "asc" }, select: { id: true, taskId: true, title: true, done: true, position: true } });
+          const now = await tx.subtask.findMany({ where: { taskId: id }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, taskId: true, title: true, done: true, position: true } });
           if (now.length === wanted.length && now.every((s, i) => s.title === wanted[i]!.title && s.done === wanted[i]!.done)) return null;
           await tx.subtask.deleteMany({ where: { taskId: id } });
           const created = wanted.length
