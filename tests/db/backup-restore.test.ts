@@ -130,7 +130,8 @@ describe("copias completas", () => {
     // Lo único que no vuelve igual: las sesiones, los dispositivos de confianza, los push y los segundos pasos a medias (se cierran
     // todos al restaurar; otras pruebas de la misma base pueden haber dejado filas en ellas).
     // (v1.78) Los dispositivos push van atados a su sesión: se quitan con ella.
-    const noSessions = (fp: Record<string, string>) => ({ ...fp, Session: "0:", KnownDevice: "0:", LoginChallenge: "0:", PushSubscription: "0:" });
+    // (v1.82) Los registros y el historial de deshacer no van en la copia y se vacían al restaurar.
+    const noSessions = (fp: Record<string, string>) => ({ ...fp, Session: "0:", KnownDevice: "0:", LoginChallenge: "0:", PushSubscription: "0:", AppLog: "0:", UndoEntry: "0:" });
     const sessionsLeft = async (u: string) => {
       const c = await connectPg(u);
       try {

@@ -155,9 +155,10 @@ describe("descartar entradas con cientos de adjuntos huérfanos y miles de entra
       assert.equal(await exists(id), kept, `${id}: ${kept ? "otra entrada lo retiene" : "nadie lo retiene"}`);
     }
     assert.equal(await db.undoEntry.count({ where: { id: doomed.id } }), 0);
-    // Antes: 16-19 s con estos datos. Margen amplio para máquinas lentas; lo que se vigila es volver a recorrer la tabla
-    // por cada adjunto.
-    assert.ok(m.ms < 2500, `demasiado lento: ${m.ms} ms`);
+    // Antes: 16-19 s con estos datos. Margen amplio para máquinas lentas y la tanda completa en paralelo (no se puede
+    // repetir con bestTime: descartar borra la entrada); lo que se vigila es volver a recorrer la tabla por cada adjunto
+    // (eso lo vigilan sobre todo las consultas, debajo). Con 2.500 ms falló en la tanda completa (2.576 ms).
+    assert.ok(m.ms < 6000, `demasiado lento: ${m.ms} ms`);
     assert.ok(m.queries <= 6, `demasiadas consultas: ${m.queries}`);
   });
 
