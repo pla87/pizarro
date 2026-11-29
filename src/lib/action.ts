@@ -54,6 +54,13 @@ interface ActionMeta {
  */
 const UNLOGGED_READS: ReadonlySet<string> = new Set(["tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "releases.getReleaseContent", "changelog.getOlderVersions", "documents.getNote", "documents.searchNotes", "documents.saveNote"]);
 
+/** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
+function isConcurrencyAbort(err: unknown): boolean {
+  const codes = new Set(["40P01", "40001"]);
+  const e = err as { code?: unknown; meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } }; cause?: { originalCode?: unknown; cause?: { originalCode?: unknown } } };
+  return [e.code, e.meta?.code, e.meta?.driverAdapterError?.cause?.originalCode, e.cause?.originalCode, e.cause?.cause?.originalCode].some((c) => typeof c === "string" && codes.has(c));
+}
+
 /** Ejecuta una acción, la registra en los logs y convierte los errores en un resultado serializable. */
 export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>>;
 export async function runAction<T>(meta: ActionMeta, fn: () => Promise<T>): Promise<ActionResult<T>>;
@@ -106,8 +113,9 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       level = "warn";
       result = { ok: false, error: zodIssueMessage(err.issues[0]?.message) };
       failure = { issues: err.issues.slice(0, 10).map((i) => ({ path: i.path.map(String).join("."), code: i.code, message: i.message })) };
-    } else if (err && typeof err === "object" && "code" in err && (err.code === "P2003" || err.code === "P2002" || err.code === "P2025")) {
-      // Clave foránea o única violada, o fila desaparecida: otra persona cambió los datos a la vez.
+    } else if ((err && typeof err === "object" && "code" in err && (err.code === "P2003" || err.code === "P2002" || err.code === "P2025")) || isConcurrencyAbort(err)) {
+      // Clave foránea o única violada, fila desaparecida o transacción abortada por interbloqueo (40P01) o fallo de
+      // serialización (40001): otra persona cambió los datos a la vez.
       level = "warn";
       result = { ok: false, error: "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo." };
     } else {
