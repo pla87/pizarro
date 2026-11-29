@@ -49,19 +49,39 @@ describe("moveTask no crea empates", () => {
     assert.deepEqual(await order(f.columns.doing), [first!.title, "A", second!.title]);
   });
 
-  test("al final, con una archivada justo detrás de la última visible (prev + 1024)", async () => {
+  test("al final, con una archivada justo detrás de la última visible: la archivada no cuenta (ronda 80)", async () => {
     const { f } = await setup();
     const p = await task(f, "P", STEP, f.columns.doing);
     const x = await task(f, "X", 2 * STEP, f.columns.doing);
     await db.task.update({ where: { id: x.id }, data: { archivedAt: new Date(), archivedFromColumnId: f.columns.doing } });
     const a = await task(f, "A", STEP);
+    // La posición de una archivada no se usa (al recuperarla va al final): puede coincidir con la de una activa.
     const { position } = expectOk(await moveTask(a.id, f.columns.doing, p.id, null));
-    assert.ok(position > STEP && position < 2 * STEP, `posición ${position}`);
-    await assertNoTies(f.columns.doing);
-    // Recuperar la archivada la deja al final, también sin empate.
+    assert.ok(position > STEP, `posición ${position}`);
+    // Recuperar la archivada la deja al final, sin empate.
     expectOk(await restoreTask(x.id));
     await assertNoTies(f.columns.doing);
     assert.deepEqual(await order(f.columns.doing), ["P", "A", "X"]);
+  });
+
+  test("sin hueco: renumera solo las activas; las archivadas de la columna no se tocan (ronda 80)", async () => {
+    const { f } = await setup();
+    const p = await task(f, "P", 1000, f.columns.doing);
+    const n = await task(f, "N", 1000.0000000001, f.columns.doing);
+    const archived = await Promise.all([5, 1000.00000000005, 9_999_999].map(async (pos, i) => {
+      const t = await task(f, `Z${i}`, pos, f.columns.doing);
+      await db.task.update({ where: { id: t.id }, data: { archivedAt: new Date(), archivedFromColumnId: f.columns.doing } });
+      return db.task.findUniqueOrThrow({ where: { id: t.id }, select: { id: true, position: true, updatedAt: true } });
+    }));
+    const a = await task(f, "A", STEP);
+    expectOk(await moveTask(a.id, f.columns.doing, p.id, n.id));
+    assert.deepEqual(await order(f.columns.doing), ["P", "A", "N"]);
+    const active = await db.task.findMany({ where: { columnId: f.columns.doing, archivedAt: null }, select: { position: true } });
+    assert.equal(new Set(active.map((r) => r.position)).size, active.length, "sin empates entre las activas");
+    for (const before of archived) {
+      const after = await db.task.findUniqueOrThrow({ where: { id: before.id }, select: { position: true, updatedAt: true } });
+      assert.deepEqual(after, { position: before.position, updatedAt: before.updatedAt }, "la archivada sigue igual");
+    }
   });
 
   test("al principio, con una fija delante de la primera visible", async () => {

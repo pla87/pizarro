@@ -49,8 +49,9 @@ export async function lockTaskRows(tx: Tx, ids: string[]): Promise<void> {
  * que toca toda la columna (renumerarla, vaciarla): su plan las bloquearía en otro orden y se cruzaría (40P01) con una
  * acción en bloque que aún está tomando las suyas.
  */
-export async function lockColumnTaskRows(tx: Tx, columnId: string): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "columnId" = ${columnId} ORDER BY "id" FOR NO KEY UPDATE`;
+export async function lockColumnTaskRows(tx: Tx, columnId: string, { activeOnly = false }: { activeOnly?: boolean } = {}): Promise<void> {
+  const active = activeOnly ? Prisma.sql`AND "archivedAt" IS NULL` : Prisma.empty;
+  await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "columnId" = ${columnId} ${active} ORDER BY "id" FOR NO KEY UPDATE`;
 }
 
 /**
@@ -73,14 +74,18 @@ export async function lastPositionIn(tx: Tx, columnId: string, exclude?: string)
   return last?.position ?? null;
 }
 
-/** Renumera la columna (1024, 2048…) conservando el orden; deshace también cualquier empate. */
+/**
+ * Renumera las tareas activas de la columna (1024, 2048…) conservando el orden; deshace también cualquier empate. Las
+ * archivadas no se tocan (Ronda 80): podían ser miles y su posición no se usa (al recuperarlas van al final, y los
+ * huecos de placeInColumn solo miran las activas); antes las renumeraba todas y bloqueaba sus filas.
+ */
 async function rebalanceColumn(tx: Tx, columnId: string): Promise<void> {
   // Cambia posiciones de otras tarjetas que el resultado de la acción no incluye.
   needOwnRefresh();
-  await lockColumnTaskRows(tx, columnId);
+  await lockColumnTaskRows(tx, columnId, { activeOnly: true });
   await tx.$executeRaw`
     UPDATE "Task" AS t SET "position" = r.rn * ${POSITION_STEP}::float8, "updatedAt" = ${new Date()}
-    FROM (SELECT "id", ROW_NUMBER() OVER (ORDER BY "position", "id") AS rn FROM "Task" WHERE "columnId" = ${columnId}) AS r
+    FROM (SELECT "id", ROW_NUMBER() OVER (ORDER BY "position", "id") AS rn FROM "Task" WHERE "columnId" = ${columnId} AND "archivedAt" IS NULL) AS r
     WHERE t."id" = r."id" AND t."position" IS DISTINCT FROM r.rn * ${POSITION_STEP}::float8`;
 }
 
@@ -117,10 +122,10 @@ export async function placeInColumn(
     if (prev != null) {
       // Justo detrás de la anterior: la siguiente REAL de la columna (puede no ser `nextId`).
       lo = prev;
-      hi = (await tx.task.findFirst({ where: { columnId, id: skip(prevId!), position: { gte: prev } }, orderBy: { position: "asc" }, select: { position: true } }))?.position ?? null;
+      hi = (await tx.task.findFirst({ where: { columnId, archivedAt: null, id: skip(prevId!), position: { gte: prev } }, orderBy: { position: "asc" }, select: { position: true } }))?.position ?? null;
     } else {
       hi = next!;
-      lo = (await tx.task.findFirst({ where: { columnId, id: skip(nextId!), position: { lte: next! } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
+      lo = (await tx.task.findFirst({ where: { columnId, archivedAt: null, id: skip(nextId!), position: { lte: next! } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
     }
     // Tras renumerar siempre hay hueco (múltiplos de POSITION_STEP): como mucho una vuelta más.
     if (!needsRebalance(lo, hi) || rebalanced) return { position: positionBetween(lo, hi), rebalanced, stale: false };
@@ -163,10 +168,10 @@ export async function placeBlockInColumn(
     let hi: number | null;
     if (prev != null) {
       lo = prev;
-      hi = (await tx.task.findFirst({ where: { columnId, id: { notIn: [prevId!, ...moving] }, position: { gte: prev } }, orderBy: { position: "asc" }, select: { position: true } }))?.position ?? null;
+      hi = (await tx.task.findFirst({ where: { columnId, archivedAt: null, id: { notIn: [prevId!, ...moving] }, position: { gte: prev } }, orderBy: { position: "asc" }, select: { position: true } }))?.position ?? null;
     } else {
       hi = next!;
-      lo = (await tx.task.findFirst({ where: { columnId, id: { notIn: [nextId!, ...moving] }, position: { lte: next! } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
+      lo = (await tx.task.findFirst({ where: { columnId, archivedAt: null, id: { notIn: [nextId!, ...moving] }, position: { lte: next! } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
     }
     if (!blockNeedsRebalance(lo, hi, count) || rebalanced) return { positions: spreadPositions(lo, hi, count), rebalanced, stale: false };
     await rebalanceColumn(tx, columnId);
@@ -177,7 +182,7 @@ export async function placeBlockInColumn(
 /**
  * Después de restaurar posiciones guardadas (deshacer, rehacer), otra tarjeta puede haber ocupado
  * entretanto la posición de alguna: esa tarea pasa justo delante de la que la ocupa (estaba allí antes).
- * Así deshacer tampoco deja empates.
+ * Así deshacer tampoco deja empates. Solo entre activas: la posición de una archivada no se usa (ver rebalanceColumn).
  */
 export async function resolvePositionTies(taskIds: string[]): Promise<void> {
   const ids = [...new Set(taskIds)];
@@ -189,15 +194,15 @@ export async function resolvePositionTies(taskIds: string[]): Promise<void> {
     // solo esas se recorren, en el orden del tablero.
     const tied = await tx.$queryRaw<{ id: string }[]>`
       SELECT t."id" FROM "Task" AS t
-      WHERE t."id" = ANY(${ids}::text[])
-        AND EXISTS (SELECT 1 FROM "Task" AS o WHERE o."columnId" = t."columnId" AND o."position" = t."position" AND o."id" <> t."id")
+      WHERE t."id" = ANY(${ids}::text[]) AND t."archivedAt" IS NULL
+        AND EXISTS (SELECT 1 FROM "Task" AS o WHERE o."columnId" = t."columnId" AND o."archivedAt" IS NULL AND o."position" = t."position" AND o."id" <> t."id")
       ORDER BY t."position", t."id"`;
     for (const { id } of tied) {
       // Se relee cada una: una renumeración anterior puede haberla movido.
       const r = await tx.task.findUniqueOrThrow({ where: { id }, select: { id: true, columnId: true, position: true } });
-      const clash = await tx.task.count({ where: { columnId: r.columnId, position: r.position, id: { not: r.id } } });
+      const clash = await tx.task.count({ where: { columnId: r.columnId, archivedAt: null, position: r.position, id: { not: r.id } } });
       if (!clash) continue;
-      const lo = (await tx.task.findFirst({ where: { columnId: r.columnId, position: { lt: r.position } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
+      const lo = (await tx.task.findFirst({ where: { columnId: r.columnId, archivedAt: null, position: { lt: r.position } }, orderBy: { position: "desc" }, select: { position: true } }))?.position ?? null;
       if (needsRebalance(lo, r.position)) {
         // Sin hueco: se renumera la columna entera (el desempate por id deja un orden fijo).
         await rebalanceColumn(tx, r.columnId);

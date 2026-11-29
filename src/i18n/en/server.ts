@@ -344,4 +344,6 @@ export const server: Record<string, string> = {
   "Una tarea no puede tener tantas etiquetas.": "A task can't have that many labels.",
   // Logs de crear un documento de Google desde la tarea
   "Creó el documento de Google «{title}» en «{task}»": "Created the Google document “{title}” in “{task}”",
+  // Tipos generales con el nombre de un tipo propio del proyecto (ronda 80)
+  "Este proyecto ya tiene un tipo con ese nombre: cámbiale el nombre antes de activar el general.": "This project already has a type with that name: rename it before turning on the general one.",
 };

@@ -284,3 +284,20 @@ test("ADD: vuelven a verse los tipos generales ocultos que usa la plantilla (y e
   // Si ninguno está oculto, no hay nada que mostrar.
   assert.deepEqual(planAdd(project(), usaTodos).showGenerals, []);
 });
+
+test("un general oculto porque el proyecto ya tiene un tipo propio con su nombre no vuelve a verse (ronda 80)", () => {
+  const kinds: ProjectShape["kinds"] = [
+    ...GENERALS.map((k) => ({ ...k, hidden: k.id === "kind_respuesta" })),
+    { id: "propio", name: "RESPUESTA", label: "RESPUESTA", general: false, hidden: false, tasks: 0 },
+  ];
+  const p = project({ kinds });
+  const usaTodos = template({ columns: [{ name: "Hecho", role: "NONE", isDone: true }] });
+  assert.deepEqual(planAdd(p, usaTodos).showGenerals, []);
+  // Al reemplazar, el tipo propio vacío que la plantilla no trae se borra: entonces ya no choca y el general vuelve.
+  const r = planReplace(p, usaTodos, { columns: {}, kinds: {} });
+  assert.deepEqual([r.dropKinds, r.showGenerals], [["propio"], ["kind_respuesta"]]);
+  // Si el propio se conserva (tiene tareas y se elige conservarlo), el general sigue oculto.
+  const kept = project({ kinds: kinds.map((k) => (k.id === "propio" ? { ...k, tasks: 3 } : k)) });
+  const r2 = planReplace(kept, usaTodos, { columns: {}, kinds: { propio: "keep" } });
+  assert.deepEqual(r2.showGenerals, []);
+});
