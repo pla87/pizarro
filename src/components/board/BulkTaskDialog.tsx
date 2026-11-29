@@ -331,7 +331,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
             </div>
             <div className="min-w-0">
               <label className="label truncate" htmlFor="bt-due">{t("Fecha límite")}</label>
-              <input id="bt-due" type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <input id="bt-due" type="date" min="1900-01-01" max="2999-12-31" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </div>
             <div className="col-span-2">
               <label className="label" htmlFor="bt-deliverable">{t("Entregable")}</label>
