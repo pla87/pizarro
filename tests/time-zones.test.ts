@@ -54,3 +54,8 @@ test("sin Intl.supportedValuesOf (solo la zona por defecto): la lista sigue teni
   // Una habitual que este Intl no conoce no sale; las conocidas, en el orden de las habituales aunque lleguen en otro.
   assert.deepEqual(timeZoneOptions(["America/Lima", "Asia/Tokyo", "Europe/Madrid"]), ["Europe/Madrid", "America/Lima", "UTC", "Asia/Tokyo"]);
 });
+
+test("validTimeZone rechaza los desplazamientos («+01:00»), que Intl y PostgreSQL leen al revés", () => {
+  for (const tz of ["+01:00", "-05:00", "+0100", "-0500"]) assert.equal(validTimeZone(tz), false, tz);
+  for (const tz of ["UTC", "Europe/Madrid", "EST"]) assert.equal(validTimeZone(tz), true, tz);
+});
