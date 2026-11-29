@@ -14,6 +14,14 @@ export const DEFAULT_CONNECT_TIMEOUT_MS = 20_000;
 const MIN_CONNECT_TIMEOUT_MS = 1000;
 const MAX_CONNECT_TIMEOUT_MS = 300_000;
 
+/**
+ * Parámetros de cada sesión del pool. `random_page_cost=1.1` (por defecto 4, pensado para discos de platos): con SSD, el
+ * planificador usaba Seq Scan en tablas grandes donde un índice es mucho más rápido (la lista de tareas activas de un
+ * tablero con 20.000 archivadas, de 19,7 ms a 3,5 ms con `Task_projectId_archivedAt_idx`). Va solo en las conexiones de
+ * Pizarro, sin tocar el servidor. Un `options` en DATABASE_URL tiene prioridad (pg lo aplica por encima de este).
+ */
+export const DB_SESSION_OPTIONS = "-c random_page_cost=1.1";
+
 /** Entero en [min, max] o null (vacío, decimales, texto, fuera de rango). */
 function intIn(raw: string | undefined, min: number, max: number): number | null {
   const s = raw?.trim();

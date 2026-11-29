@@ -48,4 +48,45 @@ describe("búsqueda de archivadas", () => {
     assert.equal(r2.nextCursor, null);
     assert.equal(new Set([...r1.items, ...r2.items].map((i) => i.id)).size, 150);
   });
+
+  test("más allá de las 500 más recientes: busca con el índice trigram (también por release y paginando)", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const base = { projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId };
+    const now = Date.now();
+    // 600 recientes que no coinciden y, detrás, 130 «Zéfiro» (más de una página) y una que solo coincide por su release.
+    await db.task.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ ...base, title: `Reciente ${i}`, position: i, archivedAt: new Date(now - i * 1000) })) });
+    await db.task.createMany({ data: Array.from({ length: 130 }, (_, i) => ({ ...base, title: `Revisar ZÉFIRO ${i}`, position: 1000 + i, archivedAt: new Date(now - 700_000 - i * 1000) })) });
+    const old = await db.task.create({ data: { ...base, title: "Vieja", position: 5000, archivedAt: new Date(now - 900_000) } });
+    await db.release.create({ data: { projectId: f.project.id, number: 42, title: "Lanzamiento de invierno", content: "", tasks: { create: [{ taskId: old.id, title: "Vieja", kindName: "X" }] } } });
+    // Otra activa del mismo título no sale.
+    await db.task.create({ data: { ...base, title: "Zefiro activa", position: 6000 } });
+
+    const p1 = expectOk(await getArchivedTasks(f.project.id, { query: "zefiro" }));
+    assert.equal(p1.items.length, 100);
+    assert.ok(p1.nextCursor);
+    const p2 = expectOk(await getArchivedTasks(f.project.id, { query: "zefiro", cursor: p1.nextCursor }));
+    assert.equal(p2.items.length, 30);
+    assert.equal(p2.nextCursor, null);
+    assert.equal(new Set([...p1.items, ...p2.items].map((i) => i.id)).size, 130);
+    assert.deepEqual(expectOk(await getArchivedTasks(f.project.id, { query: "INVIERNO" })).items.map((i) => i.id), [old.id]);
+    assert.deepEqual(expectOk(await getArchivedTasks(f.project.id, { query: "R42" })).items.map((i) => i.id), [old.id]);
+    // Y una página llena desde las recientes (paso 1), en orden.
+    const rec = expectOk(await getArchivedTasks(f.project.id, { query: "reciente" }));
+    assert.equal(rec.items.length, 100);
+    assert.equal(rec.items[0]!.title, "Reciente 0");
+
+    // El índice parcial de la migración 20261213100000 indexa la misma expresión que la consulta (con tan pocas filas el
+    // planificador elige otros caminos, así que se comprueba la definición; el plan con 20.000 archivadas está medido en
+    // el comentario de archivedMatchIds).
+    const [idx] = await db.$queryRaw<{ def: string }[]>`SELECT indexdef AS "def" FROM pg_indexes WHERE indexname = 'Task_title_fold_idx'`;
+    assert.ok(idx, "la migración crea Task_title_fold_idx (pg_trgm disponible en las pruebas)");
+    assert.match(idx.def, /USING gin \(translate\(lower\(title\), 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ'::text, 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc'::text\) gin_trgm_ops\) WHERE \("archivedAt" IS NOT NULL\)/);
+  });
+
+  test("las conexiones de la app usan random_page_cost=1.1 (disco SSD)", async () => {
+    const [row] = await db.$queryRawUnsafe<{ random_page_cost: string }[]>("SHOW random_page_cost");
+    assert.equal(row!.random_page_cost, "1.1");
+  });
 });
