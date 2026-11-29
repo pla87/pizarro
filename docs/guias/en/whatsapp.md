@@ -104,7 +104,7 @@ You can change these notices in your Pizarro profile.
 ```
 
 6. Meta asks for a **sample** of each variable. Use:
-   - `{{1}}`: `Ana assigned «Review budget» to you` (the notice sentence with the task).
+   - `{{1}}`: `Ana assigned “Review budget” to you` (the notice sentence with the task).
    - `{{2}}`: `Web` (the project name).
    - `{{3}}`: `https://pizarro.example.com/p/abc?task=123` (the link to the task; use your Pizarro's address).
 7. No header, no footer and no buttons. Press **Submit** and wait until the status is **Approved** (usually minutes,

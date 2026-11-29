@@ -11,14 +11,14 @@ export const peticionesAcceso: Record<string, string> = {
   "Demasiadas peticiones. Espera un rato antes de pedir otra vez.": "Too many requests. Wait a while before asking again.",
   "Ya tienes acceso a este proyecto.": "You already have access to this project.",
   "Esa persona ya no está activa: se ha descartado su petición.": "That person is no longer active: their request has been discarded.",
-  "Pidió acceso al proyecto «{project}»": "Requested access to the project «{project}»",
-  "Rechazó la petición de acceso de «{name}» al proyecto «{project}»": "Rejected «{name}»'s request for access to the project «{project}»",
+  "Pidió acceso al proyecto «{project}»": "Requested access to the project “{project}”",
+  "Rechazó la petición de acceso de «{name}» al proyecto «{project}»": "Rejected “{name}”'s request for access to the project “{project}”",
   // Avisos
   "Peticiones de acceso": "Access requests",
-  "{name} pide acceso a «{project}»": "{name} is asking for access to «{project}»",
+  "{name} pide acceso a «{project}»": "{name} is asking for access to “{project}”",
   "Aprobar": "Approve",
   "Rechazar": "Reject",
-  "{name} ya es miembro de «{project}»": "{name} is now a member of «{project}»",
+  "{name} ya es miembro de «{project}»": "{name} is now a member of “{project}”",
   "Petición rechazada": "Request rejected",
   // Bocadillo del menú
   "1 petición de acceso pendiente": "1 pending access request",
@@ -27,7 +27,7 @@ export const peticionesAcceso: Record<string, string> = {
   // Avisos de petición de acceso (v1.81)
   "{actor} pide acceso a {task}": "{actor} is asking for access to {task}",
   "{actor} te ha dado acceso a {task}": "{actor} has given you access to {task}",
-  "Apruébalo o recházalo en Avisos, en «Peticiones de acceso».": "Approve or reject it in Notifications, under «Access requests».",
+  "Apruébalo o recházalo en Avisos, en «Peticiones de acceso».": "Approve or reject it in Notifications, under “Access requests”.",
   "Abrir las peticiones de acceso": "Open the access requests",
   "{n} aviso(s) de petición de acceso creados ({external} con envío externo)": "{n} access request notice(s) created ({external} with external delivery)",
   "Aviso a quien pidió acceso: ya lo tiene": "Notice to the person who asked for access: they now have it",

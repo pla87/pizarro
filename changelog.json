@@ -1,6 +1,43 @@
 {
   "versions": [
     {
+      "version": "1.82.1",
+      "date": "2026-11-30",
+      "releasedAt": "2026-11-30T00:09:53+01:00",
+      "summary": "Abrir una tarea cambiando la dirección a mano, columnas que se reordenan sin tocar las archivadas, tipos generales sin desvelar los privados y comillas inglesas en inglés",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "Cambiar a mano el «#task=» de la dirección del navegador abre esa tarea, también si había otra abierta.",
+          "Reordenar tarjetas en una columna con muchas tareas archivadas es más rápido: las archivadas ya no se renumeran.",
+          "En inglés, los textos y el historial de versiones usan las comillas inglesas “…” en vez de «…»."
+        ],
+        "correcciones": [
+          "Un administrador ya no puede deducir si un proyecto privado ajeno tiene un tipo de tarea con cierto nombre: puede crear el tipo general y, en ese proyecto, queda oculto para que no haya dos con el mismo nombre."
+        ],
+        "tecnicos": [
+          "Documento de arreglos y desarrollos futuros (docs/FUTURO.md)."
+        ]
+      },
+      "en": {
+        "summary": "Open a task by editing the address by hand, columns reordered without touching archived tasks, general types that don't reveal private projects, and English quotes in English",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "Editing the “#task=” part of the browser address by hand opens that task, even if another one was open.",
+            "Reordering cards in a column with many archived tasks is faster: archived tasks are no longer renumbered.",
+            "In English, texts and the version history use English quotes “…” instead of Spanish-style angle quotes."
+          ],
+          "correcciones": [
+            "An admin can no longer tell whether someone else's private project has a task type with a given name: they can create the general type, and in that project it stays hidden so there are not two with the same name."
+          ],
+          "tecnicos": [
+            "Document of future fixes and developments (docs/FUTURO.md)."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.82.0",
       "date": "2026-11-29",
       "releasedAt": "2026-11-29T18:12:38+01:00",
@@ -81,7 +118,7 @@
         "changes": {
           "nuevas": [],
           "mejoras": [
-            "Closing a task with Esc, the X or «Close without saving» returns the focus to its card (to keep using the keyboard).",
+            "Closing a task with Esc, the X or “Close without saving” returns the focus to its card (to keep using the keyboard).",
             "A very large image (over 30 megapixels) attached to a task is shrunk in the browser and gets a thumbnail, as in Documentation."
           ],
           "correcciones": [
@@ -89,15 +126,15 @@
             "A daily digest the mail server permanently rejects is no longer retried every hour: one warning per day in Logs.",
             "A daily maintenance job cut by a deploy runs again on the next pass instead of waiting 23 hours.",
             "Requesting access to a private project no longer exposes its name to admins in Logs, no longer shows the requester as present on that board and no longer refreshes its members' boards.",
-            "«Close without saving» no longer undoes what someone else changed later in the same task (date, column, assignee, labels, subtasks…).",
+            "“Close without saving” no longer undoes what someone else changed later in the same task (date, column, assignee, labels, subtasks…).",
             "Two people reordering subtasks at once no longer leave them tied in an order that changes by itself.",
-            "Moving a card while someone else makes a bulk change can no longer end in «Unexpected error» (deadlock): you are asked to reload.",
+            "Moving a card while someone else makes a bulk change can no longer end in “Unexpected error” (deadlock): you are asked to reload.",
             "If an action fails after saving, the other tabs still catch up.",
-            "An invalid invisible character (NUL) in any text, or an out-of-range date, gives a clear message instead of «Unexpected error».",
-            "The «Africa/Asmera» time zone works in background jobs; the server no longer accepts zones like «+01:00».",
-            "Importing tasks from a single-column CSV named «Title» (or name…) creates one task per row.",
-            "The dates in «New task», «Several tasks» and «Deliverable» limit the year to 1900–2999.",
-            "Uploading an attachment while offline shows «Offline: not saved» instead of «Failed to fetch».",
+            "An invalid invisible character (NUL) in any text, or an out-of-range date, gives a clear message instead of “Unexpected error”.",
+            "The “Africa/Asmera” time zone works in background jobs; the server no longer accepts zones like “+01:00”.",
+            "Importing tasks from a single-column CSV named “Title” (or name…) creates one task per row.",
+            "The dates in “New task”, “Several tasks” and “Deliverable” limit the year to 1900–2999.",
+            "Uploading an attachment while offline shows “Offline: not saved” instead of “Failed to fetch”.",
             "Restoring a backup with a very large row (for example, a huge description) no longer takes minutes: it was read very inefficiently."
           ],
           "tecnicos": [
@@ -132,8 +169,8 @@
         "summary": "Open task in the address bar, access request notifications, image without the Prisma tool",
         "changes": {
           "nuevas": [
-            "Opening a task adds «#task=…» to the browser address: it can be copied from the bar, survives a reload, and Back/Forward close and reopen it. Without a session, you return to that task after signing in.",
-            "Access request notifications: whoever can approve gets an in-app notice, an immediate email (with «Admin / important notices») and a push to their devices; the requester is notified when access is granted. Once approved or rejected, the notice disappears for everyone."
+            "Opening a task adds “#task=…” to the browser address: it can be copied from the bar, survives a reload, and Back/Forward close and reopen it. Without a session, you return to that task after signing in.",
+            "Access request notifications: whoever can approve gets an in-app notice, an immediate email (with “Admin / important notices”) and a push to their devices; the requester is notified when access is granted. Once approved or rejected, the notice disappears for everyone."
           ],
           "mejoras": [
             "The Docker image no longer ships the Prisma tool: about 144 MB smaller. Startup creates the database if it does not exist yet."
@@ -141,7 +178,7 @@
           "correcciones": [],
           "tecnicos": [
             "Dropped the User.noteMentionEmail column (unused since v1.79).",
-            "NotificationType.ACCESS_REQUEST is now written (excerpt «approved» for the notice to the requester).",
+            "NotificationType.ACCESS_REQUEST is now written (excerpt “approved” for the notice to the requester).",
             "A failed migration (P3009) is resolved with an SQL statement (INSTALL §8.1); PIZARRO_MIGRATOR no longer exists."
           ]
         }
@@ -174,20 +211,20 @@
         ]
       },
       "en": {
-        "summary": "One URL per task and requesting access to a project, no duplicates on retry, own migrator, «Close without saving», code review and bug hunt",
+        "summary": "One URL per task and requesting access to a project, no duplicates on retry, own migrator, “Close without saving”, code review and bug hunt",
         "changes": {
           "nuevas": [
-            "One URL per task: «Copy link» in the task detail copies the task's link, which opens its board with the task open for editing; Ctrl+click or middle click on a card opens it in another tab.",
-            "Request access: whoever opens a link to a project they are not in sees «You don't have access to this project» (with no project data) and «Request access»; project members (and, in team projects, admins) see it with an amber bubble next to «Notifications» and approve or reject it at the top of «Notifications»."
+            "One URL per task: “Copy link” in the task detail copies the task's link, which opens its board with the task open for editing; Ctrl+click or middle click on a card opens it in another tab.",
+            "Request access: whoever opens a link to a project they are not in sees “You don't have access to this project” (with no project data) and “Request access”; project members (and, in team projects, admins) see it with an amber bubble next to “Notifications” and approve or reject it at the top of “Notifications”."
           ],
           "mejoras": [
             "Creating a task or commenting while the connection drops right on sending no longer duplicates it on retry.",
             "After creating a task on desktop, the view scrolls to its card with a flash; if a filter hides it, the notice says so.",
-            "The task detail «Undo all» button is now «Close without saving» («Don't save» when it does not fit).",
+            "The task detail “Undo all” button is now “Close without saving” (“Don't save” when it does not fit).",
             "Startup: migrations are applied by Pizarro's own migrator, faster and without the Prisma tool (kept one more version as a fallback)."
           ],
           "correcciones": [
-            "«Several tasks»: two lines with the same title can each have their own type."
+            "“Several tasks”: two lines with the same title can each have their own type."
           ],
           "tecnicos": [
             "ProjectAccessRequest table and ACCESS_REQUEST value of NotificationType (written from v1.81).",
@@ -230,21 +267,21 @@
         "changes": {
           "nuevas": [],
           "mejoras": [
-            "My profile → Notifications: the email, this-device and Telegram/WhatsApp cards use the same wording, checkbox order and «Save» button; the «Test» hint sits next to it and the device list is set apart.",
+            "My profile → Notifications: the email, this-device and Telegram/WhatsApp cards use the same wording, checkbox order and “Save” button; the “Test” hint sits next to it and the device list is set apart.",
             "Mobile: the side menu has a subtle edge and, in dark mode, the page behind is dimmed more, so they no longer blend.",
-            "Export «Without attachments» warns that images in descriptions, comments, releases and notes are not included either.",
-            "«Test» for push notifications only tests this device (no more test to all).",
+            "Export “Without attachments” warns that images in descriptions, comments, releases and notes are not included either.",
+            "“Test” for push notifications only tests this device (no more test to all).",
             "If someone else (or another tab) trashes the note you have open, you are told and your text stays saved in the browser to recover it after restoring.",
-            "Exporting a huge project is refused right away (suggesting «Board only») instead of loading it all in memory."
+            "Exporting a huge project is refused right away (suggesting “Board only”) instead of loading it all in memory."
           ],
           "correcciones": [
             "Deleting tasks while someone else moves them no longer can fail with an odd error: it waits for the move to finish.",
             "Comments: what you type while the previous one is being sent is no longer wiped when the send finishes.",
-            "Calendar: «Previous/next month» at the ends of the range (January 2000, December 2100) no longer jumps to the current month.",
+            "Calendar: “Previous/next month” at the ends of the range (January 2000, December 2100) no longer jumps to the current month.",
             "Project import: header and footer templates are fitted to the app limits (20 per type, 60-character names) with a warning, and an absurd release number is rejected."
           ],
           "tecnicos": [
-            "Permissions-Policy header without camera (the app does not use it; «Take photo» opens the system camera); microphone kept for voice dictation.",
+            "Permissions-Policy header without camera (the app does not use it; “Take photo” opens the system camera); microphone kept for voice dictation.",
             "Rate limits for creating, saving and searching notes (the editor retries on its own).",
             "The daily orphan-file cleanup extracts the ids of undo entries in the database, without loading their data in memory."
           ]
@@ -1420,8 +1457,8 @@
         "changes": {
           "nuevas": [
             "Administrators can be assigned to a team project like anyone else (in Project settings and in Administration → Projects).",
-            "Adding someone to a project emails them «added you to the project» with a link to the board; an administrator can also invite someone without an account by email, and «Copy link» gives you the link to share another way.",
-            "«Subscribe» to the calendar shows when the link was last used.",
+            "Adding someone to a project emails them “added you to the project” with a link to the board; an administrator can also invite someone without an account by email, and “Copy link” gives you the link to share another way.",
+            "“Subscribe” to the calendar shows when the link was last used.",
             "Administration warns when the server disk is almost full (and Railway can still deploy in that case)."
           ],
           "mejoras": [
@@ -1430,7 +1467,7 @@
             "The weekly report arrives in the recipient's language, says which organization it is from, and counts every task even with more than 2,000.",
             "Clearer emails: sender with the organization name, a do-not-reply note, times with their time zone, comments without Markdown symbols and a single notice when several tasks are assigned.",
             "Deliverable progress is the same in the calendar and in the PDF report.",
-            "My tasks groups «Next 7 days»; «New project» also for people who have no projects yet.",
+            "My tasks groups “Next 7 days”; “New project” also for people who have no projects yet.",
             "Logs: named categories, literal search, every page equally fast and CSV with a cap and a notice.",
             "Less server work: release history loads each text when opened, live comments reload only the latest, one database client and one PDF queue per process, daily cleanups, a reused mail connection, and the calendar no longer preloads boards.",
             "Share to Pizarro accepts several photos at once (per-file cap); uploads check the disk before starting.",
@@ -1439,7 +1476,7 @@
           "correcciones": [
             "Someone could lock another person out with fake passwords even from their own device; a device cookie planted from outside no longer works.",
             "Two administrators editing the same person overwrote each other (a deactivated account could become active again).",
-            "«Force password change» now also cuts off the subscribed calendar, Telegram, WhatsApp and Google Drive.",
+            "“Force password change” now also cuts off the subscribed calendar, Telegram, WhatsApp and Google Drive.",
             "An invalid calendar link returns an empty calendar, so the phone deletes the stored events.",
             "The last administrator can no longer leave with only unused invitations; a private project with no active members becomes visible to administrators.",
             "With email set up through variables, the password can no longer travel unencrypted (SMTP_ALLOW_PLAINTEXT for an internal relay).",
@@ -1509,10 +1546,10 @@
         ]
       },
       "en": {
-        "summary": "Large PDFs in seconds, delete in a «⋯» menu, startup that waits for the database, lighter board and calendar, better dark-mode contrast, and a security, efficiency and bug-hunting review",
+        "summary": "Large PDFs in seconds, delete in a “⋯” menu, startup that waits for the database, lighter board and calendar, better dark-mode contrast, and a security, efficiency and bug-hunting review",
         "changes": {
           "nuevas": [
-            "In Releases and Documentation, delete is in a «⋯» menu at the end of the row, so it isn't pressed by accident.",
+            "In Releases and Documentation, delete is in a “⋯” menu at the end of the row, so it isn't pressed by accident.",
             "On startup, Pizarro waits up to 3 minutes for the database to respond instead of crashing; if an update stopped halfway through a migration, the log explains what to do.",
             "Automatic checks (types, lint, tests and translations) on every pull request to the repository."
           ],
@@ -1523,27 +1560,27 @@
             "The board opens faster on servers with a lot of history, and saving or moving a card reads less data.",
             "Settings, Documentation, Releases and the legal texts load about 44 KB less; with the Markdown editor, the board doesn't download the toolbar editor.",
             "Ticking subtasks no longer reloads the whole board for the person ticking them; fewer network checks when other people's changes arrive and when you return to the tab.",
-            "With the browser's «Data saver» on, nothing is downloaded in advance.",
+            "With the browser's “Data saver” on, nothing is downloaded in advance.",
             "The server uses almost half the memory when processing images, and large uploads are no longer copied twice in memory.",
             "Better contrast in dark mode (red and coloured text) and in grey text that needs reading.",
-            "An administrator with no projects sees «No projects yet» and a «New project» button.",
-            "With no email set up, «Forgot your password?» shows the exact command to generate the link on the server.",
+            "An administrator with no projects sees “No projects yet” and a “New project” button.",
+            "With no email set up, “Forgot your password?” shows the exact command to generate the link on the server.",
             "The app and the setup wizard link to the installation guide on the website (in your language), not to a file in the repository.",
-            "Calendar and My tasks change «Today» at midnight even if left open; removing someone from a project shows in their subscribed calendar within a minute.",
+            "Calendar and My tasks change “Today” at midnight even if left open; removing someone from a project shows in their subscribed calendar within a minute.",
             "Updating on your own server now also updates Caddy and PostgreSQL; the database admin password no longer reaches the app container.",
-            "In English: «Sign in» and «Sign out» throughout the app, and plurals written out in full.",
+            "In English: “Sign in” and “Sign out” throughout the app, and plurals written out in full.",
             "The release search warns when there are more than 200 matches."
           ],
           "correcciones": [
-            "After signing in, a crafted link («/.//other-site») could take you to another website.",
+            "After signing in, a crafted link (“/.//other-site”) could take you to another website.",
             "Resetting the password by email didn't lift the lockout from failed attempts.",
             "Every HEAD request to an attachment or document left a file open on the server.",
-            "After «Discard changes», an upload waiting its turn was uploaded anyway.",
+            "After “Discard changes”, an upload waiting its turn was uploaded anyway.",
             "A restart while sending the weekly report or the daily digest marked it as sent without sending it.",
-            "A failed backup or restore test showed as «OK» in the maintenance tasks.",
-            "Two simultaneous label changes on a task failed; archiving and moving at the same time left the wrong source column; two simultaneous «Restore» both succeeded.",
-            "The «Client summary» came out garbled if a task had many done subtasks.",
-            "«Delete attachments» right after deploying: the attachments came back.",
+            "A failed backup or restore test showed as “OK” in the maintenance tasks.",
+            "Two simultaneous label changes on a task failed; archiving and moving at the same time left the wrong source column; two simultaneous “Restore” both succeeded.",
+            "The “Client summary” came out garbled if a task had many done subtasks.",
+            "“Delete attachments” right after deploying: the attachments came back.",
             "Project import: a crafted archive could fill the disk or slow the server for minutes; dates in year 0 failed at the end without explanation; monthly tasks without a day fell on the 28th.",
             "A misspelt time zone in APP_TIMEZONE left the app not working.",
             "The subscribed calendar's memory didn't release expired entries.",
@@ -1554,7 +1591,7 @@
           "tecnicos": [
             "Removed sending the ZIP by POST without a ticket and presence without `?open=` (tabs from before v1.60: if one won't download attachments, reload it).",
             "Board counts in a single indexed query; `boundedMemo` with sweeping and a byte cap; dedicated HEAD on downloads; streamed uploads; `acquireUploadSlot` with a signal; due-date notices in batches of 10; transfers with a single query when idle.",
-            "`MALLOC_ARENA_MAX=2` in the image; `scripts/migrate.mjs` (waits for the database and detects P3009); a single build id without `GIT_SHA`; «Comprobaciones» workflow (`ci.yml`)."
+            "`MALLOC_ARENA_MAX=2` in the image; `scripts/migrate.mjs` (waits for the database and detects P3009); a single build id without `GIT_SHA`; “Comprobaciones” workflow (`ci.yml`)."
           ]
         }
       }
@@ -1601,18 +1638,18 @@
         "summary": "Standard templates for real work, Share to Pizarro, Administration with Integrations, cleaner header, roles in a submenu, read-only archived tasks, toasts at the bottom on mobile, and review and bug hunt",
         "changes": {
           "nuevas": [
-            "Standard templates reviewed for real work: they use column roles (Waiting, Routines, Agenda, Budget, Consolidated list, Review with requirements, Client delivery, Weekly planning) and each sector's fields, and there are two new ones: «Maintenance and facilities» and «Sales pipeline».",
-            "«Share → Pizarro»: with the app installed, sharing from another app opens «New task» with the text, link and photos or files.",
+            "Standard templates reviewed for real work: they use column roles (Waiting, Routines, Agenda, Budget, Consolidated list, Review with requirements, Client delivery, Weekly planning) and each sector's fields, and there are two new ones: “Maintenance and facilities” and “Sales pipeline”.",
+            "“Share → Pizarro”: with the app installed, sharing from another app opens “New task” with the text, link and photos or files.",
             "Archived tasks can be opened to read them in full, without changing them.",
-            "Administration has a new «Integrations» tab (email, Google, Telegram and WhatsApp), separate from «Settings»."
+            "Administration has a new “Integrations” tab (email, Google, Telegram and WhatsApp), separate from “Settings”."
           ],
           "mejoras": [
-            "Cleaner board header: a single project picker on desktop (the sidebar one, with Alt+P), no «PDF report» button (it stays in the menu) and icon-only buttons closer together.",
-            "A column's role is chosen in a «Column role ›» submenu, and the column menu is half as long.",
-            "«New task» suggests the last type you used in that project, with its automatic title, text and subtasks.",
+            "Cleaner board header: a single project picker on desktop (the sidebar one, with Alt+P), no “PDF report” button (it stays in the menu) and icon-only buttons closer together.",
+            "A column's role is chosen in a “Column role ›” submenu, and the column menu is half as long.",
+            "“New task” suggests the last type you used in that project, with its automatic title, text and subtasks.",
             "The PDF report doesn't count fixed tasks in the progress or pending figures.",
             "On mobile, toasts appear at the bottom and don't cover the header.",
-            "«Cancel» in the task detail becomes «Discard changes» and asks first if you changed something; your own comments have a visible «Edit» button.",
+            "“Cancel” in the task detail becomes “Discard changes” and asks first if you changed something; your own comments have a visible “Edit” button.",
             "An Agenda column's .ics downloads without leaving the board.",
             "Large downloads (attachments, documents, exports, backups) show size and progress in the browser.",
             "Faster calendar and My tasks, with better contrast."
@@ -1682,18 +1719,18 @@
         "summary": "Cheaper live board (presence over the live channel and full reload every 15 min), New task icons next to the X, desktop and mobile audits, streamed release ZIPs, other people's emails hidden, calendar and Administration on mobile, accessibility and bug hunt",
         "changes": {
           "nuevas": [
-            "Calendar: overdue tasks have a red border and «N overdue from before this month» lists them at the top; on mobile the current month opens on today (or on that notice, with «Go to today»).",
-            "Own «Not found» page and a notice when asking for a Settings tab that doesn't exist; tabs can be opened by name (`?tab=templates`), also with an anchor.",
-            "Administration → Users on mobile: each person's actions in a «⋯» button."
+            "Calendar: overdue tasks have a red border and “N overdue from before this month” lists them at the top; on mobile the current month opens on today (or on that notice, with “Go to today”).",
+            "Own “Not found” page and a notice when asking for a Settings tab that doesn't exist; tabs can be opened by name (`?tab=templates`), also with an anchor.",
+            "Administration → Users on mobile: each person's actions in a “⋯” button."
           ],
           "mejoras": [
-            "«Copy task» and «Import task» in «New task» sit next to the X, as in the task detail (on mobile, under «⋯»).",
+            "“Copy task” and “Import task” in “New task” sit next to the X, as in the task detail (on mobile, under “⋯”).",
             "The dropdown arrow moves slightly away from the edge.",
             "Duplicating a repeating task creates the copy without repetition and says so.",
             "Who is on the board and who has each task open update instantly over the live connection, and the board only fully reloads every 15 minutes while that connection works: much less server work.",
-            "Filters: the panel no longer moves when one is turned on, columns without results say «No card matches», with a notice if nothing matches, and «Generate release» warns that it includes what the filter hides.",
+            "Filters: the panel no longer moves when one is turned on, columns without results say “No card matches”, with a notice if nothing matches, and “Generate release” warns that it includes what the filter hides.",
             "Mobile: the search icon opens search with the cursor in place, jumps to the column with results, remembers the last column viewed, shows a newly created column, hints with a fade that there are more tabs, and cards no longer jump on load.",
-            "With a task open, floating buttons don't cover the dialog; in Documentation (mobile) «New task» sits in the viewer footer.",
+            "With a task open, floating buttons don't cover the dialog; in Documentation (mobile) “New task” sits in the viewer footer.",
             "The weekly report goes to a project person chosen by name; other people's addresses are masked and changing your email no longer reveals which emails have an account.",
             "Deleting a release warns that it can't be undone and its number isn't reused; deploying records it in each task's history.",
             "Download attachments as ZIP: the browser downloads it itself, with progress, and the server barely uses memory even for large packages.",
@@ -1701,13 +1738,13 @@
             "Installed app status bar follows the chosen theme; tabs show the project name; larger touch targets in the detail and New task; delete texts remind that it can be undone; attachment usage in KB."
           ],
           "correcciones": [
-            "«Something went wrong» hydration error (#418) in My profile and Administration → Users when a proxy (such as Cloudflare) rewrites emails.",
+            "“Something went wrong” hydration error (#418) in My profile and Administration → Users when a proxy (such as Cloudflare) rewrites emails.",
             "The weekly report kept going to the old email after the person changed it.",
             "Opening and closing a task very quickly could leave others seeing that you had it open.",
             "A live connection cut while opening left the person as present and used memory.",
             "Two people deleting the same release at once no longer get an error.",
             "With search active on mobile, other people's changes no longer switch your column.",
-            "A column whose only match is a fixed task no longer says «No card matches».",
+            "A column whose only match is a fixed task no longer says “No card matches”.",
             "Alt+P opens the project picker from the search box too; the mouse wheel over the task detail no longer scrolls the column behind.",
             "Card count announced twice and nested controls in cards and fixed tasks (screen readers)."
           ],
@@ -1716,7 +1753,7 @@
             "Streamed release ZIPs (from +806 MB to +37 MB for 400 MB), download tickets, preserved `Content-Length` and slots released after 60 s without reading.",
             "Background jobs every 60 s; removed `hasTaskCapacity`, `IMAGE`, `zip.ts`, 43 exports and 29 types unused outside their module, and a redundant index (new migration).",
             "Native ARM machines for the arm64 image; e2e suites renamed by topic, e2e/suites.json map and `AFFECTED=1 scripts/e2e-all.sh`.",
-            "Dialogs make the background `inert`; `EmailSafe`; default validation messages translated («Invalid data.»)."
+            "Dialogs make the background `inert`; `EmailSafe`; default validation messages translated (“Invalid data.”)."
           ]
         }
       }
@@ -1772,12 +1809,12 @@
         "summary": "Fixed-tasks panel without extra scrolling and Ctrl copy into the panel, more compact task detail, uploads shared between people, exports that no longer hold up deployments, security, performance and accessibility audit, and bug hunt",
         "changes": {
           "nuevas": [
-            "Dropping a task with Ctrl (⌥ on Mac) onto the «Always in the release» or «Always in the plan» panel creates the copy directly as a fixed task in that panel, keeping the cadence if the original was already fixed, in a single undo step.",
+            "Dropping a task with Ctrl (⌥ on Mac) onto the “Always in the release” or “Always in the plan” panel creates the copy directly as a fixed task in that panel, keeping the cadence if the original was already fixed, in a single undo step.",
             "Fixed tasks in the panel can be picked up with Space and moved with the keyboard, like other cards.",
-            "Own «Not found» page for addresses that don't exist, in your language and theme, and a loading skeleton when switching tabs in Administration."
+            "Own “Not found” page for addresses that don't exist, in your language and theme, and a loading skeleton when switching tabs in Administration."
           ],
           "mejoras": [
-            "More compact task detail: the fields column shows Column and Assigned to, Due date and the optional fields, and Repeat and Deliverable two by two; «Blocked by» no longer says «(optional)»; with many types and labels the column widens on wide screens.",
+            "More compact task detail: the fields column shows Column and Assigned to, Due date and the optional fields, and Repeat and Deliverable two by two; “Blocked by” no longer says “(optional)”; with many types and labels the column widens on wide screens.",
             "Opening the fixed-tasks panel no longer shrinks the list with a scrollbar when the cards fit.",
             "The Ctrl copy appears instantly where it is dropped.",
             "Shared uploads: when more than one person is using Pizarro, each uploads their files one at a time (alone, up to three at once); the browser knows before starting and doesn't repeat uploads, and small text imports don't wait.",
@@ -1786,19 +1823,19 @@
             "Browser tabs for Releases, Documentation and Settings include the project name.",
             "The board and Documentation download less code when opened (dialogs and format readers load when used).",
             "Importing from Jira (JSON or CSV, also with Spanish headers) skips resolved issues and says how many.",
-            "Notifications: the unread count is the real total; from 100, «More than 99 unread».",
-            "With the board open, «Today» changes on its own at midnight."
+            "Notifications: the unread count is the real total; from 100, “More than 99 unread”.",
+            "With the board open, “Today” changes on its own at midnight."
           ],
           "correcciones": [
             "Dropping with Ctrl on the fixed-tasks panel created the copy outside the panel.",
-            "A fixed task dragged to a list and back to the panel could not be dragged again until reloading; dragging between the list and the panel has also been hardened, a possible source of the board's «Something went wrong».",
-            "Security: a Markdown image with «..» in its path could sign out whoever viewed the task or trigger costly downloads; now only attachment images are loaded.",
+            "A fixed task dragged to a list and back to the panel could not be dragged again until reloading; dragging between the list and the panel has also been hardened, a possible source of the board's “Something went wrong”.",
+            "Security: a Markdown image with “..” in its path could sign out whoever viewed the task or trigger costly downloads; now only attachment images are loaded.",
             "Security: changing, resetting or forcing a password (and deactivating the account, changing its role or unlinking Google) also cancels half-finished sign-ins.",
-            "A recurring task deployed in a release with «Archive» spawned the next one in the release column itself; now it is created in the first unfinished column.",
-            "Reordering a card within a «Waiting» column reset its counter to 0 until reloading.",
-            "The daily digest missed from «Done» the tasks archived before it was sent.",
+            "A recurring task deployed in a release with “Archive” spawned the next one in the release column itself; now it is created in the first unfinished column.",
+            "Reordering a card within a “Waiting” column reset its counter to 0 until reloading.",
+            "The daily digest missed from “Done” the tasks archived before it was sent.",
             "With PostgreSQL on local time, bulk archive, deploy with archive and column entry stored a shifted time.",
-            "Renaming a document with an empty name («   », «...») called it «documento» without warning.",
+            "Renaming a document with an empty name (“   ”, “...”) called it “documento” without warning.",
             "The licence registration date was computed in UTC.",
             "The provisional copy from Ctrl+drag accepted actions (rename, assign, select) that failed and left duplicate cards until reloading.",
             "On mobile, the last card of a column with a fixed-tasks panel could end up under the selection bar."
@@ -1845,24 +1882,24 @@
         ]
       },
       "en": {
-        "summary": "Import tasks from Trello, Jira, GitHub, Asana and CSV, paste a task into «New task» with labels, colour and link, and bug hunt",
+        "summary": "Import tasks from Trello, Jira, GitHub, Asana and CSV, paste a task into “New task” with labels, colour and link, and bug hunt",
         "changes": {
           "nuevas": [
-            "Import tasks from other tools: the board's «Import» (and «Import task» for a single one) understands a Trello board or card JSON, Jira and GitHub issues, Asana tasks and any CSV with a header row (Linear, Notion, ClickUp, Todoist, GitHub Projects… or cells copied from a spreadsheet), and says which format it detected.",
-            "«New task» has labels (the project's), colour and external link, and fills them when importing or pasting a task."
+            "Import tasks from other tools: the board's “Import” (and “Import task” for a single one) understands a Trello board or card JSON, Jira and GitHub issues, Asana tasks and any CSV with a header row (Linear, Notion, ClickUp, Todoist, GitHub Projects… or cells copied from a spreadsheet), and says which format it detected.",
+            "“New task” has labels (the project's), colour and external link, and fills them when importing or pasting a task."
           ],
           "mejoras": [
             "Exporting a project only includes other people's emails if an administrator exports it.",
-            "Built-in types are recognised in both languages when importing or pasting: a task exported in English as «Bug fix» arrives as «Corrección».",
+            "Built-in types are recognised in both languages when importing or pasting: a task exported in English as “Bug fix” arrives as “Corrección”.",
             "The subscribed calendar and the health check are kept in memory for a moment: less work for the server.",
-            "A link from a Documentation HTML to «other.md#section» opens the Markdown at that section."
+            "A link from a Documentation HTML to “other.md#section” opens the Markdown at that section."
           ],
           "correcciones": [
-            "Pasting a copied task with Ctrl+V into «New task» also works with the cursor in the title, in any untouched field or outside them.",
+            "Pasting a copied task with Ctrl+V into “New task” also works with the cursor in the title, in any untouched field or outside them.",
             "In the release history, each task's description goes under its title, not on the same line.",
-            "On mobile, side menu options (including «Archived») close it when tapped.",
-            "Calendar: the filters tell screen readers what is selected and closing «+N more» returns focus to its button.",
-            "«Apply template» no longer shows nested brackets, and «Could not copy» in Releases shows as an error.",
+            "On mobile, side menu options (including “Archived”) close it when tapped.",
+            "Calendar: the filters tell screen readers what is selected and closing “+N more” returns focus to its button.",
+            "“Apply template” no longer shows nested brackets, and “Could not copy” in Releases shows as an error.",
             "Windows-encoded files no longer lose their last characters when imported."
           ],
           "tecnicos": [
@@ -1910,9 +1947,9 @@
         "summary": "Import and export tasks as JSON, assignee without email, dependencies restored on redo and bug hunt",
         "changes": {
           "nuevas": [
-            "Import tasks on the board: an «Import» button next to «Several tasks» brings in many tasks at once from JSON (pasted, from the clipboard, from a .json or .txt file or dropped), with a preview, a target column and a single undo. It accepts Export's file, lists and several JSON objects in a row, like an AI's answer.",
-            "Export tasks: with cards ticked, the button becomes «Export (N)» (also in the selection bar) and downloads them as .json or copies them, ready to import here, in another project or on another installation.",
-            "Discreet «Copy task» and «Import task» buttons (from the clipboard or a file) in the task detail and in «New task», which fills the form with the imported task."
+            "Import tasks on the board: an “Import” button next to “Several tasks” brings in many tasks at once from JSON (pasted, from the clipboard, from a .json or .txt file or dropped), with a preview, a target column and a single undo. It accepts Export's file, lists and several JSON objects in a row, like an AI's answer.",
+            "Export tasks: with cards ticked, the button becomes “Export (N)” (also in the selection bar) and downloads them as .json or copies them, ready to import here, in another project or on another installation.",
+            "Discreet “Copy task” and “Import task” buttons (from the clipboard or a file) in the task detail and in “New task”, which fills the form with the imported task."
           ],
           "mejoras": [
             "Ctrl+V on an open task only replaces it if the clipboard holds exactly one task as JSON; anything else pastes as usual.",
@@ -1923,16 +1960,16 @@
           ],
           "correcciones": [
             "When redoing the creation (or undoing the deletion) of a task, tasks someone else made depend on it get the dependency back.",
-            "Undoing the «Budget» role turns the Cost field it enabled off again.",
+            "Undoing the “Budget” role turns the Cost field it enabled off again.",
             "When the admin role is removed, their cards in team projects they no longer see become unassigned.",
             "With an input method editor (Japanese, Chinese…), Enter no longer saves a half-typed title or picks a blocker.",
             "Notices, emails and Telegram and WhatsApp messages no longer cut an emoji in half.",
-            "Deleting labels or deliverables, the Google and invitation actions in Users and profile preferences show «Offline» when there is no connection."
+            "Deleting labels or deliverables, the Google and invitation actions in Users and profile preferences show “Offline” when there is no connection."
           ],
           "tecnicos": [
             "Task import goes through its own route with its own limit (5 million characters), not a 1 MB server action.",
             "A JSON with thousands of invalid labels can no longer tie up the server, and redo no longer exceeds the 50-label limit.",
-            "IDs coming from the browser only accept letters, digits, «_» and «-»: one with odd characters is «not found», not an unexpected error.",
+            "IDs coming from the browser only accept letters, digits, “_” and “-”: one with odd characters is “not found”, not an unexpected error.",
             "Undo fingerprints now cover dependencies, compatible with the ones already stored, and a test ties the icon drawing to its revision."
           ]
         }
@@ -1970,7 +2007,7 @@
         "summary": "Copy and paste tasks as JSON, English folder in the plan ZIP, smarter encodings, icon colour with arrow keys and goodbye to the old undo format",
         "changes": {
           "nuevas": [
-            "In a task's detail, Ctrl+C with no text selected copies the whole task as JSON and Ctrl+V outside a text field pastes a task JSON onto it (also from the ⋯ menu «Copy task (JSON)» and «Paste task»), with «Task copied» and «Task pasted». Handy to move tasks between projects or to ask an AI to fill one in.",
+            "In a task's detail, Ctrl+C with no text selected copies the whole task as JSON and Ctrl+V outside a text field pastes a task JSON onto it (also from the ⋯ menu “Copy task (JSON)” and “Paste task”), with “Task copied” and “Task pasted”. Handy to move tasks between projects or to ask an AI to fill one in.",
             "PRUEBAS.pdf: a checklist of what must be tested on a real installation (Google, WhatsApp, Telegram, email, Stripe, Railway…)."
           ],
           "mejoras": [
@@ -2031,13 +2068,13 @@
         "summary": "Attachments in the AI work plan, linked HTML and Latin-1 or UTF-16 files, instant archive and delete, empty-column buttons and arrow keys in option groups",
         "changes": {
           "nuevas": [
-            "AI work plan: «Download attachments» downloads a ZIP with one folder per task (adjuntos/03-title/…) and the plan text refers to each attachment by its path in the ZIP, including images pasted into descriptions.",
+            "AI work plan: “Download attachments” downloads a ZIP with one folder per task (adjuntos/03-title/…) and the plan text refers to each attachment by its path in the ZIP, including images pasted into descriptions.",
             "Documentation: a link from one HTML page to another in the same Documentation (tema2.html, tema2.html#section) opens it in the viewer; if it doesn't exist, the link is greyed out."
           ],
           "mejoras": [
             "HTML pages, text and Markdown files in Latin-1, Windows-1252 or UTF-16 show their accents correctly in the preview.",
             "Archiving or deleting from a task's detail closes the window and removes the card instantly; if it fails, it comes back and what you typed is recovered.",
-            "Pinned tasks in each plan column keep their own rhythm («every two», «every three»).",
+            "Pinned tasks in each plan column keep their own rhythm (“every two”, “every three”).",
             "Special columns' buttons are greyed out with no cards; tapping them explains why.",
             "Leaving through a footer link of the release or plan dialog with changed text asks for confirmation.",
             "Option groups (app icon, theme, language, emails, grouping) can be browsed with the arrow keys.",
@@ -2049,8 +2086,8 @@
             "An HTML with charset=unicode (Word) and no BOM no longer shows as Chinese characters, and a binary that starts like UTF-16 is no longer taken as text.",
             "A link from an HTML page to itself scrolls within the preview instead of opening another tab.",
             "Changing the column from the detail twice in a row no longer misplaces the card.",
-            "«Retry» when downloading attachments shows the indicator again.",
-            "An attachment named «.» or «..» no longer produces a special path inside the ZIP."
+            "“Retry” when downloading attachments shows the indicator again.",
+            "An attachment named “.” or “..” no longer produces a special path inside the ZIP."
           ],
           "tecnicos": [
             "Column.planCount for the per-column rhythm of pinned tasks.",
@@ -2101,26 +2138,26 @@
         "summary": "AI work plan, programme versions and limit, per-installation app icon, board loading skeleton and account deletion with the Google password",
         "changes": {
           "nuevas": [
-            "«AI work plan» column: «Generate work plan» builds a Markdown plan in two steps for an agent such as Claude Code, with «Always in the plan» pinned tasks, header and footer templates, Copy, .md/.txt and saving to Documentation with a version.",
+            "“AI work plan” column: “Generate work plan” builds a Markdown plan in two steps for an agent such as Claude Code, with “Always in the plan” pinned tasks, header and footer templates, Copy, .md/.txt and saving to Documentation with a version.",
             "Per-installation app icon (Administration → Settings): the colour of one of the themes and the organisation name, to tell two Pizarros apart on the same phone.",
             "Admins get a notification when a private project becomes a team project because an account was deleted."
           ],
           "mejoras": [
-            "The «Course or master's» template merges exercises and exams, drops «Done» and includes the AI work plan column.",
-            "The course programme is saved as «Programme – date_vN.pdf» without replacing the previous one, and a programme column holds at most 100 sessions.",
-            "All special columns have their action button with the same look as «Generate Release».",
+            "The “Course or master's” template merges exercises and exams, drops “Done” and includes the AI work plan column.",
+            "The course programme is saved as “Programme – date_vN.pdf” without replacing the previous one, and a programme column holds at most 100 sessions.",
+            "All special columns have their action button with the same look as “Generate Release”.",
             "When switching projects the board skeleton is back, with four columns and their header; Releases, Documentation and Settings have their own.",
-            "«Sign in with Google again» to delete your account requires typing your Google password.",
-            "An admin who opens a team project outside their list sees its full menu and can «Add to my projects».",
-            "Apply template: warns about pinned tasks becoming normal, «Add what is missing» shows again the general types the template uses, and changes are rate-limited.",
+            "“Sign in with Google again” to delete your account requires typing your Google password.",
+            "An admin who opens a team project outside their list sees its full menu and can “Add to my projects”.",
+            "Apply template: warns about pinned tasks becoming normal, “Add what is missing” shows again the general types the template uses, and changes are rate-limited.",
             "The backups warning shows times with seconds and each backup's name.",
-            "The «Releases» tab in Project settings is now «Templates» and includes the plan templates."
+            "The “Releases” tab in Project settings is now “Templates” and includes the plan templates."
           ],
           "correcciones": [
             "The selected option in Apply template (and other option cards) is readable in dark mode.",
             "Moving with Alt+arrows several times in a row no longer misplaces the card.",
             "A release or plan with more than 500 tasks shows a clear message instead of an error in English.",
-            "On mobile, the floating «+» respects the programme limit and no longer covers the pinned tasks panel.",
+            "On mobile, the floating “+” respects the programme limit and no longer covers the pinned tasks panel.",
             "A pinned task can be dragged from one column's panel to another's.",
             "An unclosed code block in a description no longer breaks the work plan.",
             "HTML documents in Documentation also lose their <link> tags (preloads and dns-prefetch)."
@@ -2175,18 +2212,18 @@
         "summary": "Course template with a PDF programme, apply a template to a project, drag the whole selection, Google Slides, HTML in Documentation and account deletion with Google",
         "changes": {
           "nuevas": [
-            "«Course or master's» template and «Course preparation» example project: columns for ideas, materials, exercises, exams, programme and student follow-up, and task types with a brief ready for an AI agent.",
-            "Column role «Course programme»: each card is a session and «Publish programme (PDF)» generates the course programme and saves it in Documentation.",
-            "«Apply template» in Project settings: add what's missing from a template or switch to another by matching columns and types, never deleting anything with tasks and with undo for 24 hours.",
-            "Dragging a selected card moves the whole selection, with a numbered stack, the others dimmed and the «N cards will go here» gap; also with Alt+arrows.",
-            "Google Slides alongside Docs and Sheets: «New Slides» and @slides on cards.",
+            "“Course or master's” template and “Course preparation” example project: columns for ideas, materials, exercises, exams, programme and student follow-up, and task types with a brief ready for an AI agent.",
+            "Column role “Course programme”: each card is a session and “Publish programme (PDF)” generates the course programme and saves it in Documentation.",
+            "“Apply template” in Project settings: add what's missing from a template or switch to another by matching columns and types, never deleting anything with tasks and with undo for 24 hours.",
+            "Dragging a selected card moves the whole selection, with a numbered stack, the others dimmed and the “N cards will go here” gap; also with Alt+arrows.",
+            "Google Slides alongside Docs and Sheets: “New Slides” and @slides on cards.",
             "Documentation accepts HTML pages, shown in an isolated frame without scripts or external content."
           ],
           "mejoras": [
             "Delete your account if you sign in with Google and don't know your password: with your app code, an email code or by signing in with Google again.",
-            "When an account is deleted, its private projects with no other members become team projects (visible to admins), unless you tick «Delete these projects too».",
-            "Closing «Generate release» with changed text asks for confirmation.",
-            "«The reduction is correct» confirms the copy you are looking at; if another one arrived meanwhile, it warns you.",
+            "When an account is deleted, its private projects with no other members become team projects (visible to admins), unless you tick “Delete these projects too”.",
+            "Closing “Generate release” with changed text asks for confirmation.",
+            "“The reduction is correct” confirms the copy you are looking at; if another one arrived meanwhile, it warns you.",
             "Duplicating with attachments clearly warns if the server disk is almost full.",
             "The column menu shows each role's icon and a one-line explanation."
           ],
@@ -2194,9 +2231,9 @@
             "Empty paragraphs from the toolbar editor no longer come out as &nbsp; in copied releases, .md and .txt.",
             "Confirming the reduction while a backup is running no longer brings the warning back.",
             "When switching templates, archived tasks from a column merged into another are restored to the target column.",
-            "Step 2 of «Switch to this template» says whether a general type will be hidden or shown again, like the summary.",
+            "Step 2 of “Switch to this template” says whether a general type will be hidden or shown again, like the summary.",
             "Internal links (#section) in an HTML document in Documentation scroll the preview instead of breaking it.",
-            "«Delete my account» only offers the confirmation methods the server has, and reloading after returning from Google no longer reopens the dialog.",
+            "“Delete my account” only offers the confirmation methods the server has, and reloading after returning from Google no longer reopens the dialog.",
             "The programme PDF no longer repeats the type in each session title."
           ],
           "tecnicos": [
@@ -2252,28 +2289,28 @@
         "changes": {
           "nuevas": [
             "Repeating tasks show their future occurrences in the Calendar (dashed border) and as a recurring series in the subscribed calendar and the .ics.",
-            "«New task» has the «Repeat» field (daily, weekly or monthly), like the detail view.",
-            "You can delete your own account from «My profile», with password, two-step verification and the word DELETE; what you created in shared projects stays as «Deleted user»."
+            "“New task” has the “Repeat” field (daily, weekly or monthly), like the detail view.",
+            "You can delete your own account from “My profile”, with password, two-step verification and the word DELETE; what you created in shared projects stays as “Deleted user”."
           ],
           "mejoras": [
             "Duplicating a task also copies its attachments and linked Google documents; each copy is independent and counts towards the quota.",
-            "With «With formatting toolbar» in My profile, release text is edited with the same toolbar as descriptions, without «Edit / Preview».",
+            "With “With formatting toolbar” in My profile, release text is edited with the same toolbar as descriptions, without “Edit / Preview”.",
             "When switching projects, the logo outline is drawn instead of grey columns (only if loading takes a while).",
             "Boards with hundreds or thousands of cards: search and drag stay smooth even on slow devices.",
-            "Shorter texts in Administration, My profile, Calendar, Documentation, import and setup; details move to «i» notes.",
+            "Shorter texts in Administration, My profile, Calendar, Documentation, import and setup; details move to “i” notes.",
             "Buttons that would do nothing (emptying an empty trash, Save with no changes, Clear with no filters…) appear dimmed and disabled.",
-            "Backups never delete the last good copy and warn if the latest is much smaller (with «The reduction is correct» if it was on purpose).",
+            "Backups never delete the last good copy and warn if the latest is much smaller (with “The reduction is correct” if it was on purpose).",
             "Project export includes the Documentation trash, its own quota and Google document data.",
             "An import cut short by a restart no longer leaves stray files."
           ],
           "correcciones": [
-            "Saving a form while offline says «Offline: not saved» instead of «Something went wrong», and keeps what you typed.",
+            "Saving a form while offline says “Offline: not saved” instead of “Something went wrong”, and keeps what you typed.",
             "The .ics of an Agenda column limits repeat series and their text, like the subscribed calendar.",
             "A duplicated task shows the images of its own copied attachments in its description, not the original ones.",
             "When exporting and importing a project, images in descriptions and comments still show.",
             "In the Calendar while offline, moving a task or deliverable goes back to its day with the offline notice.",
-            "While offline, «Clear drafts on sign-out» and deleting a release or its attachments now warn instead of getting stuck.",
-            "In a «New task» restored from a draft, the «Repeat» day follows the due date."
+            "While offline, “Clear drafts on sign-out” and deleting a release or its attachments now warn instead of getting stuck.",
+            "In a “New task” restored from a draft, the “Repeat” day follows the due date."
           ],
           "tecnicos": [
             "TRUST_PROXY decides whether the IP is taken from X-Real-IP / X-Forwarded-For (yes by default on Docker and Railway; no with npm start).",
@@ -2367,10 +2404,10 @@
         "changes": {
           "nuevas": [
             "Complete and simple installation guide on getpizarro.com (/en/install/), in Spanish and English.",
-            "WhatsApp: the verification code arrives with an authentication template («Copy code»), as Meta requires.",
+            "WhatsApp: the verification code arrives with an authentication template (“Copy code”), as Meta requires.",
             "Administration → Settings → Installation: change the organisation name, default language and time zone.",
-            "«Resend invitation» for people who have never signed in, and a language choice when creating a user.",
-            "«Move stable» workflow to set the stable branch to the latest version without publishing another one."
+            "“Resend invitation” for people who have never signed in, and a language choice when creating a user.",
+            "“Move stable” workflow to set the stable branch to the latest version without publishing another one."
           ],
           "mejoras": [
             "Offline or while the server restarts, the app no longer crashes: it warns, keeps what you typed and catches up when back.",
@@ -2380,7 +2417,7 @@
             "Passwords are checked on separate threads and with a cap: a flood of attempts no longer slows the app.",
             "Staggered reloads after other people's changes, fewer prefetches, caching in Administration and less JavaScript in the browser.",
             "Undo with many attachments, dragging with many cards and the board header with long names work better.",
-            "Accessibility: «Skip to content», named cards and detail fields, announced shortcuts and correct focus.",
+            "Accessibility: “Skip to content”, named cards and detail fields, announced shortcuts and correct focus.",
             "Titles count emojis as you see them and the counter shows how much really fits.",
             "Email summaries no longer wait for backups; backups use their own connection."
           ],
@@ -2452,15 +2489,15 @@
           "nuevas": [
             "Notifications on Telegram (free) and WhatsApp (paid, Meta's official API): an administrator enables them in Settings and each person connects their channel in My profile, choosing which notifications to receive.",
             "Connection guides on getpizarro.com: Google sign-in, Google Docs and Sheets, Telegram and WhatsApp.",
-            "«Report a bug» in Version history (on official versions) and «Copy technical information» for administrators.",
+            "“Report a bug” in Version history (on official versions) and “Copy technical information” for administrators.",
             "Railway installations can follow the stable branch, which only moves with published versions."
           ],
           "mejoras": [
             "The board, settings, calendar, releases and report load much faster on large installations.",
-            "Opening «New task» or other dialogs no longer makes the board flicker.",
+            "Opening “New task” or other dialogs no longer makes the board flicker.",
             "People who are not administrators can create private projects from the picker.",
             "Two people can edit the title of the same task without losing what either of them types.",
-            "An expired session offers «Log in» and keeps what you were writing.",
+            "An expired session offers “Log in” and keeps what you were writing.",
             "Screens you reach from an email and two-step verification are shown in your language.",
             "Attachments and documents keep their names with brackets, commas or &, and their extension even when the name is long.",
             "Searching archived tasks ignores accents.",
@@ -2517,18 +2554,18 @@
         ]
       },
       "en": {
-        "summary": "Also free for educational institutions, a much simpler «New project», a more concise website with «Installation» in the menu, and review fixes",
+        "summary": "Also free for educational institutions, a much simpler “New project”, a more concise website with “Installation” in the menu, and review fixes",
         "changes": {
           "nuevas": [
             "Pizarro is also free for educational institutions: teaching, learning, academic research and running the institution itself."
           ],
           "mejoras": [
-            "«New project» is much simpler: name, a «Start with» dropdown and one line describing the option.",
-            "Closing a task with a half-edited comment asks for confirmation, and «Discard changes» also discards a subtask rename.",
+            "“New project” is much simpler: name, a “Start with” dropdown and one line describing the option.",
+            "Closing a task with a half-edited comment asks for confirmation, and “Discard changes” also discards a subtask rename.",
             "Comment drafts are always deleted when you sign out.",
-            "The website has «Installation» in the menu and keeps only what makes Pizarro different.",
+            "The website has “Installation” in the menu and keeps only what makes Pizarro different.",
             "While you upload a file, other people's comments keep appearing right away.",
-            "Duplicate English texts always use the best translation (for example, «Inline code» in the formatting bar)."
+            "Duplicate English texts always use the best translation (for example, “Inline code” in the formatting bar)."
           ],
           "correcciones": [
             "Undoing a just-written comment no longer leaves its text in other people's notifications.",
@@ -2594,7 +2631,7 @@
             "Pasting huge or malformed HTML no longer freezes the tab.",
             "The licence reminder disappears as soon as you register the licence or declare personal use.",
             "Moving or archiving many cards while a release is generated can no longer clash with it.",
-            "The English side menu says «Notifications» again."
+            "The English side menu says “Notifications” again."
           ],
           "tecnicos": [
             "Repository cleanup: dead code, stray scripts and leftovers of the old name.",
@@ -2651,24 +2688,24 @@
             "Product website at getpizarro.com: what it is, how to install it, pricing and licence, in Spanish and English.",
             "Discreet reminder for administrators (at most once a month) while the installation has no registered licence and is not declared personal use; nothing is blocked.",
             "Administration → Licence: register the licence (holder and invoice) or declare personal use.",
-            "Edit your comments with a discreet pencil; they are marked «(edited)» and others see it right away.",
+            "Edit your comments with a discreet pencil; they are marked “(edited)” and others see it right away.",
             "An unsent comment is kept as a draft for a day.",
-            "Pasting a list into «Add subtask» creates one subtask per line.",
+            "Pasting a list into “Add subtask” creates one subtask per line.",
             "Tables copied from Word, Google Docs, Excel or a web page are pasted as tables."
           ],
           "mejoras": [
             "Mentions show as a highlighted @Name while you type, without codes.",
-            "The detail title uses the full width; «Saved» appears without taking space from it.",
+            "The detail title uses the full width; “Saved” appears without taking space from it.",
             "The detail fields column no longer has a useless scrollbar of its own.",
-            "«Screenshots and attachments (n)» shows how many there are, and attachments are sorted by name.",
+            "“Screenshots and attachments (n)” shows how many there are, and attachments are sorted by name.",
             "Closing a task with an unsaved description or a half-written subtask asks for confirmation.",
-            "An external link without «https://» is completed automatically.",
+            "An external link without “https://” is completed automatically.",
             "The selection bar floats over the board without changing the columns' scroll.",
             "Release templates are edited in place, one at a time.",
-            "«New project» brings blank project, examples and templates together in a single list."
+            "“New project” brings blank project, examples and templates together in a single list."
           ],
           "correcciones": [
-            "Pasting an image in «New task» no longer shows duplicate empty-file warnings and works wherever the focus is.",
+            "Pasting an image in “New task” no longer shows duplicate empty-file warnings and works wherever the focus is.",
             "Copying text from Word, Excel or Outlook no longer attaches an image of the selection.",
             "Importing a large project over a normal connection no longer stops at 30 minutes.",
             "Notifications for assigning several tasks arrive in the recipient's language.",
@@ -3570,7 +3607,7 @@
           "nuevas": [
             "Step-by-step Google sign-in guide, screen by screen in Google Cloud (Branding, Audience, Data Access, Clients), with copy buttons for every value and the Pizarro logo (120×120) to download.",
             "Public privacy and terms pages (/privacy and /terms), linked from the sign-in screen, with an optional public contact email.",
-            "When creating a task from Documentation, an “Attach «document»” button adds the open document as an attachment."
+            "When creating a task from Documentation, an “Attach “document”” button adds the open document as an attachment."
           ],
           "mejoras": [
             "The formatting toolbar always fits on one line: what doesn't fit goes into “More formats”. The task list button is removed (use subtasks).",

@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { assertProjectAccess } from "@/lib/access";
+import { assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { AppError, notFound } from "@/lib/errors";
 import { MAX_DESCRIPTION } from "@/lib/constants";
 import { POSITION_STEP } from "@/lib/positions";
-import { requireAdmin, requireUser } from "@/lib/session";
+import { requireAdmin, requireUser, type CurrentUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
@@ -35,40 +35,59 @@ const MAX_KINDS = 30;
  * Tipos de tarea. Los generales (projectId null) solo los gestionan los administradores;
  * los de un proyecto, cualquiera con acceso a ese proyecto. Cada tipo es una sección de la release.
  */
-async function authorize(projectId: string | null) {
-  if (projectId === null) {
-    await requireAdmin();
-  } else {
-    await assertProjectAccess(await requireUser(), projectId);
-  }
+async function authorize(projectId: string | null): Promise<CurrentUser> {
+  if (projectId === null) return requireAdmin();
+  const user = await requireUser();
+  await assertProjectAccess(user, projectId);
+  return user;
 }
 
 /** Un tipo, con su ámbito, tras comprobar que se puede gestionar. */
 async function loadKind(kindId: string) {
   const kind = await db.taskKind.findUnique({ where: { id: v.id.parse(kindId) }, select: { id: true, name: true, projectId: true } });
   if (!kind) throw notFound();
-  await authorize(kind.projectId);
-  return kind;
+  return { ...kind, user: await authorize(kind.projectId) };
 }
 
 /**
  * Evita dos secciones con el mismo nombre en una release:
  * un tipo general no puede repetir el nombre de ningún otro tipo (general o de proyecto),
  * y uno de proyecto no puede repetir el de un general ni el de otro tipo de ese proyecto.
+ *
+ * Tipo general (Ronda 80): solo cuentan los tipos de los proyectos que ve quien lo crea o renombra. Un privado ajeno no
+ * existe ni para un administrador, y rechazar el nombre le dejaba saber que en alguno había un tipo así. Devuelve esos
+ * proyectos que no ve y ya tienen un tipo con ese nombre: allí el general queda oculto (`hideClashingGeneral`).
  */
-async function assertUniqueName(name: string, projectId: string | null, exceptId?: string, client: Prisma.TransactionClient | typeof db = db) {
+async function assertUniqueName(name: string, projectId: string | null, exceptId: string | undefined, client: Prisma.TransactionClient | typeof db, user: CurrentUser): Promise<string[]> {
+  const same = { name: { equals: name, mode: "insensitive" as const }, ...(exceptId ? { id: { not: exceptId } } : {}) };
   const dup = await client.taskKind.findFirst({
     where: {
-      name: { equals: name, mode: "insensitive" },
-      ...(projectId === null ? {} : { OR: [{ projectId: null }, { projectId }] }),
-      ...(exceptId ? { id: { not: exceptId } } : {}),
+      ...same,
+      ...(projectId === null ? { OR: [{ projectId: null }, { project: visibleProjectsWhere(user) }] } : { OR: [{ projectId: null }, { projectId }] }),
     },
     select: { projectId: true },
   });
-  if (!dup) return;
-  if (projectId === null && dup.projectId !== null) throw new AppError("Ya hay un tipo con ese nombre en algún proyecto.");
-  if (projectId !== null && dup.projectId === null) throw new AppError("Ya existe un tipo general con ese nombre.");
-  throw new AppError("Ya existe un tipo con ese nombre.");
+  if (dup) {
+    if (projectId === null && dup.projectId !== null) throw new AppError("Ya hay un tipo con ese nombre en algún proyecto.");
+    if (projectId !== null && dup.projectId === null) throw new AppError("Ya existe un tipo general con ese nombre.");
+    throw new AppError("Ya existe un tipo con ese nombre.");
+  }
+  if (projectId !== null) return [];
+  const hidden = await client.taskKind.findMany({ where: { ...same, projectId: { not: null } }, select: { projectId: true } });
+  return [...new Set(hidden.map((k) => k.projectId!))];
+}
+
+/**
+ * Oculta el tipo general en los proyectos que ya tienen uno propio con su nombre (los que no ve quien lo gestiona, ver
+ * assertUniqueName), para que allí no haya dos con el mismo nombre. Si en uno ya tiene tareas (al renombrar un general
+ * en uso), se queda visible: un general oculto con tareas no se podría editar; las dos secciones de la release se llaman
+ * igual y salen juntas.
+ */
+async function hideClashingGeneral(tx: Prisma.TransactionClient, kindId: string, projectIds: string[]) {
+  for (const projectId of projectIds) {
+    if (await tx.task.count({ where: { projectId, kindId } })) continue;
+    await tx.projectHiddenKind.upsert({ where: { projectId_kindId: { projectId, kindId } }, create: { projectId, kindId }, update: {} });
+  }
 }
 
 function revalidate(projectId: string | null) {
@@ -79,20 +98,22 @@ function revalidate(projectId: string | null) {
 export async function createKind(input: KindInput, projectId?: string | null) {
   return runAction({ name: "kinds.createKind", args: [input, projectId] }, async () => {
     const scope = projectId ? v.id.parse(projectId) : null;
-    await authorize(scope);
+    const user = await authorize(scope);
     const data = kindSchema.parse(input);
     const kind = await db.$transaction(async (tx) => {
       await lockKindScope(tx, scope);
-      await assertUniqueName(data.name, scope, undefined, tx);
+      const clashing = await assertUniqueName(data.name, scope, undefined, tx, user);
       if ((await tx.taskKind.count({ where: { projectId: scope } })) >= MAX_KINDS) {
         const t = await getT();
         throw new AppError(t("Máximo {n} tipos de tarea.", { n: MAX_KINDS }));
       }
       const last = await tx.taskKind.findFirst({ where: { projectId: scope }, orderBy: { position: "desc" }, select: { position: true } });
-      return tx.taskKind.create({
+      const created = await tx.taskKind.create({
         data: { ...data, projectId: scope, position: (last?.position ?? 0) + POSITION_STEP },
         select: { id: true, name: true, color: true, titleTemplate: true, descriptionTemplate: true, subtaskTemplate: true },
       });
+      await hideClashingGeneral(tx, created.id, clashing);
+      return created;
     });
     revalidate(scope);
     return kind;
@@ -105,8 +126,9 @@ export async function updateKind(kindId: string, input: KindInput) {
     const data = kindSchema.parse(input);
     await db.$transaction(async (tx) => {
       await lockKindScope(tx, kind.projectId);
-      await assertUniqueName(data.name, kind.projectId, kind.id, tx);
+      const clashing = await assertUniqueName(data.name, kind.projectId, kind.id, tx, kind.user);
       await tx.taskKind.update({ where: { id: kind.id }, data });
+      await hideClashingGeneral(tx, kind.id, clashing);
     });
     revalidate(kind.projectId);
   });

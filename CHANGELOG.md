@@ -2,6 +2,24 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.82.1 — 2026-11-30 00:09
+
+Abrir una tarea cambiando la dirección a mano, columnas que se reordenan sin tocar las archivadas, tipos generales sin desvelar los privados y comillas inglesas en inglés
+
+### Mejoras
+
+- Cambiar a mano el «#task=» de la dirección del navegador abre esa tarea, también si había otra abierta.
+- Reordenar tarjetas en una columna con muchas tareas archivadas es más rápido: las archivadas ya no se renumeran.
+- En inglés, los textos y el historial de versiones usan las comillas inglesas “…” en vez de «…».
+
+### Correcciones
+
+- Un administrador ya no puede deducir si un proyecto privado ajeno tiene un tipo de tarea con cierto nombre: puede crear el tipo general y, en ese proyecto, queda oculto para que no haya dos con el mismo nombre.
+
+### Cambios técnicos / DB
+
+- Documento de arreglos y desarrollos futuros (docs/FUTURO.md).
+
 ## v1.82.0 — 2026-11-29 18:12
 
 Búsqueda rápida en Archivadas, base de datos afinada para discos SSD, copias más ligeras, peticiones de acceso sin insistir y nombres siempre visibles

@@ -346,20 +346,10 @@ en el título.
 
 ## Ideas pospuestas
 
-**Ideas pospuestas por decisión del propietario:**
-
-- Limitar las tarjetas visibles en columnas terminadas («ver más») o archivarlas solas tras N días.
-- Cargar las plantillas de release solo al abrir «Generar release».
-- Guardar la fecha esperada al deshacer el movimiento de un entregable en el calendario.
-- Ideas pospuestas (R36): tablero que recarga solo lo cambiado (a partir de ~10 personas a la vez).
+Desde la ronda 80, las ideas pospuestas, los menores sin numerar y los límites conocidos están en `docs/FUTURO.md`
+(«Arreglos y desarrollos futuros»), con qué haría falta para cada uno.
 
 ## Límites conocidos y menores sin numerar
 
-Límites conocidos (no se cambian): un administrador puede saber si existe un tipo con cierto nombre en otro proyecto (los
-nombres de tipos son únicos entre generales y de proyecto); volver a la v1.64 con avisos `REPORT_UNSUBSCRIBED` ya creados
-hace fallar la página de Avisos de quien los tenga (ver la regla de enums en `docs/handoff/GUARDAS.md`, «Migraciones y enums»).
-
-Menores sin numerar de antes (recomendación NO salvo que se note): «Guardar de todos modos» en el aviso de cambio
-simultáneo; `INSTANCE_LOCK=0`; quitar del plan para IA las URL sueltas a Pizarro; «Esta semana» de domingo a sábado en
-inglés; búsquedas de releases de 1–2 caracteres sin índice; `socketTimeout` del SMTP; log de errores de Caddy; código
-propio de «disco lleno» en Compartir; la importación de `.pizarro.zip` no asigna administradores.
+En `docs/FUTURO.md`. El límite de los nombres de tipos (un administrador podía saber si existía un tipo con cierto nombre en
+un proyecto privado ajeno) se cerró en la ronda 80.

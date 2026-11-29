@@ -547,7 +547,7 @@ If you lose the server, you need the recovery kit and your external destination:
    ```
 
 2. **Put in your keys.** In `/opt/pizarro/deploy/.env`, replace `SESSION_SECRET`, `TOKEN_SECRET`, `ENCRYPTION_KEY` and
-   `BACKUP_KEY` with the ones in the kit (if the kit says «no definida», "not set", for any of them, delete its line)
+   `BACKUP_KEY` with the ones in the kit (if the kit says “no definida”, "not set", for any of them, delete its line)
    and add your external destination's `BACKUP_S3_*` variables.
 3. **Restore and start:**
 

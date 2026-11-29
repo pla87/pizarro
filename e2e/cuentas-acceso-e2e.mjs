@@ -7,12 +7,12 @@
 // entra con el mismo enlace y la tarea abierta); «Rechazar» deja a la persona con «Pedir acceso». Al final, crear una tarea
 // con la respuesta del servidor perdida y reintentar deja una sola tarjeta (y una sola fila). Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,ctrl,noaccess,approve,reject,retry
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,typed,ctrl,noaccess,approve,reject,retry
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "url,hash,ctrl,noaccess,approve,reject,retry").split(",");
+const only = (process.env.PART || "url,hash,typed,ctrl,noaccess,approve,reject,retry").split(",");
 
 const PROJ = "acc77_proj";
 const PROJ_NAME = "Reservado Zorro acc77";
@@ -190,6 +190,30 @@ if (only.includes("hash")) {
   await L.q(`DELETE FROM "ProjectAccessRequest" WHERE "projectId"=$1`, [PROJ]);
   L.assertNoErrors("HASH", [guest]);
   await guest.ctx.close();
+}
+
+// --- #task= cambiado a mano en la barra de direcciones (ronda 80) -----------------------------------------------------------
+if (only.includes("typed")) {
+  L.scenario("typed: cambiar a mano el #task= de la dirección en la misma página abre esa tarea");
+  const s = await L.session();
+  const { page } = s;
+  await openBoard(page);
+  // Asignar location.hash es lo mismo que escribirlo en la barra: una entrada nueva del historial, sin estado.
+  await page.evaluate((id) => { window.location.hash = `task=${id}`; }, T_A);
+  await U.dialog(page).waitFor({ timeout: 20000 });
+  L.eq("TYPED: sin tarea abierta, abre la del fragmento", await dialogTitle(page), TITLE_A);
+  await page.waitForTimeout(800);
+  await page.evaluate((id) => { window.location.hash = `task=${id}`; }, T_B);
+  await L.eqEventually("TYPED: con otra abierta, pasa a la del fragmento", () => dialogTitle(page), TITLE_B);
+  await L.eqEventually("TYPED: la dirección sigue con su fragmento", async () => taskHash(page), `#task=${T_B}`);
+  await page.keyboard.press("Escape");
+  await L.eqEventually("TYPED: Esc la cierra", () => U.dialog(page).count(), 0);
+  await page.waitForTimeout(800);
+  L.eq("TYPED: y no se vuelve a abrir sola", await U.dialog(page).count(), 0);
+  await page.evaluate(() => { window.location.hash = "task=noexiste123"; });
+  await L.checkEventually("TYPED: una tarea que no está avisa y no abre nada", async () => (await page.getByText("La tarea no existe, está archivada o no tienes acceso").count()) > 0 && (await U.dialog(page).count()) === 0);
+  L.assertNoErrors("TYPED", [s]);
+  await s.ctx.close();
 }
 
 // --- Ctrl+clic ------------------------------------------------------------------------------------------------------------

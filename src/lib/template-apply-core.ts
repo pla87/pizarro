@@ -70,6 +70,16 @@ export function nameKey(s: string): string {
 
 const totalTasks = (c: { active: number; archived: number }) => c.active + c.archived;
 
+/**
+ * ¿El proyecto tiene un tipo propio (que no se va a borrar) con el nombre de este general? Entonces el general sigue
+ * oculto (Ronda 80): se ocultó al crearlo o renombrarlo con ese nombre (kinds.ts, `hideClashingGeneral`) y mostrarlo
+ * dejaría dos tipos con el mismo nombre. Mayúsculas aparte, como la comprobación de nombres únicos.
+ */
+function clashesWithOwnKind(project: ProjectShape, general: { name: string }, dropping: readonly string[]): boolean {
+  const name = general.name.toLowerCase();
+  return project.kinds.some((k) => !k.general && !dropping.includes(k.id) && k.name.toLowerCase() === name);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Sugerencias
 
@@ -256,7 +266,7 @@ export function planAdd(project: ProjectShape, template: ApplyTemplateShape): Ad
   });
   const addKinds = resolveTemplateKinds(project, template).flatMap((r, i) => ("create" in r ? [i] : []));
   const used = templateUsedGenerals(project, template);
-  const showGenerals = project.kinds.filter((k) => k.general && k.hidden && used.has(k.id)).map((k) => k.id);
+  const showGenerals = project.kinds.filter((k) => k.general && k.hidden && used.has(k.id) && !clashesWithOwnKind(project, k, [])).map((k) => k.id);
   const common = commonPlan(project, template, 0);
   if (project.columns.length + addColumns.length > MAX_PROJECT_COLUMNS) common.errors.push({ text: "No caben las columnas de la plantilla: el máximo es {max} por proyecto.", vars: { max: MAX_PROJECT_COLUMNS } });
   const ownKinds = project.kinds.filter((k) => !k.general).length;
@@ -357,7 +367,7 @@ export function planReplace(project: ProjectShape, template: ApplyTemplateShape,
   const generals = project.kinds.filter((k) => k.general);
   if (ownLeft === 0 && generals.length && generals.every((k) => wantHidden.has(k.id))) wantHidden.delete(generals[0]!.id);
   const hideGenerals = generals.filter((k) => !k.hidden && wantHidden.has(k.id)).map((k) => k.id);
-  const showGenerals = generals.filter((k) => k.hidden && !wantHidden.has(k.id)).map((k) => k.id);
+  const showGenerals = generals.filter((k) => k.hidden && !wantHidden.has(k.id) && !clashesWithOwnKind(project, k, dropKinds)).map((k) => k.id);
 
   // Etiquetas sin uso que la plantilla no trae.
   const templateLabels = new Set(template.labels.map((l) => nameKey(l.name)));
