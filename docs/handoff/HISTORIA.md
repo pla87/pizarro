@@ -14,6 +14,20 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 80 (ya aplicada, v1.82.0):** lo aprobado tras la ronda 79. (1) `random_page_cost=1.1` en el `Pool` de
+`src/lib/db.ts` (`DB_SESSION_OPTIONS` en `db-pool.ts`; no en `pg-connect.ts`: volcado, restauración y bloqueo de tareas de
+fondo no lo notan); un `options` en `DATABASE_URL` manda sobre el nuestro. (2) Búsqueda en Archivadas en dos pasos
+(`archivedMatchIds`): primero las 500 más recientes una a una y, si no llenan la página, `UNION` de títulos y releases con el
+índice trigram parcial `Task_title_fold_idx` (migración `20261213100000`), con las letras como literales en la consulta (con
+parámetros el índice no coincide). Solo con el índice, un término frecuente pasaba de 2 a 394 ms (el planificador no sabe
+cuántas coinciden); con los dos pasos, término raro 236 → ~15 ms y frecuente ~8 ms (20.000 archivadas). (3) Pedir acceso:
+3/h; rechazar conserva la fila con `rejectedAt` (migración `20261213110000`, solo añade) y pedir otra vez antes de 24 h del
+rechazo no avisa. (4) Copias sin `AppLog` ni `UndoEntry` (`NOT_BACKED_UP` en `backup-db.ts`); al restaurar se vacían siempre
+y las de una copia antigua se ignoran (medido con datos sintéticos: 6,5 MB → 71 KB). (5) `cleanName`/`cleanTitle` en
+`name-spaces.ts` (bidi fuera, al menos un carácter visible; invisibles: `\p{Z}\p{Cc}\p{Cf}`, U+2800 y los rellenos hangul
+U+115F, U+1160, U+3164, U+FFA0); los usan `v.name`, `v.title`, `v.taskTitle`, los lectores de otros Kanban y el importador de
+proyectos («Sin nombre» si queda vacío). Los nombres ya guardados no se migran.
+
 **Decisiones tras la ronda 79 (para la siguiente):** el propietario contestó SÍ a todo: publicar la v1.81.1 (hecho);
 `random_page_cost=1.1` en las conexiones de la app; búsqueda en Archivadas con `UNION` e índice trigram; tope de pedir
 acceso a 3/h y sin repetir avisos tras un rechazo en 24 h; copias sin `AppLog` ni `UndoEntry`; títulos y nombres con algún
