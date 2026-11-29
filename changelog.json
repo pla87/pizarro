@@ -24,11 +24,13 @@
           "La zona horaria «Africa/Asmera» funciona en las tareas de fondo; el servidor ya no acepta zonas como «+01:00».",
           "Importar tareas desde un CSV de una sola columna llamada «Título» (o title, name…) crea una tarea por fila.",
           "Las fechas de «Nueva tarea», «Varias tareas» y «Entregable» limitan el año entre 1900 y 2999.",
-          "Subir un adjunto sin red muestra «Sin conexión: no se ha guardado» en vez de «Failed to fetch»."
+          "Subir un adjunto sin red muestra «Sin conexión: no se ha guardado» en vez de «Failed to fetch».",
+          "Restaurar una copia de seguridad con una fila muy grande (por ejemplo, una descripción enorme) ya no tarda minutos: se leía de forma muy ineficiente."
         ],
         "tecnicos": [
           "Prueba de copias tras restaurar con el espacio libre fijo (fallaba según el orden en la Release).",
-          "Pruebas: el calendario del móvil en la e2e de auditoría ya no falla los días 29 a 31."
+          "Pruebas: el calendario del móvil en la e2e de auditoría ya no falla los días 29 a 31.",
+          "La prueba de restaurar copias se quedaba colgada en paralelo según el orden: la causa era esa lectura (`splitLines`), y la prueba ya no lanza la CLI de Prisma con `spawnSync`."
         ]
       },
       "en": {
@@ -52,11 +54,13 @@
             "The «Africa/Asmera» time zone works in background jobs; the server no longer accepts zones like «+01:00».",
             "Importing tasks from a single-column CSV named «Title» (or name…) creates one task per row.",
             "The dates in «New task», «Several tasks» and «Deliverable» limit the year to 1900–2999.",
-            "Uploading an attachment while offline shows «Offline: not saved» instead of «Failed to fetch»."
+            "Uploading an attachment while offline shows «Offline: not saved» instead of «Failed to fetch».",
+            "Restoring a backup with a very large row (for example, a huge description) no longer takes minutes: it was read very inefficiently."
           ],
           "tecnicos": [
             "Backup-after-restore test with fixed free space (it failed depending on the order in the Release).",
-            "Tests: the mobile calendar in the audit e2e no longer fails on days 29 to 31."
+            "Tests: the mobile calendar in the audit e2e no longer fails on days 29 to 31.",
+            "The backup restore test hung in parallel depending on the order: the cause was that read (`splitLines`), and the test no longer runs the Prisma CLI with `spawnSync`."
           ]
         }
       }

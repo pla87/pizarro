@@ -497,6 +497,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   como antes.
 - (Ronda 76) `purgeOrphanFiles` saca los ids de `UndoEntry.ops` en SQL (`undoReferencedTokens`), sin traer `ops` (puede pesar MB por entrada).
 - (Ronda 79) `runJob`: un arranque sin final de hace más de 30 min se da por interrumpido (despliegue) y no cuenta para `everyMs`. Resumen diario rechazado para siempre (`smtpRejected`): la reserva se queda y un aviso por día, como el informe semanal.
+- (Ronda 79) Leer una copia línea a línea con `splitLines` (`backup-core.ts`): nunca acumular el texto pendiente y volver a buscar el salto desde el principio (con una fila de 85 MB eran minutos de CPU). Una prueba que deje filas enormes en la base las borra al terminar (las pruebas de un mismo proceso comparten base). Ninguna prueba lanza procesos externos lentos con `spawnSync` (bloquea el proceso y la prueba no puede ni avisar).
 
 ## Plantillas y tipos
 

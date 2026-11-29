@@ -13,11 +13,13 @@ import {
   parseBackupKey,
   readLines,
   selectBackupsToKeep,
+  splitLines,
   verifyBackupFile,
   writeBackupFile,
   type ReferenceDef,
   type TableBatch,
 } from "../src/lib/backup-core";
+import { assertFastAsync } from "./timing";
 
 const key = randomBytes(32);
 
@@ -223,4 +225,31 @@ test("verificación de referencias: hacia delante valen; si falta la fila apunta
     // Sin referencias que comprobar, como antes.
     assert.equal((await verifyBackupFile(file, key)).referencesChecked, 0);
   });
+});
+
+test("splitLines: líneas partidas entre trozos, vacías y sin salto final", async () => {
+  async function* chunks() {
+    yield "ab";
+    yield "c\nd";
+    yield "\n\nef";
+    yield "g";
+  }
+  const out: string[] = [];
+  for await (const l of splitLines(chunks())) out.push(l);
+  assert.deepEqual(out, ["abc", "d", "", "efg"]);
+});
+
+test("splitLines: una línea enorme en muchos trozos no cuesta tiempo cuadrático (restaurar una fila de 85 MB se colgaba)", async () => {
+  const piece = "a".repeat(64 * 1024);
+  const n = 400; // 25 MB en trozos de 64 KB
+  async function* chunks() {
+    for (let i = 0; i < n; i++) yield piece;
+    yield "\nfin\n";
+  }
+  const lens = await assertFastAsync(3000, async () => {
+    const out: number[] = [];
+    for await (const l of splitLines(chunks())) out.push(l.length);
+    return out;
+  }, "partir una línea de 25 MB");
+  assert.deepEqual(lens, [piece.length * n, 3]);
 });

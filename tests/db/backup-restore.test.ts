@@ -4,8 +4,7 @@
 // datos, compatibilidad con `prisma migrate`, la prueba de restauración mensual en una base temporal y las filas que
 // apuntan a otras de la misma tabla que van más de un lote después.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -151,10 +150,18 @@ describe("copias completas", () => {
     for (const [p, data] of Object.entries(files)) assert.ok((await readFile(path.join(fresh, p))).equals(data), p);
     assert.ok(!(await readdir(fresh)).includes("att3.bin.999.tmp"));
 
-    // Prisma reconoce las migraciones aplicadas por la restauración (mismo registro que `migrate deploy`).
-    const st = spawnSync("npx", ["prisma", "migrate", "status"], { env: { ...process.env, DATABASE_URL: url }, encoding: "utf8" });
-    assert.equal(st.status, 0, st.stdout + st.stderr);
-    assert.match(st.stdout, /up to date/i);
+    // Las migraciones quedan registradas como las deja `migrate deploy`: todas terminadas y con el checksum de su fichero
+    // (lo que `prisma migrate status` da por «al día»). Antes se lanzaba la CLI con spawnSync, que bloquea el proceso
+    // entero: si tardaba, la prueba no podía ni avisar y se cortaba a los 10 min (falló así la Release de la v1.81.1).
+    const local = await Promise.all((await listMigrations(MIGRATIONS)).map(async (name) => ({ name, checksum: createHash("sha256").update(await readFile(path.join(MIGRATIONS, name, "migration.sql"))).digest("hex") })));
+    const reg = await connectPg(url);
+    try {
+      const rows = await reg.$queryRawUnsafe<{ migration_name: string; checksum: string }[]>(`SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`);
+      const applied = new Map(rows.map((r) => [r.migration_name, r.checksum]));
+      assert.deepEqual(local.filter((m) => applied.get(m.name) !== m.checksum).map((m) => m.name), [], "migraciones sin registrar o con otro checksum");
+    } finally {
+      await reg.end();
+    }
 
     // Sobre una base con datos se niega; con --force la vacía y restaura (también desde la carpeta externa).
     const again = { databaseUrl: url, key: Buffer.from(process.env.BACKUP_KEY!, "base64"), migrationsDir: MIGRATIONS };

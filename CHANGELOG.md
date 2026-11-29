@@ -26,11 +26,13 @@ Revisión y caza de bugs en 5 vueltas: trabajo a la vez sin pisarse, datos raros
 - Importar tareas desde un CSV de una sola columna llamada «Título» (o title, name…) crea una tarea por fila.
 - Las fechas de «Nueva tarea», «Varias tareas» y «Entregable» limitan el año entre 1900 y 2999.
 - Subir un adjunto sin red muestra «Sin conexión: no se ha guardado» en vez de «Failed to fetch».
+- Restaurar una copia de seguridad con una fila muy grande (por ejemplo, una descripción enorme) ya no tarda minutos: se leía de forma muy ineficiente.
 
 ### Cambios técnicos / DB
 
 - Prueba de copias tras restaurar con el espacio libre fijo (fallaba según el orden en la Release).
 - Pruebas: el calendario del móvil en la e2e de auditoría ya no falla los días 29 a 31.
+- La prueba de restaurar copias se quedaba colgada en paralelo según el orden: la causa era esa lectura (`splitLines`), y la prueba ya no lanza la CLI de Prisma con `spawnSync`.
 
 ## v1.81.0 — 2026-11-28 21:52
 

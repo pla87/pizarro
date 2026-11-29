@@ -200,18 +200,28 @@ async function* plainText(file: string, key: Buffer): AsyncGenerator<string> {
 
 /** Líneas del NDJSON de una copia (sin el salto de línea). */
 export async function* readLines(file: string, key: Buffer): AsyncGenerator<string> {
-  let rest = "";
-  for await (const chunk of plainText(file, key)) {
-    rest += chunk;
-    let i: number;
+  yield* splitLines(plainText(file, key));
+}
+
+/**
+ * Parte un flujo de texto en líneas. Cada trozo se recorre una sola vez y lo pendiente se guarda en piezas, no en un texto
+ * que crece: con una fila muy grande (una descripción de 85 MB) volver a buscar el salto desde el principio en cada trozo
+ * nuevo costaba minutos de CPU al restaurar (se colgaba la Release de la v1.81.1).
+ */
+export async function* splitLines(chunks: AsyncIterable<string>): AsyncGenerator<string> {
+  let pending: string[] = [];
+  for await (const chunk of chunks) {
     let from = 0;
-    while ((i = rest.indexOf("\n", from)) !== -1) {
-      yield rest.slice(from, i);
+    let i: number;
+    while ((i = chunk.indexOf("\n", from)) !== -1) {
+      pending.push(chunk.slice(from, i));
+      yield pending.length === 1 ? pending[0]! : pending.join("");
+      pending = [];
       from = i + 1;
     }
-    rest = rest.slice(from);
+    if (from < chunk.length) pending.push(chunk.slice(from));
   }
-  if (rest) yield rest;
+  if (pending.length) yield pending.join("");
 }
 
 // --- Escritura --------------------------------------------------------------------------
