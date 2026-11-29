@@ -6,6 +6,7 @@ import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, withRe
 import { shrinkImage } from "@/lib/image-shrink";
 import { isUntypedImage } from "@/lib/document-kind";
 import { pasteClaimed } from "../ui/pasteFiles";
+import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
 
 /** Archivos (de cualquier tipo) de un FileList o de los items de un arrastre. Para pegar, ver ui/pasteFiles. */
 export function filesFrom(list: FileList | DataTransferItemList | null | undefined): File[] {
@@ -179,10 +180,12 @@ export async function uploadBatch(
   let totalRejected = false;
   for (const r of results) {
     if (r.status === "fulfilled") uploaded.push(r.value);
-    else if (r.reason instanceof QueueStopped) notSent++;
+    // Detenida o cancelada (cerrar el detalle, «Cerrar sin guardar»): no es un error que avisar.
+    else if (r.reason instanceof QueueStopped || (r.reason as Error | null)?.name === "AbortError") notSent++;
     else {
       if (r.reason instanceof UploadError && r.reason.code === "task_total") totalRejected = true;
-      errors.push((r.reason as Error).message);
+      // Sin red, el navegador da su propio texto («Failed to fetch», «Load failed»): el aviso de siempre, en su idioma.
+      errors.push(r.reason instanceof UploadError ? r.reason.message : isNetworkError(r.reason) ? t(OFFLINE_MESSAGE) : t("No se pudo subir el archivo."));
     }
   }
   return { uploaded, errors, totalRejected, notSent };
