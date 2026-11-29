@@ -7,6 +7,7 @@
 
 /** Nombre antiguo → actual (IANA). Solo los que Intl.supportedValuesOf todavía devuelve con el nombre antiguo. */
 const TZ_ALIASES: Readonly<Record<string, string>> = {
+  "Africa/Asmera": "Africa/Asmara",
   "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
   "America/Catamarca": "America/Argentina/Catamarca",
   "America/Coral_Harbour": "America/Atikokan",
