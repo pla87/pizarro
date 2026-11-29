@@ -2,7 +2,7 @@ import "./zod-config";
 import { z } from "zod";
 import { clampTitle } from "./title-clamp";
 import { isHttpUrl, normalizeLinkUrl } from "./link-url";
-import { collapseSpaces } from "./name-spaces";
+import { cleanName, cleanTitle } from "./name-spaces";
 import { isReservedName } from "./reserved-names";
 import { ID_RE } from "./row-id";
 import { MAX_CLIENT, MAX_COST, MAX_HOURS, TASK_PRIORITIES } from "./task-fields";
@@ -11,7 +11,7 @@ import { HEX_COLOR_RE, INPUT_COLUMN_ROLES, liveColumnRole, MAX_DESCRIPTION, MAX_
 
 /** Ids de fila: ver `ID_RE` (`row-id.ts`). */
 export const id = z.string().regex(ID_RE, "No encontrado o sin acceso.");
-export const title = z.string().trim().min(1, "El título es obligatorio.").max(MAX_TITLE, "Máximo 210 caracteres.");
+export const title = z.string().overwrite(cleanTitle).min(1, "El título es obligatorio.").max(MAX_TITLE, "Máximo 210 caracteres.");
 /**
  * Título de tarea: admite menciones @[Nombre](user:ID); el límite de 210 caracteres cuenta el texto visible.
  * Si es más largo no se rechaza: se recorta al máximo (sin partir emojis ni menciones). Quien llama puede saber
@@ -19,7 +19,7 @@ export const title = z.string().trim().min(1, "El título es obligatorio.").max(
  */
 export const taskTitle = z
   .string()
-  .trim()
+  .overwrite(cleanTitle)
   .min(1, "El título es obligatorio.")
   .transform((v) => clampTitle(v).value);
 export const attachLimitMb = z
@@ -32,8 +32,8 @@ export const fileMaxMb = z
   .int("Tamaño no válido.")
   .min(FILE_MAX_MIN_MB, `El mínimo es ${FILE_MAX_MIN_MB} MB.`)
   .max(FILE_MAX_MAX_MB, `El máximo es ${FILE_MAX_MAX_MB} MB.`);
-/** Nombre (proyecto, columna, etiqueta, tipo, persona…): los espacios repetidos o duros se guardan como uno normal. */
-export const name = z.string().overwrite(collapseSpaces).min(1, "El nombre es obligatorio.").max(80, "Máximo 80 caracteres.");
+/** Nombre (proyecto, columna, etiqueta, tipo, persona…): los espacios repetidos o duros se guardan como uno normal, sin controles bidi, y debe tener algún carácter visible (name-spaces.ts). */
+export const name = z.string().overwrite(cleanName).min(1, "El nombre es obligatorio.").max(80, "Máximo 80 caracteres.");
 /** Nombre de una persona nueva: como `name`, sin los que imitan al sistema (reserved-names.ts). */
 export const personName = name.refine((n) => !isReservedName(n), { message: "Ese nombre está reservado porque podría confundirse con un mensaje de Pizarro. Elige otro." });
 export const description = z.string().max(MAX_DESCRIPTION, "La descripción es demasiado larga.");

@@ -23,7 +23,7 @@ const kindSchema = z.object({
   descriptionTemplate: z.string().trim().max(MAX_DESCRIPTION, "La descripción es demasiado larga.").default(""),
   // Subtareas que se añaden al crear una tarea de este tipo (sin vacías ni repetidas).
   subtaskTemplate: z
-    .array(z.string().trim().min(1).max(200, "Máximo 200 caracteres."))
+    .array(v.title.max(200, "Máximo 200 caracteres."))
     .max(MAX_KIND_SUBTASKS, "Máximo 50 subtareas.")
     .default([])
     .transform((list) => parseSubtaskLines(list.join("\n"))),

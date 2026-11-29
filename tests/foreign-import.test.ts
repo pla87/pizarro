@@ -629,3 +629,17 @@ describe("entradas hostiles y rendimiento", () => {
     assert.ok(board.warnings.includes("1 texto era más largo de lo permitido y se ha recortado."), "el recorte de la descripción del tablero se cuenta antes del aviso");
   });
 });
+
+test("los nombres y títulos importados se limpian igual que los de la aplicación", () => {
+  // Controles bidi fuera; ZWJ de los emojis y ZWNJ del persa se conservan.
+  assert.equal(cleanTitle("‮tarea‬ uno"), "tarea uno");
+  assert.equal(cleanName("👨‍👩‍👧", 80), "👨‍👩‍👧");
+  assert.equal(cleanName("می‌خواهم", 80), "می‌خواهم");
+  // Solo rellenos invisibles: queda vacío (la tarjeta se salta como un título vacío; la columna toma «Sin nombre»).
+  assert.equal(cleanTitle("ㅤ⠀ ​"), "");
+  assert.equal(cleanName("ᅟ‮", 80), "");
+  const board = parseTrello(JSON.stringify({ name: "ㅤ", lists: [{ id: "l", name: "⠀", closed: false }], cards: [{ id: "c", idList: "l", name: "ㅤ", closed: false }] }), { t, fileName: "mi-tablero" });
+  assert.equal(board.name, "mi-tablero");
+  assert.deepEqual(board.columns, ["Sin nombre"]);
+  assert.equal(board.tasks.length, 0);
+});
