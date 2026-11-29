@@ -418,7 +418,7 @@ const JSON_TASK_SELECT = {
   deliverable: { select: { name: true } },
   blockedBy: { select: { id: true, title: true } },
   labels: { select: { label: { select: { name: true } } } },
-  subtasks: { orderBy: { position: "asc" }, select: { title: true, done: true } },
+  subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { title: true, done: true } },
   links: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { kind: true, title: true, url: true } },
   attachments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, originalName: true } },
 } as const satisfies Prisma.TaskSelect;

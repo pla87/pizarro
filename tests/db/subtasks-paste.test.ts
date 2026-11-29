@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addSubtask, addSubtasks } from "../../src/actions/tasks";
+import { addSubtask, addSubtasks, reorderSubtask } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 
 const titles = (taskId: string) => db.subtask.findMany({ where: { taskId }, orderBy: { position: "asc" } }).then((l) => l.map((s) => s.title));
@@ -57,5 +57,24 @@ describe("addSubtasks", () => {
     await loginAs(other);
     expectFail(await addSubtasks(task.id, ["a", "b"]));
     assert.equal(await db.subtask.count({ where: { taskId: task.id } }), 0);
+  });
+});
+
+describe("reorderSubtask a la vez", () => {
+  test("dos reordenaciones al mismo hueco no dejan dos subtareas en la misma posición", async () => {
+    const u = await makeUser();
+    const f = await makeProject({ members: [u] });
+    const task = await makeTask(f, { title: "Orden", subtasks: ["s1", "s2", "s3", "s4"] });
+    await loginAs(u);
+    const [s1, s2, s3, s4] = await db.subtask.findMany({ where: { taskId: task.id }, orderBy: { position: "asc" } });
+    // Las dos arrastran entre s1 y s2 (las vecinas que cada navegador veía), a la vez.
+    const res = await Promise.all([reorderSubtask(s4!.id, s1!.id, s2!.id), reorderSubtask(s3!.id, s1!.id, s2!.id)]);
+    for (const r of res) expectOk(r);
+    const rows = await db.subtask.findMany({ where: { taskId: task.id }, orderBy: { position: "asc" } });
+    assert.equal(new Set(rows.map((r) => r.position)).size, rows.length, "posiciones distintas");
+    const order = rows.map((r) => r.title);
+    assert.equal(order[0], "s1");
+    assert.equal(order[3], "s2");
+    assert.deepEqual(order.slice(1, 3).sort(), ["s3", "s4"]);
   });
 });
