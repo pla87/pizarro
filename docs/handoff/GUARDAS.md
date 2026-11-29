@@ -117,6 +117,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
 - (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
 - (Ronda 78) La tarea abierta va en el fragmento `#task=<id>` (`setTaskHash` en `Board.tsx`), puesto tras la entrada del diálogo en el historial; nunca cambiar la búsqueda con la tarea abierta (un `?task=` de enlace se quita solo al cerrar); `initialTaskId` solo vale si la dirección aún lleva ese `?task=`; Adelante reabre solo si la entrada lleva `pzModals` y no se cerró una hace menos de 400 ms (heurísticas: si cambia `useBackToClose`, revisar estos efectos); `safeNextPath` y el login conservan `#task=<id>`. Lo vigila `e2e/cuentas-acceso-e2e.mjs` (partes `url` y `hash`).
+- (Ronda 79) Toda escritura masiva de posiciones de una columna (`rebalanceColumn`, `deleteColumn`, deshacer `column.remove`) toma antes `lockColumnTaskRows` (filas por id, `FOR NO KEY UPDATE`): el `UPDATE … ROW_NUMBER` bloquea en el orden del plan y se cruzaba con `lockTaskRows` (40P01). Subtareas: lecturas con `orderBy [position, id]` y `reorderSubtask` con `lockTaskRow`.
 
 ## Navegador e interfaz
 
@@ -396,6 +397,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (copiarlos otra vez costaba ~1,2 MB por imagen); `tests/docker-build.test.ts` lo vigila.
 - (Ronda 70) El canal en vivo (`/api/projects/[projectId]/events`) comprueba el acceso SIN la caché de acceso (decisión):
   una vía que no la vaciase dejaría ver cambios hasta 5 min. Es una consulta barata y solo al abrir el canal.
+- (Ronda 79) `runAction`: 40P01/40001 → «Los datos han cambiado…», clase 22 de PostgreSQL → aviso claro (no «Error inesperado»), leídos con `pgErrorCodes` (`log-clean.ts`). Tras un error inesperado con proyecto, publica `full` para que las demás pestañas se pongan al día. `validTimeZone` exige nombre (no «+01:00»: PostgreSQL lo lee al revés que Intl); toda zona de `timeZoneOptions` debe existir en `pg_timezone_names` (prueba en `db-timezone`).
 
 ## Seguridad y límites
 
@@ -549,6 +551,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 70) Conflictos de deshacer (`undo-conflicts.ts`): lo de fuera es `userId`/`authorId: null` (web de «Compartir
   fuera», siempre otra persona; el nombre sale de `userName`/`authorName`), así que el filtro es `OR: [{ campo: null }, {
   campo: { not: userId } }]`, nunca `not: null`. Prueba: `tests/db/undo-conflicts.test.ts`.
+- (Ronda 79) `restoreTaskSnapshot` («Cerrar sin guardar») consulta siempre `othersActivity`: con `others.complete`, no revierte campos, etiquetas ni campos de subtarea que otra persona tocó después (el texto lo sigue protegiendo `since`, con su aviso).
 
 ## Pruebas y código sin uso
 
