@@ -18,7 +18,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
-import { foreignPriority, mapHeaders, parseCsv, parseCsvRows } from "./csv";
+import { foreignPriority, mapHeaders, NO_TITLE_COLUMN, parseCsv, parseCsvRows } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -503,11 +503,27 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
   while (end < s.length && end <= CSV_HEADER_MAX && s[end] !== "\n" && s[end] !== "\r") end++;
   if (end > CSV_HEADER_MAX) return null;
   const header = parseCsv(s.slice(0, end))[0];
-  if (!header || header.length < 2) return null;
+  if (!header) return null;
+  if (header.length < 2) {
+    // Una sola columna: es un CSV si su cabecera es un título reconocido (una lista de títulos). Si no, solo es probable
+    // que lo sea (cabecera corta, varias líneas, nada de JSON) y se avisa de qué falta; el resto es prosa y no se toca.
+    const only = header[0]?.trim() ?? "";
+    if (only && mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) {
+      return readForeignCsvRows(s, opts, csvTool(new Set([fold(only)]), t));
+    }
+    const lines = s.split(/\r?\n/).filter((l) => l.trim());
+    if (only && only.length <= 40 && lines.length >= 2 && !/[{}[\]]/.test(s)) return { source: csvTool(new Set([fold(only)]), t), tasks: [], warnings: [], error: t(NO_TITLE_COLUMN) };
+    return null;
+  }
   const folded = header.map(fold);
   const todo = folded.includes("type") && folded.includes("content") && folded.includes("indent");
   if (!todo && !mapHeaders(normalizeCsv([header], t).rows[0]!).columns.title) return null;
-  const source = csvTool(new Set(folded), t);
+  return readForeignCsvRows(s, opts, csvTool(new Set(folded), t));
+}
+
+/** Lee todas las filas de un CSV con cabecera ya reconocida. */
+function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRead["source"]): ForeignTasksRead {
+  const { t } = opts;
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1);
     const norm = normalizeCsv(rows, t);

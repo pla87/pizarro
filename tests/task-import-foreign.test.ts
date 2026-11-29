@@ -218,7 +218,7 @@ describe("CSV", () => {
   });
 
   test("lo que no es un CSV con título sigue siendo JSON de Pizarro o nada; un CSV sin filas da un error", () => {
-    for (const s of ["hola, sin JSON", "Aquí tienes:\n```json\n{\"title\":\"A\"}\n```", "nombre", "uno,dos\ntres,cuatro"]) assert.equal(readForeignTasks(s, { t }), null, s);
+    for (const s of ["hola, sin JSON", "Aquí tienes:\n```json\n{\"title\":\"A\"}\n```", "uno,dos\ntres,cuatro"]) assert.equal(readForeignTasks(s, { t }), null, s);
     assert.deepEqual(titles('Aquí tienes:\n```json\n{"title":"A"}\n```'), ["A"]);
     const empty = read("Title,Status\n");
     assert.deepEqual([empty.source, empty.error, empty.tasks.length], ["CSV", "El CSV no tiene filas de tareas (solo cabecera o está vacío).", 0]);
@@ -334,5 +334,20 @@ describe("JSON de Pizarro", () => {
     assert.deepEqual([own.source, own.tasks.map((x) => x.task.title)], [undefined, ["A"]]);
     assert.deepEqual(titles('{"title":"Uno"}\n{"title":"Dos"}'), ["Uno", "Dos"]);
     assert.equal(read('[{"title":"Uno","name":"x"}]').source, undefined);
+  });
+});
+
+describe("CSV de una sola columna", () => {
+  test("con la cabecera de título reconocida, cada fila es una tarea (con o sin BOM)", () => {
+    assert.deepEqual(titles("Título\nhola\nadiós\n"), ["hola", "adiós"]);
+    assert.deepEqual(titles("\uFEFFtitle\nhola\n"), ["hola"]);
+    assert.equal(read("nombre").error, "El CSV no tiene filas de tareas (solo cabecera o está vacío).");
+  });
+  test("sin cabecera de título, un CSV de varias líneas dice qué falta; la prosa y el JSON no cambian", () => {
+    const r = read("Cosas\nhola\nadiós\n");
+    assert.equal(r.tasks.length, 0);
+    assert.match(r.error ?? "", /columna de título/);
+    assert.equal(read("Una frase suelta").error, undefined);
+    assert.deepEqual(titles('{"title":"Uno"}'), ["Uno"]);
   });
 });
