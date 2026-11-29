@@ -24,14 +24,21 @@ interface ForeignKey {
 
 const FETCH_ROWS = 500;
 export const INSERT_ROWS = 500;
-/** Tablas de Prisma que no se copian: la restauración parte de una BD con las migraciones ya aplicadas. */
+/** Tablas de Prisma que ni se copian ni se vacían: la restauración parte de una BD con las migraciones ya aplicadas. */
 const SKIP_TABLES = new Set(["_prisma_migrations"]);
+/**
+ * Tablas que NO van en la copia: los registros (Logs) y el historial de deshacer son los que más crecen y no son datos
+ * de trabajo. Al restaurar SÍ se vacían (ver `listTables`): si no, quedarían registros y entradas de deshacer que
+ * apuntan a datos que ya no existen. Una copia anterior que las traiga se restaura igual, ignorándolas.
+ */
+const NOT_BACKED_UP = new Set(["AppLog", "UndoEntry"]);
 
 /** Identificador SQL entre comillas. */
 export function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
+/** Todas las tablas de la base (sin las de Prisma): las que se vacían al restaurar. */
 async function listTables(sql: RawSql): Promise<string[]> {
   const rows = await sql.$queryRawUnsafe<{ t: string }[]>(
     "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
@@ -89,7 +96,7 @@ export async function dumpDatabase(client: Client, file: string, key: Buffer): P
   return client.$transaction(
     async (tx) => {
       const [tables, fks, migration] = await Promise.all([listTables(tx), listForeignKeys(tx), lastMigration(tx)]);
-      const { order } = orderTables(tables, fks);
+      const { order } = orderTables(tables.filter((t) => !NOT_BACKED_UP.has(t)), fks);
       async function* source(): AsyncGenerator<TableBatch> {
         for (const name of order) {
           yield { name, rows: [] }; // Registra la tabla en el manifiesto aunque esté vacía.
@@ -127,7 +134,10 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
   const m = manifest;
 
   const tables = await listTables(client);
-  const missing = m.tables.filter((t) => !tables.includes(t.name)).map((t) => t.name);
+  // Las copias anteriores traían AppLog y UndoEntry: se ignoran (Logs y deshacer empiezan vacíos, como con una copia
+  // nueva), así que no cuentan ni para «faltan tablas» ni para las cuentas de filas.
+  const kept = m.tables.filter((t) => !NOT_BACKED_UP.has(t.name));
+  const missing = kept.filter((t) => !tables.includes(t.name)).map((t) => t.name);
   if (missing.length) throw new Error(`Faltan tablas en la base de datos (¿migraciones sin aplicar?): ${missing.join(", ")}`);
   const current = await lastMigration(client);
   if (current !== m.migration) {
@@ -144,7 +154,7 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
   // Las claves foráneas que no se pueden comprobar lote a lote (ver foreignKeysToDefer) se aplazan hasta el final de la
   // carga dentro de la misma transacción y vuelven a ser como eran antes del COMMIT. Así sirven también las copias ya
   // hechas, sin cambiar el formato ni el esquema.
-  const defer = foreignKeysToDefer(await listForeignKeys(client), m.tables.map((t) => t.name));
+  const defer = foreignKeysToDefer(await listForeignKeys(client), kept.map((t) => t.name));
   await client.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${tables.map(quoteIdent).join(", ")} CASCADE`);
@@ -164,6 +174,7 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
         if (line.startsWith('{"manifest":')) continue;
         const parts = splitDataLine(line);
         if (!parts) throw new Error("Línea de datos con formato inválido.");
+        if (NOT_BACKED_UP.has(parts.table)) continue;
         if (parts.table !== table) {
           await flush();
           table = parts.table;
@@ -180,7 +191,7 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
         await tx.$executeRawUnsafe(`SET CONSTRAINTS ${defer.map((k) => quoteIdent(k.name)).join(", ")} IMMEDIATE`);
         for (const k of defer) await tx.$executeRawUnsafe(`ALTER TABLE ${quoteIdent(k.child)} ALTER CONSTRAINT ${quoteIdent(k.name)} NOT DEFERRABLE`);
       }
-      for (const t of m.tables) {
+      for (const t of kept) {
         if ((inserted.get(t.name) ?? 0) !== t.rows) throw new Error(`Tabla ${t.name}: se esperaban ${t.rows} filas y se insertaron ${inserted.get(t.name) ?? 0}.`);
       }
     },
