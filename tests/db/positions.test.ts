@@ -4,12 +4,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { db, expectOk, loginAs, makeProject, makeTask, makeUser, type Fixture } from "./helpers";
+import { db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, type Fixture } from "./helpers";
 import { archiveTask, createTask, createTasks, deleteTask, duplicateTask, makeEvergreen, moveTask, moveTasks, restoreTask } from "../../src/actions/tasks";
 import { deleteColumn } from "../../src/actions/columns";
 import { undoLast } from "../../src/actions/undo";
 import { POSITION_STEP as STEP } from "../../src/lib/positions";
 import { resolvePositionTies } from "../../src/lib/task-positions";
+import { runAction } from "../../src/lib/action";
 
 async function setup() {
   const user = await makeUser();
@@ -388,5 +389,44 @@ describe("resolvePositionTies", () => {
     assert.equal(new Set(ordered.map((t) => t.position)).size, 3);
     assert.equal(ordered[0]!.id, p1.id);
     assert.ok(ordered.every((t) => t.position % 1024 === 0), "renumerada en múltiplos del paso");
+  });
+});
+
+describe("interbloqueo o fallo de serialización", () => {
+  test("runAction lo cuenta como «Los datos han cambiado», no como error inesperado", async () => {
+    await setup();
+    for (const err of [
+      Object.assign(new Error("Raw query failed. Code: `40P01`"), { code: "P2010", meta: { code: "40P01" } }),
+      Object.assign(new Error("serialization"), { cause: { originalCode: "40001" } }),
+    ]) {
+      const res = await runAction({ name: "test.deadlock" }, async () => { throw err; });
+      assert.ok(!res.ok && /Los datos han cambiado/.test(res.error), JSON.stringify(res));
+    }
+    const other = await runAction({ name: "test.other" }, async () => { throw new Error("otra cosa"); });
+    assert.ok(!other.ok && /Error inesperado/.test(other.error));
+  });
+});
+
+describe("renumerar una columna no se interbloquea con una acción en bloque en marcha", () => {
+  test("bloquea las filas de la columna en orden de id antes de renumerar", async () => {
+    const { f } = await setup();
+    // Dos vecinas pegadas; la de id menor va DESPUÉS en el orden por posición (el plan del UPDATE tocaría primero la otra).
+    const x = await task(f, "X", 1000);
+    const y = await task(f, "Y", 1000 + 1e-7);
+    const [low, high] = [x, y].sort((p, q) => (p.id < q.id ? -1 : 1));
+    // (La fila mayor se actualiza primero: queda antes en el disco, y un UPDATE sin ordenar la recorrería la primera.)
+    await db.task.update({ where: { id: high!.id }, data: { position: 1000 } });
+    await db.task.update({ where: { id: low!.id }, data: { position: 1000 + 1e-7 } });
+    const moved = await task(f, "M", 5000, f.columns.doing);
+    let pending: ReturnType<typeof moveTask> | undefined;
+    // Una acción en bloque que ya tiene la fila menor y todavía va a tomar la mayor (en orden de id).
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ${low!.id} FOR NO KEY UPDATE`;
+      pending = moveTask(moved.id, f.columns.todo, high!.id, low!.id);
+      await waitForLockWaiter();
+      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ${high!.id} FOR NO KEY UPDATE`;
+    }, { timeout: 15_000 });
+    expectOk(await pending!);
+    await assertNoTies(f.columns.todo);
   });
 });

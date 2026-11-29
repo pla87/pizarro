@@ -12,7 +12,7 @@ import { commentNoticesWhere } from "./notify";
 import { db } from "./db";
 import { assertTaskCapacity, lockProject } from "./caps";
 import { blockProblem, lockBlocking } from "./blocking";
-import { COLUMN_ORDER, lockTaskRows, lockTaskRowsForDelete, resolveColumnPositionTies, resolvePositionTies } from "./task-positions";
+import { COLUMN_ORDER, lockColumnTaskRows, lockTaskRows, lockTaskRowsForDelete, resolveColumnPositionTies, resolvePositionTies } from "./task-positions";
 import { removeAttachmentFiles, removeReleaseAttachmentFiles } from "./uploads";
 
 // Deshacer: cada acción deshacible deja sus operaciones inversas (addUndo) y runAction las guarda
@@ -1081,6 +1081,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             if (await tx.task.count({ where: { columnId: op.id, archivedAt: null } })) return null;
             const other = await tx.column.findFirst({ where: { projectId, id: { not: op.id } }, orderBy: COLUMN_ORDER, select: { id: true } });
             if (!other) return null;
+            await lockColumnTaskRows(tx, op.id);
             const ids = (await tx.task.findMany({ where: { columnId: op.id }, select: { id: true } })).map((r) => r.id);
             await tx.task.updateMany({ where: { columnId: op.id }, data: { columnId: other.id } });
             await tx.column.deleteMany({ where: { id: op.id, projectId } });

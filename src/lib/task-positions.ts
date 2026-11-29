@@ -45,6 +45,15 @@ export async function lockTaskRows(tx: Tx, ids: string[]): Promise<void> {
 }
 
 /**
+ * Bloquea, en orden de id y como lockTaskRows, todas las filas de la columna (también las archivadas). Antes de un UPDATE
+ * que toca toda la columna (renumerarla, vaciarla): su plan las bloquearía en otro orden y se cruzaría (40P01) con una
+ * acción en bloque que aún está tomando las suyas.
+ */
+export async function lockColumnTaskRows(tx: Tx, columnId: string): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "columnId" = ${columnId} ORDER BY "id" FOR NO KEY UPDATE`;
+}
+
+/**
  * Como lockTaskRows, pero antes de BORRAR esas tareas: FOR UPDATE, el bloqueo que necesita el DELETE. Con FOR NO KEY
  * UPDATE, una alta que apunta a la tarea (comentario, adjunto, historial: FOR KEY SHARE) podría colarse entre el
  * bloqueo y el DELETE, que tendría que subir el bloqueo fila a fila en el orden en que las recorre (y volver a
@@ -68,6 +77,7 @@ export async function lastPositionIn(tx: Tx, columnId: string, exclude?: string)
 async function rebalanceColumn(tx: Tx, columnId: string): Promise<void> {
   // Cambia posiciones de otras tarjetas que el resultado de la acción no incluye.
   needOwnRefresh();
+  await lockColumnTaskRows(tx, columnId);
   await tx.$executeRaw`
     UPDATE "Task" AS t SET "position" = r.rn * ${POSITION_STEP}::float8, "updatedAt" = ${new Date()}
     FROM (SELECT "id", ROW_NUMBER() OVER (ORDER BY "position", "id") AS rn FROM "Task" WHERE "columnId" = ${columnId}) AS r

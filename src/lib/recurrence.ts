@@ -151,7 +151,7 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       deliverable: { select: { dueDate: true } },
       column: { select: { isDone: true, role: true } },
       labels: { select: { labelId: true } },
-      subtasks: { orderBy: { position: "asc" }, select: { title: true, position: true } },
+      subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { title: true, position: true } },
     },
   });
   if (!sources.length) return [];

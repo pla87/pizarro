@@ -17,7 +17,7 @@ import { listKinds, projectPeople } from "@/lib/board";
 import { logText } from "@/lib/log";
 import { COLUMN_ROLE_LABEL, DEFAULT_WAITING_DAYS, EVERGREEN_COLUMN_ROLES, hasEvergreenTasks, isUniqueColumnRole, MAX_WAITING_DAYS, type ColumnRoleValue } from "@/lib/constants";
 import { POSITION_STEP } from "@/lib/positions";
-import { COLUMN_ORDER, lastPositionIn, lockColumns, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
+import { COLUMN_ORDER, lastPositionIn, lockColumns, lockColumnTaskRows, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
 import { requireUser } from "@/lib/session";
 import { isValidWipLimit, WIP_MAX, WIP_MIN } from "@/lib/wip";
 import { normalizeTaskFields } from "@/lib/task-fields";
@@ -522,6 +522,7 @@ export async function deleteColumn(columnId: string) {
       // las de allí). Si alguien suelta una tarjeta activa a la vez, la clave foránea (Restrict) hace fallar el
       // borrado en lugar de moverla en silencio.
       await lockColumns(tx, [target.id]);
+      await lockColumnTaskRows(tx, columnId);
       const rows = await tx.task.findMany({ where: { columnId, archivedAt: { not: null } }, orderBy: TASK_ORDER, select: { id: true } });
       let pos = (await lastPositionIn(tx, target.id)) ?? 0;
       await setTaskColumnPositions(rows.map((r) => ({ id: r.id, position: (pos += POSITION_STEP) })), target.id, { client: tx });
