@@ -236,8 +236,8 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.81.1 (`stable` y la etiqueta `v1.81.1`, publicada desde la sesión al cerrar la ronda 79).
-Historia reciente (detalle en `HISTORIA.md`, rondas 73-79, y las guardas «(Ronda N)» de `GUARDAS.md`):
+**Versión publicada:** la v1.82.0 (`stable` y la etiqueta `v1.82.0`, publicada desde la sesión al cerrar la ronda 80).
+Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
   (`ProjectAccessRequest`), sin duplicados al reintentar (`clientRequestId`), **migrador propio** sin la CLI de Prisma.
@@ -247,40 +247,24 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-79, y las guardas «(Rond
 - v1.81.1 (ronda 79): 5 vueltas de caza de bugs y mejoras operativas (concurrencia con varias personas, datos raros,
   subidas cortadas, tareas de fondo tras un despliegue, foco al cerrar una tarea, barrido de seguridad de todas las
   acciones y rutas, rendimiento con 3.000 activas y 20.000 archivadas).
+- v1.82.0 (ronda 80): búsqueda en Archivadas en dos pasos con índice trigram, `random_page_cost=1.1`, copias sin
+  `AppLog` ni `UndoEntry`, pedir acceso 3/h sin repetir avisos tras un rechazo (`rejectedAt`), nombres con algún carácter
+  visible y sin controles bidi.
 
-**Siguiente ronda (aprobado por el propietario el 29-11-2026; todo SÍ):**
-1. Publicar la v1.81.1 (hecho al cerrar la ronda 79).
-2. `random_page_cost=1.1` en las conexiones de Pizarro (disco SSD): opción `options: "-c random_page_cost=1.1"` del
-   `Pool` de `pg` en `src/lib/db.ts` (y en las conexiones propias de `pg-connect.ts` si procede), sin tocar el servidor de
-   PostgreSQL. Medido: la lista de tareas activas del tablero grande, de 19,7 ms a 3,5 ms (Seq Scan → índice
-   `Task_projectId_archivedAt_idx`). Comprobar con `EXPLAIN` que el plan cambia y pasar las e2e.
-3. Búsqueda en Archivadas rápida: reescribir `archivedMatchIds` (`src/actions/tasks.ts`) como `UNION` (títulos por un lado,
-   `ReleaseTask`+`Release` por otro, `ORDER BY … LIMIT` fuera) y un índice trigram parcial en una migración nueva:
-   `CREATE INDEX "Task_title_fold_idx" ON "Task" USING gin ((translate(lower("title"), 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ', 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc')) gin_trgm_ops) WHERE "archivedAt" IS NOT NULL;`
-   (`pg_trgm` como en la migración de búsqueda de releases; no usar `search_fold()`, que es plpgsql con COST 1000). Medido:
-   98 ms → 0,24 ms con un término selectivo. Detalle: informe de rendimiento de la ronda 79 (resumido en `HISTORIA.md`).
-4. Peticiones de acceso: tope de `requestProjectAccess` de 10/h a **3/h** por persona, y no volver a avisar a los miembros
-   si la petición de esa persona a ese proyecto se rechazó hace menos de 24 h (marca de rechazo: columna nueva
-   `rejectedAt` o una fila que se conserva; expandir y contraer).
-5. Copias de seguridad sin `AppLog` ni `UndoEntry` (`SKIP_TABLES` en `src/lib/backup-db.ts`): separar «tablas que se
-   copian» de «tablas que se vacían al restaurar» (las dos deben seguir vaciándose en `restoreDatabase`). Medir antes el
-   tamaño en una base de prueba grande y documentar en el manual (4.5) que al restaurar Logs empieza vacío y no hay nada
-   que deshacer.
-6. Títulos y nombres (tarea, proyecto, etiqueta, columna, tipo, persona, perfil) con al menos un carácter visible tras
-   quitar `\p{Z}\p{Cc}\p{Cf}`, `⠀` y `ㅤ`; quitar los controles bidi U+202A–U+202E y U+2066–U+2069 (no U+200C/U+200D, que
-   usan el persa y los emojis). En `src/lib/validation.ts` (`name`, `taskTitle`) y `name-spaces.ts`; importar y pegar
-   deben limpiar igual.
-7. ~~Investigar la prueba de copias que se queda esperando~~ **Resuelto al publicar la v1.81.1:** `readLines` (al restaurar)
-   volvía a buscar el salto de línea desde el principio del texto acumulado en cada trozo: con la tarea de 85 MB que dejaba
-   `tests/db/project-export.test.ts` en la base del proceso, minutos de CPU y la prueba cortada a los 10 min (colgó la
-   Release). Ahora `splitLines` recorre cada trozo una vez; esa prueba borra su tarea; y `backup-restore` ya no lanza la
-   CLI de Prisma con `spawnSync` (bloqueaba el proceso). Con la semilla que falló: 1391/1391 en 164 s.
+**Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
+`HISTORIA.md`). Preguntas abiertas de la ronda 80 (opcionales, con la recomendación entre paréntesis):
+1. Revisar los nombres y títulos ya guardados que sean invisibles o lleven controles bidi (la regla nueva solo vale para lo
+   que entra): un informe en *Administración* o una limpieza única (no: probablemente no hay ninguno; solo si aparece).
+2. El índice trigram de archivadas es de todas las instalaciones y proyectos juntos; con `btree_gin` podría ir por
+   proyecto (no, salvo que una instalación con muchos proyectos lo note).
+3. Avisar a quien pide acceso de que se le rechazó (no: hoy no se le avisa a propósito).
 - Opcionales sin decidir (ronda 79): `#task=` cambiado a mano en la misma página no abre la tarea; comillas «» en las
   cadenas inglesas (614); `rebalanceColumn` sin las archivadas; oráculo de nombres de tipos de privados en
   `assertUniqueName`; retención local de copias con destino externo.
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
+- Probar en real (`docs/PRUEBAS.md`): §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
+  ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
   acceso con una segunda cuenta), §25 (v1.79.1: «Hacer foto» en Android sin el permiso de cámara) y lo que falte de §23-24.
 - Enviar a la persona que prueba en iPhone y Safari el email de `docs/PRUEBAS.md` §29 y contarnos sus respuestas.

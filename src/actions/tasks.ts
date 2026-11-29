@@ -1145,21 +1145,57 @@ function parseArchivedCursor(raw: string): { archivedAt: Date; id: string } {
   return { archivedAt: new Date(z.iso.datetime().parse(at)), id: v.id.parse(id) };
 }
 
+/** Archivadas más recientes que se miran una a una antes de buscar con el índice trigram (ver archivedMatchIds). */
+const ARCHIVED_SCAN_WINDOW = 500;
+
 /**
  * Ids de la página siguiente de archivadas que coinciden con la búsqueda, por título de la tarea o título/número de una
  * release suya, sin distinguir mayúsculas ni tildes («camion» encuentra «Camión»), como la búsqueda de releases.
+ *
+ * En dos pasos, para que ningún término sea lento:
+ * 1. Las ARCHIVED_SCAN_WINDOW más recientes (siguiendo el índice por fecha) se comparan una a una. Un término frecuente
+ *    llena la página aquí en pocos milisegundos; también basta si el proyecto no tiene más archivadas.
+ * 2. Si no, dos consultas unidas (títulos por un lado, releases por otro; el orden y el tope fuera): la de títulos usa el
+ *    índice trigram parcial "Task_title_fold_idx" (migración 20261213100000_indice_busqueda_archivadas), que indexa
+ *    exactamente `translate(lower("title"), '…', '…')` con las letras escritas en la consulta (con parámetros no lo
+ *    usaría). Un término raro va directo a sus pocas tareas en vez de plegar el título de todas (20.000 archivadas:
+ *    236 ms → unos 15 ms con los dos pasos).
+ *    Solo el índice era peor con un término frecuente (el planificador no sabe cuántas coinciden: leía las 20.000 y
+ *    las ordenaba, 2 → 394 ms); con el paso 1, unos 8 ms.
  */
 async function archivedMatchIds(projectId: string, q: string, releaseNumber: number | null, cursor: { archivedAt: Date; id: string } | null): Promise<string[]> {
   const needle = foldedContains(q);
-  const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${ACCENTED}, ${UNACCENTED})`;
+  // ACCENTED y UNACCENTED son constantes del código sin comillas: van como literales para que la expresión sea la del índice.
+  const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${Prisma.raw(`'${ACCENTED}'`)}, ${Prisma.raw(`'${UNACCENTED}'`)})`;
   const after = cursor ? Prisma.sql`AND (t."archivedAt" < ${cursor.archivedAt} OR (t."archivedAt" = ${cursor.archivedAt} AND t."id" < ${cursor.id}))` : Prisma.empty;
+  const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
+    WHERE rt."taskId" = ${taskId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1}))`;
+
+  const recent = await db.$queryRaw<{ id: string; hit: boolean }[]>`
+    SELECT w."id", (${fold(Prisma.sql`w."title"`)} LIKE ${needle} OR ${inRelease(Prisma.sql`w."id"`)}) AS "hit"
+    FROM (
+      SELECT t."id", t."title", t."archivedAt" FROM "Task" t
+      WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
+      ORDER BY t."archivedAt" DESC, t."id" DESC
+      LIMIT ${ARCHIVED_SCAN_WINDOW}
+    ) w
+    ORDER BY w."archivedAt" DESC, w."id" DESC`;
+  const hits = recent.filter((r) => r.hit).map((r) => r.id);
+  if (hits.length > ARCHIVED_PAGE || recent.length < ARCHIVED_SCAN_WINDOW) return hits.slice(0, ARCHIVED_PAGE + 1);
+
   const rows = await db.$queryRaw<{ id: string }[]>`
-    SELECT t."id" FROM "Task" t
-    WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
-      AND (${fold(Prisma.sql`t."title"`)} LIKE ${needle}
-        OR EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
-          WHERE rt."taskId" = t."id" AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1})))
-    ORDER BY t."archivedAt" DESC, t."id" DESC
+    SELECT m."id" FROM (
+      SELECT t."id", t."archivedAt" FROM "Task" t
+      WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
+        AND ${fold(Prisma.sql`t."title"`)} LIKE ${needle}
+      UNION
+      SELECT t."id", t."archivedAt" FROM "Release" r
+      JOIN "ReleaseTask" rt ON rt."releaseId" = r."id"
+      JOIN "Task" t ON t."id" = rt."taskId"
+      WHERE r."projectId" = ${projectId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1})
+        AND t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
+    ) m
+    ORDER BY m."archivedAt" DESC, m."id" DESC
     LIMIT ${ARCHIVED_PAGE + 1}`;
   return rows.map((r) => r.id);
 }

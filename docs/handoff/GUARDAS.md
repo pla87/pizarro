@@ -415,7 +415,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   códigos de 2FA por email, 10/h por persona solo desde navegadores desconocidos, y la pantalla de verificación dice si el
   tope impidió enviarlo (`emailCodeStatus`).
 - (Ronda 76) `Permissions-Policy`: `camera=()` (nada usa `getUserMedia`; «Hacer foto» es `<input capture>`), pero `microphone=(self)`: el dictado por voz lo necesita. Notas: `createNote` 30/min, `saveNote` 240/min, `searchNotes` 60/min por persona, con código `rate_limited`, que `NoteEditor` reintenta solo a los 15 s (copia antes al borrador local).
-- (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 10/h por persona (`access-request:` en el mapa de seguridad).
+- (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 3/h por persona (`access-request:` en el mapa de seguridad). Rechazar conserva la fila con `rejectedAt` (no es pendiente: `approvableRequestsWhere`, `resolvable` y `NoProjectAccess` la ignoran); pedir de nuevo antes de 24 h del rechazo no avisa y borra `rejectedAt`.
 
 ## Emails y mensajería
 
@@ -586,6 +586,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 66) `login()` borra las aperturas (`ProjectVisit`) de quien entra: con «Usados recientemente» `/` llevaría al
   último proyecto que abrió otro escenario. El servidor de las suites se arranca con `node` + `START_ARGS` (lo mismo que
   `npm start`) y se para con `stopServerTree` (taskkill en Windows); Prisma con `prismaMigrate()`, nunca `npx`.
+- (Ronda 80) Pedir acceso tiene un tope de 3/h por persona: una suite que pida acceso más veces con la misma persona falla al
+  cuarto intento. `cuentas-acceso-e2e` usa en `reject` una tercera persona (`qa_user_3`, copia del administrador, miembro
+  de los demás proyectos para que el login llegue a un tablero), creada y quitada en el propio escenario.
 
 ## Entorno
 

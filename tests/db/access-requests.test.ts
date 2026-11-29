@@ -91,12 +91,12 @@ describe("pedir acceso", () => {
     expectFail(await requestProjectAccess(team.project.id), /Ya tienes acceso/);
   });
 
-  test("tope por persona: 10 peticiones por hora", async () => {
+  test("tope por persona: 3 peticiones por hora", async () => {
     const member = await makeUser();
     const stranger = await makeUser();
     resetRateLimit(`access-request:${stranger.id}`);
     await loginAs(stranger);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 3; i++) {
       const f = await makeProject({ members: [member] });
       expectOk(await requestProjectAccess(f.project.id));
     }
@@ -154,11 +154,13 @@ describe("aprobar y rechazar", () => {
     assert.ok(await requestOf(f.project.id, requester.id));
   });
 
-  test("rechazar borra la petición, no añade a nadie y no manda ningún email", async () => {
+  test("rechazar conserva la petición como rechazada (no pendiente), no añade a nadie y no manda ningún email", async () => {
     const { member, requester, f, request } = await pending();
     await loginAs(member);
     expectOk(await rejectAccessRequest(request.id));
-    assert.equal(await requestOf(f.project.id, requester.id), null);
+    assert.ok((await requestOf(f.project.id, requester.id))?.rejectedAt, "rechazada, con fecha");
+    assert.equal(await db.projectAccessRequest.count({ where: { id: request.id, ...approvableRequestsWhere(member) } }), 0, "no sale como pendiente");
+    expectFail(await approveAccessRequest(request.id), NOT_FOUND);
     assert.equal(await isMember(f.project.id, requester.id), false);
     assert.equal((await mailsTo(requester.email)).length, 0);
     // Resuelta: otra vez, 404.
@@ -305,6 +307,41 @@ describe("avisos de las peticiones de acceso", () => {
     const after = (await notices(member.id, f.project.id)).map((n) => n.id);
     assert.equal(after.length, 1);
     assert.notDeepEqual(after, before, "el aviso es nuevo (avisa otra vez)");
+  });
+
+  test("rechazada hace menos de 24 h: pedir otra vez no avisa (la petición queda pendiente); pasadas 24 h, avisa", async () => {
+    const member = await makeUser();
+    const requester = await makeUser();
+    const f = await makeProject({ members: [member] });
+    await ask(requester, f.project.id);
+    const req = await requestOf(f.project.id, requester.id);
+    await loginAs(member);
+    expectOk(await rejectAccessRequest(req!.id));
+    assert.equal((await notices(member.id, f.project.id)).length, 0);
+    await ask(requester, f.project.id);
+    assert.equal((await notices(member.id, f.project.id)).length, 0, "sin aviso");
+    const again = await requestOf(f.project.id, requester.id);
+    assert.equal(again!.rejectedAt, null);
+    assert.equal(await db.projectAccessRequest.count({ where: { id: again!.id, ...approvableRequestsWhere(member) } }), 1, "pendiente");
+    // Otra vez rechazada, pero hace más de 24 h: avisa.
+    await db.projectAccessRequest.update({ where: { id: again!.id }, data: { rejectedAt: new Date(Date.now() - 25 * 3600_000), createdAt: new Date(Date.now() - 26 * 3600_000) } });
+    await ask(requester, f.project.id);
+    assert.equal((await notices(member.id, f.project.id)).length, 1, "avisa");
+    assert.equal((await requestOf(f.project.id, requester.id))!.rejectedAt, null);
+  });
+
+  test("tras un rechazo reciente y volver a pedir, aprobar sigue funcionando", async () => {
+    const member = await makeUser();
+    const requester = await makeUser();
+    const f = await makeProject({ members: [member] });
+    await ask(requester, f.project.id);
+    await loginAs(member);
+    expectOk(await rejectAccessRequest((await requestOf(f.project.id, requester.id))!.id));
+    await ask(requester, f.project.id);
+    await loginAs(member);
+    expectOk(await approveAccessRequest((await requestOf(f.project.id, requester.id))!.id));
+    assert.ok(await isMember(f.project.id, requester.id));
+    assert.equal(await requestOf(f.project.id, requester.id), null);
   });
 
   test("como mucho 20 destinatarios: primero los miembros, luego los administradores", async () => {

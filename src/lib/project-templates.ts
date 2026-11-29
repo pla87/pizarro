@@ -45,7 +45,7 @@ const templateKindSchema = z.object({
   titleTemplate: z.string().trim().max(200, "El título automático es demasiado largo.").default(""),
   descriptionTemplate: z.string().max(MAX_DESCRIPTION, "El texto inicial es demasiado largo.").default(""),
   // Subtareas que se añaden al crear una tarea de este tipo.
-  subtaskTemplate: z.array(z.string().trim().min(1).max(200, "Una subtarea es demasiado larga.")).max(MAX_KIND_SUBTASKS, `Máximo ${MAX_KIND_SUBTASKS} subtareas por tipo.`).default([]),
+  subtaskTemplate: z.array(v.title.max(200, "Una subtarea es demasiado larga.")).max(MAX_KIND_SUBTASKS, `Máximo ${MAX_KIND_SUBTASKS} subtareas por tipo.`).default([]),
 });
 
 const templateReleaseSchema = z.object({

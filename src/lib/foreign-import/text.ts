@@ -1,6 +1,7 @@
 // Utilidades de texto y fechas comunes a los lectores de otros Kanban. Sin dependencias de Node.
 import type { Locale, T } from "@/i18n/shared";
 import { MAX_DESCRIPTION, MAX_TITLE } from "../constants";
+import { cleanName as storedName } from "../name-spaces";
 
 /** Quita lo que un texto importado nunca debe llevar: caracteres de control y NUL, y menciones @[x](user:id) falsas. */
 function basic(s: string): string {
@@ -157,12 +158,12 @@ function countClip(raw: string, rawMax: number, final: string, max: number, coun
 /** Título de una línea, recortado al máximo de la aplicación. */
 export function cleanTitle(raw: string, max = MAX_TITLE, counter?: { n: number }): string {
   const rawMax = max * 4;
-  return countClip(raw, rawMax, basic(stripHtml(bound(raw, rawMax))).replace(/\s+/g, " ").trim(), max, counter);
+  return countClip(raw, rawMax, storedName(basic(stripHtml(bound(raw, rawMax)))), max, counter);
 }
 
 /** Nombres cortos (columnas, etiquetas): una línea, sin HTML. */
 export function cleanName(raw: string, max: number): string {
-  return clip(basic(stripHtml(bound(raw, max * 4))).replace(/\s+/g, " ").trim(), max);
+  return clip(storedName(basic(stripHtml(bound(raw, max * 4)))), max);
 }
 
 /** Descripción Markdown: sin HTML en bruto, sin esquemas peligrosos, sin controles, y recortada al máximo. */

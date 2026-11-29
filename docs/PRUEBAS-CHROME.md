@@ -150,6 +150,9 @@ Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0
 57. Cerrar sin guardar (v1.80.0): en el detalle de una tarea de prueba cambia el título; el botón del pie dice «No guardar» o «Cerrar sin guardar»; púlsalo: pregunta «¿Cerrar sin guardar?»; confirma: el título vuelve a ser el de antes.
 58. Tarea en la dirección (v1.81.0): abre una tarea: la dirección termina en «#task=…»; recarga: sigue abierta; Atrás la cierra y Adelante la reabre.
 59. Avisos de peticiones (v1.81.0): con el punto 56, al pedir acceso Persona Prueba, en tu campana sale «Persona Prueba pide acceso a «…»»; al pulsarlo se abre Avisos; tras aprobar, el aviso desaparece.
+60. Rechazar y volver a pedir (v1.82.0): con el punto 56, esta vez pulsa «Rechazar»: la petición y el bocadillo desaparecen. Pídeme que, como Persona Prueba, recargue el enlace y pulse otra vez «Pedir acceso»: el botón vuelve a estar disponible. Recarga tú: la petición vuelve a «Avisos», pero en tu campana NO sale un aviso nuevo. Pídeme que pulse «Pedir acceso» tres veces más seguidas: la última dice «Demasiadas peticiones. Espera un rato antes de pedir otra vez.».
+61. Nombres invisibles (v1.82.0): en un proyecto de prueba, crea una etiqueta y una columna cuyo nombre sea solo «⠀» (braille vacío; cópialo de aquí) o «ㅤ»: sale que el nombre es obligatorio. Haz lo mismo con el título de una tarea nueva. Un título normal con emojis compuestos («👨‍👩‍👧 Familia») se guarda igual.
+62. Buscar en Archivadas (v1.82.0): en Archivadas, busca una palabra rara de una tarea archivada antigua y una palabra que tengan muchas: las dos responden enseguida y en orden (la más reciente primero).
 
 Informe en español: para cada punto, «bien», «mal» o «no se pudo», con el texto exacto de los avisos y, si algo falla, una captura descrita. Al final, lo que te haya parecido confuso. No borres nada de lo creado: pregúntame.
 ```

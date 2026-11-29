@@ -8,11 +8,11 @@ import type { CurrentUser } from "./session";
 /**
  * Peticiones de acceso que esta persona puede aprobar o rechazar: las de los proyectos que ve y en los que puede actuar
  * como miembro (sus miembros; en uno de equipo, además, los administradores, que ya lo gestionan). Es el mismo filtro que
- * `visibleProjectsWhere`: un privado ajeno no existe ni para un administrador. Sin las suyas ni las de cuentas
+ * `visibleProjectsWhere`: un privado ajeno no existe ni para un administrador. Sin las suyas, las rechazadas ni las de cuentas
  * desactivadas (no se pueden aprobar).
  */
 export function approvableRequestsWhere(user: Pick<CurrentUser, "id" | "role">): Prisma.ProjectAccessRequestWhereInput {
-  return { project: visibleProjectsWhere(user as CurrentUser), userId: { not: user.id }, user: { active: true } };
+  return { project: visibleProjectsWhere(user as CurrentUser), userId: { not: user.id }, user: { active: true }, rejectedAt: null };
 }
 
 /** Peticiones pendientes que puede resolver (como mucho 100: la insignia pone «99+»). Una consulta por el índice del proyecto. */

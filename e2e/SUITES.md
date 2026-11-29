@@ -650,7 +650,7 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2
   tras recargar, y con la tarea del enlace en la petición); un proyecto que no existe da la página «No encontrado».
 - `approve`: el miembro ve el bocadillo junto a «Avisos» con «1» y la sección «Peticiones de acceso» en Avisos; «Aprobar»
   hace miembro a la persona, borra la petición y quita el bocadillo; ella recarga el enlace y entra con la tarea abierta, y desde Avisos (sin recargar) el aviso «… te ha dado acceso…» abre la tarea.
-- `reject`: otra petición con «Rechazar»: se borra, no es miembro y vuelve a ver «Pedir acceso».
+- `reject`: una tercera persona (creada y quitada en el escenario: el tope es de 3 peticiones por hora) pide acceso y se rechaza: la petición queda rechazada con su fecha, sus avisos desaparecen, no es miembro y vuelve a ver «Pedir acceso»; al pedir otra vez queda pendiente en «Avisos» sin avisar de nuevo (v1.82).
 - `retry`: crear una tarea con la respuesta del servidor perdida (`route.fetch()` y luego `route.abort()`) y reintentar
   deja una sola tarjeta y una sola fila (la clave de reintento), también tras recargar.
 

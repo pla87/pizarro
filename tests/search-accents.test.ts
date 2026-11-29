@@ -47,3 +47,11 @@ test("search_fold (índice de la búsqueda de releases) pliega las mismas letras
   assert.equal(m[2], UNACCENTED);
   assert.equal(ACCENTED.length, UNACCENTED.length);
 });
+
+test("el índice de la búsqueda en Archivadas pliega las mismas letras que ACCENTED → UNACCENTED", () => {
+  const sql = readFileSync("prisma/migrations/20261213100000_indice_busqueda_archivadas/migration.sql", "utf8");
+  const m = /translate\(lower\("title"\), '([^']*)', '([^']*)'\)/.exec(sql);
+  assert.ok(m, "la migración indexa translate(lower(\"title\"), …)");
+  assert.equal(m[1], ACCENTED);
+  assert.equal(m[2], UNACCENTED);
+});

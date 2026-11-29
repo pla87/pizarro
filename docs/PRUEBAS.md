@@ -1082,3 +1082,11 @@ Cuando termines, contéstame con el número de cada paso y «bien», «mal» o �
 
 ¡Gracias!
 ```
+
+## 30. Novedades de la v1.82.0
+
+1. Con una segunda cuenta sin acceso a un proyecto tuyo, pide acceso; recházalo; vuelve a pedirlo con la segunda cuenta: la petición sale otra vez en *Avisos*, pero no te llega ni aviso en la campana, ni email, ni aviso en el móvil. Al día siguiente, otra petición sí avisa.
+2. Con la segunda cuenta, pulsa «Pedir acceso» cuatro veces en menos de una hora: la cuarta dice «Demasiadas peticiones…».
+3. Pon de nombre a una etiqueta, una columna o un proyecto solo «⠀» o «ㅤ» (o solo espacios): sale que es obligatorio.
+4. Tras la siguiente copia automática, en *Administración → Copias de seguridad* la copia pesa bastante menos que las anteriores. Si restauras una (en una instalación de prueba), *Logs* empieza vacío y no hay nada que deshacer.
+5. En *Archivadas* de tu proyecto con más tareas archivadas, busca una palabra rara y una muy común: las dos responden enseguida.
