@@ -16,8 +16,8 @@ const { createBackup, monthlyRestoreTestJob, readStatus, runRestoreTest, syncExt
 const { computeBackupAlert } = await import("../../src/lib/backup-alert");
 const { applyMigrations, listMigrations, parseSource, restoreBackup } = await import("../../src/lib/backup-restore");
 const { connectPg, withDatabase } = await import("../../src/lib/backup-pg");
-const { dumpDatabase, INSERT_ROWS, listForeignKeys } = await import("../../src/lib/backup-db");
-const { readLines, splitDataLine, verifyBackupFile } = await import("../../src/lib/backup-core");
+const { dumpDatabase, INSERT_ROWS, listForeignKeys, restoreDatabase } = await import("../../src/lib/backup-db");
+const { readLines, splitDataLine, verifyBackupFile, writeBackupFile } = await import("../../src/lib/backup-core");
 
 const MIGRATIONS = path.resolve("prisma/migrations");
 const baseUrl = process.env.DATABASE_URL!;
@@ -358,6 +358,94 @@ describe("referencias entre filas de la misma tabla", () => {
       const [row] = await sql.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "Project"`);
       assert.equal(row!.n, 0, "nada a medias");
       assert.deepEqual((await listForeignKeys(sql)).filter((k) => k.deferrable).map((k) => k.name), []);
+    } finally {
+      await sql.end();
+    }
+  });
+});
+
+describe("registros y deshacer fuera de la copia", () => {
+  const SEED = `
+    INSERT INTO "User" (id, email, name, "passwordHash", "updatedAt") VALUES ('u1', 'logs@example.com', 'Logs', '!', now());
+    INSERT INTO "Project" (id, name, "updatedAt") VALUES ('p1', 'Logs', now());
+    INSERT INTO "AppLog" (id, level, category, action) SELECT 'l' || i, 'info', 'action', 'tasks.updateTask' FROM generate_series(1, 25) i;
+    INSERT INTO "UndoEntry" (id, "userId", "projectId", label, ops) SELECT 'e' || i, 'u1', 'p1', 'Editar', '[]'::jsonb FROM generate_series(1, 7) i;
+  `;
+  const count = async (sql: Awaited<ReturnType<typeof connectPg>>, table: string) => (await sql.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${table}"`))[0]!.n;
+
+  async function seededSource(): Promise<Awaited<ReturnType<typeof connectPg>>> {
+    const src = await connectPg(await newDatabase());
+    await applyMigrations(src, MIGRATIONS);
+    await src.exec(SEED);
+    return src;
+  }
+
+  test("la copia no trae AppLog ni UndoEntry y al restaurar se vacían aunque la base de destino los tuviera", async () => {
+    const src = await seededSource();
+    const dump = path.join(await tmp(), "pizarro-backup-20261120T030000Z.pzbak");
+    const key = randomBytes(32);
+    try {
+      const { manifest } = await dumpDatabase(src, dump, key);
+      assert.ok(manifest.tables.length > 10);
+      assert.ok(manifest.tables.some((t) => t.name === "User"));
+      assert.deepEqual(manifest.tables.filter((t) => t.name === "AppLog" || t.name === "UndoEntry"), []);
+    } finally {
+      await src.end();
+    }
+    for await (const line of readLines(dump, key)) assert.ok(!/^\{"t":"(AppLog|UndoEntry)"/.test(line));
+
+    // Destino recién migrado con un registro y una entrada de deshacer que apuntan a datos que van a desaparecer.
+    const target = await connectPg(await newDatabase());
+    try {
+      await applyMigrations(target, MIGRATIONS);
+      await target.exec(`INSERT INTO "AppLog" (id, level, category, action) VALUES ('viejo', 'info', 'action', 'x')`);
+      await restoreDatabase(target, dump, key);
+      assert.equal(await count(target, "User"), 1);
+      assert.equal(await count(target, "Project"), 1);
+      assert.equal(await count(target, "AppLog"), 0);
+      assert.equal(await count(target, "UndoEntry"), 0);
+    } finally {
+      await target.end();
+    }
+  });
+
+  test("una copia antigua que sí trae AppLog y UndoEntry se verifica y se restaura: se ignoran y quedan vacías", async () => {
+    const src = await seededSource();
+    const current = path.join(await tmp(), "pizarro-backup-20261120T040000Z.pzbak");
+    const old = path.join(await tmp(), "pizarro-backup-20261101T030000Z.pzbak");
+    const key = randomBytes(32);
+    try {
+      const { manifest } = await dumpDatabase(src, current, key);
+      // Reconstruye el formato antiguo: las mismas tablas más las dos que entonces se copiaban (al final del orden).
+      const rows = new Map<string, string[]>();
+      for await (const line of readLines(current, key)) {
+        const p = splitDataLine(line);
+        if (p) rows.set(p.table, [...(rows.get(p.table) ?? []), p.row]);
+      }
+      for (const table of ["AppLog", "UndoEntry"]) {
+        rows.set(table, (await src.$queryRawUnsafe<{ j: string }[]>(`SELECT row_to_json(t)::text AS j FROM "${table}" t`)).map((r) => r.j));
+      }
+      async function* oldTables() {
+        for (const t of manifest.tables) yield { name: t.name, rows: rows.get(t.name) ?? [] };
+        yield { name: "AppLog", rows: rows.get("AppLog")! };
+        yield { name: "UndoEntry", rows: rows.get("UndoEntry")! };
+      }
+      const written = await writeBackupFile({ file: old, key, tables: oldTables(), migration: manifest.migration });
+      assert.equal(written.manifest.tables.find((t) => t.name === "AppLog")?.rows, 25);
+      assert.equal(written.manifest.tables.find((t) => t.name === "UndoEntry")?.rows, 7);
+    } finally {
+      await src.end();
+    }
+    assert.equal((await verifyBackupFile(old, key)).manifest.tables.find((t) => t.name === "UndoEntry")?.rows, 7);
+
+    const url = await newDatabase();
+    await restoreBackup({ databaseUrl: url, source: parseSource(old, { localDir: "/nada" }), key, migrationsDir: MIGRATIONS });
+    const sql = await connectPg(url);
+    try {
+      assert.equal(await count(sql, "User"), 1);
+      assert.equal(await count(sql, "Project"), 1);
+      assert.equal(await count(sql, "AppLog"), 0);
+      assert.equal(await count(sql, "UndoEntry"), 0);
     } finally {
       await sql.end();
     }
