@@ -2,7 +2,7 @@
 // de los proyectos que ve quien lo crea; en un privado que no ve y ya tiene uno con ese nombre, el general queda oculto.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { describe, test } from "node:test";
+import { before, describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { createKind, updateKind } from "../../src/actions/kinds";
 import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
@@ -11,6 +11,12 @@ const color = "#6366f1";
 const name = (base: string) => `${base} ${randomBytes(3).toString("hex")}`;
 
 describe("tipos generales y tipos de privados ajenos", () => {
+  // Hay un tope de 30 tipos generales y cada fichero de pruebas corre solo, en orden, en su base: los generales que dejaron
+  // ficheros anteriores (sin tareas y que no son de serie) se quitan para que aquí quepan los que se crean.
+  before(async () => {
+    await db.taskKind.deleteMany({ where: { projectId: null, id: { notIn: ["kind_funcionalidad", "kind_correccion", "kind_respuesta"] }, tasks: { none: {} } } });
+  });
+
   test("crear un general con el nombre de un tipo de un privado ajeno: se crea y allí queda oculto", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const owner = await makeUser();
