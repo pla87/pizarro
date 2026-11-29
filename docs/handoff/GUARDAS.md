@@ -586,6 +586,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 66) `login()` borra las aperturas (`ProjectVisit`) de quien entra: con «Usados recientemente» `/` llevaría al
   último proyecto que abrió otro escenario. El servidor de las suites se arranca con `node` + `START_ARGS` (lo mismo que
   `npm start`) y se para con `stopServerTree` (taskkill en Windows); Prisma con `prismaMigrate()`, nunca `npx`.
+- (Ronda 80) Pedir acceso tiene un tope de 3/h por persona: una suite que pida acceso más veces con la misma persona falla al
+  cuarto intento. `cuentas-acceso-e2e` usa en `reject` una tercera persona (`qa_user_3`, copia del administrador, miembro
+  de los demás proyectos para que el login llegue a un tablero), creada y quitada en el propio escenario.
 
 ## Entorno
 

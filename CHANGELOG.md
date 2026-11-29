@@ -2,6 +2,27 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.82.0 — 2026-11-29 18:12
+
+Búsqueda rápida en Archivadas, base de datos afinada para discos SSD, copias más ligeras, peticiones de acceso sin insistir y nombres siempre visibles
+
+### Mejoras
+
+- La búsqueda en Archivadas responde enseguida también con miles de tareas archivadas (con 20.000, de unos 240 ms a unos 15 ms).
+- Las listas grandes del tablero cargan más rápido: Pizarro ajusta sus conexiones con la base de datos a los discos SSD actuales.
+- Las copias de seguridad ya no incluyen el registro de actividad (Logs) ni el historial de «Deshacer»: pesan mucho menos y se hacen antes. Al restaurar, Logs empieza vacío y no hay nada que deshacer.
+- Pedir acceso a un proyecto: como mucho 3 peticiones por hora, y si te la rechazan y vuelves a pedirla antes de 24 h, sale en «Avisos» sin volver a avisar a los miembros.
+
+### Correcciones
+
+- Un nombre o título hecho solo de espacios o caracteres invisibles (como «⠀» o «ㅤ») ya no se acepta, y se quitan los caracteres que invierten el sentido de lectura (con ellos un nombre podía hacerse pasar por otro). También al importar.
+
+### Cambios técnicos / DB
+
+- Índice trigram parcial de los títulos de las archivadas y búsqueda en dos pasos (las 500 más recientes y, si no bastan, el índice).
+- `random_page_cost=1.1` en el pool de conexiones de la app, sin tocar el servidor de PostgreSQL.
+- Peticiones de acceso rechazadas conservadas con su fecha (`rejectedAt`).
+
 ## v1.81.1 — 2026-11-29 00:36
 
 Revisión y caza de bugs en 5 vueltas: trabajo a la vez sin pisarse, datos raros, subidas cortadas, tareas diarias tras un despliegue, foco al cerrar una tarea

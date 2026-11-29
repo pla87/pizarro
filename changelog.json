@@ -1,6 +1,49 @@
 {
   "versions": [
     {
+      "version": "1.82.0",
+      "date": "2026-11-29",
+      "releasedAt": "2026-11-29T18:12:38+01:00",
+      "summary": "Búsqueda rápida en Archivadas, base de datos afinada para discos SSD, copias más ligeras, peticiones de acceso sin insistir y nombres siempre visibles",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "La búsqueda en Archivadas responde enseguida también con miles de tareas archivadas (con 20.000, de unos 240 ms a unos 15 ms).",
+          "Las listas grandes del tablero cargan más rápido: Pizarro ajusta sus conexiones con la base de datos a los discos SSD actuales.",
+          "Las copias de seguridad ya no incluyen el registro de actividad (Logs) ni el historial de «Deshacer»: pesan mucho menos y se hacen antes. Al restaurar, Logs empieza vacío y no hay nada que deshacer.",
+          "Pedir acceso a un proyecto: como mucho 3 peticiones por hora, y si te la rechazan y vuelves a pedirla antes de 24 h, sale en «Avisos» sin volver a avisar a los miembros."
+        ],
+        "correcciones": [
+          "Un nombre o título hecho solo de espacios o caracteres invisibles (como «⠀» o «ㅤ») ya no se acepta, y se quitan los caracteres que invierten el sentido de lectura (con ellos un nombre podía hacerse pasar por otro). También al importar."
+        ],
+        "tecnicos": [
+          "Índice trigram parcial de los títulos de las archivadas y búsqueda en dos pasos (las 500 más recientes y, si no bastan, el índice).",
+          "`random_page_cost=1.1` en el pool de conexiones de la app, sin tocar el servidor de PostgreSQL.",
+          "Peticiones de acceso rechazadas conservadas con su fecha (`rejectedAt`)."
+        ]
+      },
+      "en": {
+        "summary": "Fast search in Archived, database tuned for SSD disks, lighter backups, access requests that don't nag and names that are always visible",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "Searching Archived responds right away even with thousands of archived tasks (with 20,000, from about 240 ms to about 15 ms).",
+            "Large board lists load faster: Pizarro tunes its database connections for today's SSD disks.",
+            "Backups no longer include the activity log (Logs) or the Undo history: they are much smaller and quicker. After a restore, Logs starts empty and there is nothing to undo.",
+            "Requesting access to a project: at most 3 requests per hour, and if yours is rejected and you ask again within 24 h, it shows in Notifications without notifying the members again."
+          ],
+          "correcciones": [
+            "A name or title made only of spaces or invisible characters (such as “⠀” or “ㅤ”) is no longer accepted, and characters that reverse the reading direction (which let a name pose as another) are removed. Also when importing."
+          ],
+          "tecnicos": [
+            "Partial trigram index on archived task titles and a two-step search (the 500 most recent and, if not enough, the index).",
+            "`random_page_cost=1.1` on the app's connection pool, without touching the PostgreSQL server.",
+            "Rejected access requests kept with their date (`rejectedAt`)."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.81.1",
       "date": "2026-11-29",
       "releasedAt": "2026-11-29T00:36:28+01:00",
