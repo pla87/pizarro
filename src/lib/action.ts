@@ -122,6 +122,16 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       level = "error";
       console.error("[action]", err);
       result = { ok: false, error: "Error inesperado. Inténtalo de nuevo." };
+      // Puede haber fallado DESPUÉS de confirmar la transacción (avisos, siguiente aparición…): el cambio está guardado y las
+      // demás pestañas no se enterarían. Sin saber qué se escribió, se avisa de que recarguen todo (cuesta poco).
+      if (meta && ctx.projectId && !ctx.noPublish && !READ_ACTIONS.includes(meta.name) && !UNPUBLISHED_ACTIONS.has(meta.name)) {
+        try {
+          const user = await getCurrentUser().catch(() => null);
+          publishChange({ projectId: ctx.projectId, userId: user?.id ?? null, action: meta.name, taskId: ctx.taskId ?? null, full: true });
+        } catch (pubErr) {
+          console.error("[action] no se pudo avisar del cambio", pubErr);
+        }
+      }
       if (meta) {
         await logAction(meta, ctx, start, level, result.error, { error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
         return { ok: false, error: await translateError(result.error) };
