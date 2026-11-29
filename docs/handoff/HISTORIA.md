@@ -14,6 +14,13 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Decisiones tras la ronda 79 (para la siguiente):** el propietario contestó SÍ a todo: publicar la v1.81.1 (hecho);
+`random_page_cost=1.1` en las conexiones de la app; búsqueda en Archivadas con `UNION` e índice trigram; tope de pedir
+acceso a 3/h y sin repetir avisos tras un rechazo en 24 h; copias sin `AppLog` ni `UndoEntry`; títulos y nombres con algún
+carácter visible y sin controles bidi. Además: investigar en la siguiente ronda la prueba de copias que se queda esperando
+con la tanda completa en paralelo. El email para quien prueba en iPhone y Safari quedó en `docs/PRUEBAS.md` §29. Detalle
+de cada punto: `HANDOFF.md` §6, «Siguiente ronda».
+
 **Ronda 79 (ya aplicada, v1.81.1; con dos vueltas más mientras el propietario dormía):** publicada la v1.81.0 (la primera Release falló por una prueba de copias que medía
 el espacio libre real del disco y dependía del orden; arreglada fijando `statfs`, PR aparte) y 3 vueltas de caza de bugs y
 mejoras operativas con agentes de modelo más sencillo revisados por la sesión principal: ficheros, operativa y coste,

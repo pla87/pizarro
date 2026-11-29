@@ -1032,3 +1032,53 @@ Los avisos salen abajo; abre una tarea archivada para leerla; en el detalle, *De
 3. En *Administración → Logs*, tras cortar a propósito una subida grande (cierra la pestaña mientras sube), no aparece un error.
 4. Con dos personas en la misma tarea: tú cambias la fecha; la otra persona cambia después la fecha y la columna; tú pulsas **Cerrar sin guardar**: se queda lo que puso la otra persona.
 5. Sin red en el móvil, adjunta una foto a una tarea: el aviso dice «Sin conexión: no se ha guardado».
+
+## 29. Email para quien prueba en iPhone y Safari
+
+Texto listo para copiar y enviar a una persona con iPhone (y, si puede, Safari en un Mac). Cubre lo que falta de §23 y §24
+en Apple: avisos en el dispositivo con Pizarro instalado, Safari en el Mac y «Hacer foto». Antes de enviarlo, crea o
+comprueba su cuenta y mándale la dirección de tu instalación aparte. Cuando conteste, apunta sus respuestas paso a paso.
+
+**Asunto:** ¿Me ayudas a probar Pizarro en tu iPhone y en Safari? (15 minutos)
+
+```text
+Hola:
+
+¿Me echas una mano con una prueba corta de Pizarro? Necesito comprobar que todo va bien en iPhone y en Safari del Mac.
+Son unos 15 minutos. No hace falta que sepas nada técnico: solo dime qué ves en cada paso.
+
+Antes de empezar
+- Entra en Pizarro con tu cuenta (te paso la dirección aparte).
+- En el iPhone hace falta iOS 16.4 o posterior (Ajustes → General → Información → Versión de iOS).
+
+1. iPhone, en Safari, sin instalar
+   - Abre Pizarro en Safari y ve a Mi perfil → Avisos → «Avisos en este dispositivo».
+   - Debería salir un mensaje que dice que en iPhone los avisos solo funcionan con Pizarro instalado en la pantalla de inicio.
+   - ¿Lo ves? (sí/no)
+
+2. iPhone: instalar Pizarro
+   - En Safari, pulsa el botón Compartir (el cuadrado con la flecha) → «Añadir a pantalla de inicio» → Añadir.
+   - Cierra Safari y abre Pizarro desde el icono nuevo de la pantalla de inicio.
+   - ¿Se abre a pantalla completa, sin la barra de Safari? (sí/no)
+
+3. iPhone: activar los avisos
+   - En la app instalada: Mi perfil → Avisos → marca «Recibir avisos en este dispositivo» y pulsa «Permitir» cuando lo pida.
+   - Pulsa «Probar». ¿Te llega una notificación de Pizarro? (sí/no)
+   - Cierra la app del todo y pídeme que te mencione en una tarea (o te la asigne). ¿Te llega el aviso con la app cerrada? Al pulsarlo, ¿se abre esa tarea? (sí/no)
+
+4. iPhone: dejar de recibirlos
+   - Desmarca «Recibir avisos en este dispositivo». Pídeme otra mención: ya no debería llegar nada.
+   - Vuelve a marcarla, luego cierra sesión (menú → tu nombre → salir) y pídeme otra mención: tampoco debería llegar.
+
+5. Safari en el Mac
+   - Abre Pizarro en Safari, Mi perfil → Avisos → marca «Recibir avisos en este dispositivo» y acepta el permiso.
+   - Pulsa «Probar». ¿Sale la notificación? Si no la ves, mira Ajustes del Sistema → Notificaciones → Safari.
+   - Pídeme una mención en una nota de Documentación: ¿llega el aviso y, al pulsarlo, se abre la nota?
+
+6. Fotos en el iPhone (de paso)
+   - En una tarea, pulsa «Hacer foto», haz una foto y comprueba que se adjunta.
+
+Cuando termines, contéstame con el número de cada paso y «bien», «mal» o «no pude». Si algo sale mal, una captura me ayuda mucho.
+
+¡Gracias!
+```
