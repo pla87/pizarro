@@ -1090,3 +1090,8 @@ Cuando termines, contéstame con el número de cada paso y «bien», «mal» o �
 3. Pon de nombre a una etiqueta, una columna o un proyecto solo «⠀» o «ㅤ» (o solo espacios): sale que es obligatorio.
 4. Tras la siguiente copia automática, en *Administración → Copias de seguridad* la copia pesa bastante menos que las anteriores. Si restauras una (en una instalación de prueba), *Logs* empieza vacío y no hay nada que deshacer.
 5. En *Archivadas* de tu proyecto con más tareas archivadas, busca una palabra rara y una muy común: las dos responden enseguida.
+
+## 31. Novedades de la v1.82.1
+
+1. Abre una tarea; en la barra de direcciones cambia el final `#task=…` por el de otra tarea del mismo tablero (cópialo de «Copiar enlace» de esa otra) y pulsa Intro: se abre la otra tarea. Sin ninguna abierta, igual.
+2. En inglés (*Mi perfil → Idioma*), los avisos y el *Historial de versiones* usan comillas “…” y no «…».

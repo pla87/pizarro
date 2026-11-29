@@ -153,6 +153,8 @@ Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0
 60. Rechazar y volver a pedir (v1.82.0): con el punto 56, esta vez pulsa «Rechazar»: la petición y el bocadillo desaparecen. Pídeme que, como Persona Prueba, recargue el enlace y pulse otra vez «Pedir acceso»: el botón vuelve a estar disponible. Recarga tú: la petición vuelve a «Avisos», pero en tu campana NO sale un aviso nuevo. Pídeme que pulse «Pedir acceso» tres veces más seguidas: la última dice «Demasiadas peticiones. Espera un rato antes de pedir otra vez.».
 61. Nombres invisibles (v1.82.0): en un proyecto de prueba, crea una etiqueta y una columna cuyo nombre sea solo «⠀» (braille vacío; cópialo de aquí) o «ㅤ»: sale que el nombre es obligatorio. Haz lo mismo con el título de una tarea nueva. Un título normal con emojis compuestos («👨‍👩‍👧 Familia») se guarda igual.
 62. Buscar en Archivadas (v1.82.0): en Archivadas, busca una palabra rara de una tarea archivada antigua y una palabra que tengan muchas: las dos responden enseguida y en orden (la más reciente primero).
+63. Cambiar la tarea en la dirección (v1.82.1): abre una tarea; cambia en la barra de direcciones el final «#task=…» por el de otra tarea del mismo tablero y pulsa Intro: se abre esa otra.
+64. Comillas en inglés (v1.82.1): con la interfaz en inglés, los avisos y el historial de versiones usan “…”, nunca «…».
 
 Informe en español: para cada punto, «bien», «mal» o «no se pudo», con el texto exacto de los avisos y, si algo falla, una captura descrita. Al final, lo que te haya parecido confuso. No borres nada de lo creado: pregúntame.
 ```
