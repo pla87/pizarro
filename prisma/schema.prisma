@@ -326,7 +326,8 @@ model ProjectMember {
 }
 
 /// Petición de acceso a un proyecto de quien no lo ve (v1.80): un miembro la aprueba (se añade como miembro) o la
-/// rechaza (se borra) desde Avisos. Una por persona y proyecto; pedir otra vez renueva la fecha. `taskId` es la tarea del
+/// rechaza (se conserva con `rejectedAt`, sin salir como pendiente) desde Avisos. Una por persona y proyecto; pedir otra vez
+/// renueva la fecha y borra `rejectedAt`; si se rechazó hace menos de 24 h, no se vuelve a avisar. `taskId` es la tarea del
 /// enlace que se abrió (sin clave ajena: es solo una pista para el email de «te han añadido»).
 model ProjectAccessRequest {
   id        String   @id @default(cuid())
@@ -334,6 +335,7 @@ model ProjectAccessRequest {
   userId    String
   taskId    String?
   createdAt DateTime @default(now())
+  rejectedAt DateTime?
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
