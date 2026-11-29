@@ -18,6 +18,7 @@ import { googleWorkspaceDomain } from "../google-config";
 import { appTimeZone } from "../format";
 import { isDomainMode } from "../google-share";
 import { mentionToken } from "../mentions";
+import { cleanName, cleanTitle } from "../name-spaces";
 import { clampTitle } from "../title-clamp";
 import { POSITION_STEP } from "../positions";
 import { normalizeRecurrence } from "../recurrence-date";
@@ -144,7 +145,7 @@ export async function insertChunks<T>(rows: T[], insert: (chunk: T[]) => Promise
 
 /** Nombre libre entre los proyectos visibles para quien importa: el del archivo y, si ya existe, con «(importado)». */
 export async function freeProjectName(user: ImportUser, wanted: string, suffix: string): Promise<string> {
-  const base = cutText(wanted.trim() || "Proyecto", 80);
+  const base = cutText(cleanName(wanted) || "Proyecto", 80);
   const taken = async (name: string) => (await db.project.count({ where: { name, ...visibleProjectsWhere(user as never) } })) > 0;
   if (!(await taken(base))) return base;
   for (let n = 1; n < 100; n++) {
@@ -422,6 +423,8 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
 
     // --- Base de datos: todo o nada.
     opts.onProgress?.({ phase: "base de datos" });
+    // Nombres del archivo: sin controles bidi ni espacios raros; si no queda nada visible, «Sin nombre» (como Trello al importar).
+    const nameOrDefault = (raw: string) => cleanName(raw) || t("Sin nombre");
     const projectName = await freeProjectName(user, data.project.name, t("(importado)"));
     const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
     const general = await db.taskKind.findMany({ where: { projectId: null }, select: { id: true, name: true } });
@@ -437,7 +440,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     const importedAt = Date.now() - 1_000_000;
     const kindIndex = new Map(data.kinds.map((k, i) => [k.ref, i]));
     for (const k of [...data.kinds].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === "project" ? -1 : 1))) {
-      let name = k.name;
+      let name = nameOrDefault(k.name);
       let lower = name.toLowerCase();
       const existing = k.scope === "general" ? generalByName.get(lower) : undefined;
       if (existing) { kindIds.set(k.ref, existing); continue; }
@@ -448,7 +451,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       if (generalByName.has(lower) || ownKindByName.has(lower)) {
         for (let n = 2; ; n++) {
           const tail = ` (${n})`;
-          name = `${cutText(k.name, 80 - tail.length).trimEnd()}${tail}`;
+          name = `${cutText(nameOrDefault(k.name), 80 - tail.length).trimEnd()}${tail}`;
           lower = name.toLowerCase();
           if (!generalByName.has(lower) && !ownKindByName.has(lower)) break;
         }
@@ -490,7 +493,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     }
     let cappedTitles = 0;
     const title = (raw: string) => {
-      const mapped = text(raw);
+      const mapped = cleanTitle(text(raw)) || t("Sin nombre");
       const c = clampTitle(mapped);
       if (!c.clipped) return mapped;
       cappedTitles++;
@@ -615,7 +618,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
 
         await tx.column.createMany({
           data: data.columns.map((c) => ({
-            id: columnIds.get(c.ref)!, projectId, name: c.name, position: c.position, role: c.role, isDone: c.isDone, waitingDays: c.waitingDays, wipLimit: c.wipLimit ?? null, planCount: c.planCount ?? 0,
+            id: columnIds.get(c.ref)!, projectId, name: nameOrDefault(c.name), position: c.position, role: c.role, isDone: c.isDone, waitingDays: c.waitingDays, wipLimit: c.wipLimit ?? null, planCount: c.planCount ?? 0,
             // «Asignación a persona»: la persona solo si existe aquí (como el responsable de las tareas); el plazo, siempre.
             // Solo con rol NONE (es exclusivo con los demás roles).
             ...(c.role === "NONE" ? { assigneeId: uid(c.assignee ?? null), assignDueDays: c.assignDueDays ?? null } : {}),
@@ -639,11 +642,11 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           if (defaultKindId) await tx.column.update({ where: { id: columnIds.get(c.ref)! }, data: { defaultKindId } });
         }
         if (hiddenKindIds.length) await tx.projectHiddenKind.createMany({ data: hiddenKindIds.map((kindId) => ({ projectId, kindId })) });
-        if (data.labels.length) await tx.label.createMany({ data: data.labels.map((l) => ({ id: labelIds.get(l.ref)!, projectId, name: l.name, color: l.color })) });
+        if (data.labels.length) await tx.label.createMany({ data: data.labels.map((l) => ({ id: labelIds.get(l.ref)!, projectId, name: nameOrDefault(l.name), color: l.color })) });
         if (data.deliverables.length) {
           await tx.deliverable.createMany({
             data: data.deliverables.map((d) => ({
-              id: deliverableIds.get(d.ref)!, projectId, name: d.name, description: d.description, dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
+              id: deliverableIds.get(d.ref)!, projectId, name: nameOrDefault(d.name), description: d.description, dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
             })),
           });
         }

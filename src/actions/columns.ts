@@ -15,6 +15,7 @@ import { isAssignColumn, MAX_ASSIGN_DUE_DAYS, personColumnSlots } from "@/lib/co
 import { AppError, notFound } from "@/lib/errors";
 import { listKinds, projectPeople } from "@/lib/board";
 import { logText } from "@/lib/log";
+import { cleanName } from "@/lib/name-spaces";
 import { COLUMN_ROLE_LABEL, DEFAULT_WAITING_DAYS, EVERGREEN_COLUMN_ROLES, hasEvergreenTasks, isUniqueColumnRole, MAX_WAITING_DAYS, type ColumnRoleValue } from "@/lib/constants";
 import { POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER, lastPositionIn, lockColumns, lockColumnTaskRows, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
@@ -99,7 +100,7 @@ export async function createPersonColumns(projectId: string) {
       for (const m of slots.moved) await tx.column.update({ where: { id: m.id }, data: { position: m.position }, select: { id: true } });
       const created: BoardColumn[] = [];
       for (const [i, p] of missing.entries()) {
-        created.push(await tx.column.create({ data: { projectId: id, name: v.name.parse(p.name.slice(0, 80).trim() || "?"), position: slots.positions[i]!, assigneeId: p.id }, select: columnSelect }));
+        created.push(await tx.column.create({ data: { projectId: id, name: v.name.parse(cleanName(p.name.slice(0, 80)) || "?"), position: slots.positions[i]!, assigneeId: p.id }, select: columnSelect }));
       }
       return { created, moved: slots.moved };
     });
