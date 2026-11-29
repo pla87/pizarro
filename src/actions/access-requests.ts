@@ -17,13 +17,13 @@ import * as v from "@/lib/validation";
  * Pide acceso a un proyecto que existe y que la persona no ve (la pantalla «No tienes acceso»). Una petición por persona y
  * proyecto: pedir otra vez la renueva (fecha nueva). `taskId`: la tarea del enlace, solo para que el email de «te han
  * añadido» lleve a ella. No dice nada del proyecto: solo que se ha pedido. Avisa a quienes pueden aprobarla (campana, email
- * y push, `notifyAccessRequested`), salvo si es una renovación de una petición de hace menos de 24 h (no repetir avisos).
+ * y push, `notifyAccessRequested`), salvo si es una renovación de una petición de hace menos de 24 h o si se rechazó hace menos de 24 h (no repetir avisos).
  */
 export async function requestProjectAccess(projectId: string, taskId?: string | null) {
   return runAction({ name: "accessRequests.requestProjectAccess", args: [projectId, taskId] }, async () => {
     const user = await requireUser();
     if (!isRowId(projectId)) throw notFound();
-    if (!rateLimit(`access-request:${user.id}`, 10, 60 * 60_000)) throw new AppError("Demasiadas peticiones. Espera un rato antes de pedir otra vez.");
+    if (!rateLimit(`access-request:${user.id}`, 3, 60 * 60_000)) throw new AppError("Demasiadas peticiones. Espera un rato antes de pedir otra vez.");
     const project = await db.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isPrivate: true } });
     if (!project) throw notFound();
     if (await db.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
@@ -32,16 +32,17 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
     noteProject(project.id, project.isPrivate);
     noteOutsider();
     const task = typeof taskId === "string" && isRowId(taskId) ? taskId : null;
-    const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true } });
-    const renewed = !!previous && Date.now() - previous.createdAt.getTime() < ACCESS_REQUEST_RENEW_MS;
+    const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true, rejectedAt: true } });
+    const recent = (d: Date | null | undefined) => !!d && Date.now() - d.getTime() < ACCESS_REQUEST_RENEW_MS;
+    const silent = recent(previous?.createdAt) || recent(previous?.rejectedAt);
     await db.projectAccessRequest.upsert({
       where: { projectId_userId: { projectId: project.id, userId: user.id } },
       create: { projectId: project.id, userId: user.id, taskId: task },
-      update: { taskId: task, createdAt: new Date() },
+      update: { taskId: task, createdAt: new Date(), rejectedAt: null },
     });
     // Sin repetir: los avisos de una petición anterior de esta persona se retiran antes de crear los nuevos. Un fallo al
     // avisar no deshace la petición (ya guardada) ni la da por fallida.
-    if (!renewed) {
+    if (!silent) {
       await clearAccessRequestNotices(db, project.id, user.id).catch((err) => console.error("[access] limpiar avisos", err));
       await notifyAccessRequested({ requesterId: user.id, projectId: project.id, taskId: task }).catch((err) => console.error("[access] avisar", err));
     }
@@ -54,7 +55,7 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
 /** Carga una petición que `user` puede resolver (404 si no existe o no es de un proyecto suyo: no se distingue). */
 async function resolvable(user: Awaited<ReturnType<typeof requireUser>>, id: string) {
   const request = await db.projectAccessRequest.findFirst({
-    where: { id: v.id.parse(id), project: visibleProjectsWhere(user), userId: { not: user.id } },
+    where: { id: v.id.parse(id), project: visibleProjectsWhere(user), userId: { not: user.id }, rejectedAt: null },
     select: { id: true, projectId: true, userId: true, taskId: true, project: { select: { id: true, name: true, isPrivate: true } }, user: { select: { name: true, active: true } } },
   });
   if (!request) throw notFound();
@@ -89,13 +90,13 @@ export async function approveAccessRequest(requestId: string) {
   });
 }
 
-/** Rechaza una petición: se borra, sin avisar a quien la hizo. Mismos permisos que aprobar. */
+/** Rechaza una petición: se conserva con `rejectedAt` (ya no es pendiente), sin avisar a quien la hizo. Mismos permisos que aprobar. */
 export async function rejectAccessRequest(requestId: string) {
   return runAction({ name: "accessRequests.rejectAccessRequest", args: [requestId] }, async () => {
     const user = await requireUser();
     const request = await resolvable(user, requestId);
     await db.$transaction(async (tx) => {
-      await tx.projectAccessRequest.deleteMany({ where: { id: request.id } });
+      await tx.projectAccessRequest.updateMany({ where: { id: request.id }, data: { rejectedAt: new Date() } });
       await clearAccessRequestNotices(tx, request.projectId, request.userId);
     });
     describeAction("Rechazó la petición de acceso de «{name}» al proyecto «{project}»", { name: request.user.name, project: request.project.name });

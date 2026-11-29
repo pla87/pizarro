@@ -415,7 +415,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   códigos de 2FA por email, 10/h por persona solo desde navegadores desconocidos, y la pantalla de verificación dice si el
   tope impidió enviarlo (`emailCodeStatus`).
 - (Ronda 76) `Permissions-Policy`: `camera=()` (nada usa `getUserMedia`; «Hacer foto» es `<input capture>`), pero `microphone=(self)`: el dictado por voz lo necesita. Notas: `createNote` 30/min, `saveNote` 240/min, `searchNotes` 60/min por persona, con código `rate_limited`, que `NoteEditor` reintenta solo a los 15 s (copia antes al borrador local).
-- (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 10/h por persona (`access-request:` en el mapa de seguridad).
+- (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 3/h por persona (`access-request:` en el mapa de seguridad). Rechazar conserva la fila con `rejectedAt` (no es pendiente: `approvableRequestsWhere`, `resolvable` y `NoProjectAccess` la ignoran); pedir de nuevo antes de 24 h del rechazo no avisa y borra `rejectedAt`.
 
 ## Emails y mensajería
 
