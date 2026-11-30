@@ -92,7 +92,7 @@ services:
     # Fijada por digest: etiqueta postgres:16-alpine (índice multiarquitectura). Dependabot propone el digest nuevo de
     # la misma etiqueta, nunca otra versión mayor (de la 16 a la 17 hay que migrar los datos a mano).
     # A mano: docker buildx imagetools inspect postgres:16-alpine
-    image: postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     restart: unless-stopped
     environment:
       POSTGRES_USER: pizarro
