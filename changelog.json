@@ -1,6 +1,73 @@
 {
   "versions": [
     {
+      "version": "1.83.0",
+      "date": "2026-12-05",
+      "releasedAt": "2026-12-05T00:57:30+01:00",
+      "summary": "Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos abiertas, fechas escritas que se guardan con Intro y una pasada de revisión en móvil y escritorio",
+      "changes": {
+        "nuevas": [
+          "Rehacer el despliegue de una release que se había deshecho la devuelve tal como estaba (título, texto, tareas y adjuntos); si entretanto otra release ha tomado su número, no se rehace y se avisa.",
+          "Con dos tareas abiertas lado a lado, un archivo arrastrado se adjunta a la tarea sobre la que se suelta; el aviso «Suelta para adjuntar» sale solo encima de ella."
+        ],
+        "mejoras": [
+          "Una fecha límite escrita con el teclado se guarda al pulsar Intro o al salir del campo, no a medio escribir; la elegida en el calendario, al momento.",
+          "El recuadro para soltar archivos en una columna llega hasta el pie (o hasta «Siempre en la release»), haya scroll o no.",
+          "En escritorio, «Seguir» y «Copiar enlace» van en la misma fila del detalle.",
+          "Barra de desplazamiento más fina, con su hueco reservado en las columnas: aparecer o no ya no cambia cómo se parten los títulos de las tarjetas.",
+          "El historial de la tarea enseña las fechas límite como las demás fechas («6 dic 2026»).",
+          "Fuera de un proyecto, el menú «Releases» sale según el último proyecto abierto.",
+          "Archivadas carga más rápido y se pueden restaurar varias seguidas sin esperar.",
+          "Textos en singular cuando hay una sola tarea, y «Seguir editando» en las preguntas de descartar cambios.",
+          "Botones pequeños (quitar un archivo, borrar la búsqueda) más fáciles de pulsar en el móvil."
+        ],
+        "correcciones": [
+          "El resumen diario por correo ya no deja fuera las tareas que vencen hoy cuando hay cientos de vencidas.",
+          "Exportar e importar un proyecto conserva si una nota toma el nombre de su primera línea.",
+          "Exportar ya no cuenta las notas de Documentación como adjuntos.",
+          "Pasar un proyecto a privado sin más miembros pide una confirmación clara.",
+          "«Descartar cambios» en las plantillas del proyecto ya no deja la página a medias.",
+          "La creación de una tarea nueva sin archivos ya no enseña «Subidos 0 de 0»."
+        ],
+        "tecnicos": [
+          "Pruebas más estables (exportación con autovacuum, resumen diario a última hora).",
+          "PostgreSQL en Docker en el puerto 5433 para el trabajo en local (docs/handoff/LOCAL.md)."
+        ]
+      },
+      "en": {
+        "summary": "Redo an undone deployment, files dropped on the chosen task when two are open, typed dates saved with Enter, and a review pass on mobile and desktop",
+        "changes": {
+          "nuevas": [
+            "Redoing an undone release deployment brings it back exactly as it was (title, text, tasks and attachments); if another release has taken its number in the meantime, it isn't redone and you're told why.",
+            "With two tasks open side by side, a dragged file is attached to the task it's dropped on; the “Drop to attach” notice only shows over that one."
+          ],
+          "mejoras": [
+            "A due date typed with the keyboard is saved when you press Enter or leave the field, not halfway through typing; one picked in the calendar is saved right away.",
+            "The drop area for files in a column reaches the bottom (or “Always in the release”), whether it scrolls or not.",
+            "On desktop, “Follow” and “Copy link” share one row in the task detail.",
+            "Thinner scrollbar with its space reserved in the columns: it showing up no longer changes how card titles wrap.",
+            "The task history shows due dates like other dates (“Dec 6, 2026”).",
+            "Outside a project, the “Releases” menu follows the last project you opened.",
+            "Archived loads faster and several tasks can be restored in a row without waiting.",
+            "Singular texts when there's only one task, and “Keep editing” in the discard-changes questions.",
+            "Small buttons (remove a file, clear the search) are easier to tap on mobile."
+          ],
+          "correcciones": [
+            "The daily email digest no longer leaves out tasks due today when there are hundreds of overdue ones.",
+            "Exporting and importing a project keeps whether a note takes its name from its first line.",
+            "Export no longer counts Documentation notes as attachments.",
+            "Making a project private with no other members asks a clear confirmation.",
+            "“Discard changes” in project templates no longer leaves the page half done.",
+            "Creating a new task with no files no longer shows “Uploaded 0 of 0”."
+          ],
+          "tecnicos": [
+            "More stable tests (export with autovacuum, daily digest late in the day).",
+            "PostgreSQL in Docker on port 5433 for local work (docs/handoff/LOCAL.md)."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.82.1",
       "date": "2026-11-30",
       "releasedAt": "2026-11-30T00:09:53+01:00",

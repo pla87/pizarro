@@ -2,6 +2,41 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.83.0 — 2026-12-05 00:57
+
+Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos abiertas, fechas escritas que se guardan con Intro y una pasada de revisión en móvil y escritorio
+
+### Nuevas funcionalidades
+
+- Rehacer el despliegue de una release que se había deshecho la devuelve tal como estaba (título, texto, tareas y adjuntos); si entretanto otra release ha tomado su número, no se rehace y se avisa.
+- Con dos tareas abiertas lado a lado, un archivo arrastrado se adjunta a la tarea sobre la que se suelta; el aviso «Suelta para adjuntar» sale solo encima de ella.
+
+### Mejoras
+
+- Una fecha límite escrita con el teclado se guarda al pulsar Intro o al salir del campo, no a medio escribir; la elegida en el calendario, al momento.
+- El recuadro para soltar archivos en una columna llega hasta el pie (o hasta «Siempre en la release»), haya scroll o no.
+- En escritorio, «Seguir» y «Copiar enlace» van en la misma fila del detalle.
+- Barra de desplazamiento más fina, con su hueco reservado en las columnas: aparecer o no ya no cambia cómo se parten los títulos de las tarjetas.
+- El historial de la tarea enseña las fechas límite como las demás fechas («6 dic 2026»).
+- Fuera de un proyecto, el menú «Releases» sale según el último proyecto abierto.
+- Archivadas carga más rápido y se pueden restaurar varias seguidas sin esperar.
+- Textos en singular cuando hay una sola tarea, y «Seguir editando» en las preguntas de descartar cambios.
+- Botones pequeños (quitar un archivo, borrar la búsqueda) más fáciles de pulsar en el móvil.
+
+### Correcciones
+
+- El resumen diario por correo ya no deja fuera las tareas que vencen hoy cuando hay cientos de vencidas.
+- Exportar e importar un proyecto conserva si una nota toma el nombre de su primera línea.
+- Exportar ya no cuenta las notas de Documentación como adjuntos.
+- Pasar un proyecto a privado sin más miembros pide una confirmación clara.
+- «Descartar cambios» en las plantillas del proyecto ya no deja la página a medias.
+- La creación de una tarea nueva sin archivos ya no enseña «Subidos 0 de 0».
+
+### Cambios técnicos / DB
+
+- Pruebas más estables (exportación con autovacuum, resumen diario a última hora).
+- PostgreSQL en Docker en el puerto 5433 para el trabajo en local (docs/handoff/LOCAL.md).
+
 ## v1.82.1 — 2026-11-30 00:09
 
 Abrir una tarea cambiando la dirección a mano, columnas que se reordenan sin tocar las archivadas, tipos generales sin desvelar los privados y comillas inglesas en inglés
