@@ -81,15 +81,26 @@ Estado tras la ronda 70 (v1.73.1):
 - Lo creado en la instalación de prueba por esas sesiones (no se ha borrado nada; preguntar antes): proyecto «Casa R69»
   y, en «Proyecto de prueba», la columna «Proveedor», Persona Prueba como miembro y la etiqueta «informes».
 
-## 1. Pruebas en real de la v1.73.0 a la v1.81.0 (instalación de prueba)
+Estado tras la ronda 80 (v1.82.1, sesión en la nube, 4 de diciembre):
+
+- Los prompts 1 y 2 siguen sin pasarse en la instalación de prueba de Railway. El 1 llega ya hasta la v1.82.1 (pasos 0-64:
+  rechazar y volver a pedir acceso, nombres invisibles, buscar en Archivadas, `#task=` cambiado a mano y comillas en
+  inglés son los pasos 60-64).
+- La siguiente sesión es **local, con Claude in Chrome**: primero se comprueba que la instalación de prueba despliega la
+  v1.82.1 desde `stable` (paso 0), después el prompt 1 entero y, si queda tiempo, el 2 sobre la v1.82.1. El 3 (DMARC) es
+  solo mirar; el 4 (WhatsApp en la real) solo con el propietario delante.
+- Lo que el prompt pide al propietario (ventana privada, móvil, Ctrl+V de una imagen, pantalla muy ancha, segunda cuenta)
+  se le pide en el momento y se apunta lo que diga.
+
+## 1. Pruebas en real de la v1.73.0 a la v1.82.1 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el
 propietario: el prompt le pide que los haga y apunta lo que le diga.
 
 ```text
-Quiero que compruebes en real las novedades de Pizarro v1.73.0, v1.73.1, v1.74.0 y v1.75.0 y me des un informe. Usa la instalación de PRUEBA (proyecto `pizarro-prueba-instalacion` de Railway, administrador `admin-prueba@example.com`); no toques la real. Si no recuerdas la contraseña, para y pídeme que entre yo. Si algo no coincide con lo que te describo, para y pregúntame. Antes de cualquier paso que cueste dinero, para y pregúntame. No copies claves, enlaces de «Compartir fuera» ni datos personales en el informe. Las descargas (PDF, CSV, ZIP) léelas interceptando el Blob con javascript_tool; si no hay Blob, apunta el nombre del fichero. Los textos que salen al pasar el ratón, con read_page. No puedes arrastrar, abrir ventanas privadas, cambiar el tamaño de la ventana ni pegar una imagen de verdad: esos pasos me los pides a mí, esperas a que te diga «listo» y apuntas lo que te cuente.
+Quiero que compruebes en real las novedades de Pizarro desde la v1.73.0 hasta la v1.82.1 y me des un informe. Usa la instalación de PRUEBA (proyecto `pizarro-prueba-instalacion` de Railway, administrador `admin-prueba@example.com`); no toques la real. Si no recuerdas la contraseña, para y pídeme que entre yo. Si algo no coincide con lo que te describo, para y pregúntame. Antes de cualquier paso que cueste dinero, para y pregúntame. No copies claves, enlaces de «Compartir fuera» ni datos personales en el informe. Las descargas (PDF, CSV, ZIP) léelas interceptando el Blob con javascript_tool; si no hay Blob, apunta el nombre del fichero. Los textos que salen al pasar el ratón, con read_page. No puedes arrastrar, abrir ventanas privadas, cambiar el tamaño de la ventana ni pegar una imagen de verdad: esos pasos me los pides a mí, esperas a que te diga «listo» y apuntas lo que te cuente.
 
-0. El número de versión del pie del menú (bajo tu nombre) debe decir v1.75.0; pulsarlo abre «Historial de versiones», que ya no está en el menú. Si no: en Railway, servicio de Pizarro, comprueba que la rama sea `stable` y pulsa «Deploy»; espera a que termine.
+0. El número de versión del pie del menú (bajo tu nombre) debe decir v1.82.1; pulsarlo abre «Historial de versiones», que ya no está en el menú. Si no: en Railway, servicio de Pizarro, comprueba que la rama sea `stable` y pulsa «Deploy»; espera a que termine.
 1. Compartir fuera, el pie: en «Proyecto de prueba», activa «Compartir fuera» (Ajustes del proyecto → Tablero) si hace falta y prepara una columna con tres tareas: una con una imagen en la descripción y con un encabezado vacío de plantilla (un apartado sin rellenar), otra con un adjunto que sea una imagen y un comentario, y otra asignada a «Persona Prueba». Rol de la columna › «Compartir fuera». Con la columna sin generar, el pie dice «Se publica todo el contenido de las tareas.» (lee con read_page su descripción al pasar el ratón), hay un botón «Generar web» y la caducidad es un botón con un reloj, «Caduca tras 1 mes sin uso»: púlsalo tres veces (3 meses, 7 días, 1 mes). Pulsa «Generar web»: el botón «Link» sale con el mismo color que «Actualizar web» y su nombre accesible es «Link: enlace de la web»; «Actualizar web» y «Link» caben en una línea.
 2. Compartir fuera, el diálogo: tras generar, el diálogo «Web de «…»» dice «Se han publicado 3 tareas.», enseña la dirección destacada (un clic la copia), y debajo «Copiar», «Abrir» (se abre en otra pestaña), «Enviar por email», qué puede hacer quien tenga el enlace, hasta cuándo vale como línea secundaria y «Revocar enlace» apartado del resto. Cierra el diálogo. Lee con read_page el globo de la cabecera: «Compartir fuera: Enlace activo hasta el …».
 3. Compartir fuera, la página: con «Abrir», en la pestaña nueva comprueba: arriba, «Compartida por <nombre de pila del administrador> desde Pizarro»; las tres tareas con descripción, la imagen de la descripción como bloque (no pegada al texto), subtareas, adjuntos y comentarios; el adjunto que es imagen con su miniatura (pulsarla abre la imagen en otra pestaña sin descargarla; pulsar el nombre la descarga: apunta el nombre); sin el apartado vacío de la plantilla; y al pie «Este enlace deja de funcionar si nadie lo usa hasta el …». Apunta si se ve algo del proyecto que no sean esas tareas.

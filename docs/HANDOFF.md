@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.82.0 (`stable` y la etiqueta `v1.82.0`, publicada desde la sesión al cerrar la ronda 80).
+**Versión publicada:** la v1.82.1 (`stable` y la etiqueta `v1.82.1`, publicada desde la sesión al cerrar la ronda 80).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -250,6 +250,18 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - v1.82.0 (ronda 80): búsqueda en Archivadas en dos pasos con índice trigram, `random_page_cost=1.1`, copias sin
   `AppLog` ni `UndoEntry`, pedir acceso 3/h sin repetir avisos tras un rechazo (`rejectedAt`), nombres con algún carácter
   visible y sin controles bidi.
+- v1.82.1 (respuestas a la ronda 80): `#task=` cambiado a mano abre esa tarea, `rebalanceColumn` solo con las activas,
+  tipos generales sin desvelar los nombres de los privados ajenos, comillas inglesas en inglés y `docs/FUTURO.md`.
+
+**Siguiente sesión (pedida por el propietario el 4-12-2026): local, en su PC, con Claude Code y Claude in Chrome.**
+- Leer además `docs/handoff/LOCAL.md` (puesta en marcha, trampas de Windows: compilar y pasar e2e desde `D:\Pizarro`, con
+  mayúscula; worktrees a mano; no más de 2-3 agentes) y `docs/PRUEBAS-CHROME.md` (reglas y prompts).
+- Rama nueva desde `origin/main` (la v1.82.1). Antes de nada, `npm ci` y `npx prisma migrate deploy` en la base local:
+  la v1.82 trae dos migraciones (`20261213100000_indice_busqueda_archivadas`, `20261213110000_rechazo_peticion_acceso`).
+- Trabajo previsto: pasar con Claude in Chrome el prompt 1 de `PRUEBAS-CHROME.md` (pasos 0-64, hasta la v1.82.1) en la
+  instalación de **prueba** de Railway y, si da tiempo, el 2. Con el informe, preparar la ronda: lo que falle se arregla,
+  lo dudoso se pregunta, y se actualiza `PRUEBAS-CHROME.md` (estado y prompts).
+- Después, la ronda que mande el propietario, con el método de siempre (§2-§5).
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
