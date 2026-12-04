@@ -460,7 +460,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     }
     const row = {
       ref: documentRefs.get(d.id)!, name: d.name, mimeType: d.mimeType, size: info.size, kind: d.kind, createdBy: users.ref(d.createdById), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), file: info.sha,
-      ...(d.noteContent !== null ? { note: true } : {}),
+      ...(d.noteContent !== null ? { note: true, ...(d.noteAutoName ? { noteAutoName: true } : {}) } : {}),
       ...(d.pinnedAt && !d.deletedAt ? { pinnedAt: iso(d.pinnedAt) } : {}),
     };
     if (d.deletedAt) documentsTrash.push({ ...row, deletedAt: iso(d.deletedAt), deletedBy: users.ref(d.deletedById) });

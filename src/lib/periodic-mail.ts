@@ -85,7 +85,9 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     }),
     !wants.due ? none : db.task.findMany({
       where: { ...mine, assigneeId: user.id, column: { isDone: false }, dueDate: { lte: isoToDate(today) } },
-      orderBy: [{ dueDate: "asc" }, { position: "asc" }],
+      // De la más reciente a la más antigua: con cientos de vencidas, las de hoy no se quedan fuera del tope (MAX_ROWS);
+      // abajo, las vencidas se vuelven a ordenar de la más antigua a la más reciente.
+      orderBy: [{ dueDate: "desc" }, { position: "asc" }],
       take: MAX_ROWS,
       select: { ...taskSelect, dueDate: true },
     }),
@@ -154,7 +156,14 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     else changes.set(n.task.id, item(n.task, { count: 1 }));
   }
   out.changes = [...changes.values()];
-  for (const task of due) (task.dueDate!.toISOString().slice(0, 10) === today ? out.dueToday : out.overdue).push(item(task));
+  const overdue: (TaskRow & { dueDate: Date | null })[] = [];
+  for (const task of due) {
+    if (task.dueDate!.toISOString().slice(0, 10) === today) out.dueToday.push(item(task));
+    else overdue.push(task);
+  }
+  // Orden estable: dentro del mismo día se conserva el de la columna.
+  overdue.sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime());
+  out.overdue = overdue.map((task) => item(task));
   return out;
 }
 

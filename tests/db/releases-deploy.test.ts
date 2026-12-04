@@ -265,8 +265,25 @@ describe("deshacer un despliegue", () => {
     expectOk(await undoLast(f.project.id));
     // Otra persona despliega entretanto (directamente en la base: una acción propia vaciaría la pila de rehacer).
     await db.release.create({ data: { projectId: f.project.id, number, title: "Otra", content: "y" } });
-    await redoChecked(f.project.id);
+    const before = await db.task.findUniqueOrThrow({ where: { id: a.id }, select: { title: true, columnId: true } });
+    const res = await redoChecked(f.project.id);
+    assert.equal(res.ok, false);
     assert.equal(await db.release.count({ where: { projectId: f.project.id, number } }), 1);
+    assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
+    // Y las tareas no vuelven a producción con el código de la otra release: no se aplica nada.
+    assert.deepEqual(await db.task.findUniqueOrThrow({ where: { id: a.id }, select: { title: true, columnId: true } }), before);
+  });
+
+  test("si mientras tanto se desplegó y se borró del histórico otra con su número, rehacer no lo reutiliza", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const { releaseId } = expectOk(await deployRelease({ projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+    const { number } = await db.release.findUniqueOrThrow({ where: { id: releaseId } });
+    expectOk(await undoLast(f.project.id));
+    // Número retirado (como al borrar del histórico una release con ese número).
+    await db.appState.upsert({ where: { key: `release-number:${f.project.id}` }, create: { key: `release-number:${f.project.id}`, value: String(number) }, update: { value: String(number) } });
+    const res = await redoChecked(f.project.id);
+    assert.equal(res.ok, false);
     assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
   });
 

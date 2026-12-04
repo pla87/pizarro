@@ -3,7 +3,7 @@ import type { ActionContext, TaskEventInput } from "./action-context";
 import { db } from "./db";
 import type { SavedEvent } from "./undo";
 import { encodeLabel, decodeLabel, renderLabel, type Label } from "./undo-label";
-import { formatDate } from "./format";
+import { formatDay } from "./dates";
 import type { T } from "../i18n/core";
 
 // Historial de cambios de cada tarea (tabla TaskEvent). A diferencia de los logs (7 días por defecto),
@@ -95,12 +95,13 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * La fecha de «Puso la fecha límite el {date}» se guarda como día ISO («2026-12-06», igual en todos los idiomas) y se
- * enseña como las demás fechas («6 dic 2026»; en inglés, «Dec 6, 2026»). A mediodía UTC: es el mismo día en cualquier zona.
+ * enseña como las demás fechas («6 dic 2026»; en inglés, «Dec 6, 2026»). En UTC (formatDay): un día no tiene zona, y
+ * con la de la app (en UTC+13, a mediodía UTC ya es el día siguiente) saldría un día de más.
  */
 function withReadableDate(label: Label, locale: string): Label {
   const date = label.p?.date;
   if (typeof date !== "string" || !ISO_DAY.test(date)) return label;
-  return { ...label, p: { ...label.p, date: formatDate(new Date(`${date}T12:00:00Z`), "date", locale) } };
+  return { ...label, p: { ...label.p, date: formatDay(date, undefined, locale) } };
 }
 
 /** Últimos cambios de la tarea, el más reciente primero, con el texto en el idioma de `t` (y las fechas en `locale`, de Intl). */

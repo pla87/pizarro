@@ -7,6 +7,7 @@ import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { externalUndoWhere } from "@/lib/share-out-core";
+import { releaseNumberFree } from "@/lib/release-number";
 import { requireUser } from "@/lib/session";
 import { removeTaskEvents, restoreTaskEvents } from "@/lib/task-events";
 import { decodeLabel, renderLabel, renderStoredLabel, undoneLabel } from "@/lib/undo-label";
@@ -151,6 +152,13 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
     throw new AppError(
       undo ? "Otra persona ha cambiado esto después de rehacerlo: no se puede deshacer." : "Otra persona ha cambiado esto después de deshacerlo: no se puede rehacer.",
     );
+  }
+  // Rehacer un despliegue cuyo número de release ya es de otra (desplegada o borrada entretanto): las tareas volverían
+  // a producción con códigos de esa otra release. No se aplica nada; la entrada se descarta, como un cambio ajeno.
+  for (const op of ops) {
+    if (op.t !== "release.restore" || (await releaseNumberFree(db, pid, op.row.number))) continue;
+    await discardEntries([{ id: entry.id }]);
+    throw new AppError("Ya hay otra release con ese número o uno posterior: no se puede rehacer el despliegue.");
   }
   const intact = siblings.filter((s, i) => prints[i] === s.fingerprint);
   let counter: UndoOp[];

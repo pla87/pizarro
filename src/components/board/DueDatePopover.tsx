@@ -7,8 +7,9 @@ import { PopoverPanel } from "../ui/Popover";
 
 /**
  * Selector de fecha límite junto a una tarjeta (Alt+D): campo de fecha y atajos Hoy / Mañana / Próximo lunes / Sin fecha.
- * Panel flotante común (ui/Popover): se dibuja en el cuerpo de la página (la tarjeta recorta lo que se sale). Escape o un
- * clic fuera lo cierran sin cambiar nada.
+ * Panel flotante común (ui/Popover): se dibuja en el cuerpo de la página (la tarjeta recorta lo que se sale). Escape lo
+ * cierra sin cambiar nada; una fecha escrita y completa se guarda también al salir del campo fuera del panel (un clic
+ * fuera, como en el detalle de la tarea).
  */
 export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   anchor: HTMLElement;
@@ -57,6 +58,11 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
           } else {
             lastKey.current = Date.now();
           }
+        }}
+        onBlur={(e) => {
+          // A un atajo del propio panel (Hoy, Mañana…): ese ya guarda lo suyo.
+          if (e.relatedTarget instanceof Node && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
+          if (valid(draft) && draft !== (value ?? "")) onPick(draft);
         }}
         onChange={(e) => {
           const v = e.target.value;

@@ -231,6 +231,10 @@ function dropOwner(target: EventTarget | null): { owner: DropEntry | null; split
     if (panel) panels.push([dropStack[i]!, panel]);
   }
   if (panels.length < 2) return { owner: top, split: false };
+  // Lado a lado solo en pantalla ancha: por debajo, el de arriba tapa al otro y recibe lo que se suelte en cualquier sitio.
+  const rects = panels.map(([, p]) => p.getBoundingClientRect());
+  const overlap = rects.some((a, i) => rects.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+  if (overlap) return { owner: top, split: false };
   const node = target instanceof Node ? target : null;
   return { owner: (node && panels.find(([, p]) => p.contains(node))?.[0]) || null, split: true };
 }

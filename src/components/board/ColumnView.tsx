@@ -323,10 +323,12 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
           <div
             data-file-zone
             className={cn(
-              "min-h-10 flex-1 rounded-lg transition-colors lg:group-data-[fits]/list:-mt-2 lg:group-data-[fits]/list:min-h-0",
+              "flex-1 rounded-lg transition-colors lg:group-data-[fits]/list:-mt-2 lg:group-data-[fits]/list:min-h-0",
               // Se extiende por el hueco fijo del final de la lista (el mismo pb, con margen negativo: el alto total no cambia):
               // al soltar un archivo, el recuadro llega hasta el pie de la columna (o hasta el panel de fijas) y no se queda
-              // a medias según hubiera scroll o no.
+              // a medias según hubiera scroll o no. El alto mínimo suma ese pb a los 2,5rem propios de la zona: si no, el
+              // relleno se comería ese mínimo y la última tarjeta podría quedar tapada por la barra de selección en el móvil.
+              "min-h-[12.5rem] md:min-h-[10.5rem] lg:min-h-16",
               "-mb-40 pb-40 md:-mb-32 md:pb-32 lg:-mb-6 lg:pb-6 lg:group-data-[fits]/list:mb-0 lg:group-data-[fits]/list:pb-0",
               fileZone.over && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-500/10",
             )}

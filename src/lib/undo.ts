@@ -11,6 +11,7 @@ import { excerpt } from "./mentions";
 import { commentNoticesWhere } from "./notify";
 import { db } from "./db";
 import { assertTaskCapacity, lockProject } from "./caps";
+import { releaseNumberFree } from "./release-number";
 import { blockProblem, lockBlocking } from "./blocking";
 import { COLUMN_ORDER, lockColumnTaskRows, lockTaskRows, lockTaskRowsForDelete, resolveColumnPositionTies, resolvePositionTies } from "./task-positions";
 import { removeAttachmentFiles, removeReleaseAttachmentFiles } from "./uploads";
@@ -1195,7 +1196,8 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           // Su número ya lo tiene otra release (desplegada entretanto por otra persona): no vuelve.
           const done = await db.$transaction(async (tx) => {
             await lockProject(tx, projectId);
-            if (await tx.release.count({ where: { projectId, OR: [{ id: r.id }, { number: r.number }] } })) return false;
+            if (await tx.release.count({ where: { id: r.id } })) return false;
+            if (!(await releaseNumberFree(tx, projectId, r.number))) return false;
             const alive = new Set((await tx.task.findMany({ where: { id: { in: r.tasks.flatMap((x) => (x.taskId ? [x.taskId] : [])) }, projectId }, select: { id: true } })).map((x) => x.id));
             await tx.release.create({
               data: {

@@ -119,6 +119,7 @@ export const server: Record<string, string> = {
   "No hay nada que rehacer en esta tarea.": "There is nothing to redo in this task.",
   "No hay nada que rehacer.": "There is nothing to redo.",
   "Esa acción ya se ha rehecho.": "That action has already been redone.",
+  "Ya hay otra release con ese número o uno posterior: no se puede rehacer el despliegue.": "There's already another release with that number or a later one: the deployment can't be redone.",
   "Otra persona ha cambiado esto después de deshacerlo: no se puede rehacer.": "Someone else changed this after it was undone: it can't be redone.",
   "Esta acción se guardó con una versión anterior de Pizarro: ya no se puede deshacer.": "This action was saved by an earlier version of Pizarro: it can no longer be undone.",
   "Esta acción se guardó con una versión anterior de Pizarro: ya no se puede rehacer.": "This action was saved by an earlier version of Pizarro: it can no longer be redone.",

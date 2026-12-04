@@ -398,7 +398,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         documentIds.set(d.ref, id);
         writtenBytes += size;
         assertRoom(0);
-        documentRows.push({ ...common, mimeType: "text/markdown", size, kind: "MARKDOWN", noteContent: content });
+        documentRows.push({ ...common, mimeType: "text/markdown", size, kind: "MARKDOWN", noteContent: content, noteAutoName: d.noteAutoName === true });
         continue;
       }
       let kind = confirmDocumentKind(d.kind, buf);

@@ -51,9 +51,13 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
 
   // Si se cierra mientras se genera, la respuesta que llega después no crea un enlace al PDF (se quedaría en memoria).
   const alive = useRef(true);
-  useEffect(() => () => {
-    alive.current = false;
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  useEffect(() => {
+    // De nuevo vivo al montar: el modo estricto de React (desarrollo) monta, desmonta y vuelve a montar.
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    };
   }, []);
 
   const publish = async () => {
