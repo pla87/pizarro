@@ -217,6 +217,6 @@ export function importPreview(task: TaskJsonInput, p: Pick<FormProject, "columns
  * que se descarta el texto.
  */
 export function importDiscardQuestion(readable: number, t: T): { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: true } {
-  if (readable > 0) return { title: t("Descartar la importación"), message: t("Hay tareas sin importar. ¿Descartarlas?"), confirmLabel: t("Descartar"), danger: true };
+  if (readable > 0) return { title: t("Descartar la importación"), message: t("Hay tareas sin importar. ¿Descartarlas?"), confirmLabel: t("Descartar"), cancelLabel: t("Seguir editando"), danger: true };
   return { title: t("¿Descartar el texto?"), message: t("No se ha leído ninguna tarea de este texto. Si cierras, se pierde."), confirmLabel: t("Descartar"), cancelLabel: t("Seguir editando"), danger: true };
 }

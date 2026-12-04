@@ -36,6 +36,7 @@ export const compartirFuera: Record<string, string> = {
   "Se ha publicado 1 tarea.": "1 task has been published.",
   "Se han publicado {n} tareas.": "{n} tasks have been published.",
   "{n} no caben y no salen en la web.": "{n} don't fit and are not on the page.",
+  "1 no cabe y no sale en la web.": "1 doesn't fit and is not on the page.",
   "Cualquiera con esta dirección puede ver estas tareas, marcarlas como hechas, cambiar su fecha, comentar y descargar sus adjuntos, sin cuenta.":
     "Anyone with this address can see these tasks, mark them as done, change their date, comment and download their attachments, with no account.",
   "Pulsa para copiar": "Click to copy",

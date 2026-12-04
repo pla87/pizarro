@@ -384,7 +384,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
       // Una sola confirmación a la vez (Escape o clics repetidos no las apilan).
       if (confirming.current) return false;
       confirming.current = true;
-      const ok = await confirm({ title: t("Descartar la nueva tarea"), message: t("Hay cambios sin guardar. ¿Descartar la nueva tarea?"), confirmLabel: t("Descartar"), danger: true });
+      const ok = await confirm({ title: t("Descartar la nueva tarea"), message: t("Hay cambios sin guardar. ¿Descartar la nueva tarea?"), confirmLabel: t("Descartar"), cancelLabel: t("Seguir editando"), danger: true });
       confirming.current = false;
       if (!ok) return false;
     }
@@ -855,7 +855,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
                     <span className="line-clamp-2 break-all">{f.name}</span>
                   </div>
                 )}
-                <button type="button" className="absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} aria-label={t("Quitar «{name}»", { name: f.name })}>
+                <button type="button" className="touch-target absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} aria-label={t("Quitar «{name}»", { name: f.name })}>
                   <X size={13} />
                 </button>
               </div>

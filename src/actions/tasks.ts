@@ -1219,23 +1219,26 @@ export async function getArchivedTasks(projectId: string, opts: { query?: string
       ...(cursor ? { AND: [{ OR: [{ archivedAt: { lt: cursor.archivedAt } }, { archivedAt: cursor.archivedAt, id: { lt: cursor.id } }] }] } : {}),
       ...(q ? { id: { in: await archivedMatchIds(projectId, q, num ? Number(num[1]) : null, cursor) } } : {}),
     };
-    const found = await db.task.findMany({
-      where,
-      orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
-      take: ARCHIVED_PAGE + 1,
-      select: {
-        id: true,
-        title: true,
-        kindId: true,
-        archivedAt: true,
-        archivedFromColumnId: true,
-        releases: { select: { release: { select: { id: true, title: true, deployedAt: true } } } },
-      },
-    });
+    // Las tareas y los nombres de columna, a la vez (antes, una consulta detrás de la otra).
+    const [found, columns] = await Promise.all([
+      db.task.findMany({
+        where,
+        orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
+        take: ARCHIVED_PAGE + 1,
+        select: {
+          id: true,
+          title: true,
+          kindId: true,
+          archivedAt: true,
+          archivedFromColumnId: true,
+          releases: { select: { release: { select: { id: true, title: true, deployedAt: true } } } },
+        },
+      }),
+      db.column.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    ]);
     const rows = found.slice(0, ARCHIVED_PAGE);
     const last = rows[rows.length - 1];
     const nextCursor = found.length > ARCHIVED_PAGE && last ? `${last.archivedAt!.toISOString()}|${last.id}` : null;
-    const columns = await db.column.findMany({ where: { projectId }, select: { id: true, name: true } });
     const names = new Map(columns.map((c) => [c.id, c.name]));
     const items = rows.map((t) => ({
       id: t.id,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { addDaysIso, nextWeekdayIso } from "@/lib/dates";
 import { useT } from "@/i18n/client";
 import { PopoverPanel } from "../ui/Popover";
@@ -17,6 +18,12 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   onClose: () => void;
 }) {
   const t = useT();
+  // Lo escrito con el teclado se guarda con Intro: con una fecha ya puesta, Chrome da una fecha completa a cada tecla
+  // (al escribir «15» en el día guardaba «01» y cerraba). Lo elegido en el calendario del navegador, al momento.
+  const [draft, setDraft] = useState(value ?? "");
+  const lastKey = useRef(0);
+  // Al teclear el año, Chrome emite 0002, 0020… : solo vale una fecha completa y válida.
+  const valid = (v: string) => !!v && v.slice(0, 4) >= "1900";
   const quick: { label: string; day: string | null }[] = [
     { label: t("Hoy"), day: today },
     { label: t("Mañana"), day: addDaysIso(today, 1) },
@@ -40,12 +47,21 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
       <input
         type="date"
         className="input py-1"
-        value={value ?? ""}
+        value={draft}
         aria-label={t("Fecha límite")}
+        title={t("Escribe la fecha y pulsa Intro, o elígela en el calendario")}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (valid(draft)) onPick(draft);
+          } else {
+            lastKey.current = Date.now();
+          }
+        }}
         onChange={(e) => {
-          // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida.
           const v = e.target.value;
-          if (v && v.slice(0, 4) >= "1900") onPick(v);
+          setDraft(v);
+          if (valid(v) && Date.now() - lastKey.current > 300) onPick(v);
         }}
       />
       <div className="grid grid-cols-2 gap-1.5">

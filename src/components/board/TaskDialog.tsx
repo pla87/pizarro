@@ -823,6 +823,14 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
 
   // Ancla del panel: con dos tareas abiertas, lo soltado va a la que está debajo del puntero (useFileDrop).
   const dropAnchor = useRef<HTMLSpanElement>(null);
+  // Fecha límite a medio escribir (ver su campo): se guarda al salir, con Intro o al elegirla en el calendario.
+  const [dueDraft, setDueDraft] = useState<string | null>(null);
+  const dueKey = useRef(0);
+  const commitDue = (v: string) => {
+    setDueDraft(null);
+    // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida (o vacía), y si cambia.
+    if ((v === "" || v.slice(0, 4) >= "1900") && v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
+  };
   const dropping = useFileDrop((files) => void upload(files), dropAnchor);
   // El arrastre va sobre la descripción en edición con alguna imagen (ver el aviso de soltar).
   const [dropInDesc, setDropInDesc] = useState(false);
@@ -1507,12 +1515,24 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   dueStatus(task.dueDate, board.columns.find((c) => c.id === task.columnId)?.isDone ?? false, board.today) === "overdue" &&
                     "border-red-400 text-red-700 dark:text-red-300",
                 )}
-                value={task.dueDate ?? ""}
-                onChange={(e) => {
-                  // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida.
-                  const v = e.target.value;
-                  if (v === "" || v.slice(0, 4) >= "1900") save({ dueDate: v || null }, { dueDate: v || null });
+                value={dueDraft ?? task.dueDate ?? ""}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitDue(e.currentTarget.value);
+                  } else {
+                    dueKey.current = Date.now();
+                  }
                 }}
+                onChange={(e) => {
+                  // Escrita con el teclado, se guarda al salir del campo o con Intro: con una fecha ya puesta, Chrome da una
+                  // fecha completa a cada tecla y cada una se guardaba (con su entrada en el historial y en deshacer).
+                  // Elegida en el calendario del navegador (o borrada con su botón), al momento.
+                  const v = e.target.value;
+                  setDueDraft(v);
+                  if (Date.now() - dueKey.current > 300) commitDue(v);
+                }}
+                onBlur={(e) => commitDue(e.currentTarget.value)}
               />
             )}
           </Field>

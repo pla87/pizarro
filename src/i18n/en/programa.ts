@@ -15,4 +15,5 @@ export const programa: Record<string, string> = {
   "La columna tiene {n} sesiones y el programa admite como mucho {max}: el PDF incluirá solo las {max} primeras.":
     "The column has {n} sessions and the program holds at most {max}: the PDF will include only the first {max}.",
   "El PDF incluye solo las {max} primeras sesiones: {n} se han quedado fuera.": "The PDF includes only the first {max} sessions: {n} were left out.",
+  "El PDF incluye solo las {max} primeras sesiones: 1 se ha quedado fuera.": "The PDF includes only the first {max} sessions: 1 was left out.",
 };

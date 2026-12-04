@@ -236,6 +236,7 @@ export const board: Record<string, string> = {
   "Responsable quitado": "Assignee removed",
   "Movida a «{name}»": "Moved to “{name}”",
   "Fecha límite guardada": "Due date saved",
+  "Escribe la fecha y pulsa Intro, o elígela en el calendario": "Type the date and press Enter, or pick it in the calendar",
   "Fecha límite quitada": "Due date removed",
   "Tarea duplicada": "Task duplicated",
   "Mañana": "Tomorrow",
