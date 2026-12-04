@@ -168,8 +168,10 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const history = undo
     ? { events: await removeTaskEvents(entry.eventIds, pid) }
     : { eventIds: await restoreTaskEvents((entry.events ?? []) as unknown as SavedEvent[], pid) };
-  // Una release desplegada no se puede recrear: rehacer volvería a mover las tareas sin ella. No hay entrada de rehacer.
-  const recreatable = !(undo && ops.some((op) => op.t === "release.remove"));
+  // Una release deshecha se rehace con su copia (release.restore). Si no se pudo copiar (aún estaba copiando sus adjuntos),
+  // rehacer volvería a mover las tareas sin ella: entonces no hay entrada de rehacer.
+  const restorable = new Set(counter.flatMap((op) => (op.t === "release.restore" ? [op.row.id] : [])));
+  const recreatable = !(undo && ops.some((op) => op.t === "release.remove" && !restorable.has(op.id)));
   const saveCounter = recreatable && counter.length > 0;
   // Después de aplicar: la huella de la entrada contraria y la nueva de las intactas, otra vez con una sola lectura.
   // Se recalculan todas (no solo las que comparten tareas con esta): aplicar también puede mover otras filas

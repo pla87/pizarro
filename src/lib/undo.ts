@@ -75,6 +75,12 @@ type AttachmentRow = {
 type LinkRow = { id: string; taskId: string; kind: string; title: string; url: string; externalId: string | null; createdById: string | null; shareStatus?: string | null; shareFailed?: number; createdAt: string };
 /** Etiqueta del proyecto (para devolverla al rehacer lo que la creó). */
 type LabelRow = { id: string; projectId: string; name: string; color: string };
+/** Una release tal como estaba al deshacerla (texto, número y fecha incluidos), con sus tareas y sus copias de adjuntos. */
+export type ReleaseRow = {
+  id: string; number: number; title: string; content: string; createdById: string | null; deployedAt: string;
+  tasks: { id: string; taskId: string | null; title: string; kindName: string }[];
+  attachments: { id: string; fileName: string; size: number; isImage: boolean; position: number; createdAt: string }[];
+};
 type ColumnRow = { id: string; projectId: string; name: string; position: number; role: string; isDone: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; planCount?: number; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null };
 
 /** Todo lo necesario para recrear una tarea borrada con sus hijos. */
@@ -120,6 +126,11 @@ export type UndoOp =
   | { t: "column.remove"; id: string }
   | { t: "column.restore"; row: ColumnRow }
   | { t: "release.remove"; id: string }
+  /**
+   * Rehacer una release deshecha: vuelve igual que estaba (aunque entretanto hayan cambiado las cabeceras o el texto que
+   * se generaría ahora). Las copias de sus adjuntos se quedan en el disco mientras exista esta entrada (discardEntries).
+   */
+  | { t: "release.restore"; row: ReleaseRow }
   /**
    * Etiqueta que creó la acción (pegar o importar tareas en JSON): al deshacer se borra si ya no la usa ninguna tarea (si
    * otra persona la ha puesto entretanto, se queda). `taskId`: la tarea en la que se pegó (para «Cancelar» del detalle).
@@ -460,20 +471,41 @@ async function stillRetained(ids: string[]): Promise<Set<string>> {
  */
 export async function discardEntries(entries: { id: string }[]): Promise<void> {
   if (!entries.length) return;
-  const rows = await db.$queryRaw<{ id: string | null }[]>`
+  // `rel`: copias de adjuntos de una release deshecha que la entrada podía rehacer (release.restore).
+  const rows = await db.$queryRaw<{ id: string | null; rel: string | null }[]>`
     WITH gone AS (DELETE FROM "UndoEntry" WHERE "id" = ANY(${entries.map((e) => e.id)}::text[]) RETURNING "ops")
-    SELECT DISTINCT r."id" FROM gone u
+    SELECT DISTINCT r."id", r."rel" FROM gone u
     CROSS JOIN LATERAL (
-      SELECT jsonb_path_query(u."ops", '$[*] ? (@.t == "attachment.restore").row.id') #>> '{}'
+      SELECT jsonb_path_query(u."ops", '$[*] ? (@.t == "attachment.restore").row.id') #>> '{}', NULL::text
       UNION ALL
-      SELECT jsonb_path_query(u."ops", '$[*] ? (@.t == "task.restore").snap.attachments[*].id') #>> '{}'
-    ) AS r("id")`;
+      SELECT jsonb_path_query(u."ops", '$[*] ? (@.t == "task.restore").snap.attachments[*].id') #>> '{}', NULL::text
+      UNION ALL
+      SELECT NULL::text, jsonb_path_query(u."ops", '$[*] ? (@.t == "release.restore").row.attachments[*].id') #>> '{}'
+    ) AS r("id", "rel")`;
   const candidates = rows.map((r) => r.id).filter((id): id is string => !!id);
+  const releaseCandidates = rows.flatMap((r) => (r.rel ? [r.rel] : []));
+  if (releaseCandidates.length) await removeUnretainedReleaseFiles(releaseCandidates);
   if (!candidates.length) return;
   const alive = new Set((await db.taskAttachment.findMany({ where: { id: { in: candidates } }, select: { id: true } })).map((a) => a.id));
   const orphans = candidates.filter((id) => !alive.has(id));
   const retained = await stillRetained(orphans);
   await removeAttachmentFiles(orphans.filter((id) => !retained.has(id)));
+}
+
+/**
+ * Copias de adjuntos de una release deshecha que guardaba una entrada ya descartada: se borran del disco si la release no
+ * ha vuelto (su fila no existe) y ninguna otra entrada puede rehacerla.
+ */
+async function removeUnretainedReleaseFiles(ids: string[]): Promise<void> {
+  const alive = new Set((await db.releaseAttachment.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((a) => a.id));
+  const orphans = ids.filter((id) => !alive.has(id));
+  if (!orphans.length) return;
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT r."id" FROM "UndoEntry" u
+    CROSS JOIN LATERAL (SELECT jsonb_path_query(u."ops", '$[*] ? (@.t == "release.restore").row.attachments[*].id') #>> '{}') AS r("id")
+    JOIN unnest(${orphans}::text[]) AS a("id") ON a."id" = r."id"`;
+  const retained = new Set(rows.map((r) => r.id));
+  await removeReleaseAttachmentFiles(orphans.filter((id) => !retained.has(id)));
 }
 
 /** Descarta las entradas que cumplan la condición (al borrar un proyecto o un usuario, o por antigüedad). */
@@ -486,8 +518,8 @@ export async function discardUndo(where: Prisma.UndoEntryWhereInput): Promise<nu
 /**
  * Estado actual de todo lo que `ops` va a tocar, como operaciones que lo devuelven a ese estado:
  * aplicarlas con applyUndo deshace lo que haga applyUndo(ops). Se llama justo antes de aplicarlas.
- * Lo que no existe ahora no se captura (applyUndo lo saltaría igualmente). Las releases no se
- * pueden recrear, así que `release.remove` no tiene operación de rehacer.
+ * Lo que no existe ahora no se captura (applyUndo lo saltaría igualmente). Una release se captura entera
+ * (`release.restore`), salvo si aún está copiando sus adjuntos: esa no se puede rehacer.
  */
 export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoOp[]> {
   // Cada operación deja su hueco en `out`, en orden. Las de tarea (las que llegan a cientos en una acción masiva) se
@@ -602,7 +634,25 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
       case "column.restore":
         if (once(`column:${op.row.id}`)) push({ t: "column.remove", id: op.row.id });
         break;
-      case "release.remove":
+      case "release.remove": {
+        const r = once(`release:${op.id}`) && (await db.release.findFirst({
+          where: { id: op.id, projectId, attachmentsPending: { equals: Prisma.DbNull } },
+          select: {
+            id: true, number: true, title: true, content: true, createdById: true, deployedAt: true,
+            tasks: { select: { id: true, taskId: true, title: true, kindName: true } },
+            attachments: { select: { id: true, fileName: true, size: true, isImage: true, position: true, createdAt: true } },
+          },
+        }));
+        if (r) {
+          push({
+            t: "release.restore",
+            row: { ...r, deployedAt: r.deployedAt.toISOString(), attachments: r.attachments.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })) },
+          });
+        }
+        break;
+      }
+      case "release.restore":
+        if (once(`release:${op.row.id}`)) push({ t: "release.remove", id: op.row.id });
         break;
       case "label.remove": {
         const l = once(`label:${op.id}`) && (await db.label.findFirst({ where: { id: op.id, projectId }, select: { id: true, projectId: true, name: true, color: true } }));
@@ -1140,6 +1190,25 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           else releaseFiles.push(...atts.map((a) => a.id));
           break;
         }
+        case "release.restore": {
+          const r = op.row;
+          // Su número ya lo tiene otra release (desplegada entretanto por otra persona): no vuelve.
+          const done = await db.$transaction(async (tx) => {
+            await lockProject(tx, projectId);
+            if (await tx.release.count({ where: { projectId, OR: [{ id: r.id }, { number: r.number }] } })) return false;
+            const alive = new Set((await tx.task.findMany({ where: { id: { in: r.tasks.flatMap((x) => (x.taskId ? [x.taskId] : [])) }, projectId }, select: { id: true } })).map((x) => x.id));
+            await tx.release.create({
+              data: {
+                id: r.id, projectId, number: r.number, title: r.title, content: r.content, createdById: known(r.createdById), deployedAt: new Date(r.deployedAt),
+                tasks: { createMany: { data: r.tasks.map((x) => ({ id: x.id, taskId: x.taskId && alive.has(x.taskId) ? x.taskId : null, title: x.title, kindName: x.kindName })) } },
+                attachments: { createMany: { data: r.attachments.map((a) => ({ ...a, createdAt: new Date(a.createdAt) })) } },
+              },
+            });
+            return true;
+          });
+          if (!done) miss++;
+          break;
+        }
       }
     } catch (err) {
       console.error("[undo]", op.t, err);
@@ -1324,7 +1393,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   await resolvePositionTies(placed);
   await resolveColumnPositionTies(projectId, placedColumns);
   if (filesToRemove.length && !opts.keepFiles) await removeAttachmentFiles(filesToRemove);
-  if (releaseFiles.length) await removeReleaseAttachmentFiles(releaseFiles);
+  // Con keepFiles (deshacer y rehacer desde la pila) las copias se quedan: la entrada contraria puede devolver la release
+  // (release.restore) y las borra discardEntries cuando ya no; si no se pudo capturar, las recoge la limpieza de huérfanos.
+  if (releaseFiles.length && !opts.keepFiles) await removeReleaseAttachmentFiles(releaseFiles);
   return skipped;
 }
 
@@ -1384,6 +1455,7 @@ function fingerprintSubjects(ops: UndoOp[]) {
       case "column.set": case "column.remove": columnIds.add(op.id); break;
       case "column.restore": columnIds.add(op.row.id); break;
       case "release.remove": releaseIds.add(op.id); break;
+      case "release.restore": releaseIds.add(op.row.id); break;
       case "label.remove": labelIds.add(op.id); break;
       case "label.restore": labelIds.add(op.row.id); break;
     }

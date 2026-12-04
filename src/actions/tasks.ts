@@ -1368,7 +1368,7 @@ export async function getTaskHistory(taskId: string) {
   return runAction({ name: "tasks.getTaskHistory", args: [taskId] }, async () => {
     const user = await requireUser();
     await assertTaskAccess(user, v.id.parse(taskId));
-    return loadTaskHistory(taskId, await getT());
+    return loadTaskHistory(taskId, await getT(), intlLocale(await getLocale()));
   });
 }
 

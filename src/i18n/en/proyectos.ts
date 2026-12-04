@@ -138,7 +138,9 @@ export const proyectos: Record<string, string> = {
   "{description} Con tarjetas de muestra que puedes borrar.": "{description} With sample cards you can delete.",
   "La estructura de la plantilla (columnas, tipos, etiquetas y campos), sin tarjetas.": "The template's structure (columns, types, labels and fields), no cards.",
   // Exportar: el tamaño estimado cuenta también los datos, no solo los adjuntos.
-  "Se exportarán {tasks} tarjetas ({archived} archivadas), {releases} releases y {attachments} adjuntos: un archivo de unos {size} MB.": "{tasks} cards ({archived} archived), {releases} releases and {attachments} attachments will be exported: a file of about {size} MB.",
+  "Se exportarán {tasks} ({archived}), {releases} y {attachments}: un archivo de unos {size} MB.": "{tasks} ({archived}), {releases} and {attachments} will be exported: a file of about {size} MB.",
+  "1 archivada": "1 archived",
+  "{n} archivadas": "{n} archived",
   // Inicio sin proyectos: cuántos de equipo hay (singular y plural)
   "Hay 1 proyecto de equipo que no está en tu lista.": "There is 1 team project that is not on your list.",
   "Hay {n} proyectos de equipo que no están en tu lista.": "There are {n} team projects that are not on your list.",
@@ -182,6 +184,7 @@ export const proyectos: Record<string, string> = {
   "Sin miembros.": "No members.",
   "La invitación de {name} ha caducado: genera un enlace de invitación nuevo para pasárselo.": "{name}'s invitation has expired: generate a new invitation link to send them.",
   "¿Hacer el proyecto privado? Mantienen el acceso, con sus tarjetas: {names} (sus miembros, entre ellos quien lo creó, y tú). Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas. Después podrás quitar miembros.": "Make the project private? These people keep access and their cards: {names} (its members, including whoever created it, and you). Admins who aren't members (who only saw it because it was in “Projects I work on”) will lose access and their cards will be unassigned. You can remove members afterwards.",
+  "¿Hacer el proyecto privado? Solo tú mantienes el acceso, con tus tarjetas. Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas.": "Make the project private? Only you keep access, with your cards. Admins who aren't members (who only saw it because it was in “Projects I work on”) will lose access and their cards will be unassigned.",
   // Administración → Proyectos: «miembros» en lugar de «asignados», como en Ajustes del proyecto
   "Proyectos de equipo y sus miembros. Los privados no salen aquí.": "Team projects and their members. Private ones are not listed here.",
   "Quien no es administrador solo ve los proyectos de los que es miembro. Los administradores ven todos: se les puede añadir como miembros igual que a cualquiera y, si no lo son, eligen en cuáles trabajan pulsando su nombre (o en su perfil).":

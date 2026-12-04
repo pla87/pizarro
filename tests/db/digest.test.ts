@@ -15,6 +15,7 @@ import { makeT } from "../../src/i18n/core";
 import pg from "pg";
 import { resetShutdownForTests, runShutdown } from "../../src/lib/shutdown";
 import { digestDue } from "../../src/lib/schedule";
+import { appTimeZone } from "../../src/lib/format";
 
 describe("resumen diario", () => {
   test("«Tareas nuevas» no incluye las que creó la propia persona", async () => {
@@ -340,7 +341,11 @@ describe("resumen diario con el SMTP caído", () => {
     await makeTask(f, { title: "Novedad", createdById: other.id });
     await db.user.updateMany({ where: { id: { not: a.id } }, data: { dailyDigest: false } });
     await db.user.update({ where: { id: a.id }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: null } });
-    const now = new Date();
+    // Las tres pasadas (ahora, +1 h, +2 h) deben caer en el mismo día: lanzada a partir de las 22:00, la última era ya
+    // «mañana» y se reservaba otra vez (fallaba en CI según la hora). Seis horas antes, la tarea sigue en las últimas 24 h.
+    const real = new Date();
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: appTimeZone(), hour: "2-digit", hourCycle: "h23" }).format(real));
+    const now = hour >= 21 ? new Date(real.getTime() - 6 * 3_600_000) : real;
     await withSmtpRejecting(async () => {
       for (const h of [0, 1, 2]) assert.equal(await sendDueDigests(new Date(now.getTime() + h * 3_600_000)), 0);
     });

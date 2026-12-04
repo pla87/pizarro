@@ -58,6 +58,7 @@ import { createAndOpenGoogleFile, shareWarning } from "./google";
 import { AttachLimitHint } from "./AttachLimitHint";
 import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
+import { FileDropOverlay } from "./FileDropOverlay";
 import { batchErrorMessage, createProgressAggregator, filesFrom, formatBytes, isImageFile, monotonicTotals, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
 import { planUploads } from "@/lib/upload-queue";
 import { appTimeZone, formatDate } from "@/lib/format";
@@ -820,7 +821,9 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     await reloadRef.current();
   };
 
-  const dropping = useFileDrop((files) => void upload(files));
+  // Ancla del panel: con dos tareas abiertas, lo soltado va a la que está debajo del puntero (useFileDrop).
+  const dropAnchor = useRef<HTMLSpanElement>(null);
+  const dropping = useFileDrop((files) => void upload(files), dropAnchor);
   // El arrastre va sobre la descripción en edición con alguna imagen (ver el aviso de soltar).
   const [dropInDesc, setDropInDesc] = useState(false);
 
@@ -1613,9 +1616,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                 : t("Creada el {date} a las {time}", { date: formatDate(detail.createdAt, "date", locale), time: formatDate(detail.createdAt, "timeHm", locale) })}
             </p>
           )}
-          <div className="col-span-2">
+          {/* En escritorio, «Seguir» y «Copiar enlace» comparten fila; en móvil, uno debajo del otro (más fáciles de tocar). */}
+          <div className="col-span-2 flex flex-col gap-1.5 md:flex-row md:*:min-w-0 md:*:flex-1">
             <FollowToggle taskId={task.id} following={detail?.following} />
-            <div className="mt-1.5"><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
+            <div><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
           </div>
           </div>
           </div>
@@ -1633,13 +1637,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
         </aside>
       </div>
 
-      {dropping && (
-        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-brand-500/15 p-4 backdrop-blur-[1px]">
-          <div className="rounded-2xl border-2 border-dashed border-brand-500 bg-white/90 px-8 py-6 text-lg font-semibold text-brand-700 shadow-xl dark:bg-slate-900/90 dark:text-brand-300">
-            {dropInDesc ? t("Suelta para insertar en la descripción") : t("Suelta para adjuntar")}
-          </div>
-        </div>
-      )}
+      <span ref={dropAnchor} hidden />
+      <FileDropOverlay state={dropping}>{dropInDesc ? t("Suelta para insertar en la descripción") : t("Suelta para adjuntar")}</FileDropOverlay>
       {lightbox !== null && images.length > 0 && (
         <Lightbox
           images={images.map((a) => ({

@@ -2,7 +2,8 @@ import "server-only";
 import type { ActionContext, TaskEventInput } from "./action-context";
 import { db } from "./db";
 import type { SavedEvent } from "./undo";
-import { encodeLabel, decodeLabel, renderLabel } from "./undo-label";
+import { encodeLabel, decodeLabel, renderLabel, type Label } from "./undo-label";
+import { formatDate } from "./format";
 import type { T } from "../i18n/core";
 
 // Historial de cambios de cada tarea (tabla TaskEvent). A diferencia de los logs (7 días por defecto),
@@ -90,8 +91,20 @@ export interface TaskHistoryItem {
   createdAt: string;
 }
 
-/** Últimos cambios de la tarea, el más reciente primero, con el texto en el idioma de `t`. */
-export async function loadTaskHistory(taskId: string, t: T): Promise<TaskHistoryItem[]> {
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * La fecha de «Puso la fecha límite el {date}» se guarda como día ISO («2026-12-06», igual en todos los idiomas) y se
+ * enseña como las demás fechas («6 dic 2026»; en inglés, «Dec 6, 2026»). A mediodía UTC: es el mismo día en cualquier zona.
+ */
+function withReadableDate(label: Label, locale: string): Label {
+  const date = label.p?.date;
+  if (typeof date !== "string" || !ISO_DAY.test(date)) return label;
+  return { ...label, p: { ...label.p, date: formatDate(new Date(`${date}T12:00:00Z`), "date", locale) } };
+}
+
+/** Últimos cambios de la tarea, el más reciente primero, con el texto en el idioma de `t` (y las fechas en `locale`, de Intl). */
+export async function loadTaskHistory(taskId: string, t: T, locale = "es-ES"): Promise<TaskHistoryItem[]> {
   const rows = await db.taskEvent.findMany({
     where: { taskId },
     orderBy: { createdAt: "desc" },
@@ -101,7 +114,7 @@ export async function loadTaskHistory(taskId: string, t: T): Promise<TaskHistory
   return rows.map((r) => {
     const label = decodeLabel(r.label);
     // Sin nombre: la cuenta se borró (eraseUser, user-delete.ts).
-    return { id: r.id, text: label ? renderLabel(label, t) : r.label, userName: r.userName || t("Usuario eliminado"), createdAt: r.createdAt.toISOString() };
+    return { id: r.id, text: label ? renderLabel(withReadableDate(label, locale), t) : r.label, userName: r.userName || t("Usuario eliminado"), createdAt: r.createdAt.toISOString() };
   });
 }
 

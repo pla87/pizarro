@@ -27,6 +27,10 @@ Claude in Chrome).
   docker run -d --name pizarro-pg -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
   ```
 
+  En el PC del propietario (desde la ronda 81) se usa este contenedor publicado en el **5433** (`-p 5433:5432`): el
+  5432 lo ocupa un servicio de Windows `postgresql-x64-16` que no se usa. El `.env` apunta a `localhost:5433`, y
+  `npm run test:db` y `scripts/e2e-all.sh` toman el puerto del `.env`. El contenedor ya va en UTC.
+
   Tras reiniciar el PC: `docker start pizarro-pg` (o el servicio de PostgreSQL instalado). El usuario debe poder crear
   bases (`npm run test:db` crea y borra `pizarro_test_*`; las suites e2e, `pz_qa`).
 - **`gh`** (GitHub CLI) autenticado con `gh auth login`, o la web de GitHub para la PR y el workflow.
@@ -84,8 +88,12 @@ Bash; macOS: `CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chro
   agente la ruta. Al terminar, `git worktree remove --force` (si un `next dev` del agente sigue vivo, páralo antes).
 - Git: en el repositorio, `core.autocrlf=input` y `core.eol=lf` (Git for Windows trae `autocrlf=true`, y varias pruebas
   que leen ficheros con expresiones regulares fallaban con CRLF).
-- PostgreSQL local con zona horaria UTC (`ALTER ROLE postgres SET timezone TO 'UTC'`): con la de España, lo que las
-  suites crean con `NOW()` quedaba una hora «en el futuro» frente a lo que crea la app y la QA confundía filas.
+- PostgreSQL local con zona horaria UTC: con la de España, lo que las suites crean con `NOW()` quedaba una hora «en el
+  futuro» frente a lo que crea la app y la QA confundía filas. Pon UTC en el servidor (la imagen de Docker ya lo trae;
+  en uno instalado, `timezone = 'UTC'` en `postgresql.conf`), no en el usuario: un `ALTER ROLE … SET timezone` hace
+  fallar la prueba de la zona horaria de la base (`ALTER ROLE postgres RESET timezone` lo quita).
+- Con npm 11, tras `npm ci` hace falta `npx prisma generate` (si no, las pruebas fallan con el cliente de Prisma sin
+  generar). Node más nuevo que el 22 (probado con el 26) también vale.
 - `npm test` en Windows: ~16 fallos solo del entorno (get.sh/install.sh, `start-signals`, `migrate.mjs`, symlinks,
   rutas con `\`, worker de PDF); con la CPU cargada, alguna suite da *timeout* de 120 s y sola pasa. `npm run test:db`:
   fallan solo por el entorno `health-shutdown` (ruta `/dev/null`), `start-migrate` y `backup-restore` (spawn de `npx`,
