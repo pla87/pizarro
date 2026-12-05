@@ -441,7 +441,10 @@ function useMoreBelow(listRef: RefObject<HTMLDivElement | null>, enabled: boolea
       // Sin tarjetas (solo la zona de archivos) o columna oculta (móvil): nada abajo.
       if (list.childElementCount < 2 || list.clientHeight === 0) return set(false);
       const cs = getComputedStyle(list);
-      const tail = (parseFloat(cs.rowGap) || 0) + (zone?.offsetHeight ?? 0) + (parseFloat(cs.paddingBottom) || 0);
+      // Lo que la zona alarga el scroll: su alto menos el margen negativo con el que se mete en el pb de la lista (ver
+      // data-file-zone); contarla entera daba por visible una última tarjeta cortada por menos de ese margen.
+      const zoneTail = zone ? zone.offsetHeight + (parseFloat(getComputedStyle(zone).marginBottom) || 0) : 0;
+      const tail = (parseFloat(cs.rowGap) || 0) + zoneTail + (parseFloat(cs.paddingBottom) || 0);
       const vv = window.visualViewport;
       const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
       const cut = Math.max(0, list.getBoundingClientRect().bottom - viewBottom);
