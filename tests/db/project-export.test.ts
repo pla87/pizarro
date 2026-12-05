@@ -509,7 +509,10 @@ describe("exportar e importar: notas de Documentación", () => {
     const light = await buildProjectExport(f.project.id, { attachments: false, scope: "board" }, ADMIN_EXPORT);
     const lightData = projectJsonOf(light);
     assert.deepEqual(lightData.documents.map((d) => [d.name, d.note]), [["Ideas", true]]);
-    assert.equal((await estimateProjectExport(f.project.id, { attachments: false, scope: "board" })).documents, 1);
+    const lightEstimate = await estimateProjectExport(f.project.id, { attachments: false, scope: "board" });
+    assert.equal(lightEstimate.documents, 1);
+    // La nota va en el archivo, pero no es un adjunto: el diálogo decía «Sin adjuntos … y 1 adjuntos».
+    assert.equal(lightEstimate.attachments, 0);
     const s1 = await importProjectFile(await writeExport(light), asImporter(admin), { isPrivate: true });
     assert.deepEqual((await db.projectDocument.findMany({ where: { projectId: s1.projectId } })).map((d) => [d.name, d.noteContent]), [["Ideas", "ideas"]]);
 
@@ -1117,7 +1120,9 @@ describe("piezas del exportador", () => {
     const onFile = async () => {
       if (checked++ > 0) return;
       // Ninguna conexión queda con una transacción abierta mientras se leen los ficheros…
-      const [open] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND xact_start IS NOT NULL`;
+      // Solo conexiones de clientes: el autovacuum de PostgreSQL también sale aquí con su transacción (la prueba fallaba
+      // de vez en cuando en CI por eso).
+      const [open] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND xact_start IS NOT NULL AND backend_type = 'client backend'`;
       assert.equal(open!.n, 0, "transacción de la exportación aún abierta");
       // …y el candado que pide una migración con ALTER TABLE "Task" se concede en el acto (con la transacción abierta
       // esperaría a que acabase la exportación; lock_timeout solo acota el fallo, no es una pausa).

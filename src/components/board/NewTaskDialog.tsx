@@ -40,6 +40,7 @@ import { isHttpUrl, normalizeLinkUrl } from "@/lib/link-url";
 import type { T } from "@/i18n/core";
 import { AttachLimitHint } from "./AttachLimitHint";
 import { UploadProgress } from "./UploadProgress";
+import { FileDropOverlay } from "./FileDropOverlay";
 import { batchErrorMessage, filesFrom, formatBytes, isImageFile, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
 import { planUploads } from "@/lib/upload-queue";
 import { sortByFileName } from "@/lib/attachment-sort";
@@ -383,7 +384,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
       // Una sola confirmación a la vez (Escape o clics repetidos no las apilan).
       if (confirming.current) return false;
       confirming.current = true;
-      const ok = await confirm({ title: t("Descartar la nueva tarea"), message: t("Hay cambios sin guardar. ¿Descartar la nueva tarea?"), confirmLabel: t("Descartar"), danger: true });
+      const ok = await confirm({ title: t("Descartar la nueva tarea"), message: t("Hay cambios sin guardar. ¿Descartar la nueva tarea?"), confirmLabel: t("Descartar"), cancelLabel: t("Seguir editando"), danger: true });
       confirming.current = false;
       if (!ok) return false;
     }
@@ -427,7 +428,9 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setTitle((cur) => cur || captureTitle(t, locale));
   };
 
-  const dropping = useFileDrop(addFiles);
+  // Ancla del panel: con dos tareas abiertas, lo soltado va a la que está debajo del puntero (useFileDrop).
+  const dropAnchor = useRef<HTMLSpanElement>(null);
+  const dropping = useFileDrop(addFiles, dropAnchor);
 
   // Adjuntar el documento del visor: se descarga con la sesión y entra como un archivo más (mismos límites que los demás).
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -852,7 +855,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
                     <span className="line-clamp-2 break-all">{f.name}</span>
                   </div>
                 )}
-                <button type="button" className="absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} aria-label={t("Quitar «{name}»", { name: f.name })}>
+                <button type="button" className="touch-target absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} aria-label={t("Quitar «{name}»", { name: f.name })}>
                   <X size={13} />
                 </button>
               </div>
@@ -884,15 +887,11 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
           </div>
         </div>
       </form>
-      {progress && <UploadProgress progress={progress} className="mt-3" />}
+      {/* Sin archivos no hay nada que contar: al crear una tarea sin adjuntos se veía un instante «Subidos 0 de 0». */}
+      {progress && progress.total > 0 && <UploadProgress progress={progress} className="mt-3" />}
 
-      {dropping && (
-        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-brand-500/15 p-4 backdrop-blur-[1px]">
-          <div className="rounded-2xl border-2 border-dashed border-brand-500 bg-white/90 px-8 py-6 text-lg font-semibold text-brand-700 shadow-xl dark:bg-slate-900/90 dark:text-brand-300">
-            {t("Suelta para adjuntar")}
-          </div>
-        </div>
-      )}
+      <span ref={dropAnchor} hidden />
+      <FileDropOverlay state={dropping}>{t("Suelta para adjuntar")}</FileDropOverlay>
       {lightbox !== null && imageIndexes.length > 0 && (
         <Lightbox
           images={imageIndexes.map((i) => ({ src: previews[i]!, alt: files[i]?.name }))}

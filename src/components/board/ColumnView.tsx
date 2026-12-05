@@ -300,6 +300,10 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
             // de la barra de selección y, sin ella, de los botones flotantes. Es el mismo haya o no selección: la barra
             // flota encima sin cambiar el alto ni el contenido de la columna, y el scroll no salta al aparecer.
             "pb-40 md:pb-32 lg:pb-6",
+            // Con ratón, el hueco de la barra de scroll (6 px, globals.css) está siempre reservado: el texto de las tarjetas es
+            // un pelín más estrecho sin barra y, al aparecer, no cambia de línea. El margen derecho se queda: el anillo de foco
+            // de las tarjetas lo necesita (el hueco de la barra no cuenta, recorta igual).
+            "not-pointer-coarse:[scrollbar-gutter:stable]",
             // Columnas con panel de fijas al pie: si las tarjetas caben, sin ese hueco (ni el mínimo de la zona de archivos ni su separación),
             // que solo hacía aparecer la barra de scroll al abrir el panel (data-fits, useFitsWithoutTail). Solo desde `lg`:
             // en móvil y tableta el hueco es el que deja subir la última tarjeta por encima de la barra de selección y de
@@ -318,7 +322,16 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
           {/* Único hueco que acepta archivos para crear una tarea: lo que queda libre bajo la última tarjeta (los huecos entre tarjetas no). */}
           <div
             data-file-zone
-            className={cn("min-h-10 flex-1 rounded-lg transition-colors lg:group-data-[fits]/list:-mt-2 lg:group-data-[fits]/list:min-h-0", fileZone.over && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-500/10")}
+            className={cn(
+              "flex-1 rounded-lg transition-colors lg:group-data-[fits]/list:-mt-2 lg:group-data-[fits]/list:min-h-0",
+              // Se extiende por el hueco fijo del final de la lista (el mismo pb, con margen negativo: el alto total no cambia):
+              // al soltar un archivo, el recuadro llega hasta el pie de la columna (o hasta el panel de fijas) y no se queda
+              // a medias según hubiera scroll o no. El alto mínimo suma ese pb a los 2,5rem propios de la zona: si no, el
+              // relleno se comería ese mínimo y la última tarjeta podría quedar tapada por la barra de selección en el móvil.
+              "min-h-[12.5rem] md:min-h-[10.5rem] lg:min-h-16",
+              "-mb-40 pb-40 md:-mb-32 md:pb-32 lg:-mb-6 lg:pb-6 lg:group-data-[fits]/list:mb-0 lg:group-data-[fits]/list:pb-0",
+              fileZone.over && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-500/10",
+            )}
           >
             {taskIds.length === 0 && (
               <p className="py-6 text-center text-xs text-slate-600 dark:text-slate-400">
@@ -428,7 +441,10 @@ function useMoreBelow(listRef: RefObject<HTMLDivElement | null>, enabled: boolea
       // Sin tarjetas (solo la zona de archivos) o columna oculta (móvil): nada abajo.
       if (list.childElementCount < 2 || list.clientHeight === 0) return set(false);
       const cs = getComputedStyle(list);
-      const tail = (parseFloat(cs.rowGap) || 0) + (zone?.offsetHeight ?? 0) + (parseFloat(cs.paddingBottom) || 0);
+      // Lo que la zona alarga el scroll: su alto menos el margen negativo con el que se mete en el pb de la lista (ver
+      // data-file-zone); contarla entera daba por visible una última tarjeta cortada por menos de ese margen.
+      const zoneTail = zone ? zone.offsetHeight + (parseFloat(getComputedStyle(zone).marginBottom) || 0) : 0;
+      const tail = (parseFloat(cs.rowGap) || 0) + zoneTail + (parseFloat(cs.paddingBottom) || 0);
       const vv = window.visualViewport;
       const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
       const cut = Math.max(0, list.getBoundingClientRect().bottom - viewBottom);

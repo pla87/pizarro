@@ -27,7 +27,8 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const [next, setNext] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
+  // Las que se están restaurando (pueden ser varias a la vez: al acabar una, el botón de otra no se reactiva antes de tiempo).
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   // Tarea abierta en solo lectura.
   const [viewing, setViewing] = useState<ArchivedTask | null>(null);
   const q = query.trim();
@@ -96,9 +97,14 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   };
 
   const restore = async (id: string) => {
-    setBusy(id);
+    if (busy.has(id)) return;
+    setBusy((b) => new Set(b).add(id));
     const res = await board.track(restoreTask(id));
-    setBusy(null);
+    setBusy((b) => {
+      const n = new Set(b);
+      n.delete(id);
+      return n;
+    });
     if (!res.ok) {
       if (res.error === t("La tarea no está archivada.")) {
         setItems((prev) => prev?.filter((it) => it.id !== id) ?? prev);
@@ -155,8 +161,8 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
               </div>
-              <button className="btn-ghost shrink-0 py-1 text-xs" disabled={busy === task.id} onClick={() => restore(task.id)} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
-                {busy === task.id ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArchiveRestore size={14} aria-hidden />} {t("Restaurar")}
+              <button className="btn-ghost shrink-0 py-1 text-xs" disabled={busy.has(task.id)} onClick={() => restore(task.id)} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
+                {busy.has(task.id) ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArchiveRestore size={14} aria-hidden />} {t("Restaurar")}
               </button>
             </li>
           ))}
@@ -169,7 +175,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       )}
-      {viewing && <ArchivedTaskView task={viewing} onClose={() => setViewing(null)} onRestore={() => void restore(viewing.id)} restoring={busy === viewing.id} />}
+      {viewing && <ArchivedTaskView task={viewing} onClose={() => setViewing(null)} onRestore={() => void restore(viewing.id)} restoring={busy.has(viewing.id)} />}
     </Modal>
   );
 }

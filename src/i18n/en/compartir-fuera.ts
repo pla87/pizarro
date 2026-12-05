@@ -36,6 +36,7 @@ export const compartirFuera: Record<string, string> = {
   "Se ha publicado 1 tarea.": "1 task has been published.",
   "Se han publicado {n} tareas.": "{n} tasks have been published.",
   "{n} no caben y no salen en la web.": "{n} don't fit and are not on the page.",
+  "1 no cabe y no sale en la web.": "1 doesn't fit and is not on the page.",
   "Cualquiera con esta dirección puede ver estas tareas, marcarlas como hechas, cambiar su fecha, comentar y descargar sus adjuntos, sin cuenta.":
     "Anyone with this address can see these tasks, mark them as done, change their date, comment and download their attachments, with no account.",
   "Pulsa para copiar": "Click to copy",
@@ -63,6 +64,8 @@ export const compartirFuera: Record<string, string> = {
   "Comentario": "Comment",
   "Escribe un comentario…": "Write a comment…",
   "No hay tareas en esta lista.": "There are no tasks on this list.",
+  "No se ha publicado ninguna tarea.": "No task has been published.",
+  "Web publicada, sin tareas: la columna está vacía.": "Web page published with no tasks: the column is empty.",
   "Este enlace deja de funcionar si nadie lo usa hasta el {date}.": "This link stops working if nobody uses it until {date}.",
   "Esta lista de tareas ha caducado. Contacta con la persona que te ha dado el enlace.": "This task list has expired. Contact the person who gave you the link.",
   "Demasiados intentos": "Too many attempts",

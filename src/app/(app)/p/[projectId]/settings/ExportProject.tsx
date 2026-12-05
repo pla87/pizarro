@@ -140,8 +140,12 @@ export function ExportProject({ projectId }: { projectId: string }) {
             {estimate === null && t("Calculando…")}
             {estimate === "error" && t("No se pudo calcular el tamaño.")}
             {estimate && estimate !== "error" &&
-              t("Se exportarán {tasks} tarjetas ({archived} archivadas), {releases} releases y {attachments} adjuntos: un archivo de unos {size} MB.", {
-                tasks: estimate.tasks, archived: estimate.archivedTasks, releases: estimate.releases, attachments: estimate.attachments,
+              t("Se exportarán {tasks} ({archived}), {releases} y {attachments}: un archivo de unos {size} MB.", {
+                // Cada recuento con su singular («1 adjunto», no «1 adjuntos»).
+                tasks: estimate.tasks === 1 ? t("1 tarjeta") : t("{n} tarjetas", { n: estimate.tasks }),
+                archived: estimate.archivedTasks === 1 ? t("1 archivada") : t("{n} archivadas", { n: estimate.archivedTasks }),
+                releases: estimate.releases === 1 ? t("1 release") : t("{n} releases", { n: estimate.releases }),
+                attachments: estimate.attachments === 1 ? t("1 adjunto") : t("{n} adjuntos", { n: estimate.attachments }),
                 // Adjuntos más los datos (sin estos, un proyecto sin adjuntos prometía «unos 0,1 MB» y pesaba 0,6). Con la coma decimal del idioma.
                 size: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(Math.max(0.1, Math.round(((estimate.bytes + estimate.dataBytes) / 1048576) * 10) / 10)),
               })}

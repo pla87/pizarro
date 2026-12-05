@@ -460,7 +460,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     }
     const row = {
       ref: documentRefs.get(d.id)!, name: d.name, mimeType: d.mimeType, size: info.size, kind: d.kind, createdBy: users.ref(d.createdById), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), file: info.sha,
-      ...(d.noteContent !== null ? { note: true } : {}),
+      ...(d.noteContent !== null ? { note: true, ...(d.noteAutoName ? { noteAutoName: true } : {}) } : {}),
       ...(d.pinnedAt && !d.deletedAt ? { pinnedAt: iso(d.pinnedAt) } : {}),
     };
     if (d.deletedAt) documentsTrash.push({ ...row, deletedAt: iso(d.deletedAt), deletedBy: users.ref(d.deletedById) });
@@ -635,7 +635,10 @@ export async function estimateProjectExport(projectId: string, options: ExportOp
     db.projectDocument.aggregate({ _sum: { size: true }, _count: true, where: options.attachments ? { projectId } : { projectId, noteContent: { not: null } } }),
   ]);
   const parts = [ta, ra, da];
-  const attachments = parts.reduce((n, p) => n + (p?._count ?? 0), 0);
+  // Las notas de Documentación van en el archivo (y pesan), pero no son adjuntos: con «Sin adjuntos» el diálogo decía
+  // «y 1 adjuntos» por una nota. Solo cuentan los ficheros subidos.
+  const docFiles = options.attachments ? await db.projectDocument.count({ where: { projectId, noteContent: null } }) : 0;
+  const attachments = (ta?._count ?? 0) + (ra?._count ?? 0) + docFiles;
   // Los adjuntos también ocupan una entrada en project.json (nombre, tipo, huella…) y otra en el ZIP.
   const attachmentRows = (ta?._count ?? 0) * ROW_BYTES.attachment + (ra?._count ?? 0) * ROW_BYTES.releaseAttachment + (da?._count ?? 0) * ROW_BYTES.document;
   return {

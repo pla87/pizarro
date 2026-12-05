@@ -269,9 +269,10 @@
         }
       }
     }
+    /* 6 px: lo que reservan las columnas del tablero aunque no haya barra (scrollbar-gutter, ver ColumnView). */
     *::-webkit-scrollbar {
-      width: 8px;
-      height: 8px;
+      width: 6px;
+      height: 6px;
     }
     *::-webkit-scrollbar-track {
       background: transparent;

@@ -96,9 +96,10 @@ export async function GET(req: Request) {
   if (!user) return fail("google_noaccount", "sin cuenta asociada", { email: maskEmail(result.identity.email) });
 
   const next = safeNextPath(Buffer.from(nextB64 ?? "", "base64url").toString("utf8"));
-  // Los administradores pasan también por la verificación en dos pasos de Pizarro (la de Google no basta para administrar):
-  // misma pantalla y mismo estado pendiente que tras la contraseña; hasta superarla no hay sesión.
-  if (user.role === "ADMIN") {
+  // Tras Google, la verificación en dos pasos de Pizarro: obligatoria para los administradores (la de Google no basta para
+  // administrar) y para quien la haya activado (si no, entrar con Google se la saltaba). Misma pantalla y mismo estado
+  // pendiente que tras la contraseña; hasta superarla no hay sesión. Un dispositivo recordado la omite, como allí.
+  {
     const step = await secondStepFor(user);
     if (step) {
       const challenge = await startChallenge(user.id, step === "VERIFY" ? "LOGIN" : "SETUP", { next, via: "google" });

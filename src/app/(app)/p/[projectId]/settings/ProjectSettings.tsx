@@ -205,7 +205,10 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               className="btn-primary mt-4"
               disabled={pending}
               onClick={async () => {
-                if (visibility === "PRIVATE" && !(await confirm({ title: t("Hacer el proyecto privado"), message: t("¿Hacer el proyecto privado? Mantienen el acceso, con sus tarjetas: {names} (sus miembros, entre ellos quien lo creó, y tú). Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas. Después podrás quitar miembros.", { names: privateKeepNames(project.members, currentUserId, t, intlLocale) }), confirmLabel: t("Hacer privado"), danger: true }))) return;
+                if (visibility === "PRIVATE" && !(await confirm({ title: t("Hacer el proyecto privado"), message: project.members.some((m) => m.id !== currentUserId)
+                  ? t("¿Hacer el proyecto privado? Mantienen el acceso, con sus tarjetas: {names} (sus miembros, entre ellos quien lo creó, y tú). Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas. Después podrás quitar miembros.", { names: privateKeepNames(project.members, currentUserId, t, intlLocale) })
+                  // Sin más miembros que tú, la lista sería solo «tú» y el paréntesis lo repetía («tú (…, y tú)»).
+                  : t("¿Hacer el proyecto privado? Solo tú mantienes el acceso, con tus tarjetas. Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas."), confirmLabel: t("Hacer privado"), danger: true }))) return;
                 run(() => setProjectVisibility(project.id, visibility), t("Visibilidad actualizada"));
               }}
             >

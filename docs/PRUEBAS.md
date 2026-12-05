@@ -1095,3 +1095,20 @@ Cuando termines, contéstame con el número de cada paso y «bien», «mal» o �
 
 1. Abre una tarea; en la barra de direcciones cambia el final `#task=…` por el de otra tarea del mismo tablero (cópialo de «Copiar enlace» de esa otra) y pulsa Intro: se abre la otra tarea. Sin ninguna abierta, igual.
 2. En inglés (*Mi perfil → Idioma*), los avisos y el *Historial de versiones* usan comillas “…” y no «…».
+
+## 32. Novedades de la v1.83.0
+
+1. Genera una release y márcala como desplegada; pulsa **Deshacer** y después **Rehacer**: vuelve la misma release (mismo número, título, texto, tareas y adjuntos descargables).
+2. Repite el 1, pero entre **Deshacer** y **Rehacer** despliega otra release (con otra persona, o desde otra pestaña): **Rehacer** no se aplica y avisa «Ya hay otra release con ese número…».
+3. En escritorio, abre una tarea y, con el «+» de al lado, otra nueva. Arrastra un archivo desde el explorador sobre cada una: el recuadro «Suelta para adjuntar» sale solo encima de la que tienes debajo, y se adjunta a esa. Soltado fuera de las dos, no se adjunta a ninguna.
+4. Arrastra un archivo a la columna *Siguiente salto a producción* con pocas tarjetas: el recuadro llega hasta «Siempre en la release».
+5. En una tarjeta, **Alt+D**; escribe una fecha con el teclado (día, mes, año) sin que se cierre a medias; **Intro** la guarda. Repite y, en vez de Intro, haz clic fuera: también se guarda. Con **Escape** no cambia.
+6. En el detalle de una tarea, escribe la fecha límite con el teclado y pulsa Intro o pasa a otro campo: se guarda; elegida en el calendario, al momento.
+7. En escritorio, en el detalle de una tarea, «Dejar de seguir» y «Copiar enlace» van en la misma fila. En el móvil, uno debajo del otro.
+8. En una columna larga (Windows, o Mac con las barras siempre visibles), al aparecer la barra de desplazamiento los títulos de las tarjetas no cambian de línea.
+9. Con muchas tareas vencidas asignadas (en una instalación de prueba), el resumen diario por correo sigue trayendo «Tus tareas para hoy».
+10. Con un miembro (no admin) que tenga activada la verificación en dos pasos, entra con Google en un navegador nuevo: te pide el código antes de entrar. Un miembro sin ella entra directamente.
+11. En *Ajustes del proyecto → Tablero → Tipos*, edita un tipo, cambia algo y pulsa Escape: pregunta «Cambios sin guardar»; «Seguir editando» lo deja abierto. Borra un tipo sin tareas: no pide destino.
+12. En *Administración → Textos legales*, cambia un texto y pulsa otra pestaña de Administración: pregunta antes de salir.
+13. Selecciona dos tareas, archívalas y deshaz: el aviso dice sus nombres.
+

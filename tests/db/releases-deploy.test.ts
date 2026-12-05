@@ -5,6 +5,8 @@ import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, ma
 import { countReleasesOn, deleteRelease, deployRelease, getReleaseTaskDetails } from "../../src/actions/releases";
 import { RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS } from "../../src/lib/release";
 import { redoChecked, undoLast } from "../../src/actions/undo";
+import { discardUndo } from "../../src/lib/undo";
+import { releaseAttachmentFileSize, saveReleaseAttachmentFile } from "../../src/lib/uploads";
 
 async function setup() {
   const user = await makeUser();
@@ -219,15 +221,70 @@ describe("numeración y historial de un despliegue", () => {
 });
 
 describe("deshacer un despliegue", () => {
-  test("deshacer un despliegue de release no deja entrada de rehacer", async () => {
-    const user = await makeUser();
-    const f = await makeProject({ members: [user] });
-    await db.column.create({ data: { projectId: f.project.id, name: "En producción", position: 4000, role: "IN_PRODUCTION" } });
-    await loginAs(user);
-    const a = await makeTask(f, { columnId: f.columns.done, position: 1000 });
-    expectOk(await deployRelease({ projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+  test("rehacer un despliegue deshecho devuelve la release tal como estaba (texto, número, tareas y copias de adjuntos)", async () => {
+    const { f, prod } = await setup();
+    const a = await makeTask(f, { title: "Arreglar", columnId: f.columns.done, position: 1000 });
+    const { releaseId } = expectOk(await deployRelease({ projectId: f.project.id, title: "Semana", content: "Texto que se generó entonces", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+    // Una copia de adjunto ya terminada (la copia real en segundo plano no hace falta aquí).
+    const att = await db.releaseAttachment.create({ data: { releaseId, fileName: "F1_captura.webp", size: 4, isImage: true, position: 1 } });
+    await saveReleaseAttachmentFile(att.id, Buffer.from("webp"));
+    const before = await db.release.findUniqueOrThrow({ where: { id: releaseId }, include: { tasks: true, attachments: true } });
+    const codedTitle = (await db.task.findUniqueOrThrow({ where: { id: a.id } })).title;
     expectOk(await undoLast(f.project.id));
-    expectFail(await redoChecked(f.project.id), /nada que rehacer/i);
+    assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
+    assert.equal(await releaseAttachmentFileSize(att.id), 4, "la copia se queda en el disco mientras se pueda rehacer");
+    expectOk(await redoChecked(f.project.id));
+    const after = await db.release.findUniqueOrThrow({ where: { id: releaseId }, include: { tasks: true, attachments: true } });
+    assert.deepEqual(after, before);
+    const task = await db.task.findUniqueOrThrow({ where: { id: a.id } });
+    assert.equal(task.title, codedTitle);
+    assert.equal(task.columnId, prod.id);
+    // Y se puede volver a deshacer y rehacer.
+    expectOk(await undoLast(f.project.id));
+    expectOk(await redoChecked(f.project.id));
+    assert.equal(await db.release.count({ where: { id: releaseId } }), 1);
+  });
+
+  test("una release deshecha cuya entrada de rehacer se descarta borra sus copias de adjuntos del disco", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const { releaseId } = expectOk(await deployRelease({ projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+    const att = await db.releaseAttachment.create({ data: { releaseId, fileName: "F1_a.webp", size: 4, isImage: true, position: 1 } });
+    await saveReleaseAttachmentFile(att.id, Buffer.from("webp"));
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await releaseAttachmentFileSize(att.id), 4);
+    await discardUndo({ projectId: f.project.id, kind: "REDO" });
+    assert.equal(await releaseAttachmentFileSize(att.id), null);
+  });
+
+  test("si mientras tanto otra release ocupa su número, rehacer no la duplica", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const { releaseId } = expectOk(await deployRelease({ projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+    const { number } = await db.release.findUniqueOrThrow({ where: { id: releaseId } });
+    expectOk(await undoLast(f.project.id));
+    // Otra persona despliega entretanto (directamente en la base: una acción propia vaciaría la pila de rehacer).
+    await db.release.create({ data: { projectId: f.project.id, number, title: "Otra", content: "y" } });
+    const before = await db.task.findUniqueOrThrow({ where: { id: a.id }, select: { title: true, columnId: true } });
+    const res = await redoChecked(f.project.id);
+    assert.equal(res.ok, false);
+    assert.equal(await db.release.count({ where: { projectId: f.project.id, number } }), 1);
+    assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
+    // Y las tareas no vuelven a producción con el código de la otra release: no se aplica nada.
+    assert.deepEqual(await db.task.findUniqueOrThrow({ where: { id: a.id }, select: { title: true, columnId: true } }), before);
+  });
+
+  test("si mientras tanto se desplegó y se borró del histórico otra con su número, rehacer no lo reutiliza", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const { releaseId } = expectOk(await deployRelease({ projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION", taskIds: [a.id] }));
+    const { number } = await db.release.findUniqueOrThrow({ where: { id: releaseId } });
+    expectOk(await undoLast(f.project.id));
+    // Número retirado (como al borrar del histórico una release con ese número).
+    await db.appState.upsert({ where: { key: `release-number:${f.project.id}` }, create: { key: `release-number:${f.project.id}`, value: String(number) }, update: { value: String(number) } });
+    const res = await redoChecked(f.project.id);
+    assert.equal(res.ok, false);
+    assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
   });
 
   test("aviso de cuota: el uso que da ya suma las copias de los adjuntos (antes «supera su cuota (0,6 de 1 MB)»)", async () => {

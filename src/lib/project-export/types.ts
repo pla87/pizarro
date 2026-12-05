@@ -228,6 +228,8 @@ const documentSchema = z.object({
   note: z.boolean().optional(),
   /** Fijado arriba en la lista de Documentación (v1.76). Opcional, como `note`. */
   pinnedAt: iso.optional(),
+  /** Nota que aún toma el nombre de su primera línea («Nueva nota»). Opcional, como `note`. */
+  noteAutoName: z.boolean().optional(),
 });
 
 /** Documento en la papelera de Documentación: cuándo y quién lo borró (se purga a los DOCUMENT_TRASH_DAYS días de borrarlo). */

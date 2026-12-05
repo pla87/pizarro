@@ -2104,7 +2104,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
               className="input h-8 [&::-webkit-search-cancel-button]:hidden pr-7 pl-8 text-sm"
             />
             {query && (
-              <button type="button" className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600" onClick={() => { setQuery(""); searchRef.current?.focus(); }} aria-label={t("Quitar el filtro")}>
+              <button type="button" className="touch-target absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600" onClick={() => { setQuery(""); searchRef.current?.focus(); }} aria-label={t("Quitar el filtro")}>
                 <X size={14} />
               </button>
             )}

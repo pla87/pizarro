@@ -414,7 +414,7 @@ if (only.includes("capas")) {
   const ask = d.page.getByRole("dialog").filter({ hasText: "Descartar la nueva tarea" });
   await ask.waitFor({ timeout: 5000 });
   L.eq("CAPAS escritorio: con la confirmación de descartar encima, sin copias flotantes visibles", await d.page.locator("body > button[data-pz-layer]:visible").count(), 0);
-  await ask.getByRole("button", { name: "Cancelar" }).click();
+  await ask.getByRole("button", { name: "Seguir editando" }).click();
   await ask.waitFor({ state: "detached" });
   L.eq("CAPAS escritorio: al cancelar, la copia vuelve entera", await onTop(floating("Abrir otra tarea nueva al lado")), [1, true, true]);
   L.assertNoErrors("capas escritorio", [d]);

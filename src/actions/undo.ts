@@ -7,6 +7,7 @@ import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { externalUndoWhere } from "@/lib/share-out-core";
+import { releaseNumberFree } from "@/lib/release-number";
 import { requireUser } from "@/lib/session";
 import { removeTaskEvents, restoreTaskEvents } from "@/lib/task-events";
 import { decodeLabel, renderLabel, renderStoredLabel, undoneLabel } from "@/lib/undo-label";
@@ -152,6 +153,13 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
       undo ? "Otra persona ha cambiado esto después de rehacerlo: no se puede deshacer." : "Otra persona ha cambiado esto después de deshacerlo: no se puede rehacer.",
     );
   }
+  // Rehacer un despliegue cuyo número de release ya es de otra (desplegada o borrada entretanto): las tareas volverían
+  // a producción con códigos de esa otra release. No se aplica nada; la entrada se descarta, como un cambio ajeno.
+  for (const op of ops) {
+    if (op.t !== "release.restore" || (await releaseNumberFree(db, pid, op.row.number))) continue;
+    await discardEntries([{ id: entry.id }]);
+    throw new AppError("Ya hay otra release con ese número o uno posterior: no se puede rehacer el despliegue.");
+  }
   const intact = siblings.filter((s, i) => prints[i] === s.fingerprint);
   let counter: UndoOp[];
   let skipped: number;
@@ -168,8 +176,10 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const history = undo
     ? { events: await removeTaskEvents(entry.eventIds, pid) }
     : { eventIds: await restoreTaskEvents((entry.events ?? []) as unknown as SavedEvent[], pid) };
-  // Una release desplegada no se puede recrear: rehacer volvería a mover las tareas sin ella. No hay entrada de rehacer.
-  const recreatable = !(undo && ops.some((op) => op.t === "release.remove"));
+  // Una release deshecha se rehace con su copia (release.restore). Si no se pudo copiar (aún estaba copiando sus adjuntos),
+  // rehacer volvería a mover las tareas sin ella: entonces no hay entrada de rehacer.
+  const restorable = new Set(counter.flatMap((op) => (op.t === "release.restore" ? [op.row.id] : [])));
+  const recreatable = !(undo && ops.some((op) => op.t === "release.remove" && !restorable.has(op.id)));
   const saveCounter = recreatable && counter.length > 0;
   // Después de aplicar: la huella de la entrada contraria y la nueva de las intactas, otra vez con una sola lectura.
   // Se recalculan todas (no solo las que comparten tareas con esta): aplicar también puede mover otras filas

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { afterModalHistory } from "./ui/useBackToClose";
 
 /** Enlace que, pulsado, cambia de página dentro de la app (no abre otra pestaña ni descarga, y no es un ancla de la misma). */
 function inAppNavigation(e: MouseEvent): HTMLAnchorElement | null {
@@ -64,6 +65,13 @@ export function useUnsavedChangesGuard(active: boolean, dirty: () => boolean, as
         // El diálogo de confirmación deja el resto de la página `inert` hasta que React lo desmonta, y un clic sobre un
         // elemento inerte se pierde sin hacer nada: se espera a que vuelva a estar activo antes de repetirlo.
         await untilInteractive(a);
+        // Y a que el diálogo retire su entrada del historial (un «atrás» asíncrono, ver useBackToClose): si el clic se
+        // repitiera antes, ese «atrás» llegaría con la navegación ya en marcha y el router la anularía (la pestaña nueva
+        // de Mi perfil o de Ajustes no se abría y lo escrito seguía en pantalla; en Chrome, no en Playwright).
+        await new Promise<void>((resolve) => {
+          afterModalHistory(resolve);
+          setTimeout(resolve, 1000);
+        });
         if (!a.isConnected) return;
         pass = a;
         a.click();

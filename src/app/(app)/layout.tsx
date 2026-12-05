@@ -24,7 +24,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // «Releases» del menú solo en proyectos que las usan: se pide ya, en paralelo con lo demás (y la página del tablero
   // reutiliza la misma respuesta, `cache`); solo se usa si el proyecto está en la lista de la persona.
   // Solo con un id con forma de id (una ruta inventada no lanza consultas).
-  const releaseUsePromise = anyPathProject && isRowId(anyPathProject) ? releaseUse(anyPathProject).catch(() => null) : null;
+  // Fuera de un proyecto (Mi perfil, Mis tareas, Avisos…) el menú es el del último proyecto abierto: sin esto no se sabía
+  // si usa releases y «Releases» salía siempre, también en un proyecto de casa sin columna «Siguiente salto».
+  const last = (await cookies()).get("tablon_last_project")?.value;
+  const navProject = anyPathProject ?? last;
+  const releaseUsePromise = navProject && isRowId(navProject) ? releaseUse(navProject).catch(() => null) : null;
   // En paralelo: estas consultas van en cada página.
   const [projects, unread, accessRequests, backupAlert, updateAvailable, diskLow, licenseNudge, feedback] = await Promise.all([
     listVisibleProjects(user),
@@ -46,15 +50,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // «Informar de un error o enviar una sugerencia» (para todos, solo en builds oficiales; nunca falla ni espera a GitHub).
     getFeedbackStatus().catch(() => null),
   ]);
-  const last = (await cookies()).get("tablon_last_project")?.value;
   const lastProjectId = projects.find((p) => p.id === last)?.id ?? null;
   // Un administrador que abre (cargando la página) un proyecto de equipo que no está en su lista: el selector y la
   // navegación lo muestran desde el primer dibujo. Al llegar con la navegación de la app lo pide AppShell.
   const pathProject = isAdmin ? anyPathProject : undefined;
   const outside = pathProject && !projects.some((p) => p.id === pathProject) ? await outsideListProject(user, pathProject).catch(() => null) : null;
   // El tablero lo corrige después con sus columnas en vivo (releaseNav.ts).
-  const use = anyPathProject && projects.some((p) => p.id === anyPathProject) ? await releaseUsePromise : null;
-  const releaseNav = use && anyPathProject ? { id: anyPathProject, show: use.column || use.release } : null;
+  const use = navProject && projects.some((p) => p.id === navProject) ? await releaseUsePromise : null;
+  const releaseNav = use && navProject ? { id: navProject, show: use.column || use.release } : null;
   return (
     <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} accessRequests={accessRequests} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} licenseNudge={licenseNudge} feedback={feedback}>
       {children}

@@ -4,6 +4,8 @@ import { describe, test } from "node:test";
 import { db, expectOk, loginAs, makeProject, makeTask, makeUser, expectApplied } from "./helpers";
 import { moveTask } from "../../src/actions/tasks";
 import { redoChecked, undoLast } from "../../src/actions/undo";
+import { loadTaskHistory } from "../../src/lib/task-events";
+import { makeT } from "../../src/i18n/core";
 
 async function setup() {
   const user = await makeUser();
@@ -15,6 +17,17 @@ async function setup() {
 const events = (taskId: string) => db.taskEvent.count({ where: { taskId } });
 
 describe("historial y deshacer", () => {
+  test("la fecha límite del historial se lee como las demás fechas («6 dic 2026»), no como «2026-12-06»", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject({ members: [admin] });
+    const task = await makeTask(f);
+    await db.taskEvent.create({ data: { taskId: task.id, projectId: f.project.id, userId: null, userName: "Proveedor (fuera)", code: "update", label: '{"k":"Puso la fecha límite el {date}","p":{"date":"2026-12-06"}}' } });
+    const es = (await loadTaskHistory(task.id, makeT("es"), "es-ES"))[0]?.text;
+    assert.equal(es, "Puso la fecha límite el 6 dic 2026");
+    const en = (await loadTaskHistory(task.id, makeT("en"), "en-US"))[0]?.text ?? "";
+    assert.match(en, /Dec 6, 2026/);
+  });
+
   test("mover → 1 evento → deshacer → 0 → rehacer → 1 → deshacer → 0", async () => {
     const { f } = await setup();
     const task = await makeTask(f, { position: 1000 });

@@ -261,8 +261,10 @@ function ShareDialog({ column, state, onClose, onFresh, onRevoked }: {
       <div className="space-y-4 text-sm">
         {state.published !== undefined && (
           <p className="font-medium text-emerald-700 dark:text-emerald-400" data-share-published>
-            {state.published === 1 ? t("Se ha publicado 1 tarea.") : t("Se han publicado {n} tareas.", { n: state.published })}
-            {state.left ? <span className="font-normal text-slate-600 dark:text-slate-400"> {t("{n} no caben y no salen en la web.", { n: state.left })}</span> : null}
+            {state.published === 0
+              ? state.left ? t("No se ha publicado ninguna tarea.") : t("Web publicada, sin tareas: la columna está vacía.")
+              : state.published === 1 ? t("Se ha publicado 1 tarea.") : t("Se han publicado {n} tareas.", { n: state.published })}
+            {state.left ? <span className="font-normal text-slate-600 dark:text-slate-400"> {state.left === 1 ? t("1 no cabe y no sale en la web.") : t("{n} no caben y no salen en la web.", { n: state.left })}</span> : null}
           </p>
         )}
         {url ? (

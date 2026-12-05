@@ -77,10 +77,11 @@ async function serve(req: Request, ctx: Ctx, head: boolean): Promise<Response> {
   }
   // Los bytes cuentan en todas las variantes (HEAD no sirve nada).
   if (!head && !shareBytesAllowed(share, size)) return notServed(429, "Too many requests");
-  if (counted) {
-    logEvent({ category: "api", action: open ? "shareOut.view" : "shareOut.download", label: open ? { k: "Vista de «{name}» desde la web de «Compartir fuera»", p: { name: meta.originalName } } : { k: "Descarga de «{name}» desde la web de «Compartir fuera»", p: { name: meta.originalName } }, userName: await shareAuthorName(share), projectId: share.projectId, path: "/x/…", ip, details: { attachmentId: meta.id, taskId: meta.taskId, shareId: share.id, size } });
-  }
+  // El nombre con el que se sirve (una imagen se guarda como WebP): el mismo que enseña la lista y el que anota Logs.
   const name = meta.isImage ? meta.originalName.replace(/\.[^.]+$/, "") + ".webp" : meta.originalName;
+  if (counted) {
+    logEvent({ category: "api", action: open ? "shareOut.view" : "shareOut.download", label: open ? { k: "Vista de «{name}» desde la web de «Compartir fuera»", p: { name } } : { k: "Descarga de «{name}» desde la web de «Compartir fuera»", p: { name } }, userName: await shareAuthorName(share), projectId: share.projectId, path: "/x/…", ip, details: { attachmentId: meta.id, taskId: meta.taskId, shareId: share.id, size } });
+  }
   const filename = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const headers = {
     ...shareResponseHeaders(),

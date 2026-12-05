@@ -58,6 +58,7 @@ import { createAndOpenGoogleFile, shareWarning } from "./google";
 import { AttachLimitHint } from "./AttachLimitHint";
 import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
+import { FileDropOverlay } from "./FileDropOverlay";
 import { batchErrorMessage, createProgressAggregator, filesFrom, formatBytes, isImageFile, monotonicTotals, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
 import { planUploads } from "@/lib/upload-queue";
 import { appTimeZone, formatDate } from "@/lib/format";
@@ -820,7 +821,17 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     await reloadRef.current();
   };
 
-  const dropping = useFileDrop((files) => void upload(files));
+  // Ancla del panel: con dos tareas abiertas, lo soltado va a la que está debajo del puntero (useFileDrop).
+  const dropAnchor = useRef<HTMLSpanElement>(null);
+  // Fecha límite a medio escribir (ver su campo): se guarda al salir, con Intro o al elegirla en el calendario.
+  const [dueDraft, setDueDraft] = useState<string | null>(null);
+  const dueKey = useRef(0);
+  const commitDue = (v: string) => {
+    setDueDraft(null);
+    // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida (o vacía), y si cambia.
+    if ((v === "" || v.slice(0, 4) >= "1900") && v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
+  };
+  const dropping = useFileDrop((files) => void upload(files), dropAnchor);
   // El arrastre va sobre la descripción en edición con alguna imagen (ver el aviso de soltar).
   const [dropInDesc, setDropInDesc] = useState(false);
 
@@ -1504,12 +1515,24 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   dueStatus(task.dueDate, board.columns.find((c) => c.id === task.columnId)?.isDone ?? false, board.today) === "overdue" &&
                     "border-red-400 text-red-700 dark:text-red-300",
                 )}
-                value={task.dueDate ?? ""}
-                onChange={(e) => {
-                  // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida.
-                  const v = e.target.value;
-                  if (v === "" || v.slice(0, 4) >= "1900") save({ dueDate: v || null }, { dueDate: v || null });
+                value={dueDraft ?? task.dueDate ?? ""}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitDue(e.currentTarget.value);
+                  } else {
+                    dueKey.current = Date.now();
+                  }
                 }}
+                onChange={(e) => {
+                  // Escrita con el teclado, se guarda al salir del campo o con Intro: con una fecha ya puesta, Chrome da una
+                  // fecha completa a cada tecla y cada una se guardaba (con su entrada en el historial y en deshacer).
+                  // Elegida en el calendario del navegador (o borrada con su botón), al momento.
+                  const v = e.target.value;
+                  setDueDraft(v);
+                  if (Date.now() - dueKey.current > 300) commitDue(v);
+                }}
+                onBlur={(e) => commitDue(e.currentTarget.value)}
               />
             )}
           </Field>
@@ -1613,9 +1636,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                 : t("Creada el {date} a las {time}", { date: formatDate(detail.createdAt, "date", locale), time: formatDate(detail.createdAt, "timeHm", locale) })}
             </p>
           )}
-          <div className="col-span-2">
+          {/* En escritorio, «Seguir» y «Copiar enlace» comparten fila; en móvil, uno debajo del otro (más fáciles de tocar). */}
+          <div className="col-span-2 flex flex-col gap-1.5 md:flex-row md:*:min-w-0 md:*:flex-1">
             <FollowToggle taskId={task.id} following={detail?.following} />
-            <div className="mt-1.5"><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
+            <div><CopyTaskLink projectId={board.project.id} taskId={task.id} /></div>
           </div>
           </div>
           </div>
@@ -1633,13 +1657,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
         </aside>
       </div>
 
-      {dropping && (
-        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-brand-500/15 p-4 backdrop-blur-[1px]">
-          <div className="rounded-2xl border-2 border-dashed border-brand-500 bg-white/90 px-8 py-6 text-lg font-semibold text-brand-700 shadow-xl dark:bg-slate-900/90 dark:text-brand-300">
-            {dropInDesc ? t("Suelta para insertar en la descripción") : t("Suelta para adjuntar")}
-          </div>
-        </div>
-      )}
+      <span ref={dropAnchor} hidden />
+      <FileDropOverlay state={dropping}>{dropInDesc ? t("Suelta para insertar en la descripción") : t("Suelta para adjuntar")}</FileDropOverlay>
       {lightbox !== null && images.length > 0 && (
         <Lightbox
           images={images.map((a) => ({

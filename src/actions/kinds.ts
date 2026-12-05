@@ -157,9 +157,17 @@ export async function moveKind(kindId: string, direction: number) {
  * Borra un tipo pasando sus tareas a otro. El de destino de un tipo general debe ser general
  * (siempre queda al menos uno); el de un tipo de proyecto, general o de ese mismo proyecto.
  */
-export async function deleteKind(kindId: string, replacementId: string) {
+/** `replacementId`: tipo al que pasan sus tareas; puede faltar si no tiene ninguna (si entretanto se creó alguna, se pide). */
+export async function deleteKind(kindId: string, replacementId: string | null) {
   return runAction({ name: "kinds.deleteKind", args: [kindId, replacementId] }, async () => {
     const kind = await loadKind(kindId);
+    if (replacementId === null || replacementId === "") {
+      // Sin destino: solo si no tiene tareas, comprobado al borrar (la clave ajena de Task impide borrarlo si se creó una).
+      if (await db.task.count({ where: { kindId: kind.id } })) throw new AppError("Elige otro tipo para las tareas.");
+      await db.taskKind.delete({ where: { id: kind.id } });
+      revalidate(kind.projectId);
+      return;
+    }
     const replacement = v.id.parse(replacementId);
     if (kind.id === replacement) throw new AppError("Elige otro tipo para las tareas.");
     const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true } });

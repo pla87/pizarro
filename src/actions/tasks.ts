@@ -1121,7 +1121,8 @@ export async function archiveTasks(taskIds: string[]) {
     // Como en el borrado múltiple: el deshacer se guarda por proyecto, así que todas deben ser del mismo.
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
     noteProject(tasks[0]?.projectId);
-    const active = (await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true } })).map((t) => t.id);
+    const activeRows = await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, title: true } });
+    const active = activeRows.map((t) => t.id);
     // Las que ya estaban archivadas (otra pestaña) no cuentan ni se registran: sin ninguna activa no se toca nada.
     if (!active.length) return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
     noteTasks(active);
@@ -1132,7 +1133,8 @@ export async function archiveTasks(taskIds: string[]) {
       await tx.$executeRaw`UPDATE "Task" SET "archivedAt" = ${new Date()}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1 WHERE "id" IN (${Prisma.join(active)}) AND "archivedAt" IS NULL`;
     });
     const spawned = await spawnRecurrences(await notInDoneColumn(active), user.id);
-    describeAction("Archivó {count}", { count: tasksN(active.length) }, { taskIds: active });
+    // Con los títulos, como al borrar: «Deshecho: Archivó 2 tareas: «A», «B»» dice cuáles vuelven.
+    describeAction("Archivó {count}: {titles}", { count: tasksN(active.length), titles: cutText(activeRows.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: active });
     for (const id of active) recordTaskEvent(id, "archive", { k: "Archivó la tarea" });
     return { archived: active.length, spawned };
   });
@@ -1219,23 +1221,26 @@ export async function getArchivedTasks(projectId: string, opts: { query?: string
       ...(cursor ? { AND: [{ OR: [{ archivedAt: { lt: cursor.archivedAt } }, { archivedAt: cursor.archivedAt, id: { lt: cursor.id } }] }] } : {}),
       ...(q ? { id: { in: await archivedMatchIds(projectId, q, num ? Number(num[1]) : null, cursor) } } : {}),
     };
-    const found = await db.task.findMany({
-      where,
-      orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
-      take: ARCHIVED_PAGE + 1,
-      select: {
-        id: true,
-        title: true,
-        kindId: true,
-        archivedAt: true,
-        archivedFromColumnId: true,
-        releases: { select: { release: { select: { id: true, title: true, deployedAt: true } } } },
-      },
-    });
+    // Las tareas y los nombres de columna, a la vez (antes, una consulta detrás de la otra).
+    const [found, columns] = await Promise.all([
+      db.task.findMany({
+        where,
+        orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
+        take: ARCHIVED_PAGE + 1,
+        select: {
+          id: true,
+          title: true,
+          kindId: true,
+          archivedAt: true,
+          archivedFromColumnId: true,
+          releases: { select: { release: { select: { id: true, title: true, deployedAt: true } } } },
+        },
+      }),
+      db.column.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    ]);
     const rows = found.slice(0, ARCHIVED_PAGE);
     const last = rows[rows.length - 1];
     const nextCursor = found.length > ARCHIVED_PAGE && last ? `${last.archivedAt!.toISOString()}|${last.id}` : null;
-    const columns = await db.column.findMany({ where: { projectId }, select: { id: true, name: true } });
     const names = new Map(columns.map((c) => [c.id, c.name]));
     const items = rows.map((t) => ({
       id: t.id,
@@ -1368,7 +1373,7 @@ export async function getTaskHistory(taskId: string) {
   return runAction({ name: "tasks.getTaskHistory", args: [taskId] }, async () => {
     const user = await requireUser();
     await assertTaskAccess(user, v.id.parse(taskId));
-    return loadTaskHistory(taskId, await getT());
+    return loadTaskHistory(taskId, await getT(), intlLocale(await getLocale()));
   });
 }
 

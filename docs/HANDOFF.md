@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.82.1 (`stable` y la etiqueta `v1.82.1`, publicada desde la sesión al cerrar la ronda 80).
+**Versión publicada:** la v1.83.0 (`stable` y la etiqueta `v1.83.0`, publicada desde la sesión local de la ronda 81).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -252,6 +252,11 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   visible y sin controles bidi.
 - v1.82.1 (respuestas a la ronda 80): `#task=` cambiado a mano abre esa tarea, `rebalanceColumn` solo con las activas,
   tipos generales sin desvelar los nombres de los privados ajenos, comillas inglesas en inglés y `docs/FUTURO.md`.
+- v1.83.0 (ronda 81, sesión local con Claude in Chrome y la ronda «R74» del propietario): rehacer un despliegue deshecho
+  (`release.restore` en undo.ts; no si su número ya es de otra, `releaseNumberFree`), archivos soltados en la tarea de
+  debajo con dos abiertas (`useFileDrop` con ancla), fecha escrita que se guarda con Intro o al salir, recuadro de
+  soltar hasta el pie de la columna, barra de scroll de 6 px con `scrollbar-gutter`, caza en vista de móvil (Playwright,
+  390×844: sin desbordes ni errores) y dos pasadas de revisión.
 
 **Siguiente sesión (pedida por el propietario el 4-12-2026): local, en su PC, con Claude Code y Claude in Chrome.**
 - Leer además `docs/handoff/LOCAL.md` (puesta en marcha, trampas de Windows: compilar y pasar e2e desde `D:\Pizarro`, con
@@ -269,7 +274,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
+- Probar en real (`docs/PRUEBAS.md`): §32 (v1.83.0: rehacer un despliegue, soltar con dos tareas, fechas con Intro), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
   acceso con una segunda cuenta), §25 (v1.79.1: «Hacer foto» en Android sin el permiso de cámara) y lo que falte de §23-24.

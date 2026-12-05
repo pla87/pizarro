@@ -49,8 +49,15 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
   // La versión (N) la da el servidor al guardar: antes de publicar no se sabe (otra persona puede publicar a la vez).
   const docName = `${t("Programa")} – ${todayIso(appTimeZone())}_vN.pdf`;
 
-  useEffect(() => () => {
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  // Si se cierra mientras se genera, la respuesta que llega después no crea un enlace al PDF (se quedaría en memoria).
+  const alive = useRef(true);
+  useEffect(() => {
+    // De nuevo vivo al montar: el modo estricto de React (desarrollo) monta, desmonta y vuelve a montar.
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    };
   }, []);
 
   const publish = async () => {
@@ -68,6 +75,7 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
         throw new Error(message);
       }
       const blob = await res.blob();
+      if (!alive.current) return;
       const filename = /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? docName;
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
@@ -105,7 +113,9 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
           </div>
           {state.omitted > 0 && (
             <p className="text-amber-700 dark:text-amber-300" role="alert" data-program-omitted>
-              {t("El PDF incluye solo las {max} primeras sesiones: {n} se han quedado fuera.", { max: PROGRAM_MAX_SESSIONS, n: state.omitted })}
+              {state.omitted === 1
+                ? t("El PDF incluye solo las {max} primeras sesiones: 1 se ha quedado fuera.", { max: PROGRAM_MAX_SESSIONS })
+                : t("El PDF incluye solo las {max} primeras sesiones: {n} se han quedado fuera.", { max: PROGRAM_MAX_SESSIONS, n: state.omitted })}
             </p>
           )}
           {state.savedId && (

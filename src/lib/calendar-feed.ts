@@ -188,11 +188,16 @@ async function buildFeedIcs(user: FeedOwner, scope: CalendarFeedScope, now: Date
     });
   }
   const until = addDaysIso(today, FEED_FUTURE_DAYS);
+  // Inicio de hoy: una serie de una tarea vencida empieza en la primera aparición desde hoy y se mueve cada día; sin subir
+  // DTSTAMP y SEQUENCE, algunos calendarios (Outlook, Apple) no reemplazan el evento y lo siguen enseñando en la fecha vieja.
+  const todayStart = isoToDate(today);
   for (const x of repeating) {
-    const modifiedAt = x.updatedAt > x.project.updatedAt ? x.updatedAt : x.project.updatedAt;
+    const changedAt = x.updatedAt > x.project.updatedAt ? x.updatedAt : x.project.updatedAt;
+    const due = dateToIso(x.dueDate);
+    const modifiedAt = due && due < today && todayStart > changedAt ? todayStart : changedAt;
     const rule = recurrenceLabel(x, t, locale) ?? "";
     events.push(
-      ...repeatIcsEvents({ id: x.id, recurrence: x.recurrence, recurrenceDay: x.recurrenceDay, due: dateToIso(x.dueDate) }, {
+      ...repeatIcsEvents({ id: x.id, recurrence: x.recurrence, recurrenceDay: x.recurrenceDay, due }, {
         summary: `[${x.project.name}] ${mentionsToPlain(x.title)}`,
         description: [t("Repetición prevista ({rule}): se crea al terminar la anterior.", { rule }), t("Proyecto: {name}", { name: x.project.name }), t("Columna: {name}", { name: x.column.name }), plainFor(x.id)].filter(Boolean).join("\n"),
         url: `${base}/p/${x.project.id}?task=${x.id}`,

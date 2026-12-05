@@ -593,6 +593,9 @@ describe("tareas que se repiten en el calendario suscrito", () => {
     assert.ok(block(text, `${next.id}-repeat@pizarro`));
     assert.equal(block(text, `${overdue.id}@pizarro`), undefined);
     assert.ok(block(text, `${overdue.id}-repeat@pizarro`)!.includes(`DTSTART;VALUE=DATE:${compact(firstOccurrence("DAILY", null, dateToIso(inDays(-200)), today)!)}`));
+    // La serie de la vencida se mueve cada día: su SEQUENCE es al menos la de hoy (si no, un calendario no la reemplaza).
+    const seq = Number(/SEQUENCE:(\d+)/.exec(block(text, `${overdue.id}-repeat@pizarro`)!)?.[1]);
+    assert.ok(seq >= Math.floor(new Date(`${today}T00:00:00Z`).getTime() / 1000), `SEQUENCE ${seq}`);
 
     const monthly = text.match(new RegExp(`UID:${m30.id}-repeat-\\d{4}-\\d{2}-\\d{2}@pizarro`, "g")) ?? [];
     assert.ok(monthly.length >= 11 && monthly.length <= 13, `eventos mensuales: ${monthly.length}`);

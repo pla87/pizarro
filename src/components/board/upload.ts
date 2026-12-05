@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { esT, type T } from "@/i18n/shared";
 import type { UploadedAttachment } from "@/lib/types";
 import { CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
@@ -211,8 +211,33 @@ export function batchErrorMessage(t: T, errors: string[], notSent: number): stri
   return count > 1 ? `${first} (${t("{n} archivos no se han adjuntado", { n: count })})` : first;
 }
 
-/** Diálogos con zona de soltado abiertos: solo el último (el de más arriba) recibe los archivos. */
-const dropStack: object[] = [];
+/**
+ * Diálogos con zona de soltado abiertos: el último (el de más arriba) recibe los archivos. Los que se anclan a un panel
+ * (`anchor`: el detalle y la tarea nueva, que pueden abrirse dos a la vez, lado a lado) se reparten: con dos o más a la
+ * vista, cada uno recibe solo lo que se suelta encima de su panel, y lo soltado fuera de los dos no va a ninguno.
+ */
+type DropEntry = { anchor?: RefObject<HTMLElement | null> };
+const dropStack: DropEntry[] = [];
+
+const panelOf = (entry: DropEntry): HTMLElement | null => entry.anchor?.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+
+/** Quién recibe lo soltado sobre `target`, y si los paneles están repartidos (dos o más a la vista). */
+function dropOwner(target: EventTarget | null): { owner: DropEntry | null; split: boolean } {
+  const top = dropStack[dropStack.length - 1];
+  if (!top?.anchor) return { owner: top ?? null, split: false };
+  const panels: [DropEntry, HTMLElement][] = [];
+  for (let i = dropStack.length - 1; i >= 0 && dropStack[i]!.anchor; i--) {
+    const panel = panelOf(dropStack[i]!);
+    if (panel) panels.push([dropStack[i]!, panel]);
+  }
+  if (panels.length < 2) return { owner: top, split: false };
+  // Lado a lado solo en pantalla ancha: por debajo, el de arriba tapa al otro y recibe lo que se suelte en cualquier sitio.
+  const rects = panels.map(([, p]) => p.getBoundingClientRect());
+  const overlap = rects.some((a, i) => rects.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+  if (overlap) return { owner: top, split: false };
+  const node = target instanceof Node ? target : null;
+  return { owner: (node && panels.find(([, p]) => p.contains(node))?.[0]) || null, split: true };
+}
 
 /** Sin ningún diálogo con zona de soltado abierto: las tarjetas del tablero pueden recibir archivos. */
 export function cardsAcceptFiles(): boolean {
@@ -226,44 +251,62 @@ export function hasFiles(e: { dataTransfer: DataTransfer | null }): boolean {
 
 /**
  * Arrastrar y soltar archivos en cualquier punto de la ventana mientras el diálogo está abierto.
- * Devuelve true mientras se arrastran archivos por encima (para mostrar el aviso). Ignora arrastres de texto.
+ * Devuelve, mientras se arrastran archivos por encima, true (el aviso ocupa la pantalla) o, con dos paneles abiertos
+ * (`anchor`, ver dropStack), el panel de este diálogo si el puntero está encima (el aviso, solo sobre él). Ignora
+ * arrastres de texto.
  */
-export function useFileDrop(onFiles: (files: File[]) => void): boolean {
-  const [over, setOver] = useState(false);
+export function useFileDrop(onFiles: (files: File[]) => void, anchor?: RefObject<HTMLElement | null>): boolean | HTMLElement {
+  const [over, setOver] = useState<boolean | HTMLElement>(false);
   const cb = useRef(onFiles);
   useEffect(() => {
     cb.current = onFiles;
   });
   useEffect(() => {
     let depth = 0;
-    const token = {};
-    dropStack.push(token);
-    const isTop = () => dropStack[dropStack.length - 1] === token;
-    const has = (e: DragEvent) => isTop() && Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const entry: DropEntry = { anchor };
+    dropStack.push(entry);
+    const isTop = () => dropStack[dropStack.length - 1] === entry;
     const reset = () => {
       depth = 0;
       setOver(false);
     };
+    /** Si este diálogo recibe lo soltado ahí; si no lo recibe nadie (fuera de los dos paneles), el de arriba lo frena. */
+    const route = (e: DragEvent): "mine" | "nobody" | "other" => {
+      const { owner, split } = dropOwner(e.target);
+      if (owner === entry) {
+        const panel = split ? panelOf(entry) : null;
+        setOver((prev) => (panel ? (prev === panel ? prev : panel) : true));
+        return "mine";
+      }
+      setOver(false);
+      return owner === null && isTop() ? "nobody" : "other";
+    };
     const enter = (e: DragEvent) => {
-      if (!has(e)) return;
-      e.preventDefault();
+      if (!hasFiles(e)) return;
       depth++;
-      setOver(true);
+      if (route(e) !== "other") e.preventDefault();
     };
     const overFn = (e: DragEvent) => {
-      if (!has(e)) return;
-      e.preventDefault(); // necesario para que el navegador admita el drop
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      if (!hasFiles(e)) return;
+      const r = route(e);
+      if (r === "other") return;
+      e.preventDefault(); // necesario para que el navegador admita el drop (o, fuera de los paneles, para que no abra el archivo)
+      if (e.dataTransfer) e.dataTransfer.dropEffect = r === "mine" ? "copy" : "none";
     };
     const leave = (e: DragEvent) => {
-      if (!has(e)) return;
+      if (!hasFiles(e)) return;
       depth = Math.max(0, depth - 1);
       if (depth === 0) setOver(false);
     };
     const drop = (e: DragEvent) => {
-      if (!has(e)) return;
-      e.preventDefault();
+      if (!hasFiles(e)) return;
+      const { owner } = dropOwner(e.target);
       reset();
+      if (owner !== entry) {
+        if (owner === null && isTop()) e.preventDefault();
+        return;
+      }
+      e.preventDefault();
       // Soltado sobre «Documentación» del menú: lo gestiona el menú (sube a la documentación del proyecto). Sobre la
       // descripción en edición, el editor (los sube y los inserta en el texto, ver claimDrop).
       if (pasteClaimed(e) || (e.target instanceof Element && e.target.closest("[data-docs-drop]"))) return;
@@ -276,13 +319,15 @@ export function useFileDrop(onFiles: (files: File[]) => void): boolean {
     document.addEventListener("drop", drop);
     document.addEventListener("dragend", reset);
     return () => {
-      dropStack.splice(dropStack.indexOf(token), 1);
+      dropStack.splice(dropStack.indexOf(entry), 1);
       document.removeEventListener("dragenter", enter);
       document.removeEventListener("dragover", overFn);
       document.removeEventListener("dragleave", leave);
       document.removeEventListener("drop", drop);
       document.removeEventListener("dragend", reset);
     };
+    // `anchor` es un ref: no cambia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return over;
 }

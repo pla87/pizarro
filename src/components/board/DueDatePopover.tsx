@@ -1,13 +1,15 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { addDaysIso, nextWeekdayIso } from "@/lib/dates";
 import { useT } from "@/i18n/client";
 import { PopoverPanel } from "../ui/Popover";
 
 /**
  * Selector de fecha límite junto a una tarjeta (Alt+D): campo de fecha y atajos Hoy / Mañana / Próximo lunes / Sin fecha.
- * Panel flotante común (ui/Popover): se dibuja en el cuerpo de la página (la tarjeta recorta lo que se sale). Escape o un
- * clic fuera lo cierran sin cambiar nada.
+ * Panel flotante común (ui/Popover): se dibuja en el cuerpo de la página (la tarjeta recorta lo que se sale). Escape lo
+ * cierra sin cambiar nada; una fecha escrita y completa se guarda también al salir del campo fuera del panel (un clic
+ * fuera, como en el detalle de la tarea).
  */
 export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   anchor: HTMLElement;
@@ -17,6 +19,12 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   onClose: () => void;
 }) {
   const t = useT();
+  // Lo escrito con el teclado se guarda con Intro: con una fecha ya puesta, Chrome da una fecha completa a cada tecla
+  // (al escribir «15» en el día guardaba «01» y cerraba). Lo elegido en el calendario del navegador, al momento.
+  const [draft, setDraft] = useState(value ?? "");
+  const lastKey = useRef(0);
+  // Al teclear el año, Chrome emite 0002, 0020… : solo vale una fecha completa y válida.
+  const valid = (v: string) => !!v && v.slice(0, 4) >= "1900";
   const quick: { label: string; day: string | null }[] = [
     { label: t("Hoy"), day: today },
     { label: t("Mañana"), day: addDaysIso(today, 1) },
@@ -40,12 +48,26 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
       <input
         type="date"
         className="input py-1"
-        value={value ?? ""}
+        value={draft}
         aria-label={t("Fecha límite")}
+        title={t("Escribe la fecha y pulsa Intro, o elígela en el calendario")}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (valid(draft)) onPick(draft);
+          } else {
+            lastKey.current = Date.now();
+          }
+        }}
+        onBlur={(e) => {
+          // A un atajo del propio panel (Hoy, Mañana…): ese ya guarda lo suyo.
+          if (e.relatedTarget instanceof Node && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
+          if (valid(draft) && draft !== (value ?? "")) onPick(draft);
+        }}
         onChange={(e) => {
-          // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida.
           const v = e.target.value;
-          if (v && v.slice(0, 4) >= "1900") onPick(v);
+          setDraft(v);
+          if (valid(v) && Date.now() - lastKey.current > 300) onPick(v);
         }}
       />
       <div className="grid grid-cols-2 gap-1.5">

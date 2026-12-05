@@ -20,6 +20,15 @@ export async function nextReleaseNumber(client: Client, projectId: string): Prom
   return Math.max(last?.number ?? 0, Number.isInteger(deleted) ? deleted : 0) + 1;
 }
 
+/**
+ * ¿Puede volver una release deshecha con este número (rehacer su despliegue)? Solo si sigue siendo el siguiente: si
+ * entretanto se desplegó otra (tomó ese número o uno mayor) o se borró del histórico una con ese número, sus tareas
+ * volverían con códigos («R12F1: …») que ya son de otra release.
+ */
+export async function releaseNumberFree(client: Client, projectId: string, number: number): Promise<boolean> {
+  return (await nextReleaseNumber(client, projectId)) <= number;
+}
+
 /** Al borrar una release del histórico: su número ya no se reutiliza. Con el proyecto bloqueado, en la misma transacción. */
 export async function retireReleaseNumber(tx: Prisma.TransactionClient, projectId: string, number: number): Promise<void> {
   const key = floorKey(projectId);

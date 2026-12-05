@@ -1,8 +1,10 @@
 "use client";
 
 import { ExternalLink, Loader2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { saveLegalIdentity, saveLegalPage } from "@/actions/legal";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { LazyMarkdown } from "@/components/ui/LazyMarkdown";
 import { DescriptionField } from "@/components/ui/DescriptionField";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
@@ -31,6 +33,17 @@ export function LegalAdmin({ settings, editorMode }: { settings: LegalSettings; 
   const [idVersion, setIdVersion] = useState(settings.versions.contact);
   const [idConflict, setIdConflict] = useState(false);
   const idDirty = responsible.trim() !== savedId.responsible || email.trim() !== savedId.email;
+  // Cambios sin guardar en cualquiera de las tres partes: avisa antes de salir (enlace de la app, recargar, cerrar).
+  const editorsDirty = useRef<Record<LegalKind, boolean>>({ privacy: false, terms: false });
+  const confirm = useConfirm();
+  useUnsavedChangesGuard(
+    true,
+    () => idDirty || editorsDirty.current.privacy || editorsDirty.current.terms,
+    () => confirm({ title: t("Cambios sin guardar"), message: t("Hay cambios sin guardar en los textos legales. ¿Salir y descartarlos?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }).catch(() => false),
+  );
+  const onDirty = useCallback((kind: LegalKind, dirty: boolean) => {
+    editorsDirty.current[kind] = dirty;
+  }, []);
 
   const saveId = () =>
     start(async () => {
@@ -76,13 +89,13 @@ export function LegalAdmin({ settings, editorMode }: { settings: LegalSettings; 
         </button>
       </section>
 
-      <LegalEditor kind="privacy" title={t("Privacidad")} href="/privacy" settings={settings} editorMode={editorMode} responsible={responsible} email={email} />
-      <LegalEditor kind="terms" title={t("Condiciones")} href="/terms" settings={settings} editorMode={editorMode} responsible={responsible} email={email} />
+      <LegalEditor kind="privacy" title={t("Privacidad")} href="/privacy" settings={settings} editorMode={editorMode} responsible={responsible} email={email} onDirty={onDirty} />
+      <LegalEditor kind="terms" title={t("Condiciones")} href="/terms" settings={settings} editorMode={editorMode} responsible={responsible} email={email} onDirty={onDirty} />
     </div>
   );
 }
 
-function LegalEditor({ kind, title, href, settings, editorMode, responsible, email }: { kind: LegalKind; title: string; href: string; settings: LegalSettings; editorMode: EditorModeValue; responsible: string; email: string }) {
+function LegalEditor({ kind, title, href, settings, editorMode, responsible, email, onDirty }: { kind: LegalKind; title: string; href: string; settings: LegalSettings; editorMode: EditorModeValue; onDirty: (kind: LegalKind, dirty: boolean) => void; responsible: string; email: string }) {
   const t = useT();
   const toast = useToast();
   const [pending, start] = useTransition();
@@ -94,6 +107,7 @@ function LegalEditor({ kind, title, href, settings, editorMode, responsible, ema
   const [lang, setLang] = useState<Lang>("es");
   const [preview, setPreview] = useState(false);
   const dirty = text.es !== saved.es || text.en !== saved.en;
+  useEffect(() => onDirty(kind, dirty), [onDirty, kind, dirty]);
   const set = (l: Lang, v: string) => setText((s) => ({ ...s, [l]: v.slice(0, LEGAL_MAX) }));
 
   const picked = pickLegalText(text, lang);
