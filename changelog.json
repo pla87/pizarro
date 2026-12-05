@@ -31,7 +31,8 @@
         ],
         "tecnicos": [
           "Pruebas más estables (exportación con autovacuum, resumen diario a última hora).",
-          "PostgreSQL en Docker en el puerto 5433 para el trabajo en local (docs/handoff/LOCAL.md)."
+          "PostgreSQL en Docker en el puerto 5433 para el trabajo en local (docs/handoff/LOCAL.md).",
+          "Dependencias al día: 14 actualizaciones menores, la imagen de PostgreSQL del despliegue y minimatch 11.0.7 en la herramienta de revisión de código (aviso de seguridad; no va en la app)."
         ]
       },
       "en": {
@@ -62,7 +63,8 @@
           ],
           "tecnicos": [
             "More stable tests (export with autovacuum, daily digest late in the day).",
-            "PostgreSQL in Docker on port 5433 for local work (docs/handoff/LOCAL.md)."
+            "PostgreSQL in Docker on port 5433 for local work (docs/handoff/LOCAL.md).",
+            "Dependencies up to date: 14 minor updates, the PostgreSQL image for deployment and minimatch 11.0.7 in the code linting tool (security advisory; not part of the app)."
           ]
         }
       }

@@ -36,6 +36,7 @@ Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos ab
 
 - Pruebas más estables (exportación con autovacuum, resumen diario a última hora).
 - PostgreSQL en Docker en el puerto 5433 para el trabajo en local (docs/handoff/LOCAL.md).
+- Dependencias al día: 14 actualizaciones menores, la imagen de PostgreSQL del despliegue y minimatch 11.0.7 en la herramienta de revisión de código (aviso de seguridad; no va en la app).
 
 ## v1.82.1 — 2026-11-30 00:09
 
