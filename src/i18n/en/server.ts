@@ -260,6 +260,7 @@ export const server: Record<string, string> = {
   "Marcó «{title}» como fija en la release": "Pinned “{title}” in the release",
   "Archivó «{title}»": "Archived “{title}”",
   "Archivó {count}": "Archived {count}",
+  "Archivó {count}: {titles}": "Archived {count}: {titles}",
   "Borró la tarea «{title}»": "Deleted the task “{title}”",
   "Borró {count}: {titles}": "Deleted {count}: {titles}",
   "Añadió la subtarea «{subtask}» en «{task}»": "Added the subtask “{subtask}” in “{task}”",

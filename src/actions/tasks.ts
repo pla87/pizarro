@@ -1121,7 +1121,8 @@ export async function archiveTasks(taskIds: string[]) {
     // Como en el borrado múltiple: el deshacer se guarda por proyecto, así que todas deben ser del mismo.
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
     noteProject(tasks[0]?.projectId);
-    const active = (await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true } })).map((t) => t.id);
+    const activeRows = await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, title: true } });
+    const active = activeRows.map((t) => t.id);
     // Las que ya estaban archivadas (otra pestaña) no cuentan ni se registran: sin ninguna activa no se toca nada.
     if (!active.length) return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
     noteTasks(active);
@@ -1132,7 +1133,8 @@ export async function archiveTasks(taskIds: string[]) {
       await tx.$executeRaw`UPDATE "Task" SET "archivedAt" = ${new Date()}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1 WHERE "id" IN (${Prisma.join(active)}) AND "archivedAt" IS NULL`;
     });
     const spawned = await spawnRecurrences(await notInDoneColumn(active), user.id);
-    describeAction("Archivó {count}", { count: tasksN(active.length) }, { taskIds: active });
+    // Con los títulos, como al borrar: «Deshecho: Archivó 2 tareas: «A», «B»» dice cuáles vuelven.
+    describeAction("Archivó {count}: {titles}", { count: tasksN(active.length), titles: cutText(activeRows.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: active });
     for (const id of active) recordTaskEvent(id, "archive", { k: "Archivó la tarea" });
     return { archived: active.length, spawned };
   });

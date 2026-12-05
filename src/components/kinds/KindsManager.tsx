@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { createKind, deleteKind, moveKind, updateKind } from "@/actions/kinds";
 import { cn } from "@/components/ui/cn";
@@ -9,6 +9,7 @@ import { ColorPicker } from "@/components/ui/ColorPicker";
 import { DescriptionField } from "@/components/ui/DescriptionField";
 import { DescriptionTools, descriptionTooLong } from "@/components/ui/DescriptionTools";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { TypeBadge } from "@/components/ui/TypeBadge";
@@ -66,6 +67,34 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
   const [pending, start] = useActionTransition();
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  // Cómo estaba el formulario al abrirlo: cerrar con cambios pregunta antes (Escape, Cancelar, la X o fuera).
+  const initial = useRef(EMPTY_FORM);
+  const asking = useRef(false);
+  const confirm = useConfirm();
+  const openForm = (id: string | "new", values: typeof EMPTY_FORM) => {
+    initial.current = values;
+    setForm(values);
+    setEditing(id);
+  };
+  const closeForm = async () => {
+    if (asking.current) return;
+    const f = form;
+    const i = initial.current;
+    const changed = f.name !== i.name || f.color !== i.color || f.titleTemplate !== i.titleTemplate || f.descriptionTemplate !== i.descriptionTemplate || f.subtasks !== i.subtasks;
+    if (changed) {
+      asking.current = true;
+      const ok = await confirm({
+        title: t("Cambios sin guardar"),
+        message: t("Has cambiado este tipo. ¿Cerrar y descartar los cambios?"),
+        confirmLabel: t("Descartar cambios"),
+        cancelLabel: t("Seguir editando"),
+        danger: true,
+      }).catch(() => false);
+      asking.current = false;
+      if (!ok) return;
+    }
+    setEditing(null);
+  };
   const [deleting, setDeleting] = useState<KindRow | null>(null);
   const [replacement, setReplacement] = useState("");
   // Los generales no se pueden quedar a cero; los de proyecto sí.
@@ -105,7 +134,7 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
               <div className="ml-auto flex items-center">
                 <button className="btn-icon" disabled={i === 0 || pending} onClick={() => run(() => moveKind(k.id, -1), t("Orden actualizado"))} aria-label={t("Subir {name}", { name: k.name })}><ArrowUp size={15} /></button>
                 <button className="btn-icon" disabled={i === kinds.length - 1 || pending} onClick={() => run(() => moveKind(k.id, 1), t("Orden actualizado"))} aria-label={t("Bajar {name}", { name: k.name })}><ArrowDown size={15} /></button>
-                <button className="btn-icon" onClick={() => { setEditing(k.id); setForm({ name: k.name, color: k.color, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtasks: k.subtaskTemplate.join("\n") }); }} aria-label={t("Editar {name}", { name: k.name })}><Pencil size={15} /></button>
+                <button className="btn-icon" onClick={() => openForm(k.id, { name: k.name, color: k.color, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtasks: k.subtaskTemplate.join("\n") })} aria-label={t("Editar {name}", { name: k.name })}><Pencil size={15} /></button>
                 <button
                   className="btn-icon hover:text-red-600"
                   disabled={!canDelete}
@@ -121,19 +150,19 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
         </ul>
       )}
 
-      <button className={cn("btn-primary", kinds.length > 0 && "mt-3")} onClick={() => { setEditing("new"); setForm(EMPTY_FORM); }}>
+      <button className={cn("btn-primary", kinds.length > 0 && "mt-3")} onClick={() => openForm("new", EMPTY_FORM)}>
         <Plus size={16} /> {t("Nuevo tipo")}
       </button>
 
       {editing && (
         <Modal
           open
-          onClose={() => setEditing(null)}
+          onClose={() => void closeForm()}
           title={editing === "new" ? t("Nuevo tipo de tarea") : t("Editar tipo de tarea")}
           size="lg"
           footer={
             <>
-              <button type="button" className="btn-secondary" onClick={() => setEditing(null)}><X size={15} /> {t("Cancelar")}</button>
+              <button type="button" className="btn-secondary" onClick={() => void closeForm()}><X size={15} /> {t("Cancelar")}</button>
               <button type="submit" form="kind-form" className="btn-primary" disabled={pending || !form.name.trim() || form.descriptionTemplate.length > DESC_MAX}><Check size={15} /> {t("Guardar")}</button>
             </>
           }
@@ -146,10 +175,12 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
               if (form.descriptionTemplate.length > DESC_MAX) return toast(descriptionTooLong(t, locale, DESC_MAX), "error");
               const { subtasks, ...fields } = form;
               const payload = { ...fields, descriptionTemplate: form.descriptionTemplate, subtaskTemplate: parseSubtaskLines(subtasks) };
+              const saving = editing;
               run(
-                () => (editing === "new" ? createKind(payload, projectId ?? null) : updateKind(editing, payload)),
-                editing === "new" ? t("Tipo creado") : t("Tipo actualizado"),
-                () => setEditing(null),
+                () => (saving === "new" ? createKind(payload, projectId ?? null) : updateKind(saving, payload)),
+                saving === "new" ? t("Tipo creado") : t("Tipo actualizado"),
+                // Solo cierra el que se guardó: si entretanto se abrió otro, sigue abierto.
+                () => setEditing((cur) => (cur === saving ? null : cur)),
               );
             }}
           >
@@ -200,21 +231,38 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
       )}
 
       {deleting && (
-        <Modal open onClose={() => setDeleting(null)} title={t("Borrar «{name}»", { name: deleting.name })} size="sm">
-          <div className="space-y-3">
-            <p className="text-sm">
-              {deleting.taskCount === 1 ? t("Su única tarea pasará al tipo:") : deleting.taskCount ? t("Sus {n} tareas pasarán al tipo:", { n: deleting.taskCount }) : t("No tiene tareas. Elige igualmente el tipo de destino:")}
-            </p>
-            <select className="input" value={replacement} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
-              {targets(deleting).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-            <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setDeleting(null)}>{t("Cancelar")}</button>
-              <button className="btn-danger" disabled={pending || !replacement} onClick={() => run(() => deleteKind(deleting.id, replacement), t("Tipo borrado"), () => setDeleting(null))}>
-                {t("Borrar tipo")}
+        <Modal
+          open
+          onClose={() => setDeleting(null)}
+          title={t("Borrar «{name}»", { name: deleting.name })}
+          size="sm"
+          footer={
+            <>
+              <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>{t("Cancelar")}</button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={pending || (deleting.taskCount > 0 && !replacement)}
+                // Sin tareas no hay destino: si entretanto se creó alguna, el servidor lo pide («Elige otro tipo…»).
+                onClick={() => run(() => deleteKind(deleting.id, deleting.taskCount > 0 ? replacement : null), t("Tipo borrado"), () => setDeleting(null))}
+              >
+                <Trash2 size={15} /> {t("Borrar tipo")}
               </button>
+            </>
+          }
+        >
+          {deleting.taskCount === 0 ? (
+            <p className="text-sm">{t("No tiene tareas: se borra sin más.")}</p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm">
+                {deleting.taskCount === 1 ? t("Su única tarea pasará al tipo:") : t("Sus {n} tareas pasarán al tipo:", { n: deleting.taskCount })}
+              </p>
+              <select className="input" value={replacement} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
+                {targets(deleting).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
             </div>
-          </div>
+          )}
         </Modal>
       )}
     </div>

@@ -119,3 +119,24 @@ describe("unlinkGoogle", () => {
     expectFail(await unlinkGoogle("nope"), NOT_FOUND);
   });
 });
+
+describe("deshacer un comentario hecho desde fuera («Compartir fuera»)", () => {
+  test("se quita el comentario y también su línea del historial («Comentó en…»)", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const task = await makeTask(f, { title: "Caldera" });
+    const comment = await db.taskComment.create({ data: { taskId: task.id, authorId: null, authorName: "Proveedor (fuera)", body: "Hecho" } });
+    const ev = await db.taskEvent.create({ data: { taskId: task.id, projectId: f.project.id, userId: null, userName: "Proveedor (fuera)", code: "comment", label: encodeLabel({ k: "Comentó en «{title}»", p: { title: "Caldera" } }) } });
+    await db.undoEntry.create({
+      data: {
+        userId: user.id, projectId: f.project.id, taskId: task.id, eventIds: [ev.id],
+        label: encodeLabel({ k: SHARE_UNDO_KEYS.comment, p: { who: "Proveedor (fuera)", title: "Caldera" } }), ops: [{ t: "comment.remove", id: comment.id }],
+      },
+    });
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await db.taskComment.count({ where: { id: comment.id, deletedAt: null } }), 0);
+    assert.equal(await db.taskEvent.count({ where: { id: ev.id } }), 0);
+  });
+});
+

@@ -22,6 +22,11 @@ Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos ab
 - Archivadas carga más rápido y se pueden restaurar varias seguidas sin esperar.
 - Textos en singular cuando hay una sola tarea, y «Seguir editando» en las preguntas de descartar cambios.
 - Botones pequeños (quitar un archivo, borrar la búsqueda) más fáciles de pulsar en el móvil.
+- En Tipos de tarea, cerrar la edición con cambios (Escape, Cancelar o fuera) pregunta antes de descartarlos.
+- Borrar un tipo sin tareas ya no pide elegir un tipo de destino.
+- Textos legales avisa antes de salir con cambios sin guardar.
+- «Deshacer» de archivar varias tareas dice cuáles («Archivó 2 tareas: «A», «B»»).
+- La web de «Compartir fuera» de una columna vacía dice «Web publicada, sin tareas» en vez de «Se han publicado 0 tareas».
 
 ### Correcciones
 
@@ -31,6 +36,9 @@ Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos ab
 - Pasar un proyecto a privado sin más miembros pide una confirmación clara.
 - «Descartar cambios» en las plantillas del proyecto ya no deja la página a medias.
 - La creación de una tarea nueva sin archivos ya no enseña «Subidos 0 de 0».
+- Entrar con Google ya no se salta la verificación en dos pasos de quien la tiene activada.
+- El calendario suscrito actualiza la serie de una tarea que se repite y está vencida (algunos Outlook la seguían enseñando en la fecha vieja).
+- Logs anota con su nombre real (.webp) las imágenes vistas o descargadas desde la web de «Compartir fuera».
 
 ### Cambios técnicos / DB
 

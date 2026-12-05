@@ -19,7 +19,12 @@
           "Fuera de un proyecto, el menú «Releases» sale según el último proyecto abierto.",
           "Archivadas carga más rápido y se pueden restaurar varias seguidas sin esperar.",
           "Textos en singular cuando hay una sola tarea, y «Seguir editando» en las preguntas de descartar cambios.",
-          "Botones pequeños (quitar un archivo, borrar la búsqueda) más fáciles de pulsar en el móvil."
+          "Botones pequeños (quitar un archivo, borrar la búsqueda) más fáciles de pulsar en el móvil.",
+          "En Tipos de tarea, cerrar la edición con cambios (Escape, Cancelar o fuera) pregunta antes de descartarlos.",
+          "Borrar un tipo sin tareas ya no pide elegir un tipo de destino.",
+          "Textos legales avisa antes de salir con cambios sin guardar.",
+          "«Deshacer» de archivar varias tareas dice cuáles («Archivó 2 tareas: «A», «B»»).",
+          "La web de «Compartir fuera» de una columna vacía dice «Web publicada, sin tareas» en vez de «Se han publicado 0 tareas»."
         ],
         "correcciones": [
           "El resumen diario por correo ya no deja fuera las tareas que vencen hoy cuando hay cientos de vencidas.",
@@ -27,7 +32,10 @@
           "Exportar ya no cuenta las notas de Documentación como adjuntos.",
           "Pasar un proyecto a privado sin más miembros pide una confirmación clara.",
           "«Descartar cambios» en las plantillas del proyecto ya no deja la página a medias.",
-          "La creación de una tarea nueva sin archivos ya no enseña «Subidos 0 de 0»."
+          "La creación de una tarea nueva sin archivos ya no enseña «Subidos 0 de 0».",
+          "Entrar con Google ya no se salta la verificación en dos pasos de quien la tiene activada.",
+          "El calendario suscrito actualiza la serie de una tarea que se repite y está vencida (algunos Outlook la seguían enseñando en la fecha vieja).",
+          "Logs anota con su nombre real (.webp) las imágenes vistas o descargadas desde la web de «Compartir fuera»."
         ],
         "tecnicos": [
           "Pruebas más estables (exportación con autovacuum, resumen diario a última hora).",
@@ -51,7 +59,12 @@
             "Outside a project, the “Releases” menu follows the last project you opened.",
             "Archived loads faster and several tasks can be restored in a row without waiting.",
             "Singular texts when there's only one task, and “Keep editing” in the discard-changes questions.",
-            "Small buttons (remove a file, clear the search) are easier to tap on mobile."
+            "Small buttons (remove a file, clear the search) are easier to tap on mobile.",
+            "In Task types, closing the editor with changes (Escape, Cancel or outside) asks before discarding them.",
+            "Deleting a type with no tasks no longer asks for a target type.",
+            "Legal texts warns before leaving with unsaved changes.",
+            "“Undo” of archiving several tasks says which ones (“Archived 2 tasks: “A”, “B””).",
+            "The “Share outside” web page of an empty column says “Web page published with no tasks” instead of “0 tasks have been published”."
           ],
           "correcciones": [
             "The daily email digest no longer leaves out tasks due today when there are hundreds of overdue ones.",
@@ -59,7 +72,10 @@
             "Export no longer counts Documentation notes as attachments.",
             "Making a project private with no other members asks a clear confirmation.",
             "“Discard changes” in project templates no longer leaves the page half done.",
-            "Creating a new task with no files no longer shows “Uploaded 0 of 0”."
+            "Creating a new task with no files no longer shows “Uploaded 0 of 0”.",
+            "Signing in with Google no longer skips two-step verification for people who turned it on.",
+            "The subscribed calendar updates the series of an overdue recurring task (some Outlook setups kept showing it on the old date).",
+            "Logs record images viewed or downloaded from the “Share outside” web page with their real name (.webp)."
           ],
           "tecnicos": [
             "More stable tests (export with autovacuum, daily digest late in the day).",

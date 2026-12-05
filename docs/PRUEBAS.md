@@ -1107,3 +1107,8 @@ Cuando termines, contéstame con el número de cada paso y «bien», «mal» o �
 7. En escritorio, en el detalle de una tarea, «Dejar de seguir» y «Copiar enlace» van en la misma fila. En el móvil, uno debajo del otro.
 8. En una columna larga (Windows, o Mac con las barras siempre visibles), al aparecer la barra de desplazamiento los títulos de las tarjetas no cambian de línea.
 9. Con muchas tareas vencidas asignadas (en una instalación de prueba), el resumen diario por correo sigue trayendo «Tus tareas para hoy».
+10. Con un miembro (no admin) que tenga activada la verificación en dos pasos, entra con Google en un navegador nuevo: te pide el código antes de entrar. Un miembro sin ella entra directamente.
+11. En *Ajustes del proyecto → Tablero → Tipos*, edita un tipo, cambia algo y pulsa Escape: pregunta «Cambios sin guardar»; «Seguir editando» lo deja abierto. Borra un tipo sin tareas: no pide destino.
+12. En *Administración → Textos legales*, cambia un texto y pulsa otra pestaña de Administración: pregunta antes de salir.
+13. Selecciona dos tareas, archívalas y deshaz: el aviso dice sus nombres.
+

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { createKind, updateKind } from "../../src/actions/kinds";
+import { createKind, deleteKind, updateKind } from "../../src/actions/kinds";
 import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 
 const color = "#6366f1";
@@ -58,5 +58,19 @@ describe("tipos generales y tipos de privados ajenos", () => {
     assert.deepEqual(hiddenIn, [unused.project.id], "oculto donde no tiene tareas; visible donde las tiene (si no, no se podrían editar)");
     await db.task.deleteMany({ where: { kindId: general.id } });
     await db.taskKind.delete({ where: { id: general.id } });
+  });
+
+  test("borrar un tipo de proyecto sin tareas no pide destino; con tareas, sí", async () => {
+    const owner = await makeUser();
+    const f = await makeProject({ visibility: "PRIVATE", owner });
+    await loginAs(owner);
+    const empty = await db.taskKind.create({ data: { projectId: f.project.id, name: name("Vacío"), color, position: 99_100 } });
+    expectOk(await deleteKind(empty.id, null));
+    assert.equal(await db.taskKind.count({ where: { id: empty.id } }), 0);
+    const used = await db.taskKind.create({ data: { projectId: f.project.id, name: name("Usado"), color, position: 99_101 } });
+    const task = await makeTask(f);
+    await db.task.update({ where: { id: task.id }, data: { kindId: used.id } });
+    expectFail(await deleteKind(used.id, null), /Elige otro tipo/);
+    assert.equal(await db.taskKind.count({ where: { id: used.id } }), 1);
   });
 });
