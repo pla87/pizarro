@@ -20,6 +20,7 @@ Fecha de la tarjeta que se guarda al hacer clic fuera, avisos de comentarios de 
 
 - Dependencias al día (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 y tipos.
 - El worker de los PDF empaqueta las fuentes estándar de pdfkit 0.21 y la tabla de unicode-properties 2 (antes la leía de un fichero que no estaba), y la build comprueba que genera un PDF desde una carpeta aislada.
+- Avisos de seguridad de las herramientas de desarrollo (no van en la app): cross-spawn 7.1.1 y minimatch 11.0.10.
 
 ## v1.83.0 — 2026-12-05 00:57
 

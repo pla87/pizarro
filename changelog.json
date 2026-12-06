@@ -17,7 +17,8 @@
         ],
         "tecnicos": [
           "Dependencias al día (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 y tipos.",
-          "El worker de los PDF empaqueta las fuentes estándar de pdfkit 0.21 y la tabla de unicode-properties 2 (antes la leía de un fichero que no estaba), y la build comprueba que genera un PDF desde una carpeta aislada."
+          "El worker de los PDF empaqueta las fuentes estándar de pdfkit 0.21 y la tabla de unicode-properties 2 (antes la leía de un fichero que no estaba), y la build comprueba que genera un PDF desde una carpeta aislada.",
+          "Avisos de seguridad de las herramientas de desarrollo (no van en la app): cross-spawn 7.1.1 y minimatch 11.0.10."
         ]
       },
       "en": {
@@ -34,7 +35,8 @@
           ],
           "tecnicos": [
             "Dependencies up to date (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 and types.",
-            "The PDF worker bundles pdfkit 0.21's standard fonts and unicode-properties 2's table (it used to read it from a missing file), and the build checks it renders a PDF from an isolated folder."
+            "The PDF worker bundles pdfkit 0.21's standard fonts and unicode-properties 2's table (it used to read it from a missing file), and the build checks it renders a PDF from an isolated folder.",
+            "Security alerts in development tools (not shipped in the app): cross-spawn 7.1.1 and minimatch 11.0.10."
           ]
         }
       }
