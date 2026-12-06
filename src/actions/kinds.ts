@@ -6,6 +6,7 @@ import { assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
+import { describeAction } from "@/lib/action-context";
 import { AppError, notFound } from "@/lib/errors";
 import { MAX_DESCRIPTION } from "@/lib/constants";
 import { POSITION_STEP } from "@/lib/positions";
@@ -115,6 +116,7 @@ export async function createKind(input: KindInput, projectId?: string | null) {
       await hideClashingGeneral(tx, created.id, clashing);
       return created;
     });
+    describeAction(scope ? "Creó el tipo «{name}» del proyecto" : "Creó el tipo general «{name}»", { name: kind.name });
     revalidate(scope);
     return kind;
   });
@@ -130,6 +132,8 @@ export async function updateKind(kindId: string, input: KindInput) {
       await tx.taskKind.update({ where: { id: kind.id }, data });
       await hideClashingGeneral(tx, kind.id, clashing);
     });
+    if (data.name !== kind.name) describeAction("Editó el tipo «{from}» (ahora «{to}»)", { from: kind.name, to: data.name });
+    else describeAction("Editó el tipo «{name}»", { name: kind.name });
     revalidate(kind.projectId);
   });
 }
@@ -149,6 +153,7 @@ export async function moveKind(kindId: string, direction: number) {
     if (idx < 0 || target < 0 || target >= kinds.length) return;
     [kinds[idx], kinds[target]] = [kinds[target]!, kinds[idx]!];
     await db.$transaction(kinds.map((k, i) => db.taskKind.update({ where: { id: k.id }, data: { position: (i + 1) * POSITION_STEP } })));
+    describeAction("Movió el tipo «{name}» a la posición {n}", { name: kind.name, n: target + 1 });
     revalidate(kind.projectId);
   });
 }
@@ -165,12 +170,13 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
       // Sin destino: solo si no tiene tareas, comprobado al borrar (la clave ajena de Task impide borrarlo si se creó una).
       if (await db.task.count({ where: { kindId: kind.id } })) throw new AppError("Elige otro tipo para las tareas.");
       await db.taskKind.delete({ where: { id: kind.id } });
+      describeAction("Borró el tipo «{name}»", { name: kind.name });
       revalidate(kind.projectId);
       return;
     }
     const replacement = v.id.parse(replacementId);
     if (kind.id === replacement) throw new AppError("Elige otro tipo para las tareas.");
-    const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true } });
+    const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true, name: true } });
     if (!target || (target.projectId !== null && target.projectId !== kind.projectId)) throw new AppError("El tipo de destino no es válido.");
     // Un tipo general oculto no puede recibir tareas de un proyecto que lo oculta (luego no se podrían editar ni duplicar).
     if (target.projectId === null) {
@@ -179,10 +185,12 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
         : { kindId: replacement, project: { tasks: { some: { kindId: kind.id } } } };
       if (await db.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
     }
-    await db.$transaction([
+    const [moved] = await db.$transaction([
       db.task.updateMany({ where: { kindId: kind.id }, data: { kindId: replacement } }),
       db.taskKind.delete({ where: { id: kind.id } }),
     ]);
+    if (moved.count === 0) describeAction("Borró el tipo «{name}»", { name: kind.name });
+    else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target.name, n: moved.count });
     revalidate(kind.projectId);
   });
 }

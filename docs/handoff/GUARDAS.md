@@ -155,6 +155,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `AppState` y `updatedAt` en plantillas; `runAction` devuelve el `code` del `AppError`.
 - (Ronda 62) URL sin recargar: `replaceUrlKeepingState` (`src/lib/replace-url.ts`), nunca `history.replaceState(window.history.state…)`
   (Next vuelve a escribir la dirección vieja en el siguiente refresco).
+- (Ronda 83) Cambiar la **búsqueda** de la dirección (`?tab=`…) fuera del enrutador deja a Next con la página guardada
+  para la búsqueda vieja: el siguiente `router.refresh()` la vuelve a montar arriba del todo y, si un modal retira a la vez
+  su entrada del historial, recarga el documento. Para corregir parámetros que cambian lo que pinta el servidor, `router.replace(url,
+  { scroll: false })` (`CanonicalTabParam`); `replaceUrlKeepingState` solo para lo que no cambia la página (y ver la
+  guarda de `?task=` de la ronda 77).
 - (Ronda 62) Modales que se abren al cerrarse otro: `useBackToClose` espera a que no haya «atrás» silenciosos pendientes
   (`whenNoSilentPops`) antes de apilar su entrada; si no, Atrás salía de la página.
 - (Ronda 68) Detalle: `reload()` no vuelve a montar el editor de la descripción si tiene cambios propios (lo escrito no se
@@ -193,6 +198,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - Calendario suscrito (`/api/calendar/<token>.ics`): el registro está muestreado (`feedLogDue`,
   `src/lib/calendar-feed-core.ts`): la primera consulta de cada enlace e IP y luego una cada 6 h; los enlaces no válidos,
   una por IP cada 6 h; el exceso de ritmo, uno por hora; los errores, siempre.
+- (Ronda 83) Toda acción que cambia algo llama a `describeAction` también en sus caminos cortos (reintento con
+  `clientRequestId`, «ya estaba hecho»): si no, Logs enseña «OK». Las que solo leen van en `READ_ACTIONS` (`log-query.ts`).
+  Los mensajes de cuenta (restablecer, cambio de email) no llevan la dirección ni dicen si la cuenta existe.
 - (Ronda 79) Una acción de alguien de fuera del proyecto (pedir acceso) llama a `noteProject(id, isPrivate)` y `noteOutsider()`: el registro queda oculto si es privado, sin presencia (`noPresence`, que también viaja en el `LogEvent` de `logAction`) y sin refrescar tableros (`noPublish`).
 
 ## Migraciones y enums

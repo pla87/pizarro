@@ -23,6 +23,7 @@ import { isReservedName } from "@/lib/reserved-names";
 import { sameName } from "@/lib/name-spaces";
 import { revokeSession as cutSessionStreams } from "@/lib/revoke";
 import { describeAction } from "@/lib/action-context";
+import { templateKindLog } from "@/lib/template-log";
 import { accountDeleteChallenge, accountDeleteGoogleConfirmed, checkCode, sendEmailCode } from "@/lib/two-factor";
 import { deletionBlock, deletionBlockError, eraseUser } from "@/lib/user-delete";
 import { deleteAlternatives } from "@/lib/user-delete-core";
@@ -56,7 +57,7 @@ export async function createReleaseTemplate(kind: TemplateKindValue, input: { na
     const data = templateSchema.parse(input);
     const group: readonly TemplateKindValue[] = (PLAN_TEMPLATE_KINDS as readonly string[]).includes(k) ? PLAN_TEMPLATE_KINDS : RELEASE_TEMPLATE_KINDS;
     // Recuento y alta con un candado por persona: dos altas a la vez no pasan del máximo.
-    return db.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pz:release-templates:${user.id}`}))::text`;
       if ((await tx.releaseTemplate.count({ where: { userId: user.id, kind: { in: [...group] } } })) >= 40) throw new AppError("Máximo 40 plantillas.");
       const last = await tx.releaseTemplate.findFirst({ where: { userId: user.id, kind: k }, orderBy: { position: "desc" }, select: { position: true } });
@@ -65,12 +66,14 @@ export async function createReleaseTemplate(kind: TemplateKindValue, input: { na
         select: { id: true, name: true, content: true },
       });
     });
+    describeAction("Creó su plantilla «{name}» ({kind})", { name: created.name, kind: templateKindLog(k) });
+    return created;
   });
 }
 
 async function ownTemplate(templateId: string) {
   const user = await requireUser();
-  const t = await db.releaseTemplate.findFirst({ where: { id: v.id.parse(templateId), userId: user.id }, select: { id: true } });
+  const t = await db.releaseTemplate.findFirst({ where: { id: v.id.parse(templateId), userId: user.id }, select: { id: true, name: true, kind: true } });
   if (!t) throw notFound();
   return t;
 }
@@ -78,7 +81,10 @@ async function ownTemplate(templateId: string) {
 export async function updateReleaseTemplate(templateId: string, input: { name: string; content: string }) {
   return runAction({ name: "profile.updateReleaseTemplate", args: [templateId, input] }, async () => {
     const t = await ownTemplate(templateId);
-    await db.releaseTemplate.update({ where: { id: t.id }, data: templateSchema.parse(input) });
+    const data = templateSchema.parse(input);
+    await db.releaseTemplate.update({ where: { id: t.id }, data });
+    if (data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
+    else describeAction("Editó su plantilla «{name}» ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
   });
 }
 
@@ -99,6 +105,7 @@ export async function moveReleaseTemplate(templateId: string, direction: number)
     [list[idx], list[target]] = [list[target]!, list[idx]!];
     // Se renumera la lista entera: el orden queda fijo aunque hubiera posiciones repetidas.
     await db.$transaction(list.map((x, i) => db.releaseTemplate.update({ where: { id: x.id }, data: { position: (i + 1) * POSITION_STEP } })));
+    describeAction("Movió su plantilla «{name}» a la posición {n}", { name: t.name, n: target + 1 });
   });
 }
 
@@ -106,6 +113,7 @@ export async function deleteReleaseTemplate(templateId: string) {
   return runAction({ name: "profile.deleteReleaseTemplate", args: [templateId] }, async () => {
     const t = await ownTemplate(templateId);
     await db.releaseTemplate.delete({ where: { id: t.id } });
+    describeAction("Borró su plantilla «{name}» ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
   });
 }
 
@@ -218,9 +226,11 @@ export async function changePassword(current: string, next: string) {
         logMailError("[profile] email de confirmación", err);
         throw new AppError("No se pudo enviar el email de confirmación. Inténtalo más tarde.");
       }
+      describeAction("Pidió cambiar su contraseña (se confirma desde el email)");
       return { pending: true };
     }
     await applyNewPassword(user.id, passwordHash, { notice: false });
+    describeAction("Cambió su contraseña");
     // Se cierran todas las sesiones y se abre una nueva en este dispositivo.
     await createSession(user.id);
     return { pending: false };
@@ -251,6 +261,8 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
     }
     // Aviso a la dirección actual; si falla, el cambio sigue pendiente de confirmar.
     sendMailInBackground("aviso al email antiguo", () => sendEmailChangeRequestedMail(user, email));
+    // Sin la dirección nueva: el registro lo ven los administradores y no se dice si ya era de otra cuenta.
+    describeAction("Pidió cambiar su email (se confirma desde la dirección nueva)");
   });
 }
 
@@ -315,6 +327,7 @@ export async function sendAccountDeleteCode() {
     const { me, alternatives } = await deleteFactors(user.id);
     if (me.twoFactorMethod !== "EMAIL" && !alternatives.includes("email")) throw new AppError("Tu verificación en dos pasos no usa códigos por email.");
     await sendEmailCode(await accountDeleteChallenge(user.id), me);
+    describeAction("Pidió el código por email para borrar su cuenta");
   });
 }
 

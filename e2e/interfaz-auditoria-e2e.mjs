@@ -294,6 +294,25 @@ if (only.includes("tabs")) {
   await L.goto(page, `${L.BASE}/p/${p.id}/settings?tab=board#labels`);
   await page.waitForURL(/tab=tablero/);
   L.eq("TABS: ?tab=board#labels → ?tab=tablero#labels (conserva el ancla)", [await current("Secciones del proyecto"), new URL(page.url()).hash], ["Tablero", "#labels"]);
+  // Tras corregir el alias, guardar en la pestaña no lleva arriba ni recarga la página (la dirección corregida por fuera
+  // del enrutador hacía que el refresco no casara: arriba del todo y, con el diálogo de «Nuevo tipo», recarga completa).
+  await L.goto(page, `${L.BASE}/p/${p.id}/settings?tab=board`);
+  await page.waitForURL(/tab=tablero/);
+  await page.locator("#kinds").waitFor();
+  const scrolled = await page.evaluate(() => {
+    window.__pzNoReload = true;
+    const main = document.querySelector("main");
+    main.scrollTop = document.getElementById("kinds").offsetTop - 100;
+    return main.scrollTop;
+  });
+  await page.locator("#kinds").getByRole("button", { name: "Nuevo tipo" }).click();
+  await page.fill("#kind-name", "Tipo alias");
+  await page.getByRole("dialog").getByRole("button", { name: "Guardar" }).click();
+  await page.locator("#kinds").getByText("Tipo alias").waitFor();
+  await page.waitForTimeout(1500);
+  const after = await page.evaluate(() => ({ same: window.__pzNoReload === true, top: document.querySelector("main").scrollTop }));
+  L.eq("TABS: crear un tipo tras ?tab=board no recarga ni sube la página", [after.same, Math.abs(after.top - scrolled) < 5, scrolled > 200], [true, true, true]);
+  await L.q(`DELETE FROM "TaskKind" WHERE "projectId"=$1 AND name='Tipo alias'`, [p.id]);
   await L.goto(page, `${L.BASE}/p/${p.id}/settings?tab=inventada`);
   L.eq("TABS: una desconocida abre la primera y lo avisa", [await current("Secciones del proyecto"), await page.getByTestId("unknown-tab").innerText()], ["General", "No hay ninguna sección «inventada»: se muestra «General»."]);
   await asMember();

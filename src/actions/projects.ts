@@ -248,6 +248,7 @@ export async function deleteProject(projectId: string, confirmName: string) {
     // Se compara sin las diferencias de espacios: un nombre guardado con dos seguidos (o uno duro) se ve con uno.
     if (typeof confirmName !== "string" || !sameName(project.name, confirmName)) throw new AppError("El nombre no coincide.");
     await purgeProject(projectId);
+    describeAction("Borró el proyecto «{name}»", { name: project.name });
     revalidatePath("/", "layout");
   });
 }

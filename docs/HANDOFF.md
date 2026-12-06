@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.83.1 (`stable` y la etiqueta `v1.83.1`, publicada desde la sesión local de la ronda 82).
+**Versión publicada:** la v1.83.2 (`stable` y la etiqueta `v1.83.2`, publicada desde la sesión en la nube de la ronda 83).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -262,22 +262,15 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   unicode-properties va en el JavaScript y la build genera un PDF de prueba desde una carpeta aislada), fecha de Alt+D que
   se guarda con un clic fuera (`onPointerOutside` en `PopoverPanel`), avisos de comentarios de fuera que conservan su
   autor al vaciarse (`setCommentNoticesText`) y dos textos.
+- v1.83.2 (ronda 83, sesión en la nube): todo pasado en Linux (sin fallos propios), el salto de *Ajustes del proyecto*
+  al guardar tras abrir una pestaña con otro nombre (`?tab=board`) arreglado con `router.replace` en `CanonicalTabParam`,
+  Logs con descripción en las acciones que dejaban «OK» y cifras de `e2e/README.md` al día (3734).
 
-**Siguiente sesión (pedida por el propietario el 6-12-2026): en la nube, sin Claude in Chrome.**
-- Rama nueva desde `origin/main` (la v1.83.1) y entorno de §0.3. La v1.83.1 trae dependencias nuevas: `npm ci` limpio.
-- Primero, lo que en Windows no se puede comprobar bien: `npm run check` y `npm run test:db` enteros (en Windows fallan
-  14 y 14 por enlaces simbólicos, scripts de shell y migrate), la build de producción (ahora `scripts/postbuild.mjs`
-  genera un PDF de prueba con el worker) y **todas** las e2e, incluida `install-e2e`, que en Windows no se pasa. Si algo
-  falla solo en Linux, se arregla antes de nada.
-- Pendiente de investigar (visto en Chrome en la ronda 82, sin reproducir aún): en *Ajustes del proyecto → Tablero →
-  Tipos de tarea*, al **crear** un tipo nuevo (con el primero del proyecto) la página saltó arriba del todo; al editar,
-  cancelar o borrar no pasa. Sospecha: el `Modal` cierra con `history.back()` (useBackToClose) a la vez que
-  `safeRefresh()` del guardado. Reproducirlo con Playwright antes de tocar nada.
-- Menor, si sobra tiempo: en *Logs*, `kinds.createKind` / `kinds.deleteKind` (y otras acciones de ajustes) salen con el
-  mensaje «OK» en vez de una descripción (`describeAction`).
-- Después, la ronda que mande el propietario, con el método de siempre (§2-§5). Dependabot abrirá PR nuevos: se revisan
-  como dice `docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las
-  comprobaciones de GitHub no lo veían).
+**Siguiente sesión:** la que marque el propietario, con el método de siempre (§2-§5). En la próxima local con Claude in
+Chrome: comprobar que la instalación de prueba despliega la v1.83.2 y pasar `docs/PRUEBAS.md` §34 (más lo que quede de §32
+y §33; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 83»). Dependabot abrirá PR nuevos: se revisan como dice
+`docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de
+GitHub no lo veían). El entorno de la nube bloquea `npx knip@5` (clasificador de permisos): pasarlo en local.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
@@ -285,7 +278,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

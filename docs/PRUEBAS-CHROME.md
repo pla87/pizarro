@@ -125,6 +125,14 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras la ronda 83 (sesión en la nube, sin Claude in Chrome, 6 de diciembre):
+
+- No se pasó ningún prompt. El salto de *Ajustes del proyecto → Tipos de tarea* visto en la ronda 82 se reprodujo con
+  Playwright: pasaba al abrir la pestaña con otro nombre en la dirección (`?tab=board`, `?tab=tipos`) y se corrigió en la
+  v1.83.2. En la próxima sesión local: comprobar que la instalación de prueba despliega la v1.83.2 desde `stable` y
+  pasar `docs/PRUEBAS.md` §34 (abrir `…/settings?tab=board`, crear un tipo y que la página no se mueva; Logs con
+  descripciones en vez de «OK», también en inglés), además de lo que quede de §32 y §33.
+
 ## 1. Pruebas en real de la v1.73.0 a la v1.82.1 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el

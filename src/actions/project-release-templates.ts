@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
-import { noteProject } from "@/lib/action-context";
+import { describeAction, noteProject } from "@/lib/action-context";
+import { templateKindLog } from "@/lib/template-log";
 import { lockProject } from "@/lib/caps";
 import { MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, TEMPLATE_KINDS, type TemplateKindValue } from "@/lib/constants";
 import { db } from "@/lib/db";
@@ -42,6 +43,7 @@ export async function createProjectReleaseTemplate(projectId: string, kind: Temp
         select: { id: true, name: true, content: true },
       });
     });
+    describeAction("Creó la plantilla «{name}» del proyecto ({kind})", { name: created.name, kind: templateKindLog(k) });
     revalidatePath(`/p/${project.id}`, "layout");
     return created;
   });
@@ -49,7 +51,7 @@ export async function createProjectReleaseTemplate(projectId: string, kind: Temp
 
 async function accessibleTemplate(templateId: string) {
   const user = await requireUser();
-  const t = await db.projectReleaseTemplate.findUnique({ where: { id: v.id.parse(templateId) }, select: { id: true, projectId: true, kind: true } });
+  const t = await db.projectReleaseTemplate.findUnique({ where: { id: v.id.parse(templateId) }, select: { id: true, projectId: true, kind: true, name: true } });
   if (!t) throw notFound();
   // assertProjectAccess responde «no encontrado» si el proyecto no es visible para el usuario.
   await assertProjectAccess(user, t.projectId);
@@ -62,6 +64,8 @@ export async function updateProjectReleaseTemplate(templateId: string, input: { 
     const data = templateSchema.parse(input);
     const t = await accessibleTemplate(templateId);
     await db.projectReleaseTemplate.update({ where: { id: t.id }, data });
+    if (data.name !== t.name) describeAction("Editó la plantilla «{from}» del proyecto (ahora «{to}»)", { from: t.name, to: data.name });
+    else describeAction("Editó la plantilla «{name}» del proyecto ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
     revalidatePath(`/p/${t.projectId}`, "layout");
   });
 }
@@ -82,6 +86,7 @@ export async function moveProjectReleaseTemplate(templateId: string, direction: 
     [list[idx], list[target]] = [list[target]!, list[idx]!];
     // Se renumera la lista entera: el orden queda fijo aunque hubiera posiciones repetidas.
     await db.$transaction(list.map((x, i) => db.projectReleaseTemplate.update({ where: { id: x.id }, data: { position: (i + 1) * POSITION_STEP } })));
+    describeAction("Movió la plantilla «{name}» del proyecto a la posición {n}", { name: t.name, n: target + 1 });
     revalidatePath(`/p/${t.projectId}`, "layout");
   });
 }
@@ -90,6 +95,7 @@ export async function deleteProjectReleaseTemplate(templateId: string) {
   return runAction({ name: "projectReleaseTemplates.delete", args: [templateId] }, async () => {
     const t = await accessibleTemplate(templateId);
     await db.projectReleaseTemplate.delete({ where: { id: t.id } });
+    describeAction("Borró la plantilla «{name}» del proyecto ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
     revalidatePath(`/p/${t.projectId}`, "layout");
   });
 }

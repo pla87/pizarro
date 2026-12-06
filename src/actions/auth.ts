@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { applyNewPassword } from "@/lib/account";
 import { runAction } from "@/lib/action";
+import { describeAction } from "@/lib/action-context";
 import { sendEmailChangedMail, sendPasswordResetMail } from "@/lib/auth-mail";
 import { googleOnly, passwordLoginAllowed } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
@@ -174,6 +175,8 @@ export async function requestPasswordReset(email: string) {
     if (!rateLimit(`reset:ip:${rateIp(ip)}`, 10, 15 * 60_000) || !rateLimit(`reset:email:${key}:${rateIp(ip)}`, 3, 15 * 60_000)) {
       throw new AppError("Demasiados intentos. Espera unos minutos.");
     }
+    // Sin la dirección ni si existe la cuenta: el envío, si sale, deja su propia línea (auth.resetRequested).
+    describeAction("Se pidió restablecer una contraseña (si la cuenta existe, sale un email)");
     if (parsed.success) {
       const address = parsed.data;
       // La cookie de dispositivos se lee ahora (tras la respuesta ya no hay cookies); la cuenta se mira en el envío.
@@ -218,6 +221,7 @@ export async function resetPassword(token: string, password: string) {
     await applyNewPassword(row.userId, await hashPassword(pw), { notice: row.purpose === "PASSWORD_RESET" });
     // Quien demuestra que controla su email sale del bloqueo por intentos fallidos (si no, seguía sin poder entrar).
     resetRateLimit(loginRateKeys(ip, row.user.email).account);
+    describeAction(row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", { name: row.user.name });
     logEvent({
       category: "auth", action: row.purpose === "INVITE" ? "auth.inviteAccepted" : "auth.passwordReset",
       label: { k: row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", p: { name: row.user.name } },
@@ -238,6 +242,7 @@ export async function confirmAccountChange(token: string) {
       if (!data.passwordHash) throw new AppError(INVALID_LINK);
       if (!(await consumeToken(row.id))) throw new AppError(INVALID_LINK);
       await applyNewPassword(row.userId, data.passwordHash);
+      describeAction("{name} ha confirmado el cambio de contraseña", { name: row.user.name });
       logEvent({ category: "auth", action: "auth.passwordChanged", label: { k: "{name} ha confirmado el cambio de contraseña", p: { name: row.user.name } }, userId: row.userId, userName: row.user.name, ip });
       return { kind: "PASSWORD" as const };
     }
@@ -255,6 +260,7 @@ export async function confirmAccountChange(token: string) {
       await retargetReportSchedules(tx, oldEmail, newEmail);
     });
     sendMailInBackground("aviso de email cambiado", () => sendEmailChangedMail(row.user, oldEmail, data.newEmail!));
+    describeAction("{name} ha confirmado su nuevo email", { name: row.user.name });
     logEvent({ category: "auth", action: "auth.emailChanged", label: { k: "{name} ha confirmado su nuevo email", p: { name: row.user.name } }, userId: row.userId, userName: row.user.name, ip });
     return { kind: "EMAIL" as const };
   });
@@ -271,6 +277,7 @@ export async function setNewPassword(password: string) {
     if (await verifyPasswordCounted(pw, row.passwordHash, rateKey)) throw new AppError("La contraseña nueva debe ser distinta de la actual.");
     await applyNewPassword(user.id, await hashPassword(pw));
     await createSession(user.id, { mustChangePassword: false });
+    describeAction("{name} ha elegido una contraseña nueva", { name: user.name });
     logEvent({ category: "auth", action: "auth.passwordChosen", label: { k: "{name} ha elegido una contraseña nueva", p: { name: user.name } }, userId: user.id, userName: user.name });
   });
 }

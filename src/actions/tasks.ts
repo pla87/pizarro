@@ -170,7 +170,11 @@ export async function createTask(input: z.input<typeof createSchema>) {
       return withClip(await loadBoardTask(found.id), clipOf(input.title));
     };
     const already = await earlier();
-    if (already) return already;
+    if (already) {
+      // El primer envío ya dejó su línea («Creó…»): esta solo dice que llegó repetido.
+      describeAction("Envío repetido al crear «{title}»: la tarea ya estaba creada", { title: mentionsToPlain(data.title) });
+      return already;
+    }
     const optional = pickTaskFields(data);
     // Solo se admite evergreen en la columna de la release o en una de plan de trabajo para IA.
     const evergreenColumn = data.evergreen ? db.column.count({ where: { id: data.columnId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } }) : Promise.resolve(0);
@@ -1962,7 +1966,10 @@ export async function addComment(taskId: string, body: string, parentId?: string
       return toCommentInfo(found);
     };
     const already = await earlier();
-    if (already) return already;
+    if (already) {
+      describeAction("Envío repetido de un comentario: ya estaba publicado");
+      return already;
+    }
     const text = commentBody.parse(body);
     // Los comentarios borrados que conservan respuestas no cuentan para el máximo (ajuste de administración).
     const maxComments = await getMaxCommentsPerTask();

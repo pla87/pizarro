@@ -2,6 +2,24 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.83.2 — 2026-12-06 13:23
+
+Ajustes del proyecto sin saltos al guardar tras un enlace con otro nombre de pestaña y Logs que describen lo que antes salía como «OK»
+
+### Mejoras
+
+- Administración → Logs describe lo que antes salía solo como «OK»: tipos de tarea (crear, editar, mover, borrar y activar o desactivar un general en el proyecto), plantillas de release y del plan para IA (las tuyas y las del proyecto), calendario suscrito, avisos marcados como leídos, verificación en dos pasos, cambio de contraseña o de email, borrar un proyecto, copias de seguridad, Telegram y WhatsApp de prueba y los envíos repetidos al crear una tarea o un comentario.
+
+### Correcciones
+
+- Ajustes del proyecto abiertos con otro nombre de la pestaña en la dirección (por ejemplo «?tab=board» o «?tab=tipos»): al guardar algo, como un tipo de tarea nuevo, la página ya no salta arriba del todo ni se recarga entera. Lo mismo en Mi perfil.
+
+### Cambios técnicos / DB
+
+- La pestaña con otro nombre se corrige en la dirección con el enrutador de Next (antes con history.replaceState, y el siguiente refresco no casaba con la página guardada).
+- Comprobadas en Linux todas las pruebas: unitarias, con base de datos, la build de producción con su PDF de prueba y las 43 suites e2e, incluida la de instalación.
+- Cifras de e2e/README.md al día (3734 comprobaciones).
+
 ## v1.83.1 — 2026-12-06 00:41
 
 Fecha de la tarjeta que se guarda al hacer clic fuera, avisos de comentarios de fuera con su autor y dependencias al día
