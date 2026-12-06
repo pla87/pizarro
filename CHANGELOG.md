@@ -2,6 +2,26 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.83.1 — 2026-12-06 00:41
+
+Fecha de la tarjeta que se guarda al hacer clic fuera, avisos de comentarios de fuera con su autor y dependencias al día
+
+### Mejoras
+
+- En Mi perfil, la verificación en dos pasos de los miembros explica que también se pide al entrar con Google.
+- Copias de seguridad: sin destino externo, la última prueba de restauración ya no dice «Ficheros comprobados en los destinos: 0, y 0…».
+
+### Correcciones
+
+- Con Alt+D en una tarjeta, una fecha escrita con el teclado se guarda también al hacer clic fuera del recuadro (antes se perdía).
+- Deshacer o borrar un comentario hecho desde la web de «Compartir fuera» ya no deja su aviso como «Alguien ha comentado…»: sigue diciendo quién fue.
+
+### Cambios técnicos / DB
+
+- Dependencias al día (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 y tipos.
+- El worker de los PDF empaqueta las fuentes estándar de pdfkit 0.21 y la tabla de unicode-properties 2 (antes la leía de un fichero que no estaba), y la build comprueba que genera un PDF desde una carpeta aislada.
+- Avisos de seguridad de las herramientas de desarrollo (no van en la app): cross-spawn 7.1.1 y minimatch 11.0.10.
+
 ## v1.83.0 — 2026-12-05 00:57
 
 Rehacer un despliegue deshecho, archivos soltados en la tarea elegida con dos abiertas, fechas escritas que se guardan con Intro y una pasada de revisión en móvil y escritorio

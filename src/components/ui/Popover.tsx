@@ -67,6 +67,11 @@ interface PanelProps {
    * ese clic solo cierra. Sin él, un `pointerdown` fuera cierra y el clic llega a lo que haya debajo.
    */
   modal?: boolean;
+  /**
+   * Sin `modal`: qué hacer al pulsar fuera, en vez de `onClose` (p. ej. guardar lo escrito y cerrar). El panel se cierra
+   * antes de que el campo enfocado pierda el foco, así que su `onBlur` no llega a ese clic.
+   */
+  onPointerOutside?: () => void;
   /** Sin `modal`: ¿un pulsar sobre el ancla cuenta como «fuera»? No si el ancla es el botón que alterna el panel. */
   anchorIsOutside?: boolean;
   /** A quién devolver el foco al cerrar (si el foco se perdió con el panel). */
@@ -87,13 +92,13 @@ interface PanelProps {
  * se usa suelto cuando el ancla no es un botón (selector de fecha de una tarjeta).
  */
 export function PopoverPanel({
-  anchor, onClose, id, role, "aria-label": label, align = "start", gap = 4, matchWidth = false, modal = true, anchorIsOutside = false,
+  anchor, onClose, onPointerOutside, id, role, "aria-label": label, align = "start", gap = 4, matchWidth = false, modal = true, anchorIsOutside = false,
   returnFocus, initialFocus, isolate = false, className, onKeyDown, onClick, children,
 }: PanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const live = useRef({ onClose, initialFocus, returnFocus });
+  const live = useRef({ onClose, onPointerOutside, initialFocus, returnFocus });
   useEffect(() => {
-    live.current = { onClose, initialFocus, returnFocus };
+    live.current = { onClose, onPointerOutside, initialFocus, returnFocus };
   });
   // Escape (en captura, marcando el evento): si hay un modal debajo, no se cierra también.
   useEscapeClose(true, onClose);
@@ -147,7 +152,7 @@ export function PopoverPanel({
       const target = e.target as Node;
       if (panelRef.current?.contains(target)) return;
       if (!anchorIsOutside && anchor.contains(target)) return;
-      live.current.onClose();
+      (live.current.onPointerOutside ?? live.current.onClose)();
     };
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);

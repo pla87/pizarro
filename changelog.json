@@ -1,6 +1,47 @@
 {
   "versions": [
     {
+      "version": "1.83.1",
+      "date": "2026-12-06",
+      "releasedAt": "2026-12-06T00:41:38+01:00",
+      "summary": "Fecha de la tarjeta que se guarda al hacer clic fuera, avisos de comentarios de fuera con su autor y dependencias al día",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "En Mi perfil, la verificación en dos pasos de los miembros explica que también se pide al entrar con Google.",
+          "Copias de seguridad: sin destino externo, la última prueba de restauración ya no dice «Ficheros comprobados en los destinos: 0, y 0…»."
+        ],
+        "correcciones": [
+          "Con Alt+D en una tarjeta, una fecha escrita con el teclado se guarda también al hacer clic fuera del recuadro (antes se perdía).",
+          "Deshacer o borrar un comentario hecho desde la web de «Compartir fuera» ya no deja su aviso como «Alguien ha comentado…»: sigue diciendo quién fue."
+        ],
+        "tecnicos": [
+          "Dependencias al día (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 y tipos.",
+          "El worker de los PDF empaqueta las fuentes estándar de pdfkit 0.21 y la tabla de unicode-properties 2 (antes la leía de un fichero que no estaba), y la build comprueba que genera un PDF desde una carpeta aislada.",
+          "Avisos de seguridad de las herramientas de desarrollo (no van en la app): cross-spawn 7.1.1 y minimatch 11.0.10."
+        ]
+      },
+      "en": {
+        "summary": "Card due date saved when clicking outside, notices of outside comments keep their author, and up-to-date dependencies",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "In My profile, members' two-step verification text explains it is also asked when signing in with Google.",
+            "Backups: without an external destination, the last restore test no longer says “Files checked in the destinations: 0, and 0…”."
+          ],
+          "correcciones": [
+            "With Alt+D on a card, a date typed with the keyboard is also saved when clicking outside the box (it used to be lost).",
+            "Undoing or deleting a comment made from the “Share outside” page no longer turns its notice into “Someone commented…”: it still says who it was."
+          ],
+          "tecnicos": [
+            "Dependencies up to date (Dependabot #119): @react-pdf/renderer 4.9.2 (pdfkit 0.21, fontkit 3), TipTap 3.35.1, lucide-react 1.83 and types.",
+            "The PDF worker bundles pdfkit 0.21's standard fonts and unicode-properties 2's table (it used to read it from a missing file), and the build checks it renders a PDF from an isolated folder.",
+            "Security alerts in development tools (not shipped in the app): cross-spawn 7.1.1 and minimatch 11.0.10."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.83.0",
       "date": "2026-12-05",
       "releasedAt": "2026-12-05T00:57:30+01:00",

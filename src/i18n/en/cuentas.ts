@@ -158,8 +158,7 @@ export const cuentas: Record<string, string> = {
   "Se borrarán su método y sus códigos de recuperación.": "Their method and recovery codes will be deleted.",
   "Obligatoria para administradores, también al entrar con Google.":
     "Required for administrators, also when signing in with Google.",
-  "Añade un segundo código al entrar con contraseña. Al entrar con Google no se pide: Google ya tiene la suya.":
-    "Adds a second code when signing in with a password. Not asked when signing in with Google: Google has its own.",
+  "Añade un segundo código al entrar, con contraseña o con Google.": "Adds a second code when you sign in, with a password or with Google.",
   "He guardado los códigos":
     "I have saved the codes",
   "Activada":

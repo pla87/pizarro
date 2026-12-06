@@ -1,12 +1,12 @@
 ---
 title: "Pizarro · Manual de operaciones"
 subtitle: "Arquitectura, guía de uso y procesos operativos"
-version: "v1.83.0"
+version: "v1.83.1"
 ---
 
 # Pizarro — Manual de operaciones
 
-**Versión de la aplicación:** v1.83.0
+**Versión de la aplicación:** v1.83.1
 
 Este manual describe la arquitectura de Pizarro, cómo se usa en el día a día y los procesos para operarla en producción (Railway). Todos los valores que aparecen (emails, dominios, contraseñas) son **ejemplos ficticios**. No escribas en este documento credenciales ni datos reales.
 
@@ -211,7 +211,7 @@ Además, `Session` guarda el dispositivo y la última actividad (para **Sesiones
 - **Borrar los borradores al cerrar sesión:** opción del perfil que elimina de ese navegador los borradores de tareas (ver 3.4) al cerrar sesión; útil en equipos compartidos. Los borradores de comentarios se borran siempre al cerrar sesión.
 - **Aviso de inicio de sesión nuevo:** si entras desde un dispositivo desconocido, recibes un email (no en el primer acceso de una cuenta).
 - **Verificación en dos pasos:** con una **app de autenticación** (TOTP) o con un **código por email**.
-  - Es **obligatoria para los administradores**, tanto con contraseña como al entrar con Google (*Mi perfil* lo indica así a los administradores; el registro anota «con Google y verificación en dos pasos»). Se configura en su primer acceso (si hay email, elegir la app también exige un código enviado por email). Mientras elige el método hay un enlace **Volver a iniciar sesión** que regresa al acceso; una vez elegido, **Atrás** vuelve a la elección del método. Los demás usuarios pueden activarla en el perfil.
+  - Es **obligatoria para los administradores**, tanto con contraseña como al entrar con Google (*Mi perfil* lo indica así a los administradores; el registro anota «con Google y verificación en dos pasos»). Se configura en su primer acceso (si hay email, elegir la app también exige un código enviado por email). Mientras elige el método hay un enlace **Volver a iniciar sesión** que regresa al acceso; una vez elegido, **Atrás** vuelve a la elección del método. Los demás usuarios pueden activarla en el perfil; activada, se pide también al entrar con Google (desde la v1.83).
   - En la pantalla del código, **Reenviar código** (con el código por email) y **Volver a iniciar sesión** van centrados y subrayados debajo del formulario, como los enlaces de texto de las demás pantallas de acceso («¿Olvidaste tu contraseña?», «Volver a iniciar sesión»).
   - Con la app de autenticación, al configurarla se muestran un **código QR** y la **clave** para introducirla a mano.
   - Al activarla se muestran **10 códigos de recuperación** (centrados en pantalla), una sola vez: guárdalos.

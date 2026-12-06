@@ -36,7 +36,7 @@ import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain } from "@/li
 import { ACCENTED, foldedContains, UNACCENTED } from "@/lib/search-accents";
 import { dropPendingDueChanges, queueDueChange } from "@/lib/due-notices";
 import { assignedBatchExcerpt } from "@/lib/notification-text";
-import { commentNoticesWhere, followTask, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
+import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
 import { isFollowing } from "@/lib/followers";
 import { loadTaskHistory } from "@/lib/task-events";
 import { localizeGeneralKinds } from "@/lib/kinds-localize";
@@ -2033,7 +2033,7 @@ export async function editComment(commentId: string, body: string) {
       if (row.body === text) return { before: row, updated: null };
       const updated = await tx.taskComment.update({ where: { id: found.id }, data: { body: text, editedAt: new Date() }, select: commentSelect });
       // Los avisos que creó el comentario llevan un extracto de su texto: pasan a mostrar el nuevo.
-      await tx.notification.updateMany({ where: commentNoticesWhere({ ...found, body: row.body }), data: { excerpt: makeExcerpt(text) } });
+      await setCommentNoticesText(tx, { ...found, body: row.body }, makeExcerpt(text));
       return { before: row, updated };
     });
     // Sin cambios: no hay nada que anotar ni deshacer.
@@ -2082,7 +2082,7 @@ export async function deleteComment(commentId: string) {
       if (!locked || locked.deletedAt) throw notFound();
       const row = await tx.taskComment.findUniqueOrThrow({ where: { id: comment.id } });
       // Los avisos ya creados llevan un extracto del texto: se vacía para que no sobreviva al borrado.
-      await tx.notification.updateMany({ where: commentNoticesWhere(row), data: { excerpt: "" } });
+      await setCommentNoticesText(tx, row, "");
       if ((await tx.taskComment.count({ where: { parentId: comment.id } })) > 0) {
         await tx.taskComment.update({ where: { id: comment.id }, data: { body: "", deletedAt: new Date() } });
         const undelete: UndoOp[] = [{ t: "comment.undelete", id: comment.id, body: row.body }];

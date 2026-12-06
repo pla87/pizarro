@@ -111,9 +111,12 @@ Visto en las sesiones de la nube (antes en §0 del núcleo). Desde el PC del pro
   <imagen:etiqueta>`, línea `Digest:` (la del índice multiarquitectura, no la de una plataforma).
 - En todos, `cooldown: default-days: 7`: solo se proponen versiones publicadas hace al menos 7 días (las de
   seguridad no esperan).
-- **`overrides` en `package.json`**: `minimatch` 11 dentro de `@typescript-eslint/typescript-estree` (herramienta de
-  lint, no va en la app) por el aviso GHSA-g3hv-75wg-m249; quitarlo cuando `typescript-eslint` traiga una versión
-  corregida por sí mismo (`npm ls minimatch` y `npm audit`).
+- **`overrides` en `package.json`**: `minimatch` 11.0.10 dentro de `@typescript-eslint/typescript-estree` (herramienta de
+  lint, no va en la app) por los avisos GHSA-g3hv-75wg-m249 y los de la 11.0.6-11.0.9; `cross-spawn` 7.1.1 (lo usan eslint
+  y la CLI de Prisma, solo en desarrollo) por los avisos de Windows de la 7.0.x. Quitarlos cuando las herramientas traigan
+  versiones corregidas por sí mismas (`npm ls minimatch cross-spawn` y `npm audit`). `npm audit` señala además `effect`
+  (≤ 3.22.0) dentro de `@prisma/config`, que lo fija en una versión exacta: solo en la CLI de Prisma (desarrollo; la imagen
+  no la lleva desde la v1.81) y sin aviso de Dependabot; no se fuerza, se revisa al subir Prisma.
 
 Cómo se revisa cada PR:
 
@@ -122,7 +125,9 @@ Cómo se revisa cada PR:
    de comportamiento (Next, Prisma, TipTap, @dnd-kit, sharp…). Prisma: `prisma` y `@prisma/*` deben ir a la misma
    versión; Next y `@next/swc-*`, también.
 2. Bajarse la rama y pasar **todas** las comprobaciones de la sección 4 del núcleo (`docs/HANDOFF.md`) (incluidas `npm run test:db` y el build de
-   producción) y, si toca Next, TipTap o @dnd-kit, las suites e2e.
+   producción) y, si toca Next, TipTap o @dnd-kit, las suites e2e. La build de producción no se salta nunca: las
+   comprobaciones de GitHub no empaquetan el worker de los PDF (`scripts/postbuild.mjs`), y el #119 (pdfkit 0.21,
+   unicode-properties 2) lo rompía sin que fallaran; desde la v1.83.1 la build genera un PDF de prueba y se para si falla.
 3. **Una actualización de dependencias se aprueba solo si pasan todas las pruebas.** Si algo falla, se cierra el PR
    (o se ignora esa versión con `@dependabot ignore this minor version`) y se anota en la sección 6 del núcleo. Nunca se
    «arregla» una prueba para que pase con la dependencia nueva sin entender por qué fallaba.

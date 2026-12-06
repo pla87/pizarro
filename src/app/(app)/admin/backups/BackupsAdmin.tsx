@@ -397,7 +397,8 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
                 : status.lastRestoreTest.limit === "createdb"
                 ? t("Solo se descifró y se comprobó la copia: el usuario de la base de datos no puede crear bases de datos para restaurarla en una temporal.")
                 : t("Solo se descifró y se comprobó la copia.")}
-            {status.lastRestoreTest.objectsChecked !== undefined && ` ${t("Ficheros comprobados en los destinos: {n}, y {m} abiertos de muestra para ver que se leen bien.", { n: status.lastRestoreTest.objectsChecked, m: status.lastRestoreTest.objectsSampled ?? 0 })}`}
+            {/* Sin destino externo (o sin ficheros) la cuenta sale a 0: no dice nada. */}
+            {!!status.lastRestoreTest.objectsChecked && ` ${t("Ficheros comprobados en los destinos: {n}, y {m} abiertos de muestra para ver que se leen bien.", { n: status.lastRestoreTest.objectsChecked, m: status.lastRestoreTest.objectsSampled ?? 0 })}`}
           </p>
         )}
       </section>

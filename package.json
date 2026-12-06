@@ -1,6 +1,6 @@
 {
   "name": "pizarro",
-  "version": "1.83.0",
+  "version": "1.83.1",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -37,20 +37,20 @@
     "@dnd-kit/utilities": "3.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "@react-pdf/renderer": "4.9.0",
-    "@tiptap/core": "3.35.0",
-    "@tiptap/extension-code": "3.35.0",
-    "@tiptap/extension-code-block": "3.35.0",
-    "@tiptap/extension-paragraph": "3.35.0",
-    "@tiptap/extension-list": "3.35.0",
-    "@tiptap/extension-mention": "3.35.0",
-    "@tiptap/markdown": "3.35.0",
-    "@tiptap/pm": "3.35.0",
-    "@tiptap/react": "3.35.0",
-    "@tiptap/starter-kit": "3.35.0",
-    "@tiptap/suggestion": "3.35.0",
+    "@react-pdf/renderer": "4.9.2",
+    "@tiptap/core": "3.35.1",
+    "@tiptap/extension-code": "3.35.1",
+    "@tiptap/extension-code-block": "3.35.1",
+    "@tiptap/extension-paragraph": "3.35.1",
+    "@tiptap/extension-list": "3.35.1",
+    "@tiptap/extension-mention": "3.35.1",
+    "@tiptap/markdown": "3.35.1",
+    "@tiptap/pm": "3.35.1",
+    "@tiptap/react": "3.35.1",
+    "@tiptap/starter-kit": "3.35.1",
+    "@tiptap/suggestion": "3.35.1",
     "bcryptjs": "3.0.3",
-    "lucide-react": "1.78.0",
+    "lucide-react": "1.83.0",
     "marked": "18.3.0",
     "modern-screenshot": "4.7.0",
     "next": "16.4.6",
@@ -67,11 +67,11 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "22.20.5",
+    "@types/node": "22.20.7",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
@@ -84,8 +84,9 @@
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.7"
+      "minimatch": "11.0.10"
     },
+    "cross-spawn": "7.1.1",
     "@tiptap/markdown": {
       "marked": "$marked"
     }

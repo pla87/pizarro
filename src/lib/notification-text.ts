@@ -154,6 +154,9 @@ export function externalExcerpt(author: string, what: ExternalWhat, text = ""): 
   return `${EXT}${author.replaceAll(EXT, " ").slice(0, 200)}${EXT}${what}${EXT}${text}`;
 }
 
+/** Prefijo de los extractos de avisos hechos desde fuera (para buscarlos en la base de datos). */
+export const EXTERNAL_EXCERPT_PREFIX = EXT;
+
 /** Autor, qué hizo y el texto de un aviso hecho desde fuera; null si es un aviso normal. */
 export function externalNotice(excerpt: string | undefined): { author: string; what: ExternalWhat; text: string } | null {
   if (!excerpt?.startsWith(EXT)) return null;

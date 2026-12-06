@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, FORBIDDEN, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
 import { deleteAttachment, updateTask } from "../../src/actions/tasks";
-import { undoEntry, undoLast } from "../../src/actions/undo";
+import { redoChecked, undoEntry, undoLast } from "../../src/actions/undo";
 import { unlinkGoogle } from "../../src/actions/users";
 import { externalUndoWhere, SHARE_UNDO_KEYS } from "../../src/lib/share-out-core";
 import { encodeLabel } from "../../src/lib/undo-label";
+import { externalExcerpt, externalNotice } from "../../src/lib/notification-text";
 
 async function attach(taskId: string, userId: string, name: string) {
   return db.taskAttachment.create({ data: { taskId, originalName: name, mimeType: "text/plain", isImage: false, size: 10, createdById: userId } });
@@ -137,6 +138,29 @@ describe("deshacer un comentario hecho desde fuera («Compartir fuera»)", () =>
     expectOk(await undoLast(f.project.id));
     assert.equal(await db.taskComment.count({ where: { id: comment.id, deletedAt: null } }), 0);
     assert.equal(await db.taskEvent.count({ where: { id: ev.id } }), 0);
+  });
+
+  test("el aviso del comentario conserva quién lo escribió: sin texto al deshacer y con él al rehacer", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const task = await makeTask(f, { title: "Caldera" });
+    const comment = await db.taskComment.create({ data: { taskId: task.id, authorId: null, authorName: "Proveedor (fuera)", body: "Paso el jueves" } });
+    const notice = await db.notification.create({
+      data: { userId: user.id, type: "COMMENT", taskId: task.id, commentId: comment.id, excerpt: externalExcerpt("Proveedor (fuera)", "comment", "Paso el jueves") },
+    });
+    await db.undoEntry.create({
+      data: {
+        userId: user.id, projectId: f.project.id, taskId: task.id,
+        label: encodeLabel({ k: SHARE_UNDO_KEYS.comment, p: { who: "Proveedor (fuera)", title: "Caldera" } }), ops: [{ t: "comment.remove", id: comment.id }],
+      },
+    });
+    const read = async () => externalNotice((await db.notification.findUniqueOrThrow({ where: { id: notice.id } })).excerpt);
+    expectOk(await undoLast(f.project.id));
+    // Antes se vaciaba el extracto entero y el aviso decía «Alguien ha comentado…».
+    assert.deepEqual(await read(), { author: "Proveedor (fuera)", what: "comment", text: "" });
+    expectOk(await redoChecked(f.project.id));
+    assert.deepEqual(await read(), { author: "Proveedor (fuera)", what: "comment", text: "Paso el jueves" });
   });
 });
 
