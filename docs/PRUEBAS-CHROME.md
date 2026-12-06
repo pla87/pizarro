@@ -111,6 +111,20 @@ Estado tras la ronda 81 (sesión local con Claude in Chrome, 4 de diciembre):
   y una nota con una mención a Persona Prueba; «Revisar la caldera» con fecha límite el 6 dic; en «Casa R69», fecha de
   inicio el 1 dic en «La cisterna…»; tope de WhatsApp en 5.
 
+Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
+
+- La instalación de prueba despliega la v1.83.0 desde `stable`. De `docs/PRUEBAS.md` §32 se pasaron en ella 1, 5, 6, 7
+  (escritorio), 11, 12 y 13; el clic fuera del selector de fecha de la tarjeta (Alt+D) no guardaba y se corrigió en la
+  v1.83.1. Una vuelta de auditoría (calendario, Mis tareas, Avisos, Copias, Logs, Historial de versiones, Mi perfil)
+  encontró tres cosas más, corregidas también: el aviso de un comentario de fuera deshecho decía «Alguien ha
+  comentado…», la explicación de la verificación en dos pasos de los miembros decía que con Google no se pide, y la
+  prueba de restauración sin destino externo decía «Ficheros comprobados en los destinos: 0, y 0…».
+- Sin correo ni Google configurados en la instalación de prueba no se pueden probar el resumen diario ni el acceso con
+  Google (§32, pasos 9 y 10).
+- Lo creado en la instalación de prueba (no se ha borrado nada más; preguntar antes): en «Proyecto de prueba», la tarea
+  «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
+  creó y se borró como parte de la prueba.
+
 ## 1. Pruebas en real de la v1.73.0 a la v1.82.1 (instalación de prueba)
 
 Los puntos con ventana privada, Ctrl+V de una imagen de verdad, una ventana muy ancha o el móvil los hace el

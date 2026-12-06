@@ -632,7 +632,7 @@ if (only.includes("a11y")) {
   const confirm = page.getByRole("dialog", { name: "Descartar la nueva tarea" });
   await confirm.waitFor();
   await L.eqEventually("A11Y: con la confirmación encima, «Nueva tarea» también queda inert", inertState, { main: true, toasts: false, modals: [true, false] });
-  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  await confirm.getByRole("button", { name: "Seguir editando" }).click();
   await L.eqEventually("A11Y: al cerrar la confirmación, «Nueva tarea» vuelve a funcionar", inertState, { main: true, toasts: false, modals: [false] });
   L.eq("A11Y: … con el foco dentro de ella", await page.evaluate(() => !!document.activeElement?.closest("[data-pz-modal]")), true);
   await page.keyboard.press("Escape");

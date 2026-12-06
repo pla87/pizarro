@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.83.0 (`stable` y la etiqueta `v1.83.0`, publicada desde la sesión local de la ronda 81).
+**Versión publicada:** la v1.83.1 (`stable` y la etiqueta `v1.83.1`, publicada desde la sesión local de la ronda 82).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -257,16 +257,27 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   debajo con dos abiertas (`useFileDrop` con ancla), fecha escrita que se guarda con Intro o al salir, recuadro de
   soltar hasta el pie de la columna, barra de scroll de 6 px con `scrollbar-gutter`, caza en vista de móvil (Playwright,
   390×844: sin desbordes ni errores) y dos pasadas de revisión.
+- v1.83.1 (ronda 82, sesión local con Claude in Chrome): dependencias de Dependabot #119 (pdfkit 0.21 y unicode-properties
+  2 rompían el worker de los PDF: el plugin de fuentes de `scripts/postbuild.mjs` acepta la ruta nueva, la tabla de
+  unicode-properties va en el JavaScript y la build genera un PDF de prueba desde una carpeta aislada), fecha de Alt+D que
+  se guarda con un clic fuera (`onPointerOutside` en `PopoverPanel`), avisos de comentarios de fuera que conservan su
+  autor al vaciarse (`setCommentNoticesText`) y dos textos.
 
-**Siguiente sesión (pedida por el propietario el 4-12-2026): local, en su PC, con Claude Code y Claude in Chrome.**
-- Leer además `docs/handoff/LOCAL.md` (puesta en marcha, trampas de Windows: compilar y pasar e2e desde `D:\Pizarro`, con
-  mayúscula; worktrees a mano; no más de 2-3 agentes) y `docs/PRUEBAS-CHROME.md` (reglas y prompts).
-- Rama nueva desde `origin/main` (la v1.82.1). Antes de nada, `npm ci` y `npx prisma migrate deploy` en la base local:
-  la v1.82 trae dos migraciones (`20261213100000_indice_busqueda_archivadas`, `20261213110000_rechazo_peticion_acceso`).
-- Trabajo previsto: pasar con Claude in Chrome el prompt 1 de `PRUEBAS-CHROME.md` (pasos 0-64, hasta la v1.82.1) en la
-  instalación de **prueba** de Railway y, si da tiempo, el 2. Con el informe, preparar la ronda: lo que falle se arregla,
-  lo dudoso se pregunta, y se actualiza `PRUEBAS-CHROME.md` (estado y prompts).
-- Después, la ronda que mande el propietario, con el método de siempre (§2-§5).
+**Siguiente sesión (pedida por el propietario el 6-12-2026): en la nube, sin Claude in Chrome.**
+- Rama nueva desde `origin/main` (la v1.83.1) y entorno de §0.3. La v1.83.1 trae dependencias nuevas: `npm ci` limpio.
+- Primero, lo que en Windows no se puede comprobar bien: `npm run check` y `npm run test:db` enteros (en Windows fallan
+  14 y 14 por enlaces simbólicos, scripts de shell y migrate), la build de producción (ahora `scripts/postbuild.mjs`
+  genera un PDF de prueba con el worker) y **todas** las e2e, incluida `install-e2e`, que en Windows no se pasa. Si algo
+  falla solo en Linux, se arregla antes de nada.
+- Pendiente de investigar (visto en Chrome en la ronda 82, sin reproducir aún): en *Ajustes del proyecto → Tablero →
+  Tipos de tarea*, al **crear** un tipo nuevo (con el primero del proyecto) la página saltó arriba del todo; al editar,
+  cancelar o borrar no pasa. Sospecha: el `Modal` cierra con `history.back()` (useBackToClose) a la vez que
+  `safeRefresh()` del guardado. Reproducirlo con Playwright antes de tocar nada.
+- Menor, si sobra tiempo: en *Logs*, `kinds.createKind` / `kinds.deleteKind` (y otras acciones de ajustes) salen con el
+  mensaje «OK» en vez de una descripción (`describeAction`).
+- Después, la ronda que mande el propietario, con el método de siempre (§2-§5). Dependabot abrirá PR nuevos: se revisan
+  como dice `docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las
+  comprobaciones de GitHub no lo veían).
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
@@ -274,7 +285,8 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §32 (v1.83.0: rehacer un despliegue, soltar con dos tareas, fechas con Intro), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
+- Probar en real (`docs/PRUEBAS.md`): §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+  queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
   acceso con una segunda cuenta), §25 (v1.79.1: «Hacer foto» en Android sin el permiso de cámara) y lo que falte de §23-24.

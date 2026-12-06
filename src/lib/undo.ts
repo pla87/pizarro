@@ -8,7 +8,7 @@ import { forgetAttachments } from "./attachment-cache";
 import { isUniqueColumnRole, liveColumnRole, MAX_LABELS_PER_PROJECT, type ColumnRoleValue } from "./constants";
 import { externalUndoWhere, revokeUnsharedLinks } from "./share-out-core";
 import { excerpt } from "./mentions";
-import { commentNoticesWhere } from "./notify";
+import { setCommentNoticesText } from "./notify";
 import { db } from "./db";
 import { assertTaskCapacity, lockProject } from "./caps";
 import { releaseNumberFree } from "./release-number";
@@ -1037,7 +1037,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const c = await db.taskComment.findFirst({ where: { id: op.id, task: { projectId } }, select: COMMENT_NOTICE_SELECT });
           const { count } = await db.taskComment.deleteMany({ where: { id: op.id, task: { projectId } } });
           if (!count) miss++;
-          else if (c) await db.notification.updateMany({ where: commentNoticesWhere(c), data: { excerpt: "" } });
+          else if (c) await setCommentNoticesText(db, c, "");
           break;
         }
         case "comment.restore": {
@@ -1046,21 +1046,21 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const author = r.authorId && (await db.user.count({ where: { id: r.authorId } })) ? r.authorId : null;
           const parentId = r.parentId && (await db.taskComment.count({ where: { id: r.parentId } })) ? r.parentId : null;
           await db.taskComment.create({ data: { ...r, parentId, authorId: author, createdAt: new Date(r.createdAt), editedAt: date(r.editedAt), deletedAt: date(r.deletedAt) } });
-          if (!r.deletedAt) await db.notification.updateMany({ where: commentNoticesWhere({ ...r, createdAt: new Date(r.createdAt), body: "" }), data: { excerpt: excerpt(r.body) } });
+          if (!r.deletedAt) await setCommentNoticesText(db, { ...r, createdAt: new Date(r.createdAt), body: "" }, excerpt(r.body));
           break;
         }
         case "comment.undelete": {
           const c = await db.taskComment.findFirst({ where: { id: op.id, deletedAt: { not: null }, task: { projectId } }, select: COMMENT_NOTICE_SELECT });
           const { count } = await db.taskComment.updateMany({ where: { id: op.id, deletedAt: { not: null }, task: { projectId } }, data: { body: op.body, deletedAt: null } });
           if (!count) miss++;
-          else if (c) await db.notification.updateMany({ where: commentNoticesWhere({ ...c, body: "" }), data: { excerpt: excerpt(op.body) } });
+          else if (c) await setCommentNoticesText(db, { ...c, body: "" }, excerpt(op.body));
           break;
         }
         case "comment.softdelete": {
           const c = await db.taskComment.findFirst({ where: { id: op.id, deletedAt: null, task: { projectId } }, select: COMMENT_NOTICE_SELECT });
           const { count } = await db.taskComment.updateMany({ where: { id: op.id, deletedAt: null, task: { projectId } }, data: { body: "", deletedAt: new Date() } });
           if (!count) miss++;
-          else if (c) await db.notification.updateMany({ where: commentNoticesWhere(c), data: { excerpt: "" } });
+          else if (c) await setCommentNoticesText(db, c, "");
           break;
         }
         case "comment.set": {
@@ -1068,7 +1068,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const { count } = await db.taskComment.updateMany({ where: { id: op.id, deletedAt: null, task: { projectId } }, data: { body: op.body, editedAt: date(op.editedAt) } });
           if (!count) miss++;
           // Los avisos del comentario vuelven a mostrar el texto que queda (si no, al borrarlo seguirían con el deshecho).
-          else if (c) await db.notification.updateMany({ where: commentNoticesWhere(c), data: { excerpt: excerpt(op.body) } });
+          else if (c) await setCommentNoticesText(db, c, excerpt(op.body));
           break;
         }
         case "attachment.remove": {

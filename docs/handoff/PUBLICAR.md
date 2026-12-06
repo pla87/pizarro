@@ -122,7 +122,9 @@ Cómo se revisa cada PR:
    de comportamiento (Next, Prisma, TipTap, @dnd-kit, sharp…). Prisma: `prisma` y `@prisma/*` deben ir a la misma
    versión; Next y `@next/swc-*`, también.
 2. Bajarse la rama y pasar **todas** las comprobaciones de la sección 4 del núcleo (`docs/HANDOFF.md`) (incluidas `npm run test:db` y el build de
-   producción) y, si toca Next, TipTap o @dnd-kit, las suites e2e.
+   producción) y, si toca Next, TipTap o @dnd-kit, las suites e2e. La build de producción no se salta nunca: las
+   comprobaciones de GitHub no empaquetan el worker de los PDF (`scripts/postbuild.mjs`), y el #119 (pdfkit 0.21,
+   unicode-properties 2) lo rompía sin que fallaran; desde la v1.83.1 la build genera un PDF de prueba y se para si falla.
 3. **Una actualización de dependencias se aprueba solo si pasan todas las pruebas.** Si algo falla, se cierra el PR
    (o se ignora esa versión con `@dependabot ignore this minor version`) y se anota en la sección 6 del núcleo. Nunca se
    «arregla» una prueba para que pase con la dependencia nueva sin entender por qué fallaba.

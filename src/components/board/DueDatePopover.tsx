@@ -8,8 +8,8 @@ import { PopoverPanel } from "../ui/Popover";
 /**
  * Selector de fecha límite junto a una tarjeta (Alt+D): campo de fecha y atajos Hoy / Mañana / Próximo lunes / Sin fecha.
  * Panel flotante común (ui/Popover): se dibuja en el cuerpo de la página (la tarjeta recorta lo que se sale). Escape lo
- * cierra sin cambiar nada; una fecha escrita y completa se guarda también al salir del campo fuera del panel (un clic
- * fuera, como en el detalle de la tarea).
+ * cierra sin cambiar nada; una fecha escrita y completa se guarda también al salir del campo fuera del panel (con Tab
+ * o con un clic fuera, como en el detalle de la tarea).
  */
 export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   anchor: HTMLElement;
@@ -25,6 +25,11 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   const lastKey = useRef(0);
   // Al teclear el año, Chrome emite 0002, 0020… : solo vale una fecha completa y válida.
   const valid = (v: string) => !!v && v.slice(0, 4) >= "1900";
+  /** Al salir: guarda la fecha escrita si es válida y distinta; si no, solo cierra. */
+  const commitOrClose = () => {
+    if (valid(draft) && draft !== (value ?? "")) onPick(draft);
+    else onClose();
+  };
   const quick: { label: string; day: string | null }[] = [
     { label: t("Hoy"), day: today },
     { label: t("Mañana"), day: addDaysIso(today, 1) },
@@ -43,6 +48,8 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
       isolate
       initialFocus={(panel) => panel.querySelector("input")}
       onClose={onClose}
+      // Un clic fuera cierra el panel antes del onBlur del campo: guarda aquí lo escrito.
+      onPointerOutside={commitOrClose}
       className="w-[248px] space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"
     >
       <input

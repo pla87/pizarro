@@ -1112,3 +1112,20 @@ Cuando termines, contéstame con el número de cada paso y «bien», «mal» o �
 12. En *Administración → Textos legales*, cambia un texto y pulsa otra pestaña de Administración: pregunta antes de salir.
 13. Selecciona dos tareas, archívalas y deshaz: el aviso dice sus nombres.
 
+Pasado con Claude in Chrome en la instalación de prueba (ronda 82, 6 de diciembre): 1, 5 (salvo el clic fuera, que no
+guardaba: corregido en la v1.83.1), 6, 7 (escritorio), 11, 12 y 13, bien. Quedan para ti: 2 (necesita a Persona Prueba),
+3 y 4 (arrastrar desde el explorador), 7 en el móvil, 8 (una columna larga), 9 y 10 (la instalación de prueba no tiene
+correo ni Google configurados).
+
+## 33. Novedades de la v1.83.1
+
+1. En una tarjeta, **Alt+D**, escribe una fecha con el teclado y haz clic fuera del recuadro: se guarda (en la v1.83.0 se
+   perdía). Con **Escape** sigue sin cambiar.
+2. Comenta desde la web de «Compartir fuera» y deshaz ese comentario con la flecha ↶: en *Avisos*, el aviso sigue diciendo
+   «<columna> (fuera) ha comentado en…», no «Alguien ha comentado en…» (los avisos anteriores a la v1.83.1 se quedan
+   como estaban).
+3. Como miembro (no admin), en *Mi perfil → Cuenta*, la explicación de la verificación en dos pasos dice que se pide
+   también al entrar con Google.
+4. En *Administración → Copias de seguridad*, sin destino externo, la última prueba de restauración ya no dice «Ficheros
+   comprobados en los destinos: 0, y 0 abiertos de muestra…».
+

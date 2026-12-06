@@ -18,7 +18,7 @@ import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
 const APP = process.env.APP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc").split(",");
+const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha").split(",");
 
 await L.prepareUsers();
 
@@ -1631,6 +1631,58 @@ if (only.includes("acc")) {
   L.eq("ACC calendario: con responsables, «Solo las tareas asignadas a mí» por defecto", [await mine(d).isChecked(), await all(d).isChecked()], [true, false]);
   L.assertNoErrors("ACC calendario", [c]);
   await c.ctx.close();
+}
+
+// ---------------------------------------------------------------- FECHA (Alt+D en la tarjeta)
+if (only.includes("fecha")) {
+  L.scenario("FECHA: Alt+D, fecha escrita con el teclado: Intro y clic fuera guardan, Escape no");
+  await L.cleanBoard();
+  const [id] = await L.seedTasks(COL.backlog, ["Tarjeta fecha"]);
+  const s = await L.session({ viewport: { width: 1400, height: 900 } });
+  const p = s.page;
+  const due = async () => (await L.q(`SELECT to_char("dueDate",'YYYY-MM-DD') d FROM "Task" WHERE id=$1`, [id]))[0].d;
+  const panel = p.getByRole("group", { name: "Fecha límite" });
+  const open = async () => {
+    await L.cardLoc(p, "Tarjeta fecha").focus();
+    await p.keyboard.press("Alt+KeyD");
+    await panel.waitFor();
+    };
+  const waitDue = async (want) => {
+    for (let i = 0; i < 20 && (await due()) !== want; i++) await sleep(250);
+    return due();
+  };
+  // El orden de los campos del <input type=date> es el del navegador, no el de la página (Chromium de las pruebas:
+  // mes/día/año): se averigua con una fecha de prueba que se descarta con Escape.
+  await open();
+  await p.keyboard.type("01022026");
+  const monthFirst = (await panel.locator("input").inputValue()) === "2026-01-02";
+  await p.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  // Al cerrar, el foco vuelve a la tarjeta en el fotograma siguiente: reabrir al instante se lo quitaría al campo.
+  await sleep(300);
+  const typeDate = (d, m, y) => p.keyboard.type(monthFirst ? `${m}${d}${y}` : `${d}${m}${y}`);
+  L.eq("FECHA: la fecha de prueba con Escape no se guarda", await due(), null);
+  await open();
+  await typeDate("21", "12", "2026");
+  await p.keyboard.press("Enter");
+  L.eq("FECHA: escrita con el teclado e Intro, se guarda", await waitDue("2026-12-21"), "2026-12-21");
+  await open();
+  await typeDate("22", "12", "2026");
+  // El panel se cierra con el pulsar fuera, antes del blur del campo (v1.83.0: el clic fuera la perdía).
+  await p.mouse.click(700, 600);
+  L.eq("FECHA: escrita y clic fuera, se guarda", await waitDue("2026-12-22"), "2026-12-22");
+  L.eq("FECHA: el clic fuera cierra el panel", await panel.count(), 0);
+  await open();
+  await typeDate("05", "01", "2027");
+  await p.keyboard.press("Escape");
+  await sleep(800);
+  L.eq("FECHA: con Escape no cambia", await due(), "2026-12-22");
+  await open();
+  await p.mouse.click(700, 600);
+  await sleep(800);
+  L.eq("FECHA: sin escribir nada, el clic fuera solo cierra", [await panel.count(), await due()], [0, "2026-12-22"]);
+  L.assertNoErrors("FECHA", [s]);
+  await s.ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();

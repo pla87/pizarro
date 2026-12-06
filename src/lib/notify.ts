@@ -11,7 +11,7 @@ import { ellipsize } from "./graphemes";
 import { logEvent, logText } from "./log";
 import { maskEmail, maskEmailsIn } from "./mask-email";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain } from "./mentions";
-import { ACCESS_APPROVED_EXCERPT, isAccessApproved, noticeActorName, notificationHeadline, projectNoticeActor, projectNoticePath, quotesWriting, shareRevokedExcerpt, shareRevokedParts, type NotificationKind } from "./notification-text";
+import { ACCESS_APPROVED_EXCERPT, EXTERNAL_EXCERPT_PREFIX, externalExcerpt, externalNotice, isAccessApproved, noticeActorName, notificationHeadline, projectNoticeActor, projectNoticePath, quotesWriting, shareRevokedExcerpt, shareRevokedParts, type NotificationKind } from "./notification-text";
 import { loadMessagingConfig, type MessagingConfig } from "./messaging-config";
 import {
   CHANNEL_LIMIT_PER_HOUR, channelUsable, channelWants, classifyFailure, maskPhone, noticeBody, noticeLinkLabel, quoteIntro, scrubSecrets, telegramNoticeText, type ChannelPrefs, type NoticeMessage,
@@ -469,6 +469,28 @@ export function commentNoticesWhere(c: { id: string; taskId: string; authorId: s
       }]
     : [];
   return { OR: [{ commentId: c.id }, ...legacy] };
+}
+
+/**
+ * Cambia el texto de los avisos de un comentario: se vacía al borrarlo (o deshacerlo) y vuelve al devolverlo o editarlo.
+ * Los de un comentario hecho desde fuera llevan en el extracto quién lo escribió (externalExcerpt): eso se conserva y solo
+ * cambia el texto (antes se vaciaba todo y el aviso pasaba a decir «Alguien ha comentado…»).
+ */
+export async function setCommentNoticesText(
+  client: Pick<Prisma.TransactionClient, "notification">,
+  c: Parameters<typeof commentNoticesWhere>[0],
+  text: string,
+): Promise<void> {
+  const where = commentNoticesWhere(c);
+  const external = await client.notification.findMany({ where: { AND: [where, { excerpt: { startsWith: EXTERNAL_EXCERPT_PREFIX } }] }, select: { id: true, excerpt: true } });
+  const byExcerpt = new Map<string, string[]>();
+  for (const n of external) {
+    const ext = externalNotice(n.excerpt);
+    const next = ext ? externalExcerpt(ext.author, ext.what, text) : text;
+    byExcerpt.set(next, [...(byExcerpt.get(next) ?? []), n.id]);
+  }
+  for (const [excerpt, ids] of byExcerpt) await client.notification.updateMany({ where: { id: { in: ids } }, data: { excerpt } });
+  await client.notification.updateMany({ where: { AND: [where, { NOT: { excerpt: { startsWith: EXTERNAL_EXCERPT_PREFIX } } }] }, data: { excerpt: text } });
 }
 
 /**
