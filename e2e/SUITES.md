@@ -740,7 +740,7 @@ como administrador, en escritorio y a 393 px, con el navegador en Europe/Madrid 
 servidor, en UTC), y con un proxy delante que cambia cada email del HTML por un enlace «[email protected]» (lo que hace la
 «Email Address Obfuscation» de Cloudflare): falla con cualquier error de hidratación de React (#418 y compañía). También
 el acceso y las páginas legales sin sesión. **tabs**: `?tab=plantillas` y `?tab=Board` llevan a su pestaña (la dirección
-pasa al id en el cliente, y `?tab=board#labels` conserva el ancla), una desconocida abre la primera con un aviso y una de gestión, para quien no gestiona, dice por qué; igual
+pasa al id en el cliente, y `?tab=board#labels` conserva el ancla; después, crear un tipo no sube ni recarga la página), una desconocida abre la primera con un aviso y una de gestión, para quien no gestiona, dice por qué; igual
 en Mi perfil. **informe**: un miembro ve las personas por su nombre, ni el email de otra ni el externo entero (sale
 enmascarado) y sin «Otra dirección…»; guarda eligiendo a otra persona y un administrador pone una dirección externa.
 **cal**: «1 vencida de antes de este mes» con su enlace; una vencida del mes lleva el mismo rojo que «Mis tareas»; a

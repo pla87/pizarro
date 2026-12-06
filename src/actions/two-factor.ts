@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { runAction } from "@/lib/action";
+import { describeAction } from "@/lib/action-context";
 import { sendTwoFactorChangedMail } from "@/lib/auth-mail";
 import { hashAuthToken, newToken } from "@/lib/auth-token-core";
 import { encryptSecret } from "@/lib/crypto";
@@ -63,6 +64,9 @@ export async function verifyLoginCode(_prev: VerifyState, formData: FormData): P
   redirect(ch.user.mustChangePassword ? "/change-password" : safeNextPath(ch.next ?? ""));
 }
 
+/** Método del segundo paso para los mensajes de Logs (plantilla anidada: se traduce al leerla). */
+const methodLog = (m: "TOTP" | "EMAIL") => ({ k: m === "TOTP" ? "App de autenticación" : "Código por email" });
+
 /** Reenvía el código por email del segundo paso. */
 export async function resendLoginCode() {
   return runAction({ name: "auth.resendLoginCode", args: [] }, async () => {
@@ -70,6 +74,7 @@ export async function resendLoginCode() {
     const ch = await readChallenge();
     if (!ch || ch.kind !== "LOGIN" || ch.user.twoFactorMethod !== "EMAIL") throw new AppError("La verificación ha caducado. Vuelve a entrar.");
     await sendEmailCode(ch, ch.user);
+    describeAction("{name} pidió otro código por email para entrar", { name: ch.user.name });
   });
 }
 
@@ -91,6 +96,7 @@ export async function chooseSetupMethod(method: string) {
     const ch = await readChallenge();
     if (!ch || ch.kind !== "SETUP" || ch.confirmed) throw new AppError("La verificación ha caducado. Vuelve a entrar.");
     const started = await startMethod(ch, ch.user, m);
+    describeAction("{name} eligió configurar la verificación en dos pasos con «{method}»", { name: ch.user.name, method: methodLog(m) });
     // App nueva con email disponible: también se pide un código enviado al email, para que quien solo tenga
     // la contraseña (filtrada) no pueda registrar su propia app en una cuenta que aún no tenía segundo paso.
     if (m === "TOTP" && emailEnabled()) {
@@ -115,6 +121,7 @@ export async function confirmSetup(code: string, emailCode?: string) {
     }
     const codes = await commitEnrollment(ch.userId, ch.method, ch.pendingSecretEnc);
     await db.loginChallenge.update({ where: { id: ch.id }, data: { confirmed: true, pendingSecretEnc: null } });
+    describeAction("{name} activó la verificación en dos pasos con «{method}»", { name: ch.user.name, method: methodLog(ch.method) });
     logEvent({ category: "auth", action: "auth.twoFactorEnabled", label: { k: "{name} ha activado la verificación en dos pasos ({method})", p: { name: ch.user.name, method: ch.method } }, userId: ch.userId, userName: ch.user.name, details: { method: ch.method } });
     if (emailEnabled()) sendMailInBackground("aviso de verificación en dos pasos", () => sendTwoFactorChangedMail(ch.user, "enabled"));
     return { codes };
@@ -172,6 +179,7 @@ export async function beginEnrollment(method: string, password: string) {
       data: { userId: user.id, kind: "ENROLL", tokenHash: hashAuthToken(newToken()), expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS) },
       select: { id: true, userId: true },
     });
+    describeAction("Empezó a configurar la verificación en dos pasos con «{method}»", { method: methodLog(m) });
     return startMethod(row, me, m);
   });
 }
@@ -186,6 +194,7 @@ export async function confirmEnrollment(code: string) {
     if (result === "locked") throw new AppError("Demasiados intentos. Empieza de nuevo.");
     if (result === "wrong") throw new AppError("Código incorrecto o caducado.");
     const codes = await commitEnrollment(user.id, ch.method, ch.pendingSecretEnc);
+    describeAction("Activó la verificación en dos pasos con «{method}»", { method: methodLog(ch.method) });
     logEvent({ category: "auth", action: "auth.twoFactorEnabled", label: { k: "{name} ha activado la verificación en dos pasos ({method})", p: { name: user.name, method: ch.method } }, userId: user.id, userName: user.name, details: { method: ch.method } });
     if (emailEnabled()) sendMailInBackground("aviso de verificación en dos pasos", () => sendTwoFactorChangedMail(ch.user, "enabled"));
     return { codes };
@@ -199,6 +208,7 @@ export async function disableTwoFactor(password: string) {
     if (user.role === "ADMIN") throw new AppError("La verificación en dos pasos es obligatoria para administradores. Puedes cambiar de método.");
     await requirePassword(user.id, password);
     await clearTwoFactor(user.id);
+    describeAction("Desactivó la verificación en dos pasos");
     logEvent({ category: "auth", action: "auth.twoFactorDisabled", label: { k: "{name} ha desactivado la verificación en dos pasos", p: { name: user.name } }, userId: user.id, userName: user.name });
     if (emailEnabled()) {
       const me = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, email: true, locale: true } });
@@ -215,6 +225,7 @@ export async function regenerateRecoveryCodes(password: string) {
     if (!me.twoFactorMethod) throw new AppError("Activa primero la verificación en dos pasos.");
     await requirePassword(user.id, password);
     const codes = await replaceRecoveryCodes(user.id);
+    describeAction("Generó códigos de recuperación nuevos (los anteriores dejan de valer)");
     logEvent({ category: "auth", action: "auth.recoveryCodesRegenerated", label: { k: "{name} ha generado códigos de recuperación nuevos", p: { name: user.name } }, userId: user.id, userName: user.name });
     return { codes };
   });

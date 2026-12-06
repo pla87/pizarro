@@ -62,6 +62,7 @@ export async function acceptBackupReduction(seen: { stem: string; goodStem: stri
     const admin = await requireAdmin();
     const stem = await acceptBackupShrink({ id: admin.id, name: admin.name }, shrinkSeenSchema.parse(seen));
     if (!stem) throw new AppError("No hay ninguna reducción pendiente de confirmar.");
+    describeAction("Confirmó que la reducción de la copia «{stem}» es correcta", { stem });
     revalidatePath("/admin/backups");
     return { stem };
   });
@@ -88,6 +89,7 @@ export async function requestBackupDownload(input: { password?: string; code?: s
     } else if (!(await verifyPasswordCounted(String(input.password ?? "").slice(0, 200), row.passwordHash, rateKey))) {
       fail("password");
     }
+    describeAction("{name} ha confirmado su identidad para descargar la copia", { name: admin.name });
     logEvent({ category: "auth", action: "backups.downloadAuthorized", label: { k: "{name} ha confirmado su identidad para descargar la copia", p: { name: admin.name } }, userId: admin.id, userName: admin.name });
     return { token: issueBackupDownloadToken(admin.id) };
   });

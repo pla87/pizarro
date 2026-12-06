@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
+import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { lockKindScope } from "@/lib/kind-lock";
 import { AppError, notFound } from "@/lib/errors";
@@ -32,15 +33,16 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
         throw new AppError("Este proyecto ya tiene un tipo con ese nombre: cámbiale el nombre antes de activar el general.");
       }
       await db.projectHiddenKind.deleteMany({ where: { projectId: pid, kindId: kid } });
+      describeAction("Activó el tipo general «{name}» en el proyecto", { name: kind.name });
     } else {
       // Recuento, cambio de tipo y ocultación van juntos con el candado de los tipos del proyecto: si dos personas
       // ocultan a la vez los dos últimos tipos visibles, la segunda espera, ve que ya solo queda el suyo y se rechaza.
-      await db.$transaction(async (tx) => {
+      const moved = await db.$transaction(async (tx) => {
         await lockKindScope(tx, pid);
         // Tipos que seguirían disponibles en el proyecto.
         const remaining = await tx.taskKind.findMany({
           where: { id: { not: kid }, OR: [{ projectId: null, hiddenIn: { none: { projectId: pid } } }, { projectId: pid }] },
-          select: { id: true },
+          select: { id: true, name: true },
         });
         if (remaining.length === 0) throw new AppError("El proyecto debe tener al menos un tipo de tarea.");
         const inUse = await tx.task.count({ where: { projectId: pid, kindId: kid } });
@@ -58,7 +60,10 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
           create: { projectId: pid, kindId: kid },
           update: {},
         });
+        return target ? { n: inUse, to: remaining.find((k) => k.id === target)!.name } : null;
       });
+      if (!moved) describeAction("Desactivó el tipo general «{name}» en el proyecto", { name: kind.name });
+      else describeAction(moved.n === 1 ? "Desactivó el tipo general «{name}» en el proyecto y pasó su tarea a «{to}»" : "Desactivó el tipo general «{name}» en el proyecto y pasó sus {n} tareas a «{to}»", { name: kind.name, to: moved.to, n: moved.n });
     }
     revalidatePath(`/p/${pid}`, "layout");
   });

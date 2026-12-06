@@ -69,6 +69,8 @@ export const READ_ACTIONS = [
   "calendarFeed.suggestedScope",
   "documents.getNote",
   "documents.searchNotes",
+  // Solo lee el proyecto para rellenar el formulario de «Nueva plantilla»; el alta deja su propia línea.
+  "templates.templateFromProject",
 ];
 
 type Params = Record<string, string | string[] | undefined>;

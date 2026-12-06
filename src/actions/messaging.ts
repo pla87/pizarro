@@ -328,6 +328,7 @@ export async function connectTelegram() {
     const cfg = await loadMessagingConfig();
     if (!cfg.telegram.active) throw new AppError("Los avisos por Telegram no están activados en esta instalación.");
     const { code, expiresAt } = await createTelegramLinkCode(user.id);
+    describeAction("Pidió un enlace para conectar Telegram");
     const url = telegramStartUrl(cfg.telegram.botUsername, code);
     const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
     // bot: la pantalla deja de esperar si el administrador lo cambia mientras tanto (ver telegramWaitState).
@@ -478,5 +479,6 @@ export async function testMyChannel(channel: "TELEGRAM" | "WHATSAPP") {
       await reserveWhatsappTest(user.id, row.address);
       await sendTest(cfg.whatsapp, row.address, user.locale);
     }
+    describeAction(ch === "TELEGRAM" ? "Se envió un mensaje de prueba por Telegram" : "Se envió un mensaje de prueba por WhatsApp");
   });
 }

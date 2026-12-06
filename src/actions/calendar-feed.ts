@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { runAction } from "@/lib/action";
+import { describeAction } from "@/lib/action-context";
 import { defaultFeedScope } from "@/lib/calendar-feed";
 import { feedHttpsUrl, feedWebcalUrl, googleSubscribeUrl, hashFeedToken, newFeedToken } from "@/lib/calendar-feed-core";
 import { db } from "@/lib/db";
@@ -26,7 +27,9 @@ export async function createCalendarFeed(scope: "MINE" | "ALL") {
     if (!rateLimit(`calfeed-gen:${user.id}`, 20, 60 * 60_000)) throw new AppError("Demasiados intentos. Espera un poco.");
     const token = newFeedToken();
     const data = { tokenHash: hashFeedToken(token), scope: scopeSchema.parse(scope), rotatedAt: new Date(), lastUsedAt: null };
+    const before = await db.calendarFeed.findUnique({ where: { userId: user.id }, select: { userId: true } });
     await db.calendarFeed.upsert({ where: { userId: user.id }, create: { userId: user.id, ...data }, update: data });
+    describeAction(before ? "Generó un enlace nuevo del calendario suscrito (el anterior deja de valer)" : "Activó el calendario suscrito");
     return links(token);
   });
 }
@@ -61,7 +64,9 @@ export async function calendarFeedUsage() {
 export async function setCalendarFeedScope(scope: "MINE" | "ALL") {
   return runAction({ name: "calendarFeed.setScope", args: [scope] }, async () => {
     const user = await requireUser();
-    await db.calendarFeed.updateMany({ where: { userId: user.id }, data: { scope: scopeSchema.parse(scope) } });
+    const value = scopeSchema.parse(scope);
+    await db.calendarFeed.updateMany({ where: { userId: user.id }, data: { scope: value } });
+    describeAction(value === "MINE" ? "El calendario suscrito incluye solo sus tareas" : "El calendario suscrito incluye todas las tareas");
   });
 }
 
@@ -70,5 +75,6 @@ export async function disableCalendarFeed() {
   return runAction({ name: "calendarFeed.disable" }, async () => {
     const user = await requireUser();
     await db.calendarFeed.deleteMany({ where: { userId: user.id } });
+    describeAction("Desactivó el calendario suscrito");
   });
 }

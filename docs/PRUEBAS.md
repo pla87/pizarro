@@ -1129,3 +1129,13 @@ correo ni Google configurados).
 4. En *Administración → Copias de seguridad*, sin destino externo, la última prueba de restauración ya no dice «Ficheros
    comprobados en los destinos: 0, y 0 abiertos de muestra…».
 
+
+## 34. Novedades de la v1.83.2
+
+1. Abre los ajustes de un proyecto escribiendo en la dirección `…/settings?tab=board` (o `?tab=tipos`): la barra pasa a
+   `?tab=tablero`. Baja hasta *Tipos de tarea*, crea uno nuevo y guárdalo: la página se queda donde estaba (antes saltaba
+   arriba del todo y se recargaba). Haz lo mismo con `?tab=templates` en *Mi perfil* y guarda una plantilla.
+2. En *Administración → Logs*, tras crear, editar, mover y borrar un tipo de tarea y una plantilla de release, cada línea
+   dice qué se hizo («Creó el tipo «X» del proyecto», «Borró su plantilla «Y» (pie de release)»…), no «OK». También al
+   marcar avisos como leídos, activar o desactivar el calendario suscrito y enviar un mensaje de prueba por Telegram.
+3. Con el idioma en inglés, esas mismas líneas de Logs salen en inglés.

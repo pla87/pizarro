@@ -14,6 +14,18 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 83 (ya aplicada, v1.83.2; sesión en la nube):** todo pasado en Linux antes de tocar nada (unitarias, con base,
+build de producción con su PDF de prueba y las 43 suites e2e con `install-e2e`): sin fallos propios de Linux. (1) El salto
+de *Ajustes del proyecto → Tipos de tarea* (ronda 82) se reprodujo con Playwright: solo al abrir la pestaña con otro nombre
+(`?tab=board`, `?tab=tipos`). `CanonicalTabParam` corregía la dirección con `history.replaceState(null…)`; Next adoptaba
+la búsqueda nueva pero la página seguía guardada con la vieja, y el siguiente `router.refresh()` volvía a montarla arriba
+del todo (con un modal que retira su entrada del historial, recarga completa). Ahora usa `router.replace(…, { scroll:
+false })`; comprobación nueva en `interfaz-auditoria` (escenario tabs). (2) Respuestas del propietario: sí a publicar, sí a
+describir en Logs las acciones que dejaban «OK» (tipos, plantillas propias y del proyecto, calendario suscrito, avisos
+leídos, segundo paso, contraseña y email, borrar proyecto, copias, Telegram y WhatsApp de prueba, reintentos de crear
+tarea y comentario; `templates.templateFromProject` pasa a `READ_ACTIONS`) y sí a poner al día las cifras de
+`e2e/README.md` (tablero-e2e 379, subtotales de Documentación y de Interfaz, total 3734).
+
 **Ronda 80 (ya aplicada, v1.82.0):** lo aprobado tras la ronda 79. (1) `random_page_cost=1.1` en el `Pool` de
 `src/lib/db.ts` (`DB_SESSION_OPTIONS` en `db-pool.ts`; no en `pg-connect.ts`: volcado, restauración y bloqueo de tareas de
 fondo no lo notan); un `options` en `DATABASE_URL` manda sobre el nuestro. (2) Búsqueda en Archivadas en dos pasos
