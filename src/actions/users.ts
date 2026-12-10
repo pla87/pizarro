@@ -6,7 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
-import { tasksN } from "@/lib/undo-label";
+import { andList, tasksN, type Label } from "@/lib/undo-label";
 import { AppError, notFound } from "@/lib/errors";
 import { MAX_USERS } from "@/lib/limits";
 import { randomBytes } from "node:crypto";
@@ -341,7 +341,19 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
     if (data.active !== user.active || data.role !== user.role) revokeUser(user.id);
     // Los tableros abiertos de los proyectos con tarjetas desasignadas se refrescan.
     for (const projectId of unassigned.projectIds) publishChange({ projectId, userId: admin.id, action: "users.updateUser" });
-    if (unassigned.count) describeAction("Quitó el rol de administrador a «{name}»; sin asignar en proyectos que ya no ve: {count}", { name: data.name, count: tasksN(unassigned.count) }, { unassigned: unassigned.count });
+    // Lo que cambió de verdad (lo que el formulario mandaba igual que estaba no cuenta); sin el email, como el resto de
+    // mensajes de cuenta: el registro lo ven todos los administradores.
+    const changes: Label[] = [];
+    if (data.name !== user.name) changes.push({ k: "nombre (antes «{from}»)", p: { from: user.name } });
+    if (data.email !== user.email) changes.push({ k: "email" });
+    if (data.role !== user.role) {
+      if (data.role === "ADMIN") changes.push({ k: "ahora es administrador" });
+      else if (unassigned.count) changes.push({ k: "ya no es administrador (sin asignar en proyectos que ya no ve: {count})", p: { count: tasksN(unassigned.count) } });
+      else changes.push({ k: "ya no es administrador" });
+    }
+    if (data.active !== user.active) changes.push(data.active ? { k: "cuenta reactivada" } : { k: "cuenta desactivada" });
+    if (changes.length) describeAction("Editó a «{name}»: {changes}", { name: data.name, changes: andList(changes) }, unassigned.count ? { unassigned: unassigned.count } : {});
+    else describeAction("Guardó a «{name}» sin cambios", { name: data.name });
     revalidatePath("/admin/users");
   });
 }
@@ -397,6 +409,7 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
     try {
       const token = await issueAuthToken(user.id, "PASSWORD_RESET");
       await sendPasswordResetMail(user, `${appUrl()}/reset/${token}`);
+      describeAction("Forzó el cambio de contraseña de «{name}» y le envió el enlace por email", { name: user.name });
     } catch (err) {
       logMailError("[users] enlace de restablecimiento", err);
       throw new AppError("Se ha forzado el cambio, pero no se pudo enviar el email con el enlace.");

@@ -150,7 +150,10 @@ export async function moveKind(kindId: string, direction: number) {
     });
     const idx = kinds.findIndex((k) => k.id === kind.id);
     const target = idx + dir;
-    if (idx < 0 || target < 0 || target >= kinds.length) return;
+    if (idx < 0 || target < 0 || target >= kinds.length) {
+      describeAction(dir < 0 ? "El tipo «{name}» ya era el primero de la lista" : "El tipo «{name}» ya era el último de la lista", { name: kind.name });
+      return;
+    }
     [kinds[idx], kinds[target]] = [kinds[target]!, kinds[idx]!];
     await db.$transaction(kinds.map((k, i) => db.taskKind.update({ where: { id: k.id }, data: { position: (i + 1) * POSITION_STEP } })));
     describeAction("Movió el tipo «{name}» a la posición {n}", { name: kind.name, n: target + 1 });

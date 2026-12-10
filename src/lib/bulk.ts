@@ -1,5 +1,6 @@
 // Alta en bloque: convierte un texto pegado en títulos de tarea (una por línea).
 import { MAX_TITLE } from "./constants";
+import { cleanTitle } from "./name-spaces";
 import { clampTitle } from "./title-clamp";
 
 export const MAX_BULK_TASKS = 100;
@@ -17,7 +18,8 @@ export function parseTaskLinesInfo(text: string): { lines: string[]; clipped: nu
   const lines = text
     .split(/\r\n|\r|\n/)
     .map((line) => line.replace(BULLET_RE, "").replace(/\s+/g, " ").trim())
-    .filter((line) => line.length > 0)
+    // Sin nada visible (solo espacios de ancho cero, BOM, marcas bidi o guion suave): como una línea vacía, no es una tarea.
+    .filter((line) => cleanTitle(line) !== "")
     .map((line) => {
       const c = clampTitle(line, MAX_TITLE);
       if (c.clipped) {

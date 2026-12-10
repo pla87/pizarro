@@ -51,9 +51,15 @@ interface ActionMeta {
 
 /**
  * Consultas que no se anotan en el registro cuando salen bien (los errores sí): abrir una tarea o desplegar una release del
- * histórico, abrir o buscar notas. También el guardado automático de una nota, que se repite mientras se escribe.
+ * histórico, abrir o buscar notas. También el guardado automático de una nota, que se repite mientras se escribe, y lo que
+ * carga un diálogo al abrirse («Nueva tarea» de otro proyecto, la lista de una columna con requisitos o sus subtareas
+ * pendientes al sacar una tarjeta): solo dejaban «OK».
  */
-const UNLOGGED_READS: ReadonlySet<string> = new Set(["tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "releases.getReleaseContent", "changelog.getOlderVersions", "documents.getNote", "documents.searchNotes", "documents.saveNote"]);
+const UNLOGGED_READS: ReadonlySet<string> = new Set([
+  "tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "tasks.getProjectFormData",
+  "columnViews.getColumnChecklist", "columnViews.getPendingSubtasks", "releases.getReleaseContent", "changelog.getOlderVersions",
+  "documents.getNote", "documents.searchNotes", "documents.saveNote",
+]);
 
 /** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
 function isConcurrencyAbort(err: unknown): boolean {

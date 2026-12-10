@@ -148,13 +148,20 @@ export async function setShareExpiry(columnId: string, days: number) {
 export async function revokeShareLink(columnId: string) {
   return runAction({ name: "shareOut.revoke", args: [columnId] }, async (): Promise<BoardShareInfo> => {
     const { user, column, share } = await findShareColumn(columnId);
-    if (shareLinkState(share).state !== "active") return shareInfoOf(share);
+    if (shareLinkState(share).state !== "active") {
+      describeAction("El enlace de la web de «{col}» ya no estaba activo", { col: column.name });
+      return shareInfoOf(share);
+    }
     const { count } = await db.columnShare.updateMany({
       where: { id: share.id, tokenHash: share.tokenHash, revokedAt: null },
       data: { revokedAt: new Date(), revokedById: user.id, tokenEnc: null },
     });
     const row = await db.columnShare.findUniqueOrThrow({ where: { id: share.id } });
-    if (!count) return shareInfoOf(row);
+    if (!count) {
+      // Otra persona lo revocó (o generó otro) a la vez.
+      describeAction("El enlace de la web de «{col}» ya no estaba activo", { col: column.name });
+      return shareInfoOf(row);
+    }
     describeAction("Revocó el enlace de la web de «{col}»", { col: column.name });
     if (share.generatedById && share.generatedById !== user.id) {
       // Ya revocado: un fallo al avisar no puede convertirse en un error de la acción.

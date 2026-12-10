@@ -1,7 +1,17 @@
 // Traducciones al inglés: cuentas y seguridad (acceso, enlaces por email, sesiones, avisos). Clave: texto exacto en español.
 export const cuentas: Record<string, string> = {
   // Administración de usuarios
+  // Filas de Logs de versiones anteriores (ahora va dentro de «Editó a «{name}»: {changes}»).
   "Quitó el rol de administrador a «{name}»; sin asignar en proyectos que ya no ve: {count}": "Removed the admin role from “{name}”; unassigned in projects they can no longer see: {count}",
+  "Editó a «{name}»: {changes}": "Edited “{name}”: {changes}",
+  "Guardó a «{name}» sin cambios": "Saved “{name}” without changes",
+  "nombre (antes «{from}»)": "name (previously “{from}”)",
+  "email": "email",
+  "ahora es administrador": "now an admin",
+  "ya no es administrador": "no longer an admin",
+  "ya no es administrador (sin asignar en proyectos que ya no ve: {count})": "no longer an admin (unassigned in projects they can no longer see: {count})",
+  "cuenta reactivada": "account reactivated",
+  "cuenta desactivada": "account deactivated",
   "Tiene que elegir una contraseña nueva al entrar": "They must choose a new password when signing in",
   "Contraseña pendiente": "Password pending",
   "Forzar cambio de contraseña de {name}": "Force password change for {name}",

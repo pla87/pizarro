@@ -1436,6 +1436,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const selected = stores.selection.get();
     const ids = [...selected];
     if (!ids.length || tooManySelected(ids.length)) return;
+    // Ya están todas en esa columna: no hay nada que mover (ni aviso ni petición) y la selección sigue para elegir otra.
+    if (ids.every((id) => getTask(id)?.columnId === columnId)) return;
     if (!(await confirmLeaveReview(ids, columnId))) return;
     const before = new Map(tasks.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
     // Optimista: al final de la columna destino, conservando el orden actual.

@@ -11,7 +11,7 @@ import { MAX_BULK_TASKS } from "@/lib/bulk";
 import { EVERGREEN_COLUMN_ROLES, MAX_SELECTION_ACTION, MAX_SUBTASKS, MAX_TASK_LABELS, MAX_TITLE, MAX_TITLE_UNITS } from "@/lib/constants";
 import { clampTitle, graphemeCount } from "@/lib/title-clamp";
 import { cutText } from "@/lib/graphemes";
-import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recordTaskEvent, skipTaskEvents, trackUndoEntry } from "@/lib/action-context";
+import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recordTaskEvent, skipPublish, skipTaskEvents, trackUndoEntry } from "@/lib/action-context";
 import { assertCanBlock, blockProblem, lockBlocking } from "@/lib/blocking";
 import { addUndo, captureTasks, dependentLinkOps, entriesMayBeTrimmed, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
 import { switchKindDescription, switchKindSubtaskRows, titleWithoutKindPrefix } from "@/lib/kinds-special";
@@ -999,6 +999,14 @@ export async function moveTasks(taskIds: string[], columnId: string, at?: { prev
     });
     // En bloque entre dos vecinas también se recolocan las que ya estaban en la columna.
     let toMove = place ? tasks : tasks.filter((t) => t.columnId !== column.id);
+    // Nada que mover (ya estaban todas en la columna, o se archivaron o borraron a la vez): ni transacción ni candado.
+    if (!toMove.length) {
+      if (tasks.length) describeAction("No movió nada: las tareas ya estaban en «{col}»", { col: column.name });
+      else describeAction("No movió nada a «{col}»: las tareas ya no estaban activas en el proyecto", { col: column.name });
+      skipTaskEvents();
+      skipPublish();
+      return { columnId: column.id, moved: [] as { id: string; position: number }[], spawned: [] as BoardTask[], assigned: [] as AssignedPatch[], undo: {} as { id?: string } };
+    }
     noteTasks(toMove.map((t) => t.id));
     let undo = await captureTasks(toMove.map((t) => t.id), ["columnId", "position", "evergreen", "evergreenEvery"]);
     const { moved, assigned } = await db.$transaction(async (tx) => {
@@ -1120,7 +1128,10 @@ export async function archiveTasks(taskIds: string[]) {
     const requested = [...new Set(z.array(v.id).min(1).max(MAX_SELECTION_ACTION, TOO_MANY_SELECTED).parse(taskIds))];
     // Las que ya no existen o no se ven (borradas desde otra pestaña, p. ej.) se ignoran en vez de fallar toda la acción.
     const tasks = await db.task.findMany({ where: { id: { in: requested }, project: visibleProjectsWhere(user) }, select: { id: true, projectId: true } });
-    if (!tasks.length) return { archived: 0, spawned: await spawnRecurrences([], user.id) };
+    if (!tasks.length) {
+      describeAction("No archivó nada: las tareas ya no existían");
+      return { archived: 0, spawned: await spawnRecurrences([], user.id) };
+    }
     const ids = tasks.map((t) => t.id);
     // Como en el borrado múltiple: el deshacer se guarda por proyecto, así que todas deben ser del mismo.
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
@@ -1128,7 +1139,10 @@ export async function archiveTasks(taskIds: string[]) {
     const activeRows = await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, title: true } });
     const active = activeRows.map((t) => t.id);
     // Las que ya estaban archivadas (otra pestaña) no cuentan ni se registran: sin ninguna activa no se toca nada.
-    if (!active.length) return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
+    if (!active.length) {
+      describeAction("No archivó nada: las tareas ya estaban archivadas");
+      return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
+    }
     noteTasks(active);
     addUndo(...(await captureTasks(active, ARCHIVE_FIELDS)));
     // Filas bloqueadas antes, en orden de id: el UPDATE solo las bloquearía en el orden en que las recorre (40P01).
@@ -1284,7 +1298,10 @@ export async function deleteTasks(taskIds: string[]) {
     const requested = [...new Set(z.array(v.id).min(1).max(MAX_SELECTION_ACTION, TOO_MANY_SELECTED).parse(taskIds))];
     // Las que ya no existen o no se ven se ignoran en vez de fallar toda la acción.
     const tasks = await db.task.findMany({ where: { id: { in: requested }, project: visibleProjectsWhere(user) }, select: { id: true, projectId: true } });
-    if (!tasks.length) return { deleted: 0 };
+    if (!tasks.length) {
+      describeAction("No borró nada: las tareas ya no existían");
+      return { deleted: 0 };
+    }
     const ids = tasks.map((t) => t.id);
     // Todas deben ser del mismo proyecto: el deshacer se guarda por proyecto.
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
@@ -1529,11 +1546,14 @@ export async function deleteSubtask(subtaskId: string) {
 export async function deleteAttachment(attachmentId: string) {
   return runAction({ name: "tasks.deleteAttachment", args: [attachmentId] }, async () => {
     const user = await requireUser();
-    const att = await db.taskAttachment.findFirst({
+    const found = await db.taskAttachment.findFirst({
       where: { id: v.id.parse(attachmentId), task: { project: visibleProjectsWhere(user) } },
+      include: { task: { select: { projectId: true } } },
     });
-    if (!att) throw notFound();
-    noteProject((await db.task.findUnique({ where: { id: att.taskId }, select: { projectId: true } }))?.projectId);
+    if (!found) throw notFound();
+    // El proyecto viene con el adjunto (sin otra consulta); la fila que guarda el deshacer va sin la relación.
+    const { task, ...att } = found;
+    noteProject(task.projectId);
     noteTask(att.taskId);
     await assertNotArchived(att.taskId);
     describeAction("Borró el adjunto «{name}» de «{task}»", { name: att.originalName, task: (await taskLabel(att.taskId)).title }, { attachmentId: att.id });
@@ -1797,7 +1817,10 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     const spawnedAtts = spawned.length ? (await db.taskAttachment.findMany({ where: { taskId: { in: spawned } }, select: { id: true } })).map((a) => a.id) : [];
     if (spawned.length) undo.push(...(await snapshotTasks(spawned)));
 
-    if (!fieldKeys.length && !labelsChanged && !undo.length) return { task: await loadBoardTask(id), changed: false, removed: [] };
+    if (!fieldKeys.length && !labelsChanged && !undo.length) {
+      describeAction("Canceló la edición de «{title}»: no había nada que revertir", { title: mentionsToPlain(task.title) }, { taskId: id });
+      return { task: await loadBoardTask(id), changed: false, removed: [] };
+    }
 
     // Deshacer: primero los campos (con sus valores actuales y las etiquetas), luego lo de las filas hijas.
     const touchedKeys = editsText ? [...fieldKeys, "contentUpdatedAt", "contentUpdatedById"] as TaskField[] : fieldKeys;

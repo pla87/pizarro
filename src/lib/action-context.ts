@@ -111,6 +111,12 @@ export function noteOutsider(): void {
   store.noPublish = true;
 }
 
+/** La acción no cambió nada al final (p. ej. «Mover a…» la columna en la que ya estaban): no refresca otros tableros. */
+export function skipPublish(): void {
+  const store = actionContext.getStore();
+  if (store) store.noPublish = true;
+}
+
 /**
  * Anota un cambio en el historial de la tarea (con varias llamadas, solo cuentan las explícitas). `first`: delante de los
  * ya anotados (la línea que resume una acción que se decide al final, p. ej. «Pegó el contenido de una tarea en JSON»).

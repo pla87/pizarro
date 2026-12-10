@@ -136,6 +136,26 @@ describe("contraseñas y cambio forzado", () => {
     assert.equal(row.name, "Otro nombre");
   });
 
+  test("updateUser deja en Logs lo que cambió (sin el email), no «OK»", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const target = await makeUser();
+    await loginAs(admin);
+    const since = new Date();
+    const seen = { name: target.name, email: target.email, role: "MEMBER" as const, active: true };
+    expectOk(await updateUser(target.id, { ...seen, name: "Nombre nuevo", email: `nuevo-${target.id}@example.com`, role: "ADMIN", expected: seen }));
+    const now = { name: "Nombre nuevo", email: `nuevo-${target.id}@example.com`, role: "ADMIN" as const, active: true };
+    expectOk(await updateUser(target.id, { ...now, role: "MEMBER", active: false, expected: now }));
+    const off = { ...now, role: "MEMBER" as const, active: false };
+    expectOk(await updateUser(target.id, { ...off, expected: off }));
+    await flushLogs();
+    const logs = await db.appLog.findMany({ where: { action: "users.updateUser", createdAt: { gte: since }, message: { contains: "Nombre nuevo" } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { message: true } });
+    assert.deepEqual(logs.map((l) => l.message), [
+      `Editó a «Nombre nuevo»: nombre (antes «${target.name}»), email y ahora es administrador`,
+      "Editó a «Nombre nuevo»: ya no es administrador y cuenta desactivada",
+      "Guardó a «Nombre nuevo» sin cambios",
+    ]);
+  });
+
   test("forcePasswordChange: marca el cambio, cierra sus sesiones y anula la contraseña actual; solo admins y nunca a uno mismo", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const target = await makeUser();
