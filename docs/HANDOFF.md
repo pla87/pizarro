@@ -276,13 +276,36 @@ a §34; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 84»). Dependabot a
 `docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de
 GitHub no lo veían). El entorno de la nube bloquea `npx knip@5` (clasificador de permisos): pasarlo en local.
 
+**Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al
+propietario por las **decisiones pendientes de la ronda 84** (abajo) si no las ha contestado en su mensaje; con sus
+respuestas («1 sí, 2 no…»), haz lo aprobado como una ronda normal (§2-§5). Si trae una ronda nueva, esa manda y las
+decisiones se le recuerdan al final.
+
+**Decisiones pendientes de la ronda 84 (v1.84.0; contesta «sí/no» por número; entre paréntesis, la recomendación):**
+1. Tope diario a «Cambiar mi email» (hoy solo 5 cada 15 min: unos 480 emails al día por cuenta, que gastan el cupo del que
+   dependen «olvidé la contraseña» y los códigos 2FA); propuesta, 5 al día por persona (`src/actions/profile.ts`). (Sí)
+2. Alt+↑/↓ con un filtro activo cruza la tarjeta con una oculta y en pantalla no pasa nada (`cardActions.ts`): moverla
+   entre las visibles. (Sí)
+3. La búsqueda de Archivadas encuentra el marcado interno de las menciones («user», «](») y no encuentra a alguien por
+   su nombre nuevo (`archivedMatchIds`, `src/actions/tasks.ts`); hay que cambiar a la vez el índice trigram
+   `Task_title_fold_idx`. (Sí, en una ronda tranquila)
+4. Un enlace con esquema prohibido (`javascript:`) en la descripción se pinta con `href=""` y abre el tablero en otra
+   pestaña (sin riesgo): mostrarlo como texto. (Sí)
+5. Índice trigram para la búsqueda de texto de Logs (con 200.000 filas, ~0,2 s y crece con el volumen). (Sí)
+6. La pestaña 11.ª (tope de 10 canales en vivo por persona) reintenta cada 5 s sin avisar de que va sin cambios en vivo:
+   avisarlo y respetar un `Retry-After` en el 429. (Sí)
+7. Retirar `summarizeTemplate` (`src/lib/project-templates.ts`, solo la usa su prueba). (Sí)
+8. Release con cientos de tareas largas: comprobar la longitud antes de montar el editor (ahorra ~4 s con 400 tareas).
+   (Sí, opcional)
+9. Subir el tope de 200.000 caracteres por release. (No: el aviso nuevo basta)
+
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
 `docs/FUTURO.md` (índice de archivadas por proyecto); 3 no (no se avisa del rechazo); 4a, 4b, 4c y 4d sí (hechos); 4e no
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
