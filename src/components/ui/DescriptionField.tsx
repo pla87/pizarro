@@ -253,7 +253,7 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
   }, []);
 
   if (mode === "WYSIWYG") {
-    const field = <WysiwygField fieldRef={inner} editorOutRef={editorOutRef} id={id} value={value} onValueChange={onValueChange} onSubmit={onSubmit} onCancel={onCancel} placeholder={placeholder} autoFocus={autoFocus} startAt={startAt} users={users} onCommand={onCommand} />;
+    const field = <WysiwygField fieldRef={inner} editorOutRef={editorOutRef} id={id} value={value} onValueChange={onValueChange} onSubmit={onSubmit} onCancel={onCancel} placeholder={placeholder} autoFocus={autoFocus} startAt={startAt} users={users} onCommand={onCommand} imageDrops={!!onFiles} />;
     return onFiles ? <div {...fileHandlers}>{field}</div> : field;
   }
   return (
@@ -341,7 +341,9 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
  * antes solo se veía un hueco gris y las primeras teclas se perdían («Hola equipo» quedaba en «equipo»). Cuando el editor
  * está listo (montado oculto con lo escrito) ocupa su sitio en la misma pasada, con el texto y el foco al final.
  */
-function WysiwygField({ fieldRef, editorOutRef, id, value, onValueChange, users, placeholder, autoFocus, startAt, onCommand, onSubmit, onCancel }: Omit<Props, "mode" | "textareaRef" | "textareaClassName" | "onFiles"> & {
+function WysiwygField({ fieldRef, editorOutRef, id, value, onValueChange, users, placeholder, autoFocus, startAt, onCommand, onSubmit, onCancel, imageDrops }: Omit<Props, "mode" | "textareaRef" | "textareaClassName" | "onFiles"> & {
+  /** Las imágenes soltadas en el texto se insertan (hay `onFiles`): el editor enseña dónde (RichTextEditor). */
+  imageDrops: boolean;
   fieldRef: React.MutableRefObject<HTMLTextAreaElement | null>;
   editorOutRef: React.MutableRefObject<Editor | null>;
 }) {
@@ -404,7 +406,7 @@ function WysiwygField({ fieldRef, editorOutRef, id, value, onValueChange, users,
   // tras crearse y lee la opción en ese momento, así que si pasaba a `true` al quitar el campo provisional llevaba el
   // cursor (y el panel) al final, después de colocarlo. Al quitar el campo provisional el foco lo pone el efecto de arriba.
   const editor = Loaded && (
-    <Loaded id={id} value={value} onChange={onValueChange} onSubmit={onSubmit} onCancel={onCancel} placeholder={placeholder} autoFocus={autoFocus && !startedProvisional && !startAt} users={users} onCommand={onCommand} onReady={onReady} />
+    <Loaded id={id} value={value} onChange={onValueChange} onSubmit={onSubmit} onCancel={onCancel} placeholder={placeholder} autoFocus={autoFocus && !startedProvisional && !startAt} users={users} onCommand={onCommand} onReady={onReady} imageDrops={imageDrops} />
   );
   if (!startedProvisional) return editor;
   return (

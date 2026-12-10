@@ -174,6 +174,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 69) Imágenes en el editor: pegar o soltar una imagen pasa por `insertImageBlocks` (`src/lib/editor-extensions.ts`),
   que la deja en su propio párrafo y parte el texto si el cursor estaba en medio; el nodo `markdownImage` sigue siendo
   inline (lo guardado antes se ve igual) y el modo Markdown no cambia.
+- (Ronda 83) Editor con barra: StarterKit va con `dropcursor: false` y la línea de soltar la pone `AttachAwareDropcursor`
+  (`RichTextEditor.tsx`), que no sale al arrastrar archivos salvo imágenes en un campo que las inserta (`imageDrops`, que
+  `DescriptionField` pasa si hay `onFiles`). Sustituye en la instancia el método `dragover` de la vista de
+  `prosemirror-dropcursor`: al actualizarlo, comprobar que sigue llamándose así (`detalle-edicion-e2e`, parte `soltar`).
+  `handleClick` (`clickPastLineEnd`) lleva al final de la línea el clic en el margen derecho del editor (parte `clic`).
 - (Ronda 70) Móvil: `globals.css` fuerza 16 px en inputs, selects, textareas y editor (`max-width: 639px` y `pointer:
   coarse`) para que iOS no haga zoom. Va fuera de las capas de Tailwind, así que gana a `text-sm`/`text-xs`: no poner
   `text-sm` esperando que se aplique en móvil. Excluye lo que ya mide 16 px o más (`text-base`, `text-lg`, `text-xl`…), como

@@ -1,7 +1,9 @@
 "use client";
 
-import type { Editor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { Extension, type Editor } from "@tiptap/core";
+import { dropCursor } from "@tiptap/pm/dropcursor";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
 import { AtSign, Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Minus, Pilcrow, Quote, Strikethrough, Underline, Unlink, X } from "lucide-react";
@@ -65,6 +67,65 @@ interface Props {
    * tecla) y quien lo usa lo lee del editor cuando lo necesita (onReady). `onChange` no se llama.
    */
   onEdit?: (editor: Editor) => void;
+  /**
+   * Las imágenes soltadas en el texto se insertan ahí (DescriptionField con `onFiles`): al arrastrarlas sale la línea de
+   * soltar. Sin él, los archivos arrastrados solo se adjuntan y el editor no la enseña (ver AttachAwareDropcursor).
+   */
+  imageDrops?: boolean;
+}
+
+/**
+ * Línea de soltar (el dropcursor de ProseMirror, la de StarterKit con su mismo aspecto) solo cuando lo soltado va al texto:
+ * al arrastrar texto o un bloque del propio editor, o imágenes si el campo las inserta (`showFiles`, ver DescriptionField).
+ * Con archivos que solo se adjuntan (un ZIP, o cualquiera en «Nueva tarea»), la caja se queda quieta y el aviso «Suelta
+ * para adjuntar» lo dice todo: antes la línea seguía al ratón por el texto como si el archivo fuera a entrar ahí.
+ * La vista del dropcursor escucha `dragover` en el editor y llama a su método `dragover` en cada evento: se sustituye en
+ * la instancia por uno que ignora esos arrastres (sin `dragover`, la línea no aparece).
+ */
+const AttachAwareDropcursor = Extension.create<{ showFiles: (e: DragEvent) => boolean }>({
+  name: "attachAwareDropcursor",
+  addOptions: () => ({ showFiles: () => false }),
+  addProseMirrorPlugins() {
+    const showFiles = this.options.showFiles;
+    const base = dropCursor({ color: "currentColor", width: 1 });
+    return [
+      new Plugin({
+        view(view) {
+          const inner = base.spec.view!(view) as ReturnType<NonNullable<typeof base.spec.view>> & { dragover?: (e: DragEvent) => void };
+          const dragover = inner.dragover?.bind(inner);
+          if (dragover) inner.dragover = (e) => (!draggingFiles(e) || showFiles(e) ? dragover(e) : undefined);
+          return inner;
+        },
+      }),
+    ];
+  },
+});
+
+/** Se arrastran archivos (del sistema o una imagen de otra web), no texto ni un bloque del propio editor. */
+const draggingFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+/** Alguno de los archivos arrastrados es una imagen (durante el arrastre se sabe el tipo, no el nombre ni el contenido). */
+const draggingImages = (e: DragEvent) => Array.from(e.dataTransfer?.items ?? []).some((i) => i.kind === "file" && i.type.startsWith("image/"));
+
+/**
+ * Clic a la derecha del texto, en el margen interior del editor (o en su borde): el cursor va al final de esa línea. El
+ * navegador lo hacía solo junto al texto; en el margen, según el bloque (un elemento de lista, una cita), lo llevaba al
+ * principio de la línea o al de la siguiente. Se busca el punto de la misma altura justo dentro del texto. Solo un clic
+ * sencillo sin teclas (ProseMirror no llama a `handleClick` si el ratón se ha movido: seleccionar arrastrando no cambia).
+ */
+function clickPastLineEnd(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const dom = view.dom as HTMLElement;
+  const s = getComputedStyle(dom);
+  const right = dom.getBoundingClientRect().right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth);
+  if (event.clientX < right) return false;
+  const hit = view.posAtCoords({ left: right - 1, top: event.clientY });
+  if (!hit || !view.state.doc.resolve(hit.pos).parent.inlineContent) return false;
+  // También en el DOM: el navegador ya ha movido allí el cursor al pulsar y, si el estado ya tenía esta misma posición (un
+  // segundo clic igual), ProseMirror no lo volvería a escribir y el cursor se quedaba donde lo puso el navegador.
+  const { node, offset } = view.domAtPos(hit.pos);
+  view.dom.ownerDocument.getSelection()?.collapse(node, offset);
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, hit.pos)));
+  return true;
 }
 
 /** Sangra (1) o desangra (-1) el elemento de lista o de tareas bajo el cursor; fuera de una lista no hace nada. */
@@ -75,12 +136,12 @@ function indent(editor: Editor, direction: 1 | -1) {
 }
 
 /** Editor con barra de formato (TipTap). Lee y guarda siempre Markdown. */
-export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeholder, autoFocus, className, users, onCommand, onReady, onEdit }: Props) {
+export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeholder, autoFocus, className, users, onCommand, onReady, onEdit, imageDrops = false }: Props) {
   const t = useT();
   // Callbacks siempre actuales sin recrear el editor.
-  const handlers = useRef({ onChange, onSubmit, onCancel, onReady, onEdit });
+  const handlers = useRef({ onChange, onSubmit, onCancel, onReady, onEdit, imageDrops });
   useEffect(() => {
-    handlers.current = { onChange, onSubmit, onCancel, onReady, onEdit };
+    handlers.current = { onChange, onSubmit, onCancel, onReady, onEdit, imageDrops };
   });
   // Último Markdown emitido: si `value` cambia desde fuera (p. ej. una plantilla), se recarga.
   const lastEmitted = useRef(value);
@@ -105,6 +166,8 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       Markdown,
       ListDeleteFix,
       // Los refs solo se leen dentro de callbacks (nunca durante el render).
+      // eslint-disable-next-line react-hooks/refs
+      AttachAwareDropcursor.configure({ showFiles: (e) => handlers.current.imageDrops && draggingImages(e) }),
       // eslint-disable-next-line react-hooks/refs
       MentionChip.configure({
         HTMLAttributes: { class: "mention-chip" },
@@ -187,6 +250,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
     content: value,
     contentType: "markdown",
     editorProps: {
+      handleClick: (view, _pos, event) => clickPastLineEnd(view, event),
       // Un espacio escrito justo detrás del que va tras una mención sobra («@Ana  para»): no se escribe.
       handleTextInput: (view, from, to, text) => {
         if (text !== " " || from !== to) return false;

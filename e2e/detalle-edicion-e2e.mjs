@@ -1,18 +1,20 @@
-// Editar en el detalle de la tarea (rondas 67 y 68): un cambio de tipo que no se guarda vuelve al de antes (con su título
+// Editar en el detalle de la tarea (rondas 67, 68 y 83): un cambio de tipo que no se guarda vuelve al de antes (con su título
 // y su descripción); tras «Guardar descripción» el foco queda en la descripción guardada, la columna no salta e Intro
 // vuelve a editar; la descripción no se abre sola al volver a la pestaña; un conflicto al cambiar de tipo con la
 // descripción a medio escribir no pierde lo escrito (dos personas, con el canal en vivo de la primera cortado para que
 // no vea el cambio de la otra); el aviso del cambio de tipo dice si la plantilla de la descripción se aplica o se quita
 // (o nada) y su «Deshacer» nombra la tarea sin el prefijo del tipo; una imagen pegada o soltada con el editor abierto se
 // adjunta y se inserta en el texto (editor con barra y Markdown; fuera del editor solo se adjunta); una subida lenta que
-// acaba con el editor ya cerrado no guarda ni cierra nada, y el «Guardar» del pie la espera; y el botón del pie
+// acaba con el editor ya cerrado no guarda ni cierra nada, y el «Guardar» del pie la espera; (ronda 83) arrastrar un archivo
+// que solo se adjunta no saca la línea de soltar en la descripción (la saca un texto o una imagen que se insertará) y un
+// clic a la derecha del final de una línea, hasta el borde, deja el cursor al final de esa línea; y el botón del pie
 // dice «Cerrar sin guardar» (o «Descartar» si no cabe) en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
 // tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,lenta,pie").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -348,6 +350,155 @@ if (only.includes("imagen")) {
   await U.closeDialog(m.page);
   await m.ctx.close();
   await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
+}
+
+// --- (Ronda 83) Arrastrar archivos que solo se adjuntan no enseña la línea de soltar dentro de la descripción ------------
+if (only.includes("soltar")) {
+  L.scenario("soltar: archivos sobre la descripción en «Nueva tarea» y en el detalle");
+  const dropLine = (page) => page.locator(".prosemirror-dropcursor-block, .prosemirror-dropcursor-inline").count();
+  /** Arrastra (dragenter y dragover, sin soltar) un archivo o un texto sobre el centro de `selector`. */
+  const dragOver = (page, selector, item) =>
+    page.evaluate(([selector, item]) => {
+      const dt = new DataTransfer();
+      if (item.file) dt.items.add(new File(["x"], item.file, { type: item.type }));
+      else dt.setData("text/plain", item.text);
+      const el = document.querySelector(selector);
+      const r = el.getBoundingClientRect();
+      const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + 12 };
+      el.dispatchEvent(new DragEvent("dragenter", o));
+      el.dispatchEvent(new DragEvent("dragover", o));
+    }, [selector, item]);
+  /** Fin del arrastre (sin soltar): se van el aviso y la línea. */
+  const dragEnd = async (page, selector) => {
+    await page.evaluate((selector) => {
+      const el = document.querySelector(selector);
+      el.dispatchEvent(new DragEvent("dragleave", { bubbles: true, relatedTarget: null }));
+      document.dispatchEvent(new DragEvent("dragend", { bubbles: true }));
+    }, selector);
+    await L.eqEventually("SOLTAR: al acabar el arrastre, sin aviso ni línea", async () => [await page.getByText(/^Suelta para/).count(), await dropLine(page)], [0, 0]);
+  };
+  const box = "[role=dialog] [contenteditable=true]";
+  const s = await L.session();
+  await s.page.getByRole("button", { name: "Nueva tarea", exact: true }).first().click();
+  const nd = U.dialog(s.page);
+  await nd.locator("[contenteditable=true]").click();
+  await s.page.keyboard.type("Texto de la nueva tarea");
+  await dragOver(s.page, box, { file: "pedido.zip", type: "application/zip" });
+  await L.eqEventually("SOLTAR: «Nueva tarea», un ZIP encima de la descripción: «Suelta para adjuntar»", () => s.page.getByText("Suelta para adjuntar", { exact: true }).count(), 1);
+  L.eq("SOLTAR: … sin la línea de soltar en el texto", await dropLine(s.page), 0);
+  await dragEnd(s.page, box);
+  await dragOver(s.page, box, { file: "captura.png", type: "image/png" });
+  await L.eqEventually("SOLTAR: una imagen (aquí solo se adjunta): «Suelta para adjuntar»", () => s.page.getByText("Suelta para adjuntar", { exact: true }).count(), 1);
+  L.eq("SOLTAR: … y tampoco sale la línea", await dropLine(s.page), 0);
+  await dragEnd(s.page, box);
+  // Un texto arrastrado sí va al editor: la línea sigue saliendo (y sin aviso de adjuntar).
+  await dragOver(s.page, box, { text: "arrastrado" });
+  await L.eqEventually("SOLTAR: arrastrar texto sigue enseñando la línea de soltar", () => dropLine(s.page), 1);
+  L.eq("SOLTAR: … sin el aviso de adjuntar", await s.page.getByText(/^Suelta para/).count(), 0);
+  await dragEnd(s.page, box);
+  L.eq("SOLTAR: el texto de la descripción no ha cambiado", (await nd.locator("[contenteditable=true]").innerText()).trim(), "Texto de la nueva tarea");
+  await s.ctx.close();
+
+  // Detalle con la descripción en edición: un ZIP solo se adjunta (sin línea); una imagen se inserta donde se suelta (con
+  // línea y el aviso que lo dice).
+  await L.seedTasks(COL.backlog, ["Soltar en el detalle"]);
+  const s2 = await L.session();
+  await U.openTask(s2.page, "Soltar en el detalle");
+  const d = U.dialog(s2.page);
+  await openDesc(d);
+  await editor(d).click();
+  await s2.page.keyboard.type("Texto del detalle");
+  await dragOver(s2.page, box, { file: "pedido.zip", type: "application/zip" });
+  await L.eqEventually("SOLTAR: detalle, un ZIP encima de la descripción: «Suelta para adjuntar»", () => s2.page.getByText("Suelta para adjuntar", { exact: true }).count(), 1);
+  L.eq("SOLTAR: … sin la línea de soltar", await dropLine(s2.page), 0);
+  await dragEnd(s2.page, box);
+  await dragOver(s2.page, box, { file: "captura.png", type: "image/png" });
+  await L.eqEventually("SOLTAR: detalle, una imagen: «Suelta para insertar en la descripción»", () => s2.page.getByText("Suelta para insertar en la descripción", { exact: true }).count(), 1);
+  L.eq("SOLTAR: … con la línea donde entrará", await dropLine(s2.page), 1);
+  await dragEnd(s2.page, box);
+  L.eq("SOLTAR: el texto no ha cambiado", (await editor(d).innerText()).trim(), "Texto del detalle");
+  L.assertNoErrors("SOLTAR", [s2]);
+  await s2.ctx.close();
+}
+
+// --- (Ronda 83) Clic a la derecha del final de una línea, hasta el borde: el cursor va al final de esa línea -------------
+if (only.includes("clic")) {
+  L.scenario("clic: en el hueco a la derecha de una línea de la descripción");
+  const LONG = "otro elemento de la lista bastante más largo que los demás, que ocupa más de una línea entera en el editor del detalle de la tarea";
+  const [id] = await L.seedTasks(COL.backlog, ["Clic al final"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, `- primer elemento.\n- ${LONG}\n\nPárrafo corto.\n\n> Una cita.`]);
+  const s = await L.session();
+  await U.openTask(s.page, "Clic al final");
+  const d = U.dialog(s.page);
+  /**
+   * Puntos a la derecha del final de una línea de `root`: la línea `line` (0, la primera) del bloque cuyo texto empieza por
+   * `start`, a `fracs` del hueco entre el final del texto y el borde derecho de la caja.
+   */
+  const gapPoints = (root, start, line, fracs) =>
+    root.evaluate((el, [start, line, fracs]) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n = walker.nextNode();
+      while (n && !n.textContent.startsWith(start)) n = walker.nextNode();
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const r = [...range.getClientRects()][line];
+      // El borde: el del editor (su margen interior incluido) o el de la vista de lectura.
+      const edge = el.getBoundingClientRect().right;
+      return fracs.map((f) => ({ x: r.right + (edge - r.right) * f, y: (r.top + r.bottom) / 2, lineRight: r.right, lineTop: r.top }));
+    }, [start, line, fracs]);
+  /** Dónde está el cursor del editor: si está al final de su bloque, y su posición en la ventana. */
+  const caret = () =>
+    editor(d).evaluate((el) => {
+      const { view, state } = el.editor;
+      const { $from, empty } = state.selection;
+      const c = view.coordsAtPos($from.pos, -1);
+      return { empty, atEnd: $from.parentOffset === $from.parent.content.size, text: $from.parent.textContent.slice(0, 12), left: c.left, top: c.top };
+    });
+  // Vista de lectura: doble clic casi en el borde, a la derecha de «primer elemento.».
+  const read = d.getByRole("group", { name: "Descripción" });
+  const [farRead] = await gapPoints(read, "primer", 0, [0.95]);
+  await s.page.mouse.dblclick(farRead.x, farRead.y);
+  await saveDesc(d).waitFor();
+  await L.eqEventually("CLIC: doble clic en el borde de la vista de lectura: cursor al final de «primer elemento.»", async () => { const c = await caret(); return [c.empty, c.atEnd, c.text]; }, [true, true, "primer eleme"]);
+  // Editor abierto: clics en el margen derecho (antes, en un elemento de lista o una cita, el cursor iba al principio de la
+  // línea) y en el hueco de una línea partida (el final de esa línea, no el del bloque). Cada clic en una línea distinta, para
+  // que ProseMirror no lo tome por un doble clic.
+  const targets = [
+    ["primer", 0, 0.95, "primer eleme", true],
+    ["Párrafo", 0, 0.9, "Párrafo cort", true],
+    ["Una cita", 0, 0.95, "Una cita.", true],
+    ["primer", 0, 0.6, "primer eleme", true],
+    ["otro", 0, 0.6, "otro element", false],
+    ["Una cita", 0, 0.6, "Una cita.", true],
+    ["otro", 0, 0.95, "otro element", false],
+  ];
+  for (const [start, line, frac, text, blockEnd] of targets) {
+    const [p] = await gapPoints(editor(d), start, line, [frac]);
+    await s.page.mouse.click(p.x, p.y);
+    // El editor lee el cursor que pone el navegador un instante después (selectionchange): se espera a que llegue.
+    let c;
+    const ok = () => {
+      // En la línea partida, el final de esa línea (misma altura, junto al último carácter), no el del bloque.
+      const onLineEnd = Math.abs(c.left - p.lineRight) < 3 && Math.abs(c.top - p.lineTop) < 4;
+      return c.empty && c.text === text && (blockEnd ? c.atEnd : onLineEnd && !c.atEnd);
+    };
+    await L.waitFor(async () => {
+      c = await caret();
+      return ok();
+    });
+    L.check(`CLIC: editor, ${Math.round(frac * 100)} % del hueco tras «${start}…» (línea ${line + 1}): cursor al final de la línea`, ok(), JSON.stringify({ c, p }));
+  }
+  // Seleccionar arrastrando desde el margen sigue seleccionando (el clic sin moverse es lo único que cambia).
+  const [from] = await gapPoints(editor(d), "Párrafo", 0, [0.9]);
+  const [to] = await gapPoints(editor(d), "primer", 0, [0]);
+  await s.page.mouse.move(from.x, from.y);
+  await s.page.mouse.down();
+  await s.page.mouse.move(to.x - 30, to.y, { steps: 5 });
+  await s.page.mouse.up();
+  L.check("CLIC: arrastrar desde el margen sigue seleccionando texto", !(await caret()).empty);
+  L.assertNoErrors("CLIC", [s]);
+  await U.closeDialog(s.page);
+  await s.ctx.close();
 }
 
 // --- (Ronda 68, segunda vuelta) Una subida lenta que acaba con el editor ya cerrado no guarda ni cierra nada -------------
