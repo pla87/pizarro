@@ -46,7 +46,10 @@ cd e2e && BASE=http://localhost:3232 DATABASE_URL=postgresql://postgres:postgres
 
 ### Tablero
 
-Con la base `pz_qa` preparada por la suite y un servidor arrancado (`DATABASE_URL=$DBURL PORT=3231 npm start`):
+Con la base `pz_qa` preparada por la suite y un servidor arrancado (`DATABASE_URL=$DBURL PORT=3231 npm start`). La
+parte `fecha` prueba la fecha límite de la tarjeta (Alt+D): escrita con el teclado, Intro y el clic fuera guardan y
+Escape no; y (caza de bugs rv8) «Mañana» o «Sin fecha» cuando la tarea ya tenía esa fecha solo cierra el panel, sin
+línea en Logs ni paso de deshacer (un solo Ctrl+Z vuelve a la fecha de antes).
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-e2e.mjs
@@ -72,7 +75,8 @@ columna 3.» y deja ese campo marcado (`aria-invalid`) y con el foco, hasta que 
 una columna «Asignación a persona» en 400 o vacío no se guarda (el formulario va con `noValidate`): avisa «El plazo de la
 columna 1 debe estar entre 1 y 365 días.» y lleva el foco al campo; en Ajustes → Tablero, «Nuevo tipo» con algo escrito:
 Atrás pregunta «Cambios sin guardar» y, tras «Seguir editando», el siguiente Atrás vuelve a preguntar sin salir de la
-página (dos veces), y lo escrito sigue.
+página (dos veces), y lo escrito sigue. Caza de bugs rv8: con cambios en el editor de plantillas, recargar o cerrar la
+pestaña avisa (`beforeunload`); sin cambios, no.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e2e.mjs
@@ -470,11 +474,15 @@ las tareas siguientes y el pie), ``` dentro de un bloque de ```` queda tal cual,
 ---) pasa a ##### y se conservan los saltos de línea forzados y las tablas; a 390 px el título de «Generar plan de
 trabajo» y de «Generar release» conserva el icono y recorta el paso con «…»; y con más de 500 tareas marcadas «Generar»
 se desactiva con su motivo. Con un plan de más de 200.000 caracteres (12 tareas largas) y el editor con barra,
-«Guardar en Documentación» se apaga con la cifra, recortar el texto lo enciende y deshacerlo lo apaga (R75). Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
+«Guardar en Documentación» se apaga con la cifra, recortar el texto lo enciende y deshacerlo lo apaga (R75). `escapar`
+(caza de bugs rv8): títulos de tarea y de subtarea con `<Select>`, `__init__`, `*args`, `` `npm ci` `` o `->` van escapados
+en el plan y en la release (`\<Select>`, `\_\_init\_\_`…) y se leen tal cual en la vista previa, en el editor con barra (sin
+perder `<Select>` ni salir en negrita) y en el histórico; abrir la release con el editor con barra y no tocar nada da en
+«Copiar todo» y en lo desplegado el mismo Markdown que con el campo de texto. Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
 (`PART=planes`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite,largo
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite,largo,escapar
 ```
 
 ## Plantillas y programa del curso
@@ -604,7 +612,9 @@ mía» guarda la suya sin pisar nada antes. Con el editor con barra (modo visual
 desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. `enlace` (ronda 83): la nota abierta con
 `?doc=` se cierra con Escape y la dirección pierde el `?doc=` (sigue en la Documentación y al recargar no se reabre);
 abierta luego desde la lista, la dirección no lo lleva; con Atrás se cierra igual, sin salir de la página; un `?doc=` que
-no existe avisa «Ese documento ya no está en la Documentación» y también se quita. Misma base y servidor:
+no existe avisa «Ese documento ya no está en la Documentación» y también se quita. Caza de bugs rv8: abierta desde un
+aviso de la campana (sin recargar) y cerrada con Atrás, otro Atrás vuelve a Avisos, Adelante a la lista sin `?doc=` y otro
+Adelante vuelve a abrir la nota con su `?doc=` (la dirección y el visor coinciden; recargar enseña lo mismo). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)

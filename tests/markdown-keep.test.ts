@@ -135,3 +135,20 @@ test("un párrafo vacío dentro de una tarea editada (lista) tampoco deja «&nbs
   assert.doesNotMatch(out, /\n[ \t]*\n[ \t]*\n/);
   assert.match(out, /Exportar a CSV\n\n {2}Con \*\*todas\*\* las columnas\./);
 });
+
+// rv8 n.º 1: títulos con `<Select>`, `__init__` o `*args` se escapan en la release; el editor con barra los muestra tal
+// cual y, sin tocar nada, el texto vuelve exacto (con las barras).
+test("títulos con <Etiqueta>, __x__, *x*, `x`, # o -> : ida y vuelta por el editor con barra sin cambios", () => {
+  const titles = ["Arreglar el <Select> del formulario", "Renombrar __init__ y *args", "Usar `npm ci` en C# ~x~", "Ir -> volver 🚀 @[Ana](user:u1)", "Ver https://example.com/a_b", "Revisar el issue #", "x < 3 y snake_case", "# no es título"];
+  const md = buildReleaseMarkdown({ header: "", footer: "", kinds, tasks: titles.map((title, i) => ({ id: `t${i}`, title, kindId: "k1", linkUrl: null, description: "", attachments: [] })) as never, releaseNumber: 4 });
+  assert.match(md, /Arreglar el \\<Select> del formulario/);
+  assert.equal(keep(editorAfter(md), md), md);
+  assert.equal(releaseFromEditor(md, editorAfter(md)), md);
+  // Lo que escribe el editor se lee igual que el título (sin «<Select>» perdido ni negritas).
+  const ed = editorAfter(md);
+  assert.match(ed, /Arreglar el &lt;Select> del formulario/);
+  assert.match(ed, /Renombrar \\_\\_init\\_\\_ y \\\*args/);
+  // Editar otra tarea no toca las escapadas.
+  const out = keep(editorAfter(md, "Ir -> volver", "Ir y volver"), md);
+  assert.equal(out, md.replace("Ir -> volver", "Ir y volver"));
+});

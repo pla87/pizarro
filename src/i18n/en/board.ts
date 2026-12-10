@@ -393,4 +393,6 @@ export const board: Record<string, string> = {
   "Como mucho 500 tarjetas a la vez: selecciona menos.": "At most 500 cards at a time: select fewer.",
   // Mayús+flechas amplía la selección (R75)
   "Ampliar la selección a la tarjeta de arriba o de abajo (al volver atrás, se reduce)": "Extend the selection to the card above or below (going back shrinks it)",
+  // Descargar adjuntos: la red falla en las consultas del vale (rv8)
+  "No se ha podido comprobar si los adjuntos se han descargado: míralo en tus descargas.": "Could not check whether the attachments were downloaded: look in your downloads.",
 };

@@ -4,6 +4,7 @@ import {
   attachmentFileNames,
   buildReleaseMarkdown,
   computeReleaseCodes,
+  escapeInlineMarkdown,
   defaultReleaseTitle,
   evergreenDue,
   attachmentFileMap,
@@ -24,6 +25,7 @@ import {
 } from "../src/lib/release";
 import { MAX_RELEASE_CONTENT, MAX_TITLE } from "../src/lib/constants";
 import { makeT } from "../src/i18n/core";
+import { Marked } from "marked";
 
 const kinds = [
   { id: "k1", name: "Funcionalidad" },
@@ -63,6 +65,49 @@ test("omite secciones vacías y plantillas vacías; tipos desconocidos van a «O
 
 test("escapa corchetes y normaliza espacios del título", () => {
   assert.equal(formatReleaseLine({ title: "Arreglo [x]\n  en  modal" }), "- Arreglo \\[x\\] en modal");
+});
+
+/** Texto que se lee al renderizar el Markdown (como el histórico, Documentación o GitHub): sin etiquetas ni entidades. */
+const rendered = (md: string) => new Marked({ gfm: true }).parse(md, { async: false }).replace(/<[^>]+>/g, "")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+
+test("el título de la tarea se lee en la release igual que en la tarjeta: <Etiqueta>, __x__, *x*, `x`, # y entidades no dan formato", () => {
+  const titles = [
+    "Arreglar el <Select> del formulario de alta",
+    "Renombrar __init__ y *args en el módulo",
+    "rv8 B <script>alert(1)</script>",
+    "Usar `npm ci` con ~x~ y _cursiva_ en C# [beta] \\ fin",
+    "AT&T y &copy; tal cual",
+    "Ir -> volver => <- ok 🚀",
+    "- empieza con guion",
+    "1. empieza con número",
+    "> parece una cita",
+    "# parece un título",
+    "Revisar el issue #",
+    "snake_case, x < 3 y C# sin cambios",
+  ];
+  for (const title of titles) {
+    const line = formatReleaseLine({ title }, "R2C1");
+    assert.equal(rendered(line), `R2C1 · ${title}`, line);
+    // Sin código, el título va justo detrás de la viñeta: tampoco se vuelve una lista, una cita o un título.
+    assert.equal(rendered(formatReleaseLine({ title })), title, title);
+  }
+  assert.equal(formatReleaseLine({ title: "Arreglar el <Select>" }, "R2C1"), "- **R2C1** · Arreglar el \\<Select>");
+  assert.equal(escapeInlineMarkdown("Renombrar __init__ y *args"), "Renombrar \\_\\_init\\_\\_ y \\*args");
+  // Lo que no da formato se queda sin barras (el texto plano de Copiar todo y del .txt se sigue leyendo bien).
+  assert.equal(escapeInlineMarkdown("Ir -> volver, x < 3, C# y snake_case"), "Ir -> volver, x < 3, C# y snake_case");
+  assert.equal(escapeInlineMarkdown("Revisar el issue #"), "Revisar el issue \\#");
+});
+
+test("el título escapado no toca direcciones, emails, menciones ni emojis", () => {
+  const title = "Ver https://example.com/a_b_c*d?x=<b> y a_b@example.com con @[Ana](user:u1) 🎉";
+  const line = formatReleaseLine({ title });
+  assert.ok(line.includes("<https://example.com/a_b_c*d?x=>\\<b>"), line);
+  assert.ok(line.includes(" a_b@example.com ") && line.includes("@Ana 🎉"), line);
+  const html = new Marked({ gfm: true }).parse(line, { async: false });
+  assert.match(html, /href="https:\/\/example\.com\/a_b_c\*d\?x="/);
+  assert.match(html, /href="mailto:a_b@example\.com"/);
+  assert.equal(rendered(line), "Ver https://example.com/a_b_c*d?x=<b> y a_b@example.com con @Ana 🎉");
 });
 
 test("cambiar de cabecera o pie en un texto ya editado", () => {

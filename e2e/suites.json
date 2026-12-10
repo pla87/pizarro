@@ -332,7 +332,9 @@
       "src/components/board/AiPlanDialog.tsx",
       "src/actions/ai-plan.ts",
       "src/lib/ai-plan*.ts",
-      "src/lib/markdown-*.ts"
+      "src/lib/markdown-*.ts",
+      "src/lib/release.ts",
+      "src/lib/editor-markdown.ts"
     ],
     "plantillas-aplicar-e2e": [
       "src/actions/template-apply.ts",

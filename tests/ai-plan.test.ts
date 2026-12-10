@@ -1,5 +1,6 @@
 // Plan de trabajo para IA (columna AI_PLAN): texto generado, nombres de fichero, versiones y el rol de la columna.
 import assert from "node:assert/strict";
+import { Marked } from "marked";
 import { describe, test } from "node:test";
 import { makeT } from "../src/i18n/core";
 import { EN } from "../src/i18n/en";
@@ -548,4 +549,26 @@ test("plan demasiado largo para Documentación: el aviso dice cuánto tiene, el 
   assert.equal(AI_PLAN_SAVE_MAX, 200_000);
   assert.match(aiPlanTooLong(makeT("es"), 230_500, "es-ES"), /^El plan tiene 230\.500 caracteres y en Documentación caben como mucho 200\.000: cópialo con «Copiar todo» o descárgalo en \.md/);
   assert.match(aiPlanTooLong(makeT("en"), 230_500, "en-US"), /^The plan has 230,500 characters and Documentation holds at most 200,000: copy it with “Copy all” or download it as \.md/);
+});
+
+// rv8 n.º 1: un título con `<Select>`, `__init__` o `*args` perdía texto o salía con formato en el plan (y en Documentación).
+test("títulos de tarea, de subtarea y de la tarea de la que depende: se leen igual que en la tarjeta", () => {
+  const titles = ["Arreglar el <Select> del formulario", "Renombrar __init__ y *args", "Usar `npm ci` en C#"];
+  const md = buildAiPlanMarkdown(base({
+    tasks: [
+      { id: "a", title: titles[0]!, subtasks: [{ title: "Probar <Option> y _x_", done: false }], blockedBy: { title: "Quitar <div> sobrante" } },
+      { id: "b", title: titles[1]!, labels: ["<ui>"] },
+      { id: "c", title: titles[2]!, kind: "C#" },
+    ],
+  }));
+  assert.ok(md.includes("### 1. Arreglar el \\<Select> del formulario\n"), md);
+  assert.ok(md.includes("### 2. Renombrar \\_\\_init\\_\\_ y \\*args\n"), md);
+  assert.ok(md.includes("### 3. Usar \\`npm ci\\` en C#\n"), md);
+  assert.ok(md.includes("- [ ] Probar \\<Option> y \\_x\\_\n"), md);
+  assert.ok(md.includes("«Quitar \\<div> sobrante»"), md);
+  const text = new Marked({ gfm: true }).parse(md, { async: false }).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (const title of titles) assert.ok(text.includes(title), title);
+  for (const piece of ["Probar <Option> y _x_", "Quitar <div> sobrante", "Etiquetas: <ui>"]) assert.ok(text.includes(piece), piece);
+  // Las menciones, como antes.
+  assert.match(buildAiPlanMarkdown(base()), /### 1\. Arreglar @Ana el login\n/);
 });

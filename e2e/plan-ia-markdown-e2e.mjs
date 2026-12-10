@@ -2,15 +2,16 @@
 // descripciones raras (un bloque de código sin cerrar ya no se traga las tareas siguientes ni el pie; ``` dentro de un
 // bloque de ```` no se toca; títulos setext rebajados; saltos de línea forzados conservados), el título de «Generar plan
 // de trabajo» y «Generar release» a 390 px con el icono visible y el paso recortado con «…», y con más de 500 tareas
-// «Generar» se desactiva con su motivo (antes salía el error de zod en inglés). El arrastre de una fija entre los paneles
+// «Generar» se desactiva con su motivo (antes salía el error de zod en inglés). Un título con `<Select>`, `__init__` o
+// `*args` se lee igual en el plan, la release, su vista previa, el editor con barra y el histórico (escapar). El arrastre de una fija entre los paneles
 // de dos planes está en tablero-fijas-e2e.mjs (PART=planes). Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs      # PART=markdown,titulo,limite,largo
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs      # PART=markdown,titulo,limite,largo,escapar
 import { marked } from "marked";
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "markdown,titulo,limite,largo").split(",");
+const only = (process.env.PART || "markdown,titulo,limite,largo,escapar").split(",");
 
 await L.prepareUsers();
 const PID = "bh51a_project";
@@ -70,8 +71,9 @@ if (only.includes("markdown")) {
   await toStep2(dlg);
   const text = await planText(dlg);
   const headings = marked.lexer(text).filter((t) => t.type === "heading").map((t) => `${t.depth} ${t.text}`);
+  // (El título de la tarea va escapado desde rv8: «\`» se lee «`».)
   L.eq("MD: las cuatro tareas y el pie son títulos (el bloque sin cerrar no se traga el resto)", headings.filter((h) => /^(3 \d\.|2 Entrega)/.test(h)), [
-    "3 1. Uno ``` con # y | raros 😀", "3 2. Dos sin cerrar", "3 3. Tres setext", "3 4. Cuatro final", "2 Entrega",
+    "3 1. Uno \\`\\`\\` con # y | raros 😀", "3 2. Dos sin cerrar", "3 3. Tres setext", "3 4. Cuatro final", "2 Entrega",
   ]);
   L.check("MD: el bloque sin cerrar se cierra tras su última línea", text.includes("```bash\nnpm test\n# comentario\n```\n\n### 3. Tres setext"), text.slice(text.indexOf("Dos sin cerrar"), text.indexOf("Tres setext") + 20));
   L.check("MD: ``` dentro de ```` queda tal cual (su «# dentro» no se rebaja)", text.includes("````md\n```js\n# dentro\n```\n````"));
@@ -119,6 +121,101 @@ if (only.includes("titulo")) {
   await sleep(300);
   L.eq("TIT: en el paso 2 de la release, igual", await titleBox(rel), { icon: 18, name: true, step: "ellipsis", fits: true });
   L.assertNoErrors("TIT", [s]);
+  await s.ctx.close();
+}
+
+// --- Títulos con <Etiqueta>, __x__ o *x* (rv8 n.º 1) ------------------------------------------------------------------------
+if (only.includes("escapar")) {
+  L.scenario("escapar: un título con <Select>, __init__ o *args se lee igual en el plan, la release, la vista previa, el editor con barra y el histórico");
+  const T1 = "Arreglar el <Select> del formulario";
+  const T2 = "Renombrar __init__ y *args";
+  const T3 = "Usar `npm ci` en C# -> listo 🚀";
+  await seed([
+    ["bh51a_e1", "bh51a_a", T1, ""], ["bh51a_e2", "bh51a_a", T2, "Con [ ] la subtarea:\n\nnada"],
+    ["bh51a_e3", "bh51a_salto", T1, ""], ["bh51a_e4", "bh51a_salto", T2, ""], ["bh51a_e5", "bh51a_salto", T3, ""],
+  ]);
+  await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ('bh51a_es1','bh51a_e2','Probar <Option> y _x_',1)`);
+  /** Texto que se ve en la vista previa (pestaña «Vista previa» del paso 2). */
+  const preview = async (dlg) => {
+    await dlg.getByRole("tab", { name: "Vista previa" }).click();
+    const panel = dlg.getByRole("tabpanel");
+    await panel.locator("h3, li").first().waitFor({ timeout: 10000 });
+    const text = await panel.innerText();
+    await dlg.getByRole("tab", { name: "Editar" }).click();
+    return text;
+  };
+  const releaseDialog = (page) => page.locator("[role=dialog]").filter({ hasText: "Generar release" }).first();
+  async function openRelease(page) {
+    await L.colLoc(page, "Salto").getByRole("button", { name: "Generar release" }).click();
+    const rel = releaseDialog(page);
+    await rel.getByText("Paso 1 de 2").waitFor();
+    await sleep(1500); // el número de la release llega del servidor al abrir
+    await rel.getByRole("button", { name: /^\s*Generar con 3 tarea/ }).click();
+    await rel.getByRole("button", { name: "Cambiar tareas" }).waitFor({ timeout: 15000 });
+    await sleep(300);
+    return rel;
+  }
+  // Con Markdown: el texto lleva los títulos escapados y la vista previa los enseña tal cual.
+  let s = await L.session();
+  let page = s.page;
+  await openBoard(page);
+  let dlg = await openPlan(page);
+  await toStep2(dlg);
+  const plan = await planText(dlg);
+  L.check("ESC: en el plan, «### 1.» lleva el <Select> escapado", plan.includes("### 1. Arreglar el \\<Select> del formulario\n"), plan.slice(plan.indexOf("## Tareas"), plan.indexOf("## Tareas") + 300));
+  L.check("ESC: y «### 2.» los guiones bajos y el asterisco", plan.includes("### 2. Renombrar \\_\\_init\\_\\_ y \\*args\n"));
+  L.check("ESC: la subtarea, también", plan.includes("- [ ] Probar \\<Option> y \\_x\\_\n"));
+  let shown = await preview(dlg);
+  L.check("ESC: la vista previa del plan enseña los títulos como en la tarjeta", shown.includes(`1. ${T1}`) && shown.includes(`2. ${T2}`) && shown.includes("Probar <Option> y _x_"), shown.slice(0, 600));
+  await page.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  let rel = await openRelease(page);
+  const md = await rel.getByRole("textbox", { name: "Contenido de la release" }).inputValue();
+  L.check("ESC: en la release, el título va escapado tras su código", /- \*\*R\d+F\d\*\* · Arreglar el \\<Select> del formulario\n/.test(md) && md.includes(" · Renombrar \\_\\_init\\_\\_ y \\*args\n") && md.includes(" · Usar \\`npm ci\\` en C# -> listo 🚀\n"), md);
+  shown = await preview(rel);
+  L.check("ESC: la vista previa de la release enseña los tres títulos tal cual", [T1, T2, T3].every((x) => shown.includes(x)), shown);
+  await page.keyboard.press("Escape");
+  await rel.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  L.assertNoErrors("ESC-MD", [s]);
+  await s.ctx.close();
+
+  // Con el editor con barra: se ven igual y, sin tocar nada, Copiar todo y lo desplegado son el mismo Markdown.
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE id=$1`, [adm.id]);
+  s = await L.session();
+  page = s.page;
+  await s.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
+  await openBoard(page);
+  dlg = await openPlan(page);
+  await dlg.getByRole("button", { name: /^\s*Generar con \d+ tarea/ }).click();
+  const planEditor = dlg.locator("[data-plan-editor=rich] .ProseMirror, .ProseMirror").first();
+  await planEditor.waitFor({ timeout: 15000 });
+  await sleep(500);
+  const planShown = await planEditor.innerText();
+  L.check("ESC: el editor con barra del plan enseña los títulos como en la tarjeta", planShown.includes(`1. ${T1}`) && planShown.includes(`2. ${T2}`), planShown.slice(0, 600));
+  await page.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  rel = await openRelease(page);
+  const editor = rel.locator("[data-release-editor=rich] .ProseMirror");
+  await editor.waitFor({ timeout: 10000 });
+  await sleep(300);
+  const relShown = await editor.innerText();
+  L.check("ESC: el editor con barra de la release enseña los tres títulos tal cual (sin perder <Select> ni negritas)", [T1, T2, T3].every((x) => relShown.includes(x)) && (await editor.locator("strong", { hasText: "init" }).count()) === 0, relShown);
+  await rel.getByRole("button", { name: "Copiar todo" }).click();
+  await page.getByText("Copiado al portapapeles").first().waitFor();
+  L.eq("ESC: abrir y no tocar: Copiar todo da el mismo Markdown que con el campo de texto", await page.evaluate(() => navigator.clipboard.readText()), md);
+  await rel.getByRole("button", { name: "Marcar como desplegado" }).click();
+  await page.locator("[role=dialog]").filter({ hasText: "Desplegar la release" }).getByRole("button", { name: "Marcar como desplegado" }).click();
+  await L.eqEventually("ESC: la release guardada lleva ese Markdown", async () => (await L.q(`SELECT content FROM "Release" WHERE "projectId"=$1 ORDER BY number DESC LIMIT 1`, [PID]))[0]?.content ?? null, md);
+  await page.goto(`${L.BASE}/p/${PID}/releases`);
+  const entry = page.locator("article h2 button[aria-expanded]").first();
+  await entry.waitFor({ timeout: 15000 });
+  await entry.click();
+  await L.checkEventually("ESC: el histórico enseña los títulos tal cual", async () => {
+    const body = await page.locator("main").innerText();
+    return [T1, T2, T3].every((x) => body.includes(x));
+  });
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE id=$1`, [adm.id]);
+  L.assertNoErrors("ESC", [s]);
   await s.ctx.close();
 }
 

@@ -132,6 +132,27 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       alive = false;
     };
   }, [openId, router]);
+  // «Adelante» a la entrada que dejó el visor abierto desde un enlace (lleva `?doc=` y la marca del visor): se vuelve a
+  // abrir ese documento, como `#task=` en el tablero. Si no, la dirección decía `?doc=` con el visor cerrado (abierto desde
+  // un aviso, cerrado con Atrás, y Atrás y Adelante dos veces) y al recargar se abría. Sin tocar la dirección (guarda de la
+  // ronda 77): solo se abre el visor. «Atrás» a la entrada de debajo (sin la marca) no abre nada.
+  const openIdRef = useRef(openId);
+  const documentsRef = useRef(documents);
+  useEffect(() => {
+    openIdRef.current = openId;
+    documentsRef.current = documents;
+  });
+  useEffect(() => {
+    const onPop = () => {
+      const id = new URL(window.location.href).searchParams.get("doc");
+      if (!id || openIdRef.current) return;
+      if (!((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length)) return;
+      if (!documentsRef.current.some((d) => d.id === id)) return;
+      setOpenId(id);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const pendingFocus = useRef<{ gone: string; next: string | null } | null>(null);
   useEffect(() => {
     const p = pendingFocus.current;

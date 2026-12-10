@@ -76,6 +76,35 @@ test("el último paquete se espera hasta el final: un corte a medias se avisa co
   }
 });
 
+/**
+ * rv8 n.º 5: si la red falla en una consulta del vale justo después de bajar el ZIP entero, no se avisa de que no se ha
+ * podido descargar: la consulta se repite y, al confirmarse, no sale ningún aviso.
+ */
+test("una consulta del vale que falla por la red se repite: sin aviso de error si la descarga terminó", async () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { fetch: g.fetch, document: g.document };
+  let polls = 0;
+  g.fetch = async (url: string) => {
+    if (String(url).includes("plan=1")) return new Response(JSON.stringify({ parts: [{ oversize: false }], maxMb: 10, ticket: "tk", busy: false }), { status: 200 });
+    // Primera consulta: sin red; segunda: un 502 de un proxy; tercera: terminado.
+    if (++polls === 1) throw new TypeError("Failed to fetch");
+    if (polls === 2) return new Response("<html>Bad gateway</html>", { status: 502 });
+    return new Response(JSON.stringify({ started: [1], done: [1], errors: {} }), { status: 200 });
+  };
+  g.document = { createElement: () => ({ click() {}, remove() {} }), body: { append() {} } };
+  const toasts: [string, string | undefined][] = [];
+  try {
+    await downloadAttachmentsZip({
+      projectId: "p1", items: [{ taskId: "t1", code: "A1" }], fileName: () => "a.zip",
+      t: ((s: string) => s) as never, toast: (m, k) => void toasts.push([m, k]),
+    });
+    assert.equal(polls, 3);
+    assert.deepEqual(toasts, []);
+  } finally {
+    Object.assign(g, saved);
+  }
+});
+
 test("consultas del vale: cada segundo los primeros 5 s y luego cada 3 s", () => {
   assert.deepEqual([0, 1000, 4999, 5000, 60_000].map(zipPollDelay), [1000, 1000, 1000, 3000, 3000]);
 });

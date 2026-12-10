@@ -8,7 +8,7 @@ import { FENCE_CLOSE, FENCE_OPEN, withoutEmptyFormSections } from "./form-sectio
 import { formatDay } from "./dates";
 import { decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
-import { plainAttachmentFileNames, releaseTemplateText } from "./release";
+import { escapeInlineMarkdown, plainAttachmentFileNames, releaseTemplateText } from "./release";
 import { esT, type T } from "@/i18n/shared";
 import { MAX_RELEASE_CONTENT } from "./constants";
 
@@ -189,8 +189,10 @@ const linkText = (text: string) => text.replace(/([[\]\\])/g, "\\$1");
 /** Destino de un enlace Markdown entre <>: sin los caracteres que lo cerrarían. */
 const linkTarget = (url: string) => `<${url.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>`;
 const oneLine = (text: string) => mentionsToPlain(text).replace(/\s+/g, " ").trim();
+/** Título (de tarea, subtarea, etiqueta…) en una línea y escapado: se lee igual que en la tarjeta (`<Select>`, `__init__`). */
+const inline = (text: string) => escapeInlineMarkdown(oneLine(text));
 /** Nombre de un adjunto en el texto: en `código` (un «_» o un «*» del nombre no da formato), o tal cual si lleva «`». */
-const fileName = (name: string) => (name.includes("`") ? oneLine(name) : `\`${oneLine(name)}\``);
+const fileName = (name: string) => (name.includes("`") ? inline(name) : `\`${oneLine(name)}\``);
 
 /** Título ATX (hasta 3 espacios delante; «#» solo también es un título, vacío). */
 const ATX_HEADING = /^ {0,3}(#{1,6})(?=\s|$)(.*)$/;
@@ -426,17 +428,17 @@ interface SharedFacts {
 function formatTask(task: AiPlanTask, index: number, t: T, shared: SharedFacts, origin?: string | null, paths?: ReadonlyMap<string, string>): string {
   const facts: string[] = [];
   const fact = (label: string, value: string) => facts.push(`- **${label}:** ${value}`);
-  if (task.kind && !shared.kind) fact(t("Tipo"), oneLine(task.kind));
+  if (task.kind && !shared.kind) fact(t("Tipo"), inline(task.kind));
   if (task.priority && !shared.priority) fact(t("Prioridad"), task.priority);
-  const labels = (task.labels ?? []).map(oneLine).filter((l) => !shared.labels.has(l));
+  const labels = (task.labels ?? []).map(inline).filter((l) => !shared.labels.has(l));
   if (labels.length) fact(t("Etiquetas"), labels.join(", "));
   if (task.startDate) fact(t("Fecha de inicio"), task.startDate);
   if (task.dueDate) fact(t("Fecha límite"), task.dueDate);
   // Una tarea del plan, por su número (su título ya está en su «### n.»); una de fuera, por su título.
-  if (task.blockedBy) fact(t("Depende de"), task.blockedBy.index ? t("la tarea {n}", { n: task.blockedBy.index }) : t("{title} (no está en este plan)", { title: `«${oneLine(task.blockedBy.title)}»` }));
+  if (task.blockedBy) fact(t("Depende de"), task.blockedBy.index ? t("la tarea {n}", { n: task.blockedBy.index }) : t("{title} (no está en este plan)", { title: `«${inline(task.blockedBy.title)}»` }));
   // El enlace externo de la tarea, salvo que lleve a Pizarro (a otra tarea, al tablero…).
   if (task.linkUrl && appPathOf(task.linkUrl, origin) === null) fact(t("Enlace"), `[${linkText(task.linkUrl)}](${linkTarget(task.linkUrl)})`);
-  if (task.links?.length) fact(t("Documentos"), task.links.map((l) => `[${linkText(oneLine(l.title))}](${linkTarget(l.url)})`).join(", "));
+  if (task.links?.length) fact(t("Documentos"), task.links.map((l) => `[${inline(l.title)}](${linkTarget(l.url)})`).join(", "));
   // Antes que la lista de adjuntos: los que la descripción ya cita por su ruta del ZIP no se repiten en ella.
   const cited = new Set<string>();
   const description = planDescription(task.description, origin, paths, cited, t);
@@ -456,13 +458,13 @@ function formatTask(task: AiPlanTask, index: number, t: T, shared: SharedFacts, 
     // Sin ZIP, solo su nombre (sin enlace a Pizarro: la IA no puede abrirlo).
     attachments = `**${t("Adjuntos")}:** ${files.map((a) => fileName(a.name)).join(", ")}`;
   }
-  const parts = [`### ${index}. ${oneLine(task.title)}`];
+  const parts = [`### ${index}. ${inline(task.title)}`];
   if (facts.length) parts.push(facts.join("\n"));
   // La descripción va sin rótulo (sigue a los datos; ver afterFacts) y la checklist sin «criterios de aceptación» (lo dice
   // la cabecera).
   if (description) parts.push(facts.length ? afterFacts(description, t) : description);
   if (task.subtasks?.length) {
-    parts.push(`**${t("Checklist")}:**`, task.subtasks.map((s) => `- [${s.done ? "x" : " "}] ${oneLine(s.title)}`).join("\n"));
+    parts.push(`**${t("Checklist")}:**`, task.subtasks.map((s) => `- [${s.done ? "x" : " "}] ${inline(s.title)}`).join("\n"));
   }
   if (attachments) parts.push(attachments);
   return parts.join("\n\n");
@@ -472,10 +474,10 @@ function formatTask(task: AiPlanTask, index: number, t: T, shared: SharedFacts, 
 function sharedFacts(tasks: AiPlanTask[]): SharedFacts {
   if (tasks.length < 2) return { kind: null, priority: null, labels: new Set() };
   const same = (values: string[]) => (new Set(values).size === 1 ? values[0] || null : null);
-  const [first, ...rest] = tasks.map((x) => new Set((x.labels ?? []).map(oneLine)));
+  const [first, ...rest] = tasks.map((x) => new Set((x.labels ?? []).map(inline)));
   const labels = new Set([...first!].filter((l) => rest.every((r) => r.has(l))));
   return {
-    kind: same(tasks.map((x) => (x.kind ? oneLine(x.kind) : ""))),
+    kind: same(tasks.map((x) => (x.kind ? inline(x.kind) : ""))),
     priority: same(tasks.map((x) => x.priority ?? "")),
     labels,
   };
@@ -494,9 +496,9 @@ export function buildAiPlanMarkdown(input: AiPlanInput, t: T = esT): string {
   const header = releaseTemplateText(input.header);
   const footer = releaseTemplateText(input.footer);
   const context = [`## ${t("Contexto del proyecto")}`, ""];
-  const projectName = oneLine(input.project.name);
+  const projectName = inline(input.project.name);
   context.push(`- **${t("Proyecto")}:** ${projectName}`);
-  if (input.column) context.push(`- **${t("Columna")}:** ${oneLine(input.column)}`);
+  if (input.column) context.push(`- **${t("Columna")}:** ${inline(input.column)}`);
   context.push(`- **${t("Fecha")}:** ${formatDay(input.date, undefined, input.intlLocale ?? "es-ES")}`);
   context.push(`- **${t("Tareas")}:** ${input.tasks.length}`);
   // Lo que comparten todas las tareas se dice una vez aquí y no en cada una (en un plan de cientos, líneas menos por tarea).

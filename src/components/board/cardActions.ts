@@ -174,7 +174,9 @@ export function useCardActions(deps: Deps) {
       },
 
       setDueDate: async (id: string, day: string | null) => {
-        const { toast, t } = ref.current;
+        const { toast, t, getTask } = ref.current;
+        // La misma fecha que ya tiene: nada que guardar (ni aviso, ni Logs, ni deshacer).
+        if ((getTask(id)?.dueDate ?? null) === day) return;
         if (await saveFields(id, { dueDate: day }, { dueDate: day })) toast(day ? t("Fecha límite guardada") : t("Fecha límite quitada"));
       },
 

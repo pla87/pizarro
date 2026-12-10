@@ -22,6 +22,7 @@ import { normalizeTaskFields, type TaskFieldKey } from "@/lib/task-fields";
 import { dropColumnDefaultKind, followKindRename, generalKindUsed, missingTemplateName, type MissingTemplateName, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed } from "@/lib/project-templates-core";
 import type { TemplateDto, TemplateInput } from "@/lib/project-templates";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { isEditConflict } from "@/lib/edit-conflict-core";
 import { MAX_ASSIGN_DUE_DAYS, parseAssignDays } from "@/lib/column-assign-core";
 
@@ -210,6 +211,8 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
     setEditing(null);
     return true;
   };
+  // Y al recargar o cerrar la pestaña (el aviso del navegador), como el editor de plantillas de release.
+  useUnsavedChangesGuard(editing !== null, () => editing !== null && draftKey(editing.draft) !== initialDraft.current, closeEditor);
   const draft = editing?.draft;
   const patch = (p: Partial<Draft>) => setEditing((e) => (e ? { ...e, draft: { ...e.draft, ...p } } : e));
   // Campo de nombre de una fila: obligatorio (el navegador lleva a él al guardar) y marcado si fue el que impidió guardar.

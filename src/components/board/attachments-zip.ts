@@ -30,17 +30,36 @@ export function zipPollDelay(elapsedMs: number): number {
 }
 
 /**
+ * Consultas del vale seguidas que pueden fallar por la red (o con un 5xx de un proxy) antes de rendirse: con una red
+ * inestable, una sola consulta fallida no dice nada de la descarga, que hace el navegador por su cuenta (unos 20 s).
+ */
+const STATUS_TRIES = 8;
+
+/** No se ha podido saber cómo acabó el paquete (la red falló en todas las consultas): no se afirma que no se descargó. */
+class UnknownOutcome extends Error {}
+
+/**
  * Espera a que el paquete `part` termine de enviarse entero (cada persona descarga un ZIP a la vez, así que el siguiente
  * se pide cuando acaba el anterior; y el último también, para avisar solo si de verdad ha llegado), consultando el vale.
- * Devuelve su error, si falla (también si se corta o se cancela la descarga).
+ * Devuelve su error, si falla (también si se corta o se cancela la descarga). Si la consulta falla por la red, se repite;
+ * tras STATUS_TRIES fallos seguidos lanza UnknownOutcome.
  */
 async function waitForPart(statusUrl: string, part: number): Promise<{ status: number; message: string } | null> {
   const since = Date.now();
+  let failures = 0;
   for (;;) {
     await pause(zipPollDelay(Date.now() - since));
-    const res = await fetch(statusUrl, { cache: "no-store" });
-    if (!res.ok) return { status: res.status, message: "" };
-    const st = (await res.json()) as TicketStatus;
+    let st: TicketStatus;
+    try {
+      const res = await fetch(statusUrl, { cache: "no-store" });
+      if (res.status >= 500) throw new TypeError("network error");
+      if (!res.ok) return { status: res.status, message: "" };
+      st = (await res.json()) as TicketStatus;
+      failures = 0;
+    } catch {
+      if (++failures >= STATUS_TRIES) throw new UnknownOutcome();
+      continue;
+    }
     const error = st.errors[String(part)];
     if (error) return error;
     if (st.done.includes(part)) return null;
@@ -88,6 +107,8 @@ export async function downloadAttachmentsZip(opts: {
     if (total > 1) toast(t("Adjuntos descargados en {n} paquetes de hasta {mb} MB", { n: total, mb: plan.maxMb }));
     if (plan.parts.some((p) => p.oversize)) toast(t("Algún archivo supera por sí solo los {mb} MB y va en su propio paquete.", { mb: plan.maxMb }), "error");
   } catch (e) {
+    // El navegador puede haberlo descargado: que lo compruebe en vez de decirle que no ha llegado.
+    if (e instanceof UnknownOutcome) return toast(t("No se ha podido comprobar si los adjuntos se han descargado: míralo en tus descargas."));
     // Sin red, o una página de error HTML en vez de JSON (proxy): el texto propio, nunca el técnico del navegador.
     const message = fetchErrorMessage(e, t("Sin conexión: no se han podido descargar los adjuntos."), t("No se pudieron descargar los adjuntos"));
     // Adjuntos cambiados durante la descarga: se ofrece volver a empezar (nuevo plan y todos los paquetes).

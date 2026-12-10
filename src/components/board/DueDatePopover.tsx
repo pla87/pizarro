@@ -25,9 +25,17 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   const lastKey = useRef(0);
   // Al teclear el año, Chrome emite 0002, 0020… : solo vale una fecha completa y válida.
   const valid = (v: string) => !!v && v.slice(0, 4) >= "1900";
+  /**
+   * Guarda `day` si es distinta de la que tenía; si es la misma, solo cierra (sin llamar al servidor: elegir «Mañana» en
+   * una tarea que ya vencía mañana no es un cambio, ni en Logs ni en deshacer).
+   */
+  const pick = (day: string | null) => {
+    if (day === (value ?? null)) onClose();
+    else onPick(day);
+  };
   /** Al salir: guarda la fecha escrita si es válida y distinta; si no, solo cierra. */
   const commitOrClose = () => {
-    if (valid(draft) && draft !== (value ?? "")) onPick(draft);
+    if (valid(draft)) pick(draft);
     else onClose();
   };
   const quick: { label: string; day: string | null }[] = [
@@ -61,7 +69,7 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (valid(draft)) onPick(draft);
+            if (valid(draft)) pick(draft);
           } else {
             lastKey.current = Date.now();
           }
@@ -74,12 +82,12 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
         onChange={(e) => {
           const v = e.target.value;
           setDraft(v);
-          if (valid(v) && Date.now() - lastKey.current > 300) onPick(v);
+          if (valid(v) && Date.now() - lastKey.current > 300) pick(v);
         }}
       />
       <div className="grid grid-cols-2 gap-1.5">
         {quick.map((q) => (
-          <button key={q.label} type="button" className="btn-secondary justify-center py-1 text-xs" onClick={() => onPick(q.day)}>
+          <button key={q.label} type="button" className="btn-secondary justify-center py-1 text-xs" onClick={() => pick(q.day)}>
             {q.label}
           </button>
         ))}

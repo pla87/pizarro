@@ -788,6 +788,8 @@ async function applyTaskUpdate(
         assertStartBeforeDue(enabled, optionalIn.startDate !== undefined ? optionalIn.startDate : dateToIso(task.startDate), data.dueDate !== undefined ? data.dueDate : dateToIso(task.dueDate));
       }
     }
+    // La misma fecha límite que ya tenía (Alt+D → «Mañana» en una que ya vencía mañana) no es un cambio: ni deshacer ni Logs.
+    if (data.dueDate !== undefined && data.dueDate === dateToIso(task.dueDate)) delete data.dueDate;
     const { labelIds, addLabelIds: _add, removeLabelIds: _remove, dueDate, recurrence, recurrenceDay, ...rest } = data;
     // La cadencia solo existe en una tarea fija: al dejar de serlo (o si no lo es) vuelve a 1.
     const stillFixed = data.evergreen ?? task.evergreen;
@@ -807,6 +809,13 @@ async function applyTaskUpdate(
       ...(editsText ? { contentUpdatedAt: new Date(), contentUpdatedById: user.id } : {}),
     };
     const changed = Object.keys(fields).filter((k) => k !== "labelIds") as TaskField[];
+    // Nada que guardar (solo venía la fecha que ya tenía): sin escritura, sin deshacer y en Logs con su texto.
+    if (!changed.length && !labelIds && !labelDelta && !alsoInTx) {
+      describeAction("Modificó «{title}»: {changes}", { title: mentionsToPlain(task.title), changes: describeChanges({}) }, { taskId });
+      skipTaskEvents();
+      skipPublish();
+      return;
+    }
     // `changed` solo incluye la descripción si se edita, y entonces se ha leído.
     // Con un cambio de etiquetas, las de antes se leen dentro de la transacción (con la fila bloqueada): el deshacer
     // devuelve la lista que había justo antes de este cambio, no la que se leyó antes de esperar a otra persona.

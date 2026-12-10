@@ -24,9 +24,9 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | [**Generales**](SUITES.md#generales) | | **449** | |
 | QA (9 escenarios) | `e2e/qa/run-all.mjs` | 394 | ~5 min |
 | Instalación desde cero con `npm start` | `e2e/install-e2e.mjs` | 55 | ~1 min |
-| [**Tablero**](SUITES.md#tablero) | | **1042** | |
-| Tablero | `e2e/tablero-e2e.mjs` | 379 | ~4 min |
-| Cabecera y atajos (caza de bugs 48a; ronda 57: un selector de proyecto, botones agrupados, último tipo con su automatización; R83: el editor de plantillas pregunta «Cambios sin guardar» y dice qué nombre falta; rv7: plazo no válido de «Asignación a persona» y Atrás repetido en el editor de tipos) | `e2e/tablero-cabecera-e2e.mjs` | 153 | ~1,5 min |
+| [**Tablero**](SUITES.md#tablero) | | **1049** | |
+| Tablero (rv8: Alt+D con la misma fecha no anota nada) | `e2e/tablero-e2e.mjs` | 384 | ~4 min |
+| Cabecera y atajos (caza de bugs 48a; ronda 57: un selector de proyecto, botones agrupados, último tipo con su automatización; R83: el editor de plantillas pregunta «Cambios sin guardar» y dice qué nombre falta; rv7: plazo no válido de «Asignación a persona» y Atrás repetido en el editor de tipos; rv8: recargar con cambios en el editor de plantillas avisa) | `e2e/tablero-cabecera-e2e.mjs` | 155 | ~1,5 min |
 | Mover con el teclado varias veces seguidas (caza de bugs 51b), foco que vuelve a la tarjeta al cerrar el detalle y foco de las filas de fijas (R75) | `e2e/tablero-teclado-e2e.mjs` | 50 | ~20 s |
 | Arrastrar una selección (montón, teclado, dedo, tiempo real) y ampliarla con Mayús+flechas, también con la tecla mantenida (R75) | `e2e/tablero-seleccion-e2e.mjs` | 95 | ~1 min |
 | Panel de tareas fijas: sin scroll de más al abrirlo, copia con Ctrl que nace fija en el panel (release y plan), arrastres con Ctrl entre la lista llena y el panel sin «Algo ha fallado», foco con el teclado, copia provisional con la red lenta (ronda 55) y fija arrastrada del panel de un plan al de otro (caza de bugs 51a) | `e2e/tablero-fijas-e2e.mjs` | 84 | ~1,5 min |
@@ -49,18 +49,18 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Tareas que se repiten (calendario, .ics —una descarga por columna a la vez— y «Nueva tarea») | `e2e/calendario-repetir-e2e.mjs` | 42 | ~1 min |
 | [**Releases**](SUITES.md#releases) | | **69** | |
 | Release de más de 500 tareas (o 200 con adjuntos, o de más de 200.000 caracteres, que se arregla recortando con el editor con barra: R75), «+» flotante con el programa lleno y panel de fijas en el móvil (caza de bugs 51c) | `e2e/releases-grandes-e2e.mjs` | 69 | ~40 s |
-| [**Plan de trabajo para IA**](SUITES.md#plan-de-trabajo-para-ia) | | **285** | |
+| [**Plan de trabajo para IA**](SUITES.md#plan-de-trabajo-para-ia) | | **298** | |
 | Plan de trabajo para IA y botones de las columnas especiales (ronda 51; submenú «Rol de la columna», ronda 57; guardar con la respuesta perdida y mover sin red, rv5) | `e2e/plan-ia-e2e.mjs` | 156 | ~1 min |
 | Plan de trabajo: ZIP de adjuntos (también en inglés, «attachments/»), ritmo por columna, botones con la columna vacía (motivo a la vista, ronda 68) y salir por los enlaces del pie (ronda 52) | `e2e/plan-ia-zip-e2e.mjs` | 105 | ~1 min |
-| Plan de trabajo para IA: Markdown con descripciones raras, título a 390 px y más de 500 tareas (caza de bugs 51a); plan de más de 200.000 caracteres recortado con el editor con barra (R75) | `e2e/plan-ia-markdown-e2e.mjs` | 24 | ~30 s |
+| Plan de trabajo para IA: Markdown con descripciones raras, título a 390 px y más de 500 tareas (caza de bugs 51a); plan de más de 200.000 caracteres recortado con el editor con barra (R75); títulos con `<Select>` o `__init__` escapados en el plan y la release (rv8) | `e2e/plan-ia-markdown-e2e.mjs` | 37 | ~30 s |
 | [**Plantillas y programa del curso**](SUITES.md#plantillas-y-programa-del-curso) | | **187** | |
 | Aplicar plantilla a un proyecto existente (ronda 50); opción elegida en oscuro, tareas fijas, generales ocultos y límite (ronda 51); paso 2 y archivadas de columnas unidas (caza de bugs 50a) | `e2e/plantillas-aplicar-e2e.mjs` | 88 | ~1 min |
 | Plantilla «Curso o charla» y «Publicar programa (PDF)» | `e2e/plantillas-curso-e2e.mjs` | 59 | ~40 s |
 | «Programa del curso»: versiones del PDF y tope de 100 sesiones (ronda 51) | `e2e/plantillas-programa-e2e.mjs` | 40 | ~1 min |
-| [**Documentación y formatos del material**](SUITES.md#documentación-y-formatos-del-material) | | **253** | |
+| [**Documentación y formatos del material**](SUITES.md#documentación-y-formatos-del-material) | | **259** | |
 | Formatos del material: cerrar la release, párrafos vacíos, Google Slides y HTML aislado (ronda 50) | `e2e/documentacion-formatos-e2e.mjs` | 107 | ~1 min |
 | Enlaces dentro de los HTML de Documentación: entre documentos (ida, vuelta, #apartado, inexistente, otro proyecto), al propio documento y con nombres arreglados, e índice (#apartado, también en SVG, sin `ping`); HTML/texto/Markdown en Latin-1, Windows-1252 y UTF-16, UTF-8 con un `<meta>` de 8 bits mal puesto y binarios con BOM de UTF-16 (ronda 52, cazas de bugs 50b y 52) | `e2e/documentacion-enlaces-e2e.mjs` | 90 | ~1,5 min |
-| Notas de Documentación (v1.76): «Nueva nota», guardado automático (también al cerrar), título (y título automático, v1.77), aviso de mención en la campana, «Notas generales», buscar en el texto, cambio simultáneo en dos pestañas, editor con barra, papelera y el `?doc=` del enlace que se quita al cerrar (R83) | `e2e/documentacion-notas-e2e.mjs` | 56 | ~1 min |
+| Notas de Documentación (v1.76): «Nueva nota», guardado automático (también al cerrar), título (y título automático, v1.77), aviso de mención en la campana, «Notas generales», buscar en el texto, cambio simultáneo en dos pestañas, editor con barra, papelera y el `?doc=` del enlace que se quita al cerrar (R83) y que Adelante vuelve a abrir (rv8) | `e2e/documentacion-notas-e2e.mjs` | 62 | ~1 min |
 | [**Cuentas**](SUITES.md#cuentas) | | **279** | |
 | Borrar mi cuenta (escritorio, móvil, Google y Administración) | `e2e/cuentas-borrar-e2e.mjs` | 61 | ~1 min |
 | Lo que queda al borrar una cuenta: Google pide la contraseña, aviso a los administradores y proyecto fuera de la lista (ronda 51), y baja con Google en un servidor sin email (caza de bugs 50b) | `e2e/cuentas-borrar-restos-e2e.mjs` | 99 | ~1 min |
@@ -78,7 +78,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | [**Red, sin conexión y formularios**](SUITES.md#red-sin-conexión-y-formularios) | | **157** | |
 | Formularios sin red, IP del cliente y páginas legales (ronda 49) | `e2e/red-formularios-e2e.mjs` | 26 | ~1 min |
 | Sin conexión y pestañas (caza de bugs 48b) y borrador al archivar o borrar sin red (caza de bugs 52) | `e2e/red-sin-conexion-e2e.mjs` | 131 | ~3 min |
-| **Total** | | **3864** | |
+| **Total** | | **3890** | |
 
 Las cifras son las de la última pasada completa; si añades comprobaciones, actualízalas aquí (es el único sitio donde
 se apuntan). Todas, menos la QA y la de instalación, usan la base que deja preparada la QA y un servidor ya arrancado; se pueden lanzar en

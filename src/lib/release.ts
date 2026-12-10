@@ -88,6 +88,48 @@ function escapeLinkText(text: string): string {
   return text.replace(/([\[\]\\])/g, "\\$1");
 }
 
+/** Direcciones y emails que el Markdown (GFM) enlaza solo: se dejan tal cual (un «\_» dentro cambiaría el enlace). */
+const AUTOLINK = /(?:https?:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+
+/** Letra o cifra: un «_» entre dos (`snake_case`) no da formato y se deja sin barra. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+/** Lo que abriría una etiqueta HTML tras «<» (`<Select>`, `</b>`, `<!--`, `<?`): «x < 3» o «<-» se quedan como están. */
+const TAG_START = /<(?=[A-Za-z/!?])/g;
+
+/**
+ * Texto de una línea (título de tarea o de subtarea) para escribirlo dentro de Markdown y que se lea igual que en la
+ * tarjeta: escapa lo que daría formato o se tomaría por HTML (`<Select>`, `__init__`, `*args`, `` `x` ``, `~x~`, `[x]`,
+ * `&copy;`) y lo que, al principio, lo volvería lista, cita o título (o, al final, el «#» que un título «### n.» quitaría).
+ * Lo demás queda tal cual para que el texto plano (Copiar todo, .txt) se siga leyendo bien: `->`, `x < 3`, `C#`,
+ * `snake_case`, menciones, emojis, y las direcciones y los emails (un «\_» dentro cambiaría el enlace). El editor con
+ * barra lo muestra sin las barras (y lo vuelve a escribir a su manera: `&lt;` en vez de `\<`).
+ */
+export function escapeInlineMarkdown(text: string): string {
+  const escape = (part: string) =>
+    part
+      .replace(/[\\`*~[\]]/g, "\\$&")
+      .replace(/_/g, (m, i: number, all: string) => (WORD_CHAR.test(all[i - 1] ?? "") && WORD_CHAR.test(all[i + 1] ?? "") ? m : "\\_"))
+      .replace(TAG_START, "\\<")
+      .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&");
+  let out = "";
+  let last = 0;
+  for (const m of text.matchAll(AUTOLINK)) {
+    const end = m.index + m[0].length;
+    // Con «<» justo detrás, la barra de «\<» se leería como parte de la dirección: entre <…>, que la cierran.
+    const closed = /^<[A-Za-z/!?]/.test(text.slice(end, end + 2)) && !m[0].includes(">");
+    out += escape(text.slice(last, m.index)) + (closed ? `<${m[0]}>` : m[0]);
+    last = end;
+  }
+  out += escape(text.slice(last));
+  return out
+    // «- x», «+ x», «1. x», «1) x», «> x» o «# x» al principio: sería una lista, una cita o un título dentro del punto.
+    .replace(/^([-+])(?=\s|$)/, "\\$1")
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
+    .replace(/^[>#]/, "\\$&")
+    // «… #» al final: el cierre de un título ATX («### 2. Ver #» perdería el «#»).
+    .replace(/(\s)(#+)(\s*)$/, (_m, sp: string, marks: string, tail: string) => `${sp}${marks.replace(/#/g, "\\#")}${tail}`);
+}
+
 /** Nombre de la sección de tipos desconocidos para los códigos (O1, O2…); el título de la sección se traduce. */
 const OTHERS_NAME = "Otros";
 const MAX_PREFIX_LETTERS = 4;
@@ -238,7 +280,7 @@ function namedAttachmentFiles(prefix: string, attachments: ReleaseAttachmentInpu
 export function formatReleaseLine(task: Pick<ReleaseTaskInput, "title" | "linkUrl">, code?: string, t: T = esT): string {
   const title = mentionsToPlain(task.title).replace(/\s+/g, " ").trim();
   const link = task.linkUrl ? ` ([${escapeLinkText(t("enlace"))}](<${task.linkUrl.replace(/[<>]/g, "")}>))` : "";
-  return `- ${code ? `**${code}** · ` : ""}${escapeLinkText(title)}${link}`;
+  return `- ${code ? `**${code}** · ` : ""}${escapeInlineMarkdown(title)}${link}`;
 }
 
 /** Nombre en el ZIP de cada adjunto de la tarea (por su id), el mismo que el de attachmentFileNames. Sin id, no sale. */

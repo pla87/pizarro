@@ -8,7 +8,7 @@
 // abre «Nueva tarea» con la plantilla del tipo marcado ya puesta; cambiar de tipo sustituye lo que puso el anterior sin
 // acumular y conserva lo editado; en el detalle, cambiar de tipo cambia el prefijo del título y el formulario sin
 // rellenar; el editor de plantillas muestra los tipos generales en positivo. Ronda 83: con cambios, cerrarlo (Escape,
-// fuera, Atrás o «Cancelar») pregunta «Cambios sin guardar», y una columna sin nombre dice cuál («Falta el nombre de la
+// fuera, Atrás o «Cancelar») pregunta «Cambios sin guardar» (y recargar o cerrar la pestaña avisa, rv8), y una columna sin nombre dice cuál («Falta el nombre de la
 // columna 3.»), la marca y le lleva el foco. Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e2e.mjs   # PART=hdr,keys,early,pres,title,badge,help,del,kind,tipos
 import os from "node:os";
@@ -423,7 +423,15 @@ if (only.includes("tipos")) {
     await page.getByRole("button", { name: "Editar Casa y familia" }).click();
     await ed.waitFor();
     await sleep(400);
+    // rv8 n.º 6: recargar o cerrar la pestaña también avisa (el `beforeunload` del navegador), solo con cambios.
+    const unloadBlocked = () => page.evaluate(() => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+    L.eq("TIPOS: plantilla abierta sin cambios: recargar no avisa", await unloadBlocked(), false);
     await ed.locator("#tpl-desc").fill("Descripción cambiada R83");
+    L.eq("TIPOS: plantilla con cambios: recargar o cerrar la pestaña avisa (beforeunload)", await unloadBlocked(), true);
     const ask = page.getByRole("dialog").filter({ hasText: "Cambios sin guardar" });
     const keepEditing = async (label) => {
       const asked = await ask.waitFor({ timeout: 5000 }).then(() => true, () => false);
