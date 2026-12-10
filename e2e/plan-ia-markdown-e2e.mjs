@@ -4,13 +4,13 @@
 // de trabajo» y «Generar release» a 390 px con el icono visible y el paso recortado con «…», y con más de 500 tareas
 // «Generar» se desactiva con su motivo (antes salía el error de zod en inglés). El arrastre de una fija entre los paneles
 // de dos planes está en tablero-fijas-e2e.mjs (PART=planes). Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs      # PART=markdown,titulo,limite
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs      # PART=markdown,titulo,limite,largo
 import { marked } from "marked";
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "markdown,titulo,limite").split(",");
+const only = (process.env.PART || "markdown,titulo,limite,largo").split(",");
 
 await L.prepareUsers();
 const PID = "bh51a_project";
@@ -145,6 +145,44 @@ if (only.includes("limite")) {
   L.check("LIM: el plan lleva la tarea 500", (await planText(dlg)).includes("### 500. Tarea 501"));
   await page.keyboard.press("Escape");
   L.assertNoErrors("LIM", [s]);
+  await s.ctx.close();
+}
+
+// --- Plan de más de 200.000 caracteres con el editor con barra (rv4#2) --------------------------------------------------------
+if (only.includes("largo")) {
+  L.scenario("largo: un plan que no cabe en Documentación apaga «Guardar en Documentación»; recortarlo con el editor con barra lo enciende");
+  await seed([]);
+  // 12 tareas de 18.000 caracteres: más de 216.000 en el plan.
+  await L.q(
+    `INSERT INTO "Task"(id,"projectId","columnId",title,"kindId",position,description,"createdById","updatedAt")
+     SELECT 'bh51a_g' || g, $1, 'bh51a_a', 'Larga ' || g, 'kind_funcionalidad', g * 1024, repeat('Texto largo de la descripción. ', 600), $2, NOW() FROM generate_series(1, 12) g`,
+    [PID, adm.id],
+  );
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE id=$1`, [adm.id]);
+  const s = await L.session();
+  const { page } = s;
+  await openBoard(page);
+  const dlg = await openPlan(page);
+  await dlg.getByRole("button", { name: /^\s*Generar con \d+ tarea/ }).click();
+  await dlg.locator("[data-plan-step=edit]").waitFor({ timeout: 15000 });
+  const editor = dlg.locator("[data-plan-editor=rich] .ProseMirror");
+  await editor.waitFor({ timeout: 15000 });
+  await sleep(300);
+  const save = dlg.getByRole("button", { name: "Guardar en Documentación" });
+  L.eq("LARGO: «Guardar en Documentación» desactivado", await save.isDisabled(), true);
+  L.check("LARGO: con el motivo y la cifra", /^El plan tiene 2\d{2}\.\d{3} caracteres y en Documentación caben como mucho 200\.000/.test((await dlg.getByRole("alert").innerText()).trim()));
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Plan recortado");
+  await L.eqEventually("LARGO: recortado con el editor con barra, se enciende", () => save.isDisabled(), false, { timeout: 5000 });
+  L.eq("LARGO: y el aviso desaparece", await dlg.getByRole("alert").count(), 0);
+  for (let i = 0; i < 40 && !(await save.isDisabled()); i++) {
+    await page.keyboard.press("ControlOrMeta+z");
+    await sleep(150);
+  }
+  await L.eqEventually("LARGO: al deshacer (vuelve a pasar del tope) se apaga otra vez", () => save.isDisabled(), true, { timeout: 5000 });
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE id=$1`, [adm.id]);
+  L.assertNoErrors("LARGO", [s]);
   await s.ctx.close();
 }
 

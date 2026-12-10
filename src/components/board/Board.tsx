@@ -1399,7 +1399,22 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         const list = withoutPendingCopies(latest.current.items[task.columnId] ?? []);
         const step = extendRange(list, selectionRange.current, id, dir, stores.selection.get());
         if (!step) return;
-        selectionRange.current = step.range;
+        // El foco pasa a la siguiente al momento (ya está montada): con la tecla mantenida, la pulsación siguiente llega a
+        // ella y no a la que se deja. Si no se puede (aún no está), focusCard lo hace después y, mientras tanto, las
+        // pulsaciones que lleguen desde la de partida siguen el rango (`leaving`).
+        const target = step.focus === id ? null : document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(step.focus)}"]`);
+        target?.focus({ preventScroll: false });
+        const inTransit = step.focus !== id && document.activeElement !== target;
+        selectionRange.current = inTransit ? { ...step.range, leaving: id } : step.range;
+        if (inTransit) {
+          focusCard(step.focus);
+          const range = selectionRange.current;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (selectionRange.current === range) selectionRange.current = step.range;
+            }),
+          );
+        }
         if (step.select.length || step.deselect.length)
           stores.selection.set((prev) => {
             const next = new Set(prev);
@@ -1407,7 +1422,6 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             for (const x of step.deselect) next.delete(x);
             return next;
           });
-        if (step.focus !== id) focusCard(step.focus);
       },
       toggleSelected: (id) =>
         stores.selection.set((prev) => {

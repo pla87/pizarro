@@ -93,7 +93,9 @@ dentro de su columna y entre dos tarjetas de otra; Alt+flechas sobre una selecci
 por el canal en vivo; la columna de revisión pide confirmación; con el dedo (asa, 390 px) y en modo oscuro. También
 (R75) Mayús+↓/↑ en una tarjeta enfocada: marca la de partida y la siguiente, mueve el foco, al volver desmarca la que deja
 (solo si la marcó el rango; lo que ya estaba seleccionado se respeta), en el borde de la columna no hace nada, no mueve
-tarjetas, se anuncia en `aria-keyshortcuts` y el recuento de la barra es una región en vivo. Misma base y servidor:
+tarjetas, se anuncia en `aria-keyshortcuts` y el recuento de la barra es una región en vivo. Con la tecla mantenida
+(pulsaciones seguidas sin pausa y la CPU 4× más lenta) no pierde pasos: 6 × Mayús+↓ marcan 7 tarjetas y 6 × Mayús+↑
+vuelven al ancla (antes el foco pasaba dos fotogramas después y las pulsaciones de en medio empezaban otro rango). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-seleccion-e2e.mjs   # PART=drag,cancel,single,copy,same,keys,range,live,review,touch,dark
@@ -399,7 +401,8 @@ zod en inglés, «Too big: expected array…»); con más de 200 tareas con adju
 «Descargar adjuntos», y al quitar una se puede seguir. Con un texto de más de 200.000 caracteres (12 tareas con
 descripciones de 18.600), «Marcar como desplegado» se desactiva y dice por qué con la cifra («La release tiene 223.825
 caracteres y en el histórico caben como mucho 200.000…», también al pasar el ratón), mientras «Copiar todo» y el .md
-siguen; con 6 tareas vuelve a poderse (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
+siguen; con el editor con barra (el de serie), recortar el texto (Ctrl+A y escribir) vuelve a encenderlo y quita el aviso, y
+deshacerlo lo apaga otra vez; con 6 tareas vuelve a poderse (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
 «+» flotante se ve desactivado, como el de la cabecera, y al tocarlo dice por qué sin abrir «Nueva tarea»; en otra columna
 o al bajar de 100 vuelve a abrirla. Y el «+» flotante y «Crear varias tareas» ya no tapan la barra «Siempre en la release»
 / «Siempre en el plan» ni las filas del panel abierto (a 390 y 360 px), mientras que una columna sin panel sigue llegando
@@ -445,17 +448,18 @@ un enlace del pie («tus plantillas») pide confirmar como cerrar. Necesita que 
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-zip-e2e.mjs   # PART=zip,en,ritmo,vacias,salir
 ```
 
-### Plan de trabajo para IA: Markdown, título y límite (caza de bugs 51a)
+### Plan de trabajo para IA: Markdown, título y límite (caza de bugs 51a; plan largo, R75)
 
 El plan generado con descripciones raras: un bloque de código sin cerrar se cierra tras su última línea (antes se tragaba
 las tareas siguientes y el pie), ``` dentro de un bloque de ```` queda tal cual, un título setext («Notas» subrayado con
 ---) pasa a ##### y se conservan los saltos de línea forzados y las tablas; a 390 px el título de «Generar plan de
 trabajo» y de «Generar release» conserva el icono y recorta el paso con «…»; y con más de 500 tareas marcadas «Generar»
-se desactiva con su motivo. Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
+se desactiva con su motivo. Con un plan de más de 200.000 caracteres (12 tareas largas) y el editor con barra,
+«Guardar en Documentación» se apaga con la cifra, recortar el texto lo enciende y deshacerlo lo apaga (R75). Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
 (`PART=planes`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite,largo
 ```
 
 ## Plantillas y programa del curso

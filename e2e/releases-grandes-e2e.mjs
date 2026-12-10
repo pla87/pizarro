@@ -5,7 +5,8 @@
 // desactivado y dice por qué; y el «+» flotante ya no tapa la barra «Siempre en la release» / «Siempre en el plan» al pie
 // de la columna (ni la lista del panel abierto), que desde la ronda 59 llega hasta abajo como las demás. Misma base y servidor que tablero-e2e.mjs:
 // Caza de bugs R75 rv3#1: una release que pasa de 200.000 caracteres apaga «Marcar como desplegado» y dice por qué, con la
-// cifra (antes solo fallaba al desplegar con «El contenido es demasiado largo.»); copiar y descargar siguen.
+// cifra (antes solo fallaba al desplegar con «El contenido es demasiado largo.»); copiar y descargar siguen. rv4#2: con el
+// editor con barra, recortar el texto lo vuelve a encender (y alargarlo, apagar).
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs      # PART=release,adjuntos,largo,flotante,panel
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
@@ -134,6 +135,8 @@ if (only.includes("largo")) {
   L.scenario("largo: con un texto de más de 200.000 caracteres, «Marcar como desplegado» se desactiva y dice por qué, con la cifra");
   await seed([["bh51c_r", "Salto", "NEXT_RELEASE"], ["bh51c_p", "En producción", "IN_PRODUCTION"]]);
   await addTasks("bh51c_r", 12, "Larga");
+  // Con el editor con barra (el de serie), que es donde recortar no volvía a encender el botón (rv4#2).
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE id=$1`, [adm.id]);
   // 12 descripciones de 18.000 caracteres (el máximo por tarea es 20.000): más de 216.000 en el texto.
   await L.q(`UPDATE "Task" SET description = repeat('Texto largo de la descripción. ', 600) WHERE "columnId"='bh51c_r'`);
   const s = await L.session();
@@ -158,8 +161,25 @@ if (only.includes("largo")) {
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), dlg.getByRole("button", { name: ".md" }).click()]);
   L.check("LARGO: y descarga el .md", /\.md$/.test(download.suggestedFilename()));
   await page.screenshot({ path: `${SHOTS}/r75-release-larga.png` });
+  // Recortar el texto en el editor con barra lo vuelve a encender (antes se miraba solo el texto cargado) y deshacerlo lo apaga.
+  const editor = dlg.locator("[data-release-editor=rich] .ProseMirror");
+  L.eq("LARGO: con el editor con barra", await editor.count(), 1);
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Release recortada");
+  await L.eqEventually("LARGO: recortado con el editor con barra, «Marcar como desplegado» se enciende", () => deploy.isDisabled(), false, { timeout: 5000 });
+  L.eq("LARGO: y el aviso desaparece", await dlg.getByRole("alert").count(), 0);
+  for (let i = 0; i < 40 && !(await deploy.isDisabled()); i++) {
+    await page.keyboard.press("ControlOrMeta+z");
+    await sleep(150);
+  }
+  await L.eqEventually("LARGO: al deshacer (vuelve a pasar del tope) se apaga otra vez", () => deploy.isDisabled(), true, { timeout: 5000 });
+  L.check("LARGO: con el aviso y la cifra de nuevo", /^La release tiene 2\d{2}\.\d{3} caracteres/.test((await dlg.getByRole("alert").innerText()).trim()));
   // Con menos tareas cabe: se puede desplegar y el aviso desaparece.
   await dlg.getByRole("button", { name: "Cambiar tareas" }).click();
+  // Si el deshacer no dejó el texto idéntico al generado, se pregunta antes de descartarlo.
+  const cont = page.getByRole("button", { name: "Continuar" });
+  if (await cont.waitFor({ timeout: 1500 }).then(() => true, () => false)) await cont.click();
   for (let i = 0; i < 6; i++) await dlg.getByRole("checkbox").nth(i).uncheck();
   await gen.click();
   await deploy.waitFor({ timeout: 30000 });

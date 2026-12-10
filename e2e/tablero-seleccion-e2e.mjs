@@ -303,6 +303,36 @@ if (only.includes("range")) {
   L.check("RANGE: 4 seleccionadas en total", /4 seleccionadas/.test(await selectedCount(page)), await selectedCount(page));
   L.assertNoErrors("RANGE", [s]);
   await s.ctx.close();
+
+  // Con la tecla mantenida (pulsaciones seguidas, sin esperar a que se pinte nada) y la CPU 4× más lenta: no se pierde
+  // ningún paso y al volver encoge hasta el ancla (rv4#1: el foco pasaba dos fotogramas después y las pulsaciones que
+  // llegaban antes empezaban otro rango).
+  await L.cleanBoard();
+  const reps = Array.from({ length: 12 }, (_, i) => `Rep ${String(i + 1).padStart(2, "0")}`);
+  await L.seedTasks(COL.backlog, reps);
+  const r = await L.session({ viewport: { width: 1600, height: 950 } });
+  const cdp = await r.page.context().newCDPSession(r.page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  const held = async (key, n, label, want) => {
+    await r.page.keyboard.down("Shift");
+    for (let i = 0; i < n; i++) await r.page.keyboard.down(key);
+    await r.page.keyboard.up(key);
+    await r.page.keyboard.up("Shift");
+    await L.eqEventually(`RANGE: ${label}`, () => r.page.evaluate((name) => {
+      const cards = [...document.querySelectorAll(`[aria-label="${name}"] [data-task-card]`)];
+      return {
+        selected: cards.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.getAttribute("aria-label")),
+        focus: document.activeElement?.getAttribute("aria-label") ?? null,
+      };
+    }, COL.backlog), want, { timeout: 5000 });
+  };
+  await L.cardLoc(r.page, "Rep 03").focus();
+  await held("ArrowDown", 6, "mantenida, 6 × Mayús+↓ seguidas marcan las 7", { selected: reps.slice(2, 9), focus: "Rep 09" });
+  await held("ArrowUp", 6, "y 6 × Mayús+↑ seguidas vuelven al ancla", { selected: ["Rep 03"], focus: "Rep 03" });
+  await held("ArrowUp", 2, "y pasado el ancla, crece hacia arriba", { selected: reps.slice(0, 3), focus: "Rep 01" });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  L.assertNoErrors("RANGE (mantenida)", [r]);
+  await r.ctx.close();
 }
 
 // --- Tiempo real: la otra persona lo ve sin recargar -----------------------------------------------------------------

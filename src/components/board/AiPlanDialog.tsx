@@ -230,8 +230,9 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
 
   const attachmentTotal = zipItems.reduce((n, i) => n + i.count, 0);
   // Un plan de cientos de tareas largas puede pasar del tope de Documentación: el botón se apaga y dice por qué (copiar y
-  // descargar siguen sirviendo). Con el editor con barra se mira el texto cargado: si se alarga escribiendo, lo dice el servidor.
-  const planLength = step === "edit" ? draft.content.trim().length : 0;
+  // descargar siguen sirviendo). Con el editor con barra se cuenta un rato después de dejar de escribir (draft.length):
+  // recortar lo vuelve a encender; si se alarga y se pulsa antes del recuento, lo dice el servidor.
+  const planLength = step === "edit" ? draft.length(true) : 0;
   const tooLong = planLength > AI_PLAN_SAVE_MAX ? aiPlanTooLong(t, planLength, intlLocale) : null;
   const downloadAttachments = async () => {
     await downloadAttachmentsZip({

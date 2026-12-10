@@ -227,8 +227,9 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   const tooManyAttachments = zipItems.length > RELEASE_MAX_ATTACHMENT_TASKS;
   // Una release de cientos de tareas con descripciones largas puede pasar del tope del histórico: «Marcar como desplegado»
   // se apaga y dice por qué, con la cifra (copiar y descargar siguen). Antes solo fallaba al desplegar con «El contenido
-  // es demasiado largo.». Con el editor con barra se mira el texto cargado; si se alarga escribiendo, lo dice deploy().
-  const contentLength = step === "edit" ? draft.content.length : 0;
+  // es demasiado largo.». Con el editor con barra se cuenta un rato después de dejar de escribir (draft.length): recortar
+  // el texto lo vuelve a encender; si se alarga y se pulsa antes del recuento, lo dice deploy().
+  const contentLength = step === "edit" ? draft.length() : 0;
   const tooLong = contentLength > RELEASE_CONTENT_MAX ? releaseTooLong(t, contentLength, intlLocale) : null;
   /** El texto de .md y .txt: sin enlaces de Pizarro (que fuera no abren); sin ZIP posible, las imágenes salen como texto. */
   const downloadable = () => releaseDownloadText(currentText(), tooManyAttachments ? new Map() : zipFiles, t);

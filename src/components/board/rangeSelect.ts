@@ -12,6 +12,12 @@ export interface SelectionRange {
   focus: string;
   /** Las que ha marcado este rango (las únicas que puede desmarcar al volver). */
   added: ReadonlySet<string>;
+  /**
+   * Tarjeta que tenía el foco en el último paso mientras el foco va de camino a `focus` (Board.tsx lo pone si no pudo
+   * enfocarla al momento). Una pulsación que llegue desde ella antes de que el foco cambie (tecla mantenida, CPU lenta)
+   * sigue el rango desde `focus`: si no, empezaba otro y la pulsación se perdía.
+   */
+  leaving?: string;
 }
 
 export interface RangeStep {
@@ -27,7 +33,8 @@ export interface RangeStep {
  * sigue si la tarjeta de partida es su extremo y sigue seleccionada; si no (se ha movido el foco a mano, se ha vaciado la
  * selección…), empieza otro con `from` de ancla, y `from` se marca si no lo estaba. `null` si `from` no está en la lista.
  */
-export function extendRange(list: readonly string[], prev: SelectionRange | null, from: string, dir: -1 | 1, selected: ReadonlySet<string>): RangeStep | null {
+export function extendRange(list: readonly string[], prev: SelectionRange | null, start: string, dir: -1 | 1, selected: ReadonlySet<string>): RangeStep | null {
+  const from = prev?.leaving !== undefined && prev.leaving === start ? prev.focus : start;
   const i = list.indexOf(from);
   if (i < 0) return null;
   const select: string[] = [];
