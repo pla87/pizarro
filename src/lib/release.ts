@@ -252,7 +252,19 @@ export function attachmentFileMap(code: string, attachments: ReleaseAttachmentIn
 /** Imagen de Markdown con su texto y su dirección (`![texto](dirección)`, la dirección sin espacios ni paréntesis). */
 const MD_IMAGE = /!\[((?:\\.|[^\\[\]\n])*)\]\(\s*(<[^<>\n]*>|[^\s()<>]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 const APP_ATTACHMENT = /^(?:https?:\/\/[^/\s]+)?\/api\/attachments\/([^/?#\s]+)/;
-const CODE_FENCE = /^\s*(?:`{3,}|~{3,})/;
+/**
+ * Sigue los bloques de código línea a línea (con cualquier sangría: en la release todo va sangrado bajo su punto): devuelve
+ * la marca del bloque abierto tras `line`, o null fuera de bloque. Misma regla que el cierre de formatReleaseDescription
+ * (CommonMark): cierra solo una marca igual o más larga sin nada detrás («```js» no cierra), y «```a`b» no abre.
+ */
+function fenceAfter(open: string | null, line: string): string | null {
+  if (open === null) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    return m && !(m[1]![0] === "`" && m[2]!.includes("`")) ? m[1]! : null;
+  }
+  const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+  return close && close[0] === open[0] && close.length >= open.length ? null : open;
+}
 /** Fila de tabla, cita o elemento de lista: partir la línea para sacar la imagen rompería la tabla, la cita o la lista. */
 const KEEPS_LINE = /^\s*(?:\||>|(?:[-*+]|\d+[.)])\s)/;
 
@@ -272,10 +284,11 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
     while (end < lines.length && (!lines[end]!.trim() || /^\s/.test(lines[end]!))) end++;
     const block = lines.slice(i, end);
     const cited = new Set<string>();
-    let fenced = false;
+    let fence: string | null = null;
     for (const l of block) {
-      if (CODE_FENCE.test(l)) fenced = !fenced;
-      if (fenced || l.startsWith(prefix) || !l.includes("](")) continue;
+      const was = fence;
+      fence = fenceAfter(fence, l);
+      if (was !== null || fence !== null || l.startsWith(prefix) || !l.includes("](")) continue;
       // matchAll parte del lastIndex que dejó otro uso de la expresión (global): se clona limpia.
       for (const m of l.matchAll(new RegExp(MD_IMAGE))) {
         const file = files.get(APP_ATTACHMENT.exec(m[2]!.startsWith("<") ? m[2]!.slice(1, -1) : m[2]!)?.[1] ?? "");
@@ -310,11 +323,12 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
  * va dentro de un bloque de código. `t`: idioma de quien lo descarga.
  */
 export function releaseDownloadText(text: string, files: ReadonlyMap<string, string>, t: T = esT): string {
-  let fenced = false;
+  let fence: string | null = null;
   const out: string[] = [];
   for (const line of withoutCitedAttachments(text.split("\n"), files, t)) {
-    if (CODE_FENCE.test(line)) fenced = !fenced;
-    if (fenced || !line.includes("](")) {
+    const was = fence;
+    fence = fenceAfter(fence, line);
+    if (was !== null || fence !== null || !line.includes("](")) {
       out.push(line);
       continue;
     }

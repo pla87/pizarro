@@ -436,3 +436,14 @@ test("la descripción va antes que los adjuntos y un bloque de código sin cerra
   assert.match(nested, /\n {4}código\n {4}```\n\n {2}Adjuntos: F1_x\.webp\n/);
   assert.match(nested, /\n {2}```js\n {2}code\n {2}```js\n {2}```\n\n {2}Adjuntos: F2_y\.webp\n/);
 });
+
+test("descarga: tras un bloque con «```js» (que no cierra) y su cierre automático, las imágenes siguientes se convierten", () => {
+  const tasks = [
+    { id: "t1", title: "Uno", kindId: "k1", description: "```\ncodigo\n```js" },
+    { id: "t2", title: "Dos", kindId: "k1", description: "![plano](/api/attachments/a2)", attachments: [{ id: "a2", originalName: "plano.png" }] },
+  ];
+  const md = buildReleaseMarkdown({ header: "", footer: "", kinds: [{ id: "k1", name: "Funcionalidad" }], tasks, releaseNumber: 5 });
+  const text = releaseDownloadText(md, attachmentFileMap("R5F2", tasks[1]!.attachments!));
+  assert.match(text, /\n {2}!\[plano\]\(R5F2_plano\.webp\)/);
+  assert.ok(!text.includes("/api/attachments/"), text);
+});
