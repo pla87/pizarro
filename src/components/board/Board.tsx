@@ -50,6 +50,7 @@ import { draggingCard } from "./nearCards";
 import { applyTaskPatch, LIVE_PATCH_MAX, liveTasksUrl, liveUpdatePlan, PATCH_JITTER_MAX_MS, patchRequestIds, withPatchedTasks } from "./livePatch";
 import { PENDING_COPY_PREFIX, isPendingCopy, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies, type BlockPlacement } from "./groupDrag";
 import { focusCard, restoreCardFocus } from "./shortcuts";
+import { extendRange, type SelectionRange } from "./rangeSelect";
 import { createMoveTurns } from "./moveTurns";
 import { useReviewGuard } from "./reviewGuard";
 import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
@@ -1314,10 +1315,13 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const stableColumns = useStableValue(sortedColumns);
   const stableLabels = useStableValue(labels);
   // Lo que necesitan las funciones del contexto sin ser dependencia suya (se leen al llamarlas).
-  const latest = useRef({ baseItems, evergreenByColumn });
+  // `items`: lo que se ve en cada columna (con el filtro), para Mayús+flechas.
+  const latest = useRef({ baseItems, evergreenByColumn, items });
   useEffect(() => {
-    latest.current = { baseItems, evergreenByColumn };
+    latest.current = { baseItems, evergreenByColumn, items };
   });
+  // Rango de Mayús+↓/↑ en curso (rangeSelect.ts): ancla, extremo con el foco y lo que ha marcado.
+  const selectionRange = useRef<SelectionRange | null>(null);
 
   const api: BoardApi = useMemo(
     () => ({
@@ -1389,6 +1393,22 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           }
           return next;
         }),
+      extendSelection: (id, dir) => {
+        const task = getTask(id);
+        if (!task || isPendingCopy(id)) return;
+        const list = withoutPendingCopies(latest.current.items[task.columnId] ?? []);
+        const step = extendRange(list, selectionRange.current, id, dir, stores.selection.get());
+        if (!step) return;
+        selectionRange.current = step.range;
+        if (step.select.length || step.deselect.length)
+          stores.selection.set((prev) => {
+            const next = new Set(prev);
+            for (const x of step.select) next.add(x);
+            for (const x of step.deselect) next.delete(x);
+            return next;
+          });
+        if (step.focus !== id) focusCard(step.focus);
+      },
       toggleSelected: (id) =>
         stores.selection.set((prev) => {
           if (isPendingCopy(id)) return prev;

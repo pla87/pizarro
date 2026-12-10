@@ -21,6 +21,8 @@ interface Props {
 // En móvil: filas de dos botones del mismo ancho; en escritorio, todo en una línea.
 // Flota sobre el tablero (fixed): no cambia el alto ni el contenido de las columnas, que dejan siempre un hueco fijo
 // al final para que la última tarjeta pueda quedar por encima de la barra (ColumnView).
+// El recuento es una región en vivo: el lector de pantalla dice «3 seleccionadas» al ampliar la selección con Mayús+flechas
+// (o con la casilla de la columna), sin mover el foco de la tarjeta.
 export function SelectionBar({ count, columns, nextReleaseColumn, onMove, onRelease, onArchive, onDelete, onClear }: Props) {
   const t = useT();
   // Lo que ocupa (su alto y un hueco de 0,5rem), en `--selection-bar-space` de la raíz: el aviso «Sin conexión»
@@ -41,7 +43,7 @@ export function SelectionBar({ count, columns, nextReleaseColumn, onMove, onRele
   }, []);
   return (
     <div ref={ref} data-selection-bar className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-40 mx-auto flex max-w-5xl flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-2xl md:flex-nowrap lg:left-64 dark:border-slate-700 dark:bg-slate-900">
-      <span className="shrink-0 px-1 text-sm font-semibold whitespace-nowrap max-md:flex-1">{count === 1 ? t("1 seleccionada") : t("{n} seleccionadas", { n: count })}</span>
+      <span className="shrink-0 px-1 text-sm font-semibold whitespace-nowrap max-md:flex-1" aria-live="polite" aria-atomic="true">{count === 1 ? t("1 seleccionada") : t("{n} seleccionadas", { n: count })}</span>
       <div className="grid w-full grid-cols-2 gap-2 max-md:order-last md:flex md:w-auto md:min-w-0 md:flex-1 md:items-center">
         {nextReleaseColumn && (
           <button className="btn-primary min-w-0 px-2 py-1.5 text-xs md:max-w-xs md:px-3 md:text-sm" onClick={() => onMove(nextReleaseColumn.id)} title={t("Mover a {name}", { name: nextReleaseColumn.name })}>

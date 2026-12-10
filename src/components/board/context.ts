@@ -52,6 +52,8 @@ export interface BoardApi {
   getSelected: () => ReadonlySet<string>;
   clearSelection: () => void;
   toggleSelected: (id: string) => void;
+  /** Mayús+↓/↑ en una tarjeta: amplía (o, al volver, encoge) la selección hacia la siguiente/anterior de su columna y le pasa el foco. */
+  extendSelection: (id: string, dir: -1 | 1) => void;
   /** Marca (o desmarca) de golpe varias tareas, p. ej. todas las de una columna. */
   setSelectedMany: (ids: string[], on: boolean) => void;
   /** Atajos de tarjeta (ver cardActions.ts): cada uno hace el cambio optimista, avisa y deshace si falla. */

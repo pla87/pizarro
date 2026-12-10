@@ -250,6 +250,8 @@ function EvergreenCard({ id, plan }: { id: string; plan: boolean }) {
   // La fila (lo que se arrastra y recibe archivos) tiene dentro dos controles hermanos: la parte que abre la tarea (rol de
   // botón, con el título; con ratón y teclado también se coge por ahí) y el interruptor de cadencia. Antes el interruptor
   // iba dentro de la parte con rol de botón (controles anidados: el lector de pantalla no lo veía).
+  // Foco con teclado en la parte que abre la tarea: el anillo rodea la fila entera, chips incluidos (`has-[…]`), y no
+  // solo el título; el Tab siguiente sigue yendo al interruptor de cadencia, que pinta su propio anillo.
   return (
     <div
       ref={setNodeRef}
@@ -258,6 +260,7 @@ function EvergreenCard({ id, plan }: { id: string; plan: boolean }) {
       className={cn(
         fileDrop.over && "border-focus ring-2 ring-focus/50",
         "relative flex w-full touch-manipulation items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-left text-xs shadow-sm hover:shadow-md dark:border-slate-700/80 dark:bg-slate-900",
+        "has-[[data-evergreen-open]:focus-visible]:outline-3 has-[[data-evergreen-open]:focus-visible]:outline-offset-2 has-[[data-evergreen-open]:focus-visible]:outline-focus",
         isDragging && "opacity-40",
       )}
     >
@@ -271,6 +274,7 @@ function EvergreenCard({ id, plan }: { id: string; plan: boolean }) {
         tabIndex={0}
         {...(dragHandle ? {} : { ...attributes, ...listeners })}
         data-file-target={id}
+        data-evergreen-open
         onClick={() => openTask(id)}
         aria-disabled={pending || undefined}
         aria-busy={pending || undefined}
@@ -286,7 +290,7 @@ function EvergreenCard({ id, plan }: { id: string; plan: boolean }) {
           // sustituía al de dnd-kit y con el teclado no se podía arrastrar.
           if (!dragHandle) listeners?.onKeyDown?.(e);
         }}
-        className="-my-1.5 -ml-2 flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-md py-1.5 pl-2 outline-offset-2"
+        className="-my-1.5 -ml-2 flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-md py-1.5 pl-2 focus-visible:outline-none"
       >
         <span dir="auto" className="min-w-0 flex-1 truncate font-medium" title={mentionsToPlain(task.title)}><MentionText text={task.title} /></span>
       </div>

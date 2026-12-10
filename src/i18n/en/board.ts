@@ -391,4 +391,6 @@ export const board: Record<string, string> = {
   "Vuelve a generar el texto: falta el número de la release.": "Generate the text again: the release number is missing.",
   // Acciones en bloque con demasiadas tarjetas
   "Como mucho 500 tarjetas a la vez: selecciona menos.": "At most 500 cards at a time: select fewer.",
+  // Mayús+flechas amplía la selección (R75)
+  "Ampliar la selección a la tarjeta de arriba o de abajo (al volver atrás, se reduce)": "Extend the selection to the card above or below (going back shrinks it)",
 };

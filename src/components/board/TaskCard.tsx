@@ -163,8 +163,8 @@ function SortableBinding({ id, nodeRef, handleRef, listenersRef, withHandle }: {
   return null;
 }
 
-/** Atajos de la tarjeta enfocada que se anuncian (aria-keyshortcuts): abrir, seleccionar, renombrar, mover, asignarme, fecha y duplicar. */
-const CARD_SHORTCUTS = "Enter Space F2 Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+M Alt+D Alt+Shift+D";
+/** Atajos de la tarjeta enfocada que se anuncian (aria-keyshortcuts): abrir, seleccionar (y ampliar la selección), renombrar, mover, asignarme, fecha y duplicar. */
+const CARD_SHORTCUTS = "Enter Space Shift+ArrowDown Shift+ArrowUp F2 Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+M Alt+D Alt+Shift+D";
 
 export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = false, handle = null }: {
   task: BoardTask;
@@ -173,7 +173,7 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
   lazy?: boolean;
   handle?: React.ReactNode;
 }) {
-  const { project, users, labels, openTask, toggleSelected, columns, today, kindById, cardStyle, assignToMe, moveToAdjacentColumn, moveWithinColumn, setDueDate, renameTask, duplicateTask } = useBoard();
+  const { project, users, labels, openTask, toggleSelected, columns, today, kindById, cardStyle, assignToMe, moveToAdjacentColumn, moveWithinColumn, extendSelection, setDueDate, renameTask, duplicateTask } = useBoard();
   const locale = useIntlLocale();
   const t = useT();
   const column = columns.find((c) => c.id === task.columnId);
@@ -264,6 +264,12 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
     if (e.code === "F2" && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       setRenaming(true);
+      return;
+    }
+    // Mayús+↓/↑: amplía la selección a la tarjeta de abajo/arriba de su columna (con repetición: mantener pulsado sigue).
+    if (e.shiftKey && !e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      extendSelection(task.id, e.key === "ArrowDown" ? 1 : -1);
       return;
     }
     if (!e.altKey || e.repeat) return;
