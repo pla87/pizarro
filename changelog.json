@@ -1,6 +1,81 @@
 {
   "versions": [
     {
+      "version": "1.84.0",
+      "date": "2026-12-10",
+      "releasedAt": "2026-12-10T18:41:08+01:00",
+      "summary": "Selección con Mayús+flechas, descripción antes que los adjuntos en la release, editor más cómodo al soltar archivos y al hacer clic a la derecha, y tres vueltas de caza de fallos",
+      "changes": {
+        "nuevas": [
+          "En el tablero, con el foco en una tarjeta, Mayús+↓ y Mayús+↑ amplían la selección a la tarjeta de abajo o de arriba de su columna (al volver hacia la de partida, la selección se reduce; se puede mantener la tecla pulsada). La barra de selección anuncia cuántas hay al lector de pantalla."
+        ],
+        "mejoras": [
+          "Release: la descripción de cada tarea va antes que su línea «Adjuntos:».",
+          "Editor con barra: un clic en el hueco a la derecha de una línea, hasta el borde de la caja, pone el cursor al final de esa línea (también en listas y citas).",
+          "Al arrastrar archivos que solo se adjuntan sobre la descripción, la caja ya no muestra la línea de inserción moviéndose por el texto; sigue saliendo con texto y con imágenes que se insertan en la descripción.",
+          "Panel «Siempre en la release» o «Siempre en el plan»: con el teclado, el resaltado rodea toda la fila de la tarea y el Tab siguiente va a su interruptor de cadencia.",
+          "Una release o un plan para IA de más de 200.000 caracteres desactiva «Marcar como desplegado» o «Guardar en Documentación» y dice cuántos caracteres tiene y cuántos caben; al recortar el texto, con cualquiera de los dos editores, se vuelve a activar.",
+          "Administración → Plantillas de proyecto: cerrar el editor, ir atrás o recargar con cambios sin guardar pregunta antes; si falta un nombre (columna, tipo, cabecera, pie o etiqueta) o un plazo no es válido, «Guardar» dice cuál y lleva el cursor a ese campo.",
+          "Logs: editar un usuario dice qué cambió (sin la dirección de email), las acciones que no cambian nada dicen por qué y los envíos repetidos tras un corte de red salen como «Envío repetido…»; ya no queda «OK» en esos casos.",
+          "La web pública de «Compartir fuera» muestra las tablas de la descripción con bordes, y en el móvil se desplazan de lado."
+        ],
+        "correcciones": [
+          "Guardar un plan para IA, importar tareas o publicar el programa del curso cuando la conexión se corta justo antes de la respuesta ya no deja duplicados al volver a pulsar; y si el plan se guarda pero las tareas no se pueden mover, sale un solo aviso.",
+          "Release y plan para IA: los títulos con «<Algo>», «__init__», «*» o acentos graves se ven igual que en la tarjeta (antes desaparecían trozos o salían con formato).",
+          "Release y plan para IA: un bloque de código sin cerrar dentro de una lista se cierra con su sangría y ya no se traga los adjuntos, las tareas siguientes ni el pie; «```js» ya no cuenta como cierre, y la descarga .md/.txt convierte bien las imágenes de las tareas siguientes.",
+          "«Varias tareas» y pegar varias subtareas: una línea con solo caracteres invisibles (copiados de una web o un documento) ya no hace fallar todo el lote.",
+          "«Mover a…» la columna en la que ya están todas las tarjetas seleccionadas ya no avisa de «0 tareas movidas» ni borra la selección.",
+          "Alt+D con la fecha que la tarea ya tenía (o «Sin fecha» sin fecha) solo cierra el panel: no deja un cambio en Logs ni un paso de deshacer vacío.",
+          "Editor de tipos de tarea: con cambios sin guardar, un segundo Atrás del navegador tras «Seguir editando» ya no sale de la página.",
+          "Documentación: al cerrar un documento abierto desde un enlace, la dirección ya no lo conserva (al recargar no se reabría el que no tocaba), y con Adelante se vuelve a abrir.",
+          "«Descargar adjuntos» ya no avisa de un error de conexión cuando el ZIP sí se descargó.",
+          "Los códigos de release de 6 o 7 cifras (tras importar un proyecto con muchas releases) se aceptan al desplegar con adjuntos y al bajar el ZIP."
+        ],
+        "tecnicos": [
+          "Migración nueva que solo añade: ProjectDocument.clientRequestId (único) para la clave de reintento del plan y del programa; Importar usa la de Task.",
+          "Los ids de fila que no son texto (null, números, listas) se rechazan como «no encontrado» en vez de llegar a la base como «Error inesperado».",
+          "Las consultas que hace un diálogo al abrirse ya no se anotan en Logs cuando salen bien; borrar una tarea adjunta hace una consulta menos.",
+          "Tres vueltas de caza de fallos (persona usuaria, administración, programación y ataque) con la app en marcha; sin fallos de seguridad. Cifras de e2e/README.md al día (3890 comprobaciones)."
+        ]
+      },
+      "en": {
+        "summary": "Shift+arrow selection, description before attachments in the release, a friendlier editor when dropping files and clicking to the right, and three bug-hunting passes",
+        "changes": {
+          "nuevas": [
+            "On the board, with the focus on a card, Shift+↓ and Shift+↑ extend the selection to the card below or above in its column (going back towards the starting card shrinks it; you can hold the key down). The selection bar announces how many are selected to screen readers."
+          ],
+          "mejoras": [
+            "Release: each task's description now comes before its “Attachments:” line.",
+            "Formatting editor: clicking in the gap to the right of a line, up to the edge of the box, puts the cursor at the end of that line (also in lists and quotes).",
+            "When dragging files that are only attached over the description, the box no longer shows the insertion line moving through the text; it still shows for text and for images that are inserted into the description.",
+            "“Always in the release” or “Always in the plan” panel: with the keyboard, the highlight surrounds the whole task row and the next Tab goes to its cadence switch.",
+            "A release or AI plan over 200,000 characters disables “Mark as deployed” or “Save to Documentation” and says how many characters it has and how many fit; trimming the text, with either editor, turns it back on.",
+            "Administration → Project templates: closing the editor, going back or reloading with unsaved changes asks first; if a name is missing (column, type, header, footer or label) or a deadline is not valid, “Save” says which and moves the cursor to that field.",
+            "Logs: editing a user says what changed (without the email address), actions that change nothing say why, and repeated requests after a network cut show as “Repeated request…”; no more “OK” in those cases.",
+            "The public “Share outside” page shows description tables with borders, and on mobile they scroll sideways."
+          ],
+          "correcciones": [
+            "Saving an AI plan, importing tasks or publishing the course programme when the connection drops just before the reply no longer leaves duplicates when you press again; and if the plan is saved but the tasks cannot be moved, a single notice is shown.",
+            "Release and AI plan: titles with “<Something>”, “__init__”, “*” or backticks look the same as on the card (parts used to disappear or show formatting).",
+            "Release and AI plan: an unclosed code block inside a list is closed with its indentation and no longer swallows the attachments, the following tasks or the footer; “```js” no longer counts as a closing fence, and the .md/.txt download converts the images of the following tasks properly.",
+            "“Several tasks” and pasting several subtasks: a line with only invisible characters (copied from a web page or a document) no longer makes the whole batch fail.",
+            "“Move to…” the column where all the selected cards already are no longer reports “0 tasks moved” or clears the selection.",
+            "Alt+D with the date the task already had (or “No date” with no date) just closes the panel: no change in Logs and no empty undo step.",
+            "Task type editor: with unsaved changes, a second browser Back after “Keep editing” no longer leaves the page.",
+            "Documentation: closing a document opened from a link no longer keeps it in the address (reloading reopened it), and Forward opens it again.",
+            "“Download attachments” no longer reports a connection error when the ZIP did download.",
+            "Release codes with 6 or 7 digits (after importing a project with many releases) are accepted when deploying with attachments and when downloading the ZIP."
+          ],
+          "tecnicos": [
+            "New add-only migration: ProjectDocument.clientRequestId (unique) for the retry key of the plan and the programme; Import uses the one on Task.",
+            "Row ids that are not text (null, numbers, lists) are rejected as “not found” instead of reaching the database as “Unexpected error”.",
+            "The queries a dialog makes when it opens are no longer logged when they succeed; deleting a task attachment makes one query less.",
+            "Three bug-hunting passes (user, administration, programming and attacker) with the app running; no security issues found. Figures in e2e/README.md up to date (3,890 checks)."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.83.2",
       "date": "2026-12-06",
       "releasedAt": "2026-12-06T13:23:11+01:00",

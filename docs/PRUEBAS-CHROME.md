@@ -125,6 +125,13 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras la ronda 84 (sesión en la nube, sin Claude in Chrome, 10 de diciembre; ronda «R75» del propietario):
+
+- No se pasó ningún prompt. En la próxima sesión local: comprobar que la instalación de prueba despliega la v1.84.0 desde
+  `stable` y pasar `docs/PRUEBAS.md` §35 (Mayús+flechas, release con la descripción antes de los adjuntos y títulos con
+  `<…>`, clic a la derecha y soltar archivos en la descripción, plantillas con cambios, Documentación con `?doc=`), con
+  arrastres reales del escritorio, que Playwright solo simula; además de lo que quede de §32-§34.
+
 Estado tras la ronda 83 (sesión en la nube, sin Claude in Chrome, 6 de diciembre):
 
 - No se pasó ningún prompt. El salto de *Ajustes del proyecto → Tipos de tarea* visto en la ronda 82 se reprodujo con

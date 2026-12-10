@@ -1139,3 +1139,32 @@ correo ni Google configurados).
    dice qué se hizo («Creó el tipo «X» del proyecto», «Borró su plantilla «Y» (pie de release)»…), no «OK». También al
    marcar avisos como leídos, activar o desactivar el calendario suscrito y enviar un mensaje de prueba por Telegram.
 3. Con el idioma en inglés, esas mismas líneas de Logs salen en inglés.
+
+## 35. Novedades de la v1.84.0
+
+1. En el tablero, pon el foco en una tarjeta (Tab) y pulsa Mayús+↓ tres veces: quedan seleccionadas ella y las tres de
+   debajo, con el foco en la última. Pulsa Mayús+↑ dos veces: se desmarcan las dos últimas. Mantén pulsada Mayús+↓: avanza
+   sin saltarse ninguna. La barra de abajo dice cuántas hay.
+2. En el panel *Siempre en la release*, llega con Tab a una tarea fija: el resaltado rodea toda la fila (chips incluidos).
+   El siguiente Tab va al interruptor *Cada dos / Cada tres*.
+3. Genera una release con una tarea que tenga descripción y adjuntos: la descripción va antes que la línea «Adjuntos:».
+   Pon a otra tarea el título «Arreglar el <Select> de __init__» y genera de nuevo: el paso 2, la vista previa y el
+   histórico lo muestran igual que la tarjeta.
+4. Abre una tarea, edita la descripción con la barra y haz clic en el hueco a la derecha del final de una línea, cerca del
+   borde: el cursor queda al final de esa línea (también en un punto de lista).
+5. Arrastra un ZIP desde el escritorio sobre la descripción de *Nueva tarea*: la caja no muestra la línea de inserción y
+   sale «Suelta para adjuntar». Con una imagen sobre la descripción en edición del detalle, sí sale la línea donde entrará.
+6. *Varias tareas*: pega tres líneas con una vacía entre medias copiada de una web (con un espacio invisible): se crean
+   dos tareas, sin error.
+7. Selecciona dos tarjetas de *Backlog* y elige *Mover a… Backlog*: no pasa nada y siguen seleccionadas.
+8. Alt+D en una tarjeta con fecha de hoy → *Hoy*: el panel se cierra y en *Logs* no aparece «Modificó…».
+9. *Administración → Tipos y plantillas → Plantillas de proyecto*: edita una, cambia algo y pulsa Atrás del navegador:
+   pregunta «Cambios sin guardar». Deja vacío el nombre de la columna 3 y pulsa *Guardar*: dice «Falta el nombre de la
+   columna 3.» y lleva el cursor allí. Recarga con cambios: el navegador avisa.
+10. *Ajustes del proyecto → Tablero → Nuevo tipo*: escribe algo, pulsa Atrás, *Seguir editando*, y otra vez Atrás: vuelve
+    a preguntar (antes salía de la página).
+11. Abre un documento desde un aviso de mención, ciérralo y recarga: no se vuelve a abrir. Con Adelante, sí.
+12. *Compartir fuera*: una tarea con una tabla en la descripción se ve con bordes en la web pública, y en el móvil la tabla
+    se desplaza de lado.
+13. En *Administración → Logs*, tras editar un usuario (por ejemplo, su rol), la línea dice qué cambió sin mostrar su email.
+
