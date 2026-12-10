@@ -11,6 +11,7 @@ import { useLocale, useT } from "@/i18n/client";
 import { appTimeZone } from "@/lib/format";
 import { actionThrowResult } from "@/lib/stale-action";
 import { isOfflineMessage } from "@/lib/connection";
+import { retryKeys } from "@/lib/retry-key";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS } from "@/lib/task-json";
 import { importDiscardQuestion, importPreview } from "@/lib/task-json-form";
 import { useConfirm } from "../ui/ConfirmDialog";
@@ -36,11 +37,13 @@ type ImportResult = { ok: true; data: ImportTasksData } | { ok: false; error: st
  * Manda el texto a la ruta de importación tal cual (no a una acción de servidor: esas admiten como mucho 1 MB). Devuelve lo
  * mismo que una acción. Sin red, lanza (como una acción: `board.track` lo convierte en «Sin conexión: no se ha guardado»);
  * sin sesión, el aviso de sesión caducada (con su botón para entrar); demasiado grande (también si lo corta un proxy por
- * delante), el tope; cualquier otra respuesta que no sea de la ruta, el error genérico.
+ * delante), el tope; cualquier otra respuesta que no sea de la ruta, el error genérico. `retryKey` (lib/retry-key.ts): si
+ * la respuesta se perdió y se reintenta el mismo texto, el servidor devuelve las tareas ya creadas en vez de crearlas otra vez.
  */
-async function postImport(projectId: string, text: string, columnId: string | null, t: (s: string, v?: Record<string, string | number>) => string): Promise<ImportResult> {
+async function postImport(projectId: string, text: string, columnId: string | null, retryKey: string, t: (s: string, v?: Record<string, string | number>) => string): Promise<ImportResult> {
   const query = columnId ? `?columnId=${encodeURIComponent(columnId)}` : "";
-  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/import-tasks${query}`, { method: "POST", body: text, headers: { "Content-Type": "text/plain;charset=UTF-8" } });
+  const headers = { "Content-Type": "text/plain;charset=UTF-8", "X-Pizarro-Request-Key": retryKey };
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/import-tasks${query}`, { method: "POST", body: text, headers });
   const json: unknown = await res.json().catch(() => null);
   if (res.status === 401) return { ok: false, error: t(SESSION_EXPIRED) };
   if (json && typeof json === "object" && "ok" in json && (json.ok === true || typeof (json as { error?: unknown }).error === "string")) return json as ImportResult;
@@ -61,6 +64,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const [text, setText] = useState(initialText);
   const [forced, setForced] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retry] = useState(retryKeys);
   const fileRef = useRef<HTMLInputElement>(null);
   const columns = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position), [board.columns]);
   // Con textos grandes, la vista previa va un paso por detrás de lo que se escribe.
@@ -86,12 +90,15 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const submit = async () => {
     if (busy || !ready.length || read.tooMany || read.tooLong || read.error) return;
     setBusy(true);
-    const res = await board.track(postImport(board.project.id, text, forced || null, t)).catch((e) => actionThrowResult(e, t));
+    const columnId = forced || null;
+    const key = retry.keyFor({ text, columnId });
+    const res = await board.track(postImport(board.project.id, text, columnId, key, t)).catch((e) => actionThrowResult(e, t));
     setBusy(false);
     if (!res.ok) {
       if (!isOfflineMessage(res.error, t)) toast(res.error, "error");
       return;
     }
+    retry.done();
     res.data.tasks.forEach(board.upsertTask);
     const n = res.data.tasks.length;
     toast(n === 1 ? t("1 tarea importada") : t("{n} tareas importadas", { n }));

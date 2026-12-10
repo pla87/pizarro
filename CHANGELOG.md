@@ -2,6 +2,45 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.84.0 — 2026-12-10 18:41
+
+Selección con Mayús+flechas, descripción antes que los adjuntos en la release, editor más cómodo al soltar archivos y al hacer clic a la derecha, y tres vueltas de caza de fallos
+
+### Nuevas funcionalidades
+
+- En el tablero, con el foco en una tarjeta, Mayús+↓ y Mayús+↑ amplían la selección a la tarjeta de abajo o de arriba de su columna (al volver hacia la de partida, la selección se reduce; se puede mantener la tecla pulsada). La barra de selección anuncia cuántas hay al lector de pantalla.
+
+### Mejoras
+
+- Release: la descripción de cada tarea va antes que su línea «Adjuntos:».
+- Editor con barra: un clic en el hueco a la derecha de una línea, hasta el borde de la caja, pone el cursor al final de esa línea (también en listas y citas).
+- Al arrastrar archivos que solo se adjuntan sobre la descripción, la caja ya no muestra la línea de inserción moviéndose por el texto; sigue saliendo con texto y con imágenes que se insertan en la descripción.
+- Panel «Siempre en la release» o «Siempre en el plan»: con el teclado, el resaltado rodea toda la fila de la tarea y el Tab siguiente va a su interruptor de cadencia.
+- Una release o un plan para IA de más de 200.000 caracteres desactiva «Marcar como desplegado» o «Guardar en Documentación» y dice cuántos caracteres tiene y cuántos caben; al recortar el texto, con cualquiera de los dos editores, se vuelve a activar.
+- Administración → Plantillas de proyecto: cerrar el editor, ir atrás o recargar con cambios sin guardar pregunta antes; si falta un nombre (columna, tipo, cabecera, pie o etiqueta) o un plazo no es válido, «Guardar» dice cuál y lleva el cursor a ese campo.
+- Logs: editar un usuario dice qué cambió (sin la dirección de email), las acciones que no cambian nada dicen por qué y los envíos repetidos tras un corte de red salen como «Envío repetido…»; ya no queda «OK» en esos casos.
+- La web pública de «Compartir fuera» muestra las tablas de la descripción con bordes, y en el móvil se desplazan de lado.
+
+### Correcciones
+
+- Guardar un plan para IA, importar tareas o publicar el programa del curso cuando la conexión se corta justo antes de la respuesta ya no deja duplicados al volver a pulsar; y si el plan se guarda pero las tareas no se pueden mover, sale un solo aviso.
+- Release y plan para IA: los títulos con «<Algo>», «__init__», «*» o acentos graves se ven igual que en la tarjeta (antes desaparecían trozos o salían con formato).
+- Release y plan para IA: un bloque de código sin cerrar dentro de una lista se cierra con su sangría y ya no se traga los adjuntos, las tareas siguientes ni el pie; «```js» ya no cuenta como cierre, y la descarga .md/.txt convierte bien las imágenes de las tareas siguientes.
+- «Varias tareas» y pegar varias subtareas: una línea con solo caracteres invisibles (copiados de una web o un documento) ya no hace fallar todo el lote.
+- «Mover a…» la columna en la que ya están todas las tarjetas seleccionadas ya no avisa de «0 tareas movidas» ni borra la selección.
+- Alt+D con la fecha que la tarea ya tenía (o «Sin fecha» sin fecha) solo cierra el panel: no deja un cambio en Logs ni un paso de deshacer vacío.
+- Editor de tipos de tarea: con cambios sin guardar, un segundo Atrás del navegador tras «Seguir editando» ya no sale de la página.
+- Documentación: al cerrar un documento abierto desde un enlace, la dirección ya no lo conserva (al recargar no se reabría el que no tocaba), y con Adelante se vuelve a abrir.
+- «Descargar adjuntos» ya no avisa de un error de conexión cuando el ZIP sí se descargó.
+- Los códigos de release de 6 o 7 cifras (tras importar un proyecto con muchas releases) se aceptan al desplegar con adjuntos y al bajar el ZIP.
+
+### Cambios técnicos / DB
+
+- Migración nueva que solo añade: ProjectDocument.clientRequestId (único) para la clave de reintento del plan y del programa; Importar usa la de Task.
+- Los ids de fila que no son texto (null, números, listas) se rechazan como «no encontrado» en vez de llegar a la base como «Error inesperado».
+- Las consultas que hace un diálogo al abrirse ya no se anotan en Logs cuando salen bien; borrar una tarea adjunta hace una consulta menos.
+- Tres vueltas de caza de fallos (persona usuaria, administración, programación y ataque) con la app en marcha; sin fallos de seguridad. Cifras de e2e/README.md al día (3890 comprobaciones).
+
 ## v1.83.2 — 2026-12-06 13:23
 
 Ajustes del proyecto sin saltos al guardar tras un enlace con otro nombre de pestaña y Logs que describen lo que antes salía como «OK»

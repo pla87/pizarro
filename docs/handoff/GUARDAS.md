@@ -115,7 +115,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   aviso perdido, se recarga en el acto (`missedByPing`). Un cambio que no pase por `publishChange` no lo ve el número: solo
   lo recoge esa recarga de cada hora. Un ping antiguo (solo la hora) deja los plazos de antes.
 - (Ronda 76) Toda vía que borra tareas (`deleteTask`, `deleteTasks`, deshacer, recurrentes al restaurar, `purgeProject`) toma `lockTaskRowsForDelete` en la misma transacción que el DELETE: sin él, borrar a la vez que otra persona mueve puede dar 40P01.
-- (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única.
+- (Ronda 77) **No** poner `?task=` en la dirección al abrir una tarea: con `replaceUrlKeepingState` Next adopta la búsqueda nueva y la clave del segmento de la página cambia, así que el siguiente `router.refresh()` (cualquier cambio en vivo) vuelve a montar el `Board` entero (se cierra la tarea y se pierde lo escrito; lo detectaron tablero-vivo CAPAS y tablero BH1). Si se quiere la tarea en la barra, probar con el fragmento (`#`), que no cambia la clave. Crear tarea y comentar aceptan `clientRequestId` (uuid, `src/lib/retry-key.ts`): un reintento con la misma clave devuelve la fila de la primera vez sin aviso ni deshacer nuevos; ninguna copia de filas (deshacer, duplicar, importar) debe arrastrar esa columna única. (Ronda 84) También el plan para IA y el programa del curso (`ProjectDocument.clientRequestId`, cabecera `X-Pizarro-Request-Key` en la ruta del programa) e Importar tareas (`<clave>:<i>` en `Task.clientRequestId`); los contadores del plan suben dentro de la transacción del alta.
 - (Ronda 78) La tarea abierta va en el fragmento `#task=<id>` (`setTaskHash` en `Board.tsx`), puesto tras la entrada del diálogo en el historial; nunca cambiar la búsqueda con la tarea abierta (un `?task=` de enlace se quita solo al cerrar); `initialTaskId` solo vale si la dirección aún lleva ese `?task=`; Adelante reabre solo si la entrada lleva `pzModals` y no se cerró una hace menos de 400 ms (heurísticas: si cambia `useBackToClose`, revisar estos efectos); `safeNextPath` y el login conservan `#task=<id>`. Lo vigila `e2e/cuentas-acceso-e2e.mjs` (partes `url` y `hash`).
 - (Ronda 79) Toda escritura masiva de posiciones de una columna (`rebalanceColumn`, `deleteColumn`, deshacer `column.remove`) toma antes `lockColumnTaskRows` (filas por id, `FOR NO KEY UPDATE`): el `UPDATE … ROW_NUMBER` bloquea en el orden del plan y se cruzaba con `lockTaskRows` (40P01). Subtareas: lecturas con `orderBy [position, id]` y `reorderSubtask` con `lockTaskRow`.
 - (Ronda 80) Las posiciones de las archivadas no cuentan: `rebalanceColumn` renumera solo las activas (y bloquea solo sus filas), los huecos de `placeInColumn`/`placeBlockInColumn` y los empates de `resolvePositionTies` miran solo activas. Una archivada puede compartir posición con una activa; al recuperarla va al final. No vuelvas a meter las archivadas en esas consultas (con miles, renumerar era lento) sin cambiar las tres a la vez.
@@ -174,6 +174,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 69) Imágenes en el editor: pegar o soltar una imagen pasa por `insertImageBlocks` (`src/lib/editor-extensions.ts`),
   que la deja en su propio párrafo y parte el texto si el cursor estaba en medio; el nodo `markdownImage` sigue siendo
   inline (lo guardado antes se ve igual) y el modo Markdown no cambia.
+- (Ronda 84) Editor con barra: StarterKit va con `dropcursor: false` y la línea de soltar la pone `AttachAwareDropcursor`
+  (`RichTextEditor.tsx`), que no sale al arrastrar archivos salvo imágenes en un campo que las inserta (`imageDrops`, que
+  `DescriptionField` pasa si hay `onFiles`). Sustituye en la instancia el método `dragover` de la vista de
+  `prosemirror-dropcursor`: al actualizarlo, comprobar que sigue llamándose así (`detalle-edicion-e2e`, parte `soltar`).
+  `handleClick` (`clickPastLineEnd`) lleva al final de la línea el clic en el margen derecho del editor (parte `clic`).
 - (Ronda 70) Móvil: `globals.css` fuerza 16 px en inputs, selects, textareas y editor (`max-width: 639px` y `pointer:
   coarse`) para que iOS no haga zoom. Va fuera de las capas de Tailwind, así que gana a `text-sm`/`text-xs`: no poner
   `text-sm` esperando que se aplique en móvil. Excluye lo que ya mide 16 px o más (`text-base`, `text-lg`, `text-xl`…), como
@@ -201,6 +206,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 83) Toda acción que cambia algo llama a `describeAction` también en sus caminos cortos (reintento con
   `clientRequestId`, «ya estaba hecho»): si no, Logs enseña «OK». Las que solo leen van en `READ_ACTIONS` (`log-query.ts`).
   Los mensajes de cuenta (restablecer, cambio de email) no llevan la dirección ni dicen si la cuenta existe.
+- (Ronda 84) También la petición que pierde la carrera de una clave de reintento (`isRetryKeyConflict` → `return winner`,
+  en `src/lib/retry-key-conflict.ts`) describe «Envío repetido…»; una acción que al final no cambia nada (mover a la misma
+  columna, la misma fecha) vuelve sin escribir, sin deshacer ni publicar (`skipPublish`) y lo dice. Las lecturas que hace un
+  diálogo al abrirse van además en `UNLOGGED_READS` (`action.ts`). `isRowId` exige texto: `RegExp.test` convertía `null`.
 - (Ronda 79) Una acción de alguien de fuera del proyecto (pedir acceso) llama a `noteProject(id, isPrivate)` y `noteOutsider()`: el registro queda oculto si es privado, sin presencia (`noPresence`, que también viaja en el `LogEvent` de `logAction`) y sin refrescar tableros (`noPublish`).
 
 ## Migraciones y enums
@@ -267,6 +276,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 
 ## PDF y descargas
 
+- (Ronda 84) Release y plan para IA: los títulos pasan por `escapeInlineMarkdown` (`release.ts`), que deja tal cual `->`,
+  `x < 3`, `snake_case`, menciones, URLs y emails; los bloques de código se siguen con una sola regla (`FENCE_OPEN`/
+  `FENCE_CLOSE` y `fenceAfter`: «```js» no cierra) y el que queda abierto se cierra con la sangría de su apertura. La
+  descripción va antes que la línea «Adjuntos:» (`withoutCitedAttachments` lee los dos órdenes). El tope del histórico
+  (`RELEASE_CONTENT_MAX`) se avisa en el diálogo; con el editor con barra se recuenta al dejar de escribir (`DraftText.length`).
 - PDF largos (ronda 58, `src/lib/pdf-chunks.ts`): más de ~20 páginas se maquetan en tramos de varios `<Page>` cortados donde
   el documento entero saltaría de página (lee `_INTERNAL__LAYOUT__DATA_` de `onRender`, interno de @react-pdf 4.9.0; sin
   él, se trocea por estimación). El worker usa una sola raíz de React (`renderDoc`), de uno en uno. Si cambias la versión

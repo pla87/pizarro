@@ -7,6 +7,7 @@ import { useT } from "@/i18n/client";
 import { todayIso } from "@/lib/dates";
 import { appTimeZone } from "@/lib/format";
 import { PROGRAM_MAX_SESSIONS } from "@/lib/program-limit";
+import { retryKeys } from "@/lib/retry-key";
 import type { BoardColumn } from "@/lib/types";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
@@ -45,6 +46,9 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
   const [save, setSave] = useState(true);
   const [state, setState] = useState<State>({ status: "form" });
   const urlRef = useRef<string | null>(null);
+  // Clave de reintento (lib/retry-key.ts): si la respuesta se pierde (sin red a medias) y se publica otra vez lo mismo, el
+  // servidor devuelve el documento que ya guardó en vez de guardar otra versión.
+  const [retry] = useState(retryKeys);
   const endpoint = (assignee: boolean) => `/api/projects/${project.id}/columns/${column.id}/program?assignee=${assignee ? 1 : 0}`;
   // La versión (N) la da el servidor al guardar: antes de publicar no se sabe (otra persona puede publicar a la vez).
   const docName = `${t("Programa")} – ${todayIso(appTimeZone())}_vN.pdf`;
@@ -63,7 +67,8 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
   const publish = async () => {
     setState({ status: "loading" });
     try {
-      const res = await fetch(`${endpoint(withAssignee)}&save=${save ? 1 : 0}`, { method: "POST", cache: "no-store" });
+      const headers: Record<string, string> = save ? { "X-Pizarro-Request-Key": retry.keyFor({ withAssignee, save }) } : {};
+      const res = await fetch(`${endpoint(withAssignee)}&save=${save ? 1 : 0}`, { method: "POST", cache: "no-store", headers });
       if (!res.ok) {
         // Como los demás PDF de columna (downloadErrorText): sin sesión, el aviso de sesión caducada con «Iniciar sesión»
         // (antes, el JSON del proxy tal cual), y el tope por minuto dice qué hacer.
@@ -75,6 +80,8 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
         throw new Error(message);
       }
       const blob = await res.blob();
+      // Llegó entera: la siguiente publicación (si se vuelve a abrir el diálogo) es otra versión.
+      retry.done();
       if (!alive.current) return;
       const filename = /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? docName;
       const url = URL.createObjectURL(blob);

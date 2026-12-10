@@ -82,7 +82,10 @@ export async function moveProjectReleaseTemplate(templateId: string, direction: 
     });
     const idx = list.findIndex((x) => x.id === t.id);
     const target = idx + dir;
-    if (idx < 0 || target < 0 || target >= list.length) return;
+    if (idx < 0 || target < 0 || target >= list.length) {
+      describeAction(dir < 0 ? "La plantilla «{name}» del proyecto ya era la primera de la lista" : "La plantilla «{name}» del proyecto ya era la última de la lista", { name: t.name });
+      return;
+    }
     [list[idx], list[target]] = [list[target]!, list[idx]!];
     // Se renumera la lista entera: el orden queda fijo aunque hubiera posiciones repetidas.
     await db.$transaction(list.map((x, i) => db.projectReleaseTemplate.update({ where: { id: x.id }, data: { position: (i + 1) * POSITION_STEP } })));

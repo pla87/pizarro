@@ -89,6 +89,7 @@ export const compartirFuera: Record<string, string> = {
   "Actualizó la web de «{col}» (1 tarea)": "Updated the page of “{col}” (1 task)",
   "Cambió la caducidad de la web de «{col}» a {n} días sin uso": "Changed the expiry of the page of “{col}” to {n} days without use",
   "Revocó el enlace de la web de «{col}»": "Revoked the link of the page of “{col}”",
+  "El enlace de la web de «{col}» ya no estaba activo": "The link of the page of “{col}” was no longer active",
   "Activó «Compartir fuera» en el proyecto «{name}»": "Turned on “Share outside” in project “{name}”",
   "Apagó «Compartir fuera» en el proyecto «{name}»": "Turned off “Share outside” in project “{name}”",
 

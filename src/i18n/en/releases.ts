@@ -52,4 +52,7 @@ export const releases: Record<string, string> = {
   // Logs de borrar los adjuntos de una release y release sin tareas
   "Quitó los adjuntos copiados de la release «{title}»: {n}": "Removed the copied attachments of the release “{title}”: {n}",
   "Elige alguna tarea para la release.": "Choose at least one task for the release.",
+  // Release demasiado larga para el histórico: «Marcar como desplegado» apagado con el motivo (y el mismo aviso del servidor)
+  "La release tiene {n} caracteres y en el histórico caben como mucho {max}: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.":
+    "The release has {n} characters and the history holds at most {max}: to deploy it, shorten the text or generate one with fewer tasks. “Copy all” and the .md and .txt downloads still work.",
 };

@@ -2,6 +2,7 @@
 
 import { AlertCircle, ArrowLeft, Code2, Download, Eye, File as FileIcon, FileCode, FileImage, FileText, FileType, Loader2, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, Search, StickyNote, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createNote, deleteDocument, deleteDocumentForever, renameDocument, restoreDocument, searchNotes, setDocumentPinned } from "@/actions/documents";
 import { filesFrom, formatBytes, useFileDrop } from "@/components/board/upload";
 import { uploadDocument, documentUploadName } from "@/components/docs/uploadDocuments";
@@ -24,6 +25,7 @@ import { headingIdForHash } from "@/lib/heading-ids";
 import { normalizeSearch } from "@/lib/search-accents";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { actionThrowResult } from "@/lib/stale-action";
+import { afterModalHistory } from "@/components/ui/useBackToClose";
 
 interface Props {
   projectId: string;
@@ -109,6 +111,48 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     noticed.current = true;
     toast(linkNotice === "trashed" ? t("Ese documento está en la papelera") : t("Ese documento ya no está en la Documentación"), "error");
   }, [linkNotice, toast, t]);
+  // Sin documento abierto, la dirección no lleva `?doc=`: el del enlace con el que se entró (o uno que ya no está, tras su
+  // aviso) se quita al cerrar el visor, como el `?task=` del tablero; si no, al recargar o copiar la dirección se volvía a
+  // abrir aquel. Con el enrutador (`router.replace`) y no con `history.replaceState`: es un parámetro que cambia lo que
+  // pinta el servidor (guarda de la ronda 83). Cambiar la búsqueda vuelve a montar la página, así que no se pone `?doc=`
+  // al abrir otro documento (se cerraría el visor con lo escrito); se quita una vez, al cerrar el primero, cuando la página
+  // aún está como al entrar. Tras los «atrás» silenciosos del visor que se cierra, para no pisar su entrada del historial.
+  const router = useRouter();
+  useEffect(() => {
+    if (openId) return;
+    let alive = true;
+    afterModalHistory(() => {
+      if (!alive) return;
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("doc")) return;
+      url.searchParams.delete("doc");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [openId, router]);
+  // «Adelante» a la entrada que dejó el visor abierto desde un enlace (lleva `?doc=` y la marca del visor): se vuelve a
+  // abrir ese documento, como `#task=` en el tablero. Si no, la dirección decía `?doc=` con el visor cerrado (abierto desde
+  // un aviso, cerrado con Atrás, y Atrás y Adelante dos veces) y al recargar se abría. Sin tocar la dirección (guarda de la
+  // ronda 77): solo se abre el visor. «Atrás» a la entrada de debajo (sin la marca) no abre nada.
+  const openIdRef = useRef(openId);
+  const documentsRef = useRef(documents);
+  useEffect(() => {
+    openIdRef.current = openId;
+    documentsRef.current = documents;
+  });
+  useEffect(() => {
+    const onPop = () => {
+      const id = new URL(window.location.href).searchParams.get("doc");
+      if (!id || openIdRef.current) return;
+      if (!((window.history.state as { pzModals?: string[] } | null)?.pzModals?.length)) return;
+      if (!documentsRef.current.some((d) => d.id === id)) return;
+      setOpenId(id);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const pendingFocus = useRef<{ gone: string; next: string | null } | null>(null);
   useEffect(() => {
     const p = pendingFocus.current;

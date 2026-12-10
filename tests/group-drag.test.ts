@@ -5,6 +5,7 @@ import { describe, test } from "node:test";
 import type { Announcements } from "@dnd-kit/core";
 import { PENDING_COPY_PREFIX, keyboardBlock, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies } from "../src/components/board/groupDrag";
 import { boardDragA11y } from "../src/components/board/drag-a11y";
+import { extendRange, type RangeStep, type SelectionRange } from "../src/components/board/rangeSelect";
 import { blockNeedsRebalance, spreadPositions, POSITION_STEP } from "../src/lib/positions";
 import { esT, makeTWith } from "../src/i18n/shared";
 import { EN } from "../src/i18n/en";
@@ -123,5 +124,76 @@ describe("copias provisionales de un arrastre con Ctrl (no van nunca al servidor
   test("withoutPendingCopies conserva la tarjeta que se mueve", () => {
     assert.deepEqual(withoutPendingCopies(["a", P, "b"]), ["a", "b"]);
     assert.deepEqual(withoutPendingCopies(["a", P, "b"], P), ["a", P, "b"]);
+  });
+});
+
+describe("extendRange (Mayús+↓/↑)", () => {
+  const L = ["a", "b", "c", "d", "e"];
+  /** Aplica una serie de pasos y devuelve la selección y el foco finales. */
+  function run(start: string, dirs: (-1 | 1)[], selected: string[] = []) {
+    const sel = new Set(selected);
+    let range: SelectionRange | null = null;
+    let at = start;
+    for (const dir of dirs) {
+      const step: RangeStep = extendRange(L, range, at, dir, sel)!;
+      for (const x of step.select) sel.add(x);
+      for (const x of step.deselect) sel.delete(x);
+      range = step.range;
+      at = step.focus;
+    }
+    return { selected: L.filter((x) => sel.has(x)), focus: at };
+  }
+  test("desde una sin seleccionar marca la de partida y la siguiente", () => {
+    assert.deepEqual(run("b", [1]), { selected: ["b", "c"], focus: "c" });
+    assert.deepEqual(run("b", [1, 1]), { selected: ["b", "c", "d"], focus: "d" });
+  });
+  test("al volver hacia el ancla se desmarca la que se deja; pasado el ancla, crece al otro lado", () => {
+    assert.deepEqual(run("b", [1, 1, -1]), { selected: ["b", "c"], focus: "c" });
+    assert.deepEqual(run("b", [1, -1]), { selected: ["b"], focus: "b" });
+    assert.deepEqual(run("b", [1, -1, -1]), { selected: ["a", "b"], focus: "a" });
+    assert.deepEqual(run("c", [-1, -1, 1, 1, 1]), { selected: ["c", "d"], focus: "d" });
+  });
+  test("lo que ya estaba seleccionado antes del rango no se desmarca", () => {
+    assert.deepEqual(run("b", [1, 1, -1, -1], ["d", "e"]), { selected: ["b", "d", "e"], focus: "b" });
+  });
+  test("en un extremo de la columna no se mueve, pero la de partida queda marcada", () => {
+    assert.deepEqual(run("e", [1]), { selected: ["e"], focus: "e" });
+    assert.deepEqual(run("a", [-1, -1], ["a"]), { selected: ["a"], focus: "a" });
+  });
+  test("empieza un rango nuevo si el foco no está en el extremo del anterior o si se ha desmarcado", () => {
+    const first = extendRange(L, null, "a", 1, new Set())!;
+    // El usuario lleva el foco a «d» a mano: el ancla pasa a ser «d».
+    const again = extendRange(L, first.range, "d", -1, new Set(["a", "b"]))!;
+    assert.equal(again.range.anchor, "d");
+    assert.deepEqual([again.select, again.deselect], [["d", "c"], []]);
+    // Se vació la selección (Esc, acción en bloque): rango nuevo desde «b».
+    const fresh = extendRange(L, first.range, "b", 1, new Set())!;
+    assert.equal(fresh.range.anchor, "b");
+    assert.deepEqual(fresh.select, ["b", "c"]);
+  });
+  test("con el foco de camino (tecla mantenida), las pulsaciones desde la tarjeta que se deja siguen el rango", () => {
+    // Tres Mayús+↓ desde «b» llegan todas a «b» antes de que el foco baje: avanzan como si llegaran al extremo.
+    const sel = new Set<string>();
+    const apply = (st: RangeStep) => {
+      for (const x of st.select) sel.add(x);
+      for (const x of st.deselect) sel.delete(x);
+      return { ...st.range, leaving: "b" };
+    };
+    let range: SelectionRange = apply(extendRange(L, null, "b", 1, sel)!);
+    range = apply(extendRange(L, range, "b", 1, sel)!);
+    const third = extendRange(L, range, "b", 1, sel)!;
+    assert.equal(third.focus, "e");
+    range = apply(third);
+    assert.deepEqual(L.filter((x) => sel.has(x)), ["b", "c", "d", "e"]);
+    // Y al volver, también desde «b» con el foco de camino, se desmarcan hasta el ancla.
+    for (let k = 0; k < 3; k++) range = apply(extendRange(L, range, "b", -1, sel)!);
+    assert.deepEqual(L.filter((x) => sel.has(x)), ["b"]);
+    assert.equal(range.focus, "b");
+    // Sin `leaving` (el foco ya llegó y el usuario lo devolvió a «b» a mano), «b» empieza un rango nuevo.
+    const fresh = extendRange(L, { anchor: "a", focus: "c", added: new Set(["c"]) }, "b", 1, new Set(["a", "b", "c"]))!;
+    assert.equal(fresh.range.anchor, "b");
+  });
+  test("una tarjeta que no está en la lista (oculta por el filtro) no hace nada", () => {
+    assert.equal(extendRange(L, null, "x", 1, new Set()), null);
   });
 });

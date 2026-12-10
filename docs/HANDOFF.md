@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.83.2 (`stable` y la etiqueta `v1.83.2`, publicada desde la sesión en la nube de la ronda 83).
+**Versión publicada:** la v1.84.0 (`stable` y la etiqueta `v1.84.0`, publicada desde la sesión en la nube de la ronda 84).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -265,10 +265,14 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - v1.83.2 (ronda 83, sesión en la nube): todo pasado en Linux (sin fallos propios), el salto de *Ajustes del proyecto*
   al guardar tras abrir una pestaña con otro nombre (`?tab=board`) arreglado con `router.replace` en `CanonicalTabParam`,
   Logs con descripción en las acciones que dejaban «OK» y cifras de `e2e/README.md` al día (3734).
+- v1.84.0 (ronda 84, sesión en la nube; «R75» del propietario): Mayús+↑/↓ para seleccionar, descripción antes que los
+  adjuntos en la release, editor sin línea de soltar con archivos que se adjuntan y con clic a la derecha al final de la
+  línea, anillo de foco de las fijas y tres vueltas de caza de fallos (reintentos sin duplicar con
+  `ProjectDocument.clientRequestId`, títulos escapados, release o plan demasiado largos, plantillas, Logs). 3890 e2e.
 
 **Siguiente sesión:** la que marque el propietario, con el método de siempre (§2-§5). En la próxima local con Claude in
-Chrome: comprobar que la instalación de prueba despliega la v1.83.2 y pasar `docs/PRUEBAS.md` §34 (más lo que quede de §32
-y §33; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 83»). Dependabot abrirá PR nuevos: se revisan como dice
+Chrome: comprobar que la instalación de prueba despliega la v1.84.0 y pasar `docs/PRUEBAS.md` §35 (más lo que quede de §32
+a §34; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 84»). Dependabot abrirá PR nuevos: se revisan como dice
 `docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de
 GitHub no lo veían). El entorno de la nube bloquea `npx knip@5` (clasificador de permisos): pasarlo en local.
 

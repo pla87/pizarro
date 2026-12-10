@@ -9,6 +9,7 @@ import { useIntlLocale, useLocale, useT } from "@/i18n/client";
 import { AI_PLAN_BUILTIN_ID, AI_PLAN_DEFAULTS, AI_PLAN_MAX_TASKS, AI_PLAN_SAVE_MAX, aiPlanDownloadName, aiPlanTooLong, aiPlanFileName, buildAiPlanMarkdown, planAttachmentPaths, type AiPlanTask } from "@/lib/ai-plan";
 import { isNetworkError, loadWhenOnline, reportOffline } from "@/lib/connection";
 import { compareTaskOrder } from "@/lib/positions";
+import { retryKeys } from "@/lib/retry-key";
 import { aiPlanZipName, evergreenDue, RELEASE_MAX_ATTACHMENT_TASKS, releasesUntilDue, swapTemplateBlock } from "@/lib/release";
 import { actionThrowResult } from "@/lib/stale-action";
 import { PRIORITY_LABEL } from "@/lib/task-fields";
@@ -230,8 +231,9 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
 
   const attachmentTotal = zipItems.reduce((n, i) => n + i.count, 0);
   // Un plan de cientos de tareas largas puede pasar del tope de Documentación: el botón se apaga y dice por qué (copiar y
-  // descargar siguen sirviendo). Con el editor con barra se mira el texto cargado: si se alarga escribiendo, lo dice el servidor.
-  const planLength = step === "edit" ? draft.content.trim().length : 0;
+  // descargar siguen sirviendo). Con el editor con barra se cuenta un rato después de dejar de escribir (draft.length):
+  // recortar lo vuelve a encender; si se alarga y se pulsa antes del recuento, lo dice el servidor.
+  const planLength = step === "edit" ? draft.length(true) : 0;
   const tooLong = planLength > AI_PLAN_SAVE_MAX ? aiPlanTooLong(t, planLength, intlLocale) : null;
   const downloadAttachments = async () => {
     await downloadAttachmentsZip({
@@ -256,28 +258,48 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const movable = selectedTasks.filter((x) => !x.evergreen && board.getTask(x.id)?.columnId === column.id).map((x) => x.id);
   const target = targets.find((c) => c.id === moveTo);
 
+  const [saveRetry] = useState(retryKeys);
   const save = async () => {
     const moving = moveOn && target && movable.length > 0;
     if (moving && !(await board.confirmLeaveReview(movable, target.id))) return;
     setBusy(true);
-    const res = await board.track(saveAiPlan({ projectId: board.project.id, columnId: column.id, content: currentText() })).catch((e) => actionThrowResult(e, t));
+    // Clave de reintento: si la respuesta se perdió y se vuelve a pulsar con el mismo texto, el servidor devuelve el
+    // documento ya guardado (sin otra versión ni otro plan en la columna).
+    const payload = { projectId: board.project.id, columnId: column.id, content: currentText() };
+    const res = await board.track(saveAiPlan({ ...payload, clientRequestId: saveRetry.keyFor(payload) })).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
       return toast(res.error, "error");
     }
+    saveRetry.done();
+    const name = res.data.name;
     const openDocs = { label: t("Abrir Documentación"), onClick: () => router.push(`/p/${board.project.id}/docs?doc=${res.data.id}`) };
     if (moving) {
-      const moved = await board.track(moveTasks(movable, target.id)).catch((e) => actionThrowResult(e, t));
-      if (!moved.ok) toast(t("El plan se ha guardado, pero no se han podido mover las tareas: {reason}", { reason: moved.error }), "error");
-      else {
-        const now = new Date().toISOString();
-        for (const m of moved.data.moved) board.patchTask(m.id, { columnId: target.id, position: m.position, evergreen: false, evergreenEvery: 1, columnEnteredAt: now });
-        moved.data.spawned.forEach(board.upsertTask);
-        for (const a of moved.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
+      // Sin board.track: su aviso genérico («Sin conexión: no se ha guardado») contradecía al de aquí, porque el plan sí
+      // se ha guardado. Un solo aviso: guardado, y las tareas siguen donde estaban (nada optimista que deshacer).
+      const moved = await board.trackRaw(moveTasks(movable, target.id)).catch((e: unknown) => {
+        if (!isNetworkError(e)) return actionThrowResult(e, t);
+        reportOffline();
+        return { ok: false as const, error: null };
+      });
+      if (!moved.ok) {
+        setBusy(false);
+        toast(
+          moved.error === null
+            ? t("El plan se ha guardado en Documentación como «{name}», pero sin conexión no se han podido mover las tareas: muévelas cuando vuelva la conexión.", { name })
+            : t("El plan se ha guardado en Documentación como «{name}», pero no se han podido mover las tareas: {reason}", { name, reason: moved.error }),
+          "error",
+          openDocs,
+        );
+        return onClose();
       }
+      const now = new Date().toISOString();
+      for (const m of moved.data.moved) board.patchTask(m.id, { columnId: target.id, position: m.position, evergreen: false, evergreenEvery: 1, columnEnteredAt: now });
+      moved.data.spawned.forEach(board.upsertTask);
+      for (const a of moved.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
     }
     setBusy(false);
-    toast(t("Guardado en Documentación como «{name}».", { name: res.data.name }), "success", openDocs);
+    toast(t("Guardado en Documentación como «{name}».", { name }), "success", openDocs);
     onClose();
   };
 

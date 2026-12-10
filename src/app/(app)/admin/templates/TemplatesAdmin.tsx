@@ -19,9 +19,10 @@ import type { EditorModeValue } from "@/lib/types";
 import { isUniqueColumnRole, MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, COLUMN_ROLES, liveColumnRole, PALETTE, type ColumnRoleValue } from "@/lib/constants";
 import { parseSubtaskLines } from "@/lib/kinds-special";
 import { normalizeTaskFields, type TaskFieldKey } from "@/lib/task-fields";
-import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed } from "@/lib/project-templates-core";
+import { dropColumnDefaultKind, followKindRename, generalKindUsed, missingTemplateName, type MissingTemplateName, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed } from "@/lib/project-templates-core";
 import type { TemplateDto, TemplateInput } from "@/lib/project-templates";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { isEditConflict } from "@/lib/edit-conflict-core";
 import { MAX_ASSIGN_DUE_DAYS, parseAssignDays } from "@/lib/column-assign-core";
 
@@ -35,7 +36,7 @@ const ASSIGN = "ASSIGN";
 const DEFAULT_TEMPLATE_ASSIGN_DAYS = 7;
 
 /** Días del plazo de una columna «Asignación a persona» de la plantilla: guarda solo un número válido (1-365). */
-function AssignDaysInput({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+function AssignDaysInput({ value, onChange, label, column }: { value: number; onChange: (n: number) => void; label: string; column: number }) {
   const [text, setText] = useState(String(value));
   const invalid = typeof parseAssignDays(text) !== "number";
   return (
@@ -55,6 +56,7 @@ function AssignDaysInput({ value, onChange, label }: { value: number; onChange: 
       aria-invalid={invalid || undefined}
       aria-label={label}
       title={label}
+      data-assign-column={column}
     />
   );
 }
@@ -140,6 +142,26 @@ interface Props {
 
 const NO_USERS: never[] = [];
 
+/** «Falta el nombre de la columna 3.»: qué fila impidió guardar. */
+function missingNameMessage({ what, n }: MissingTemplateName, t: T): string {
+  switch (what) {
+    case "template": return t("Falta el nombre de la plantilla.");
+    case "column": return t("Falta el nombre de la columna {n}.", { n });
+    case "kind": return t("Falta el nombre del tipo {n}.", { n });
+    case "header": return t("Falta el nombre de la cabecera {n}.", { n });
+    case "footer": return t("Falta el nombre del pie {n}.", { n });
+    case "label": return t("Falta el nombre de la etiqueta {n}.", { n });
+  }
+}
+
+/** El borrador sin las claves locales de las filas, para saber si ha cambiado desde que se abrió. */
+function draftKey(d: Draft): string {
+  return JSON.stringify({ ...d, columns: withoutKeys(d.columns), kinds: withoutKeys(d.kinds), labels: withoutKeys(d.labels), releaseTemplates: withoutKeys(d.releaseTemplates) });
+}
+
+/** Id del campo del nombre de cada fila (para llevarle el foco si falta). */
+const nameFieldId = (key: string) => `tpl-item-${key}`;
+
 export function TemplatesAdmin({ templates, generalKinds, projects, missingBuiltins, editorMode }: Props) {
   const t = useT();
   const router = useRouter();
@@ -160,8 +182,44 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
   const [picking, setPicking] = useState(false);
   const [sourceId, setSourceId] = useState("");
 
+  // Campo de nombre vacío que impidió guardar (se marca como no válido hasta que se escriba).
+  const [invalid, setInvalid] = useState<string | null>(null);
+
+  // Cómo estaba la plantilla al abrir el editor: cerrar con cambios (Escape, Cancelar, la X, fuera o Atrás) pregunta antes,
+  // como el editor de tipos de tarea.
+  const initialDraft = useRef("");
+  const asking = useRef(false);
+  const openEditor = (e: { id: string | null; draft: Draft; version?: string }) => {
+    initialDraft.current = draftKey(e.draft);
+    setInvalid(null);
+    setEditing(e);
+  };
+  const closeEditor = async (): Promise<boolean> => {
+    if (asking.current || !editing) return false;
+    if (draftKey(editing.draft) !== initialDraft.current) {
+      asking.current = true;
+      const ok = await confirm({
+        title: t("Cambios sin guardar"),
+        message: t("Has cambiado esta plantilla. ¿Cerrar y descartar los cambios?"),
+        confirmLabel: t("Descartar cambios"),
+        cancelLabel: t("Seguir editando"),
+        danger: true,
+      }).catch(() => false);
+      asking.current = false;
+      if (!ok) return false;
+    }
+    setEditing(null);
+    return true;
+  };
+  // Y al recargar o cerrar la pestaña (el aviso del navegador), como el editor de plantillas de release.
+  useUnsavedChangesGuard(editing !== null, () => editing !== null && draftKey(editing.draft) !== initialDraft.current, closeEditor);
   const draft = editing?.draft;
   const patch = (p: Partial<Draft>) => setEditing((e) => (e ? { ...e, draft: { ...e.draft, ...p } } : e));
+  // Campo de nombre de una fila: obligatorio (el navegador lleva a él al guardar) y marcado si fue el que impidió guardar.
+  const nameProps = (key: string) => {
+    const id = nameFieldId(key);
+    return { id, required: true, "aria-invalid": invalid === id ? true : undefined, onInput: () => invalid === id && setInvalid(null) };
+  };
   // Columnas que se quedaron sin «Tipo por defecto» al borrar entero el nombre de un tipo (por la clave del tipo): lo
   // recuperan al escribir el nombre nuevo.
   const orphanColumns = useRef(new Map<string, string[]>());
@@ -180,6 +238,30 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
 
   const save = () => {
     if (!editing) return;
+    // Un nombre vacío (o solo espacios) en una columna, un tipo, una plantilla de release o una etiqueta: se dice cuál y se
+    // lleva el foco a su campo (el servidor solo decía «El nombre es obligatorio.»).
+    const missing = missingTemplateName(editing.draft);
+    if (missing) {
+      const id = missing.key ? nameFieldId(missing.key) : "tpl-name";
+      setInvalid(id);
+      toast(missingNameMessage(missing, t), "error");
+      document.getElementById(id)?.focus();
+      return;
+    }
+    // El formulario va sin la comprobación del navegador (noValidate): un campo que no la pasa (el plazo de una columna
+    // «Asignación a persona» vacío o fuera de 1-365) se guardaría con su último valor válido. Se dice cuál y se lleva el foco.
+    const bad = document.getElementById("template-form")?.querySelector<HTMLInputElement>("input:invalid, select:invalid, textarea:invalid");
+    if (bad) {
+      const column = Number(bad.dataset.assignColumn);
+      toast(
+        column
+          ? t("El plazo de la columna {n} debe estar entre 1 y {max} días.", { n: column, max: MAX_ASSIGN_DUE_DAYS })
+          : t("Revisa el campo «{name}»: {reason}", { name: bad.getAttribute("aria-label") ?? bad.labels?.[0]?.textContent ?? bad.name, reason: bad.validationMessage }),
+        "error",
+      );
+      bad.focus();
+      return;
+    }
     start(async () => {
       // Sin líneas vacías ni repetidas en las subtareas predefinidas.
       const d = editing.draft;
@@ -204,7 +286,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
       const res = await templateFromProject(sourceId);
       if (!res.ok) return toast(res.error, "error");
       setPicking(false);
-      setEditing({ id: null, draft: toDraft(res.data) });
+      openEditor({ id: null, draft: toDraft(res.data) });
     });
   };
 
@@ -276,7 +358,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                     <RotateCcw size={14} /> <span className="hidden sm:inline">{t("Restablecer")}</span>
                   </button>
                 )}
-                <button className="btn-icon" onClick={() => setEditing({ id: tpl.id, draft: toDraft(tpl), version: tpl.version })} aria-label={t("Editar {name}", { name: tpl.name })}><Pencil size={15} /></button>
+                <button className="btn-icon" onClick={() => openEditor({ id: tpl.id, draft: toDraft(tpl), version: tpl.version })} aria-label={t("Editar {name}", { name: tpl.name })}><Pencil size={15} /></button>
                 <button className="btn-icon hover:text-red-600" onClick={() => setDeleting(tpl)} aria-label={t("Borrar {name}", { name: tpl.name })}><Trash2 size={15} /></button>
               </div>
             </li>
@@ -286,7 +368,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
       {templates.length === 0 && <p className="mb-3 text-sm text-slate-500">{t("Aún no hay plantillas.")}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" onClick={() => setEditing({ id: null, draft: emptyDraft() })}><Plus size={16} /> {t("Nueva plantilla")}</button>
+        <button className="btn-primary" onClick={() => openEditor({ id: null, draft: emptyDraft() })}><Plus size={16} /> {t("Nueva plantilla")}</button>
         {/* Apagado, el motivo se ve al lado y es su descripción (con `title`, algunas herramientas nombraban el botón con él). */}
         <button className="btn-secondary" onClick={() => { setSourceId(projects[0]?.id ?? ""); setPicking(true); }} disabled={projects.length === 0} aria-describedby={projects.length === 0 ? "template-from-project-why" : undefined}>
           <Copy size={15} /> {t("Crear desde un proyecto…")}
@@ -317,23 +399,24 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
       {editing && draft && (
         <Modal
           open
-          onClose={() => setEditing(null)}
+          onClose={closeEditor}
           title={editing.id ? t("Editar plantilla") : t("Nueva plantilla")}
           size="lg"
           footer={
             <>
-              <button type="button" className="btn-secondary" onClick={() => setEditing(null)}><X size={15} /> {t("Cancelar")}</button>
+              <button type="button" className="btn-secondary" onClick={() => void closeEditor()}><X size={15} /> {t("Cancelar")}</button>
               <button type="submit" form="template-form" className="btn-primary" disabled={pending || !draft.name.trim()}><Check size={15} /> {t("Guardar")}</button>
             </>
           }
         >
           {/* Lo editado sigue en el formulario; «Recargar» lo cierra y trae la lista con lo que guardó la otra persona. */}
           {!!editing.conflict && <div ref={conflictRef} className="mb-4 scroll-mt-2"><EditConflictNotice onReload={() => { setEditing(null); router.refresh(); }} /></div>}
-          <form id="template-form" className="space-y-6" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          {/* Sin la comprobación del navegador: la propia dice qué fila es («Falta el nombre de la columna 3.»). */}
+          <form id="template-form" className="space-y-6" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="tpl-name">{t("Nombre")}</label>
-                <input id="tpl-name" className="input" value={draft.name} onChange={(e) => patch({ name: e.target.value })} maxLength={80} required data-autofocus />
+                <input id="tpl-name" className="input" value={draft.name} onChange={(e) => patch({ name: e.target.value })} maxLength={80} required aria-invalid={invalid === "tpl-name" ? true : undefined} onInput={() => invalid === "tpl-name" && setInvalid(null)} data-autofocus />
               </div>
               <div>
                 <label className="label" htmlFor="tpl-desc">{t("Descripción")}</label>
@@ -358,7 +441,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                   return (
                     <li key={c.key} className="flex flex-wrap items-center gap-2">
                       {/* Con el plazo al lado, el nombre cede algo de ancho en escritorio para que la fila no se parta. */}
-                      <input className={cn("input min-w-0 flex-1 basis-40", assignDays != null && "sm:basis-28")} value={c.name} onChange={(e) => setCol({ name: e.target.value })} maxLength={80} placeholder={t("Nombre")} aria-label={t("Nombre de la columna {n}", { n: i + 1 })} />
+                      <input {...nameProps(c.key)} className={cn("input min-w-0 flex-1 basis-40", assignDays != null && "sm:basis-28")} value={c.name} onChange={(e) => setCol({ name: e.target.value })} maxLength={80} placeholder={t("Nombre")} aria-label={t("Nombre de la columna {n}", { n: i + 1 })} />
                       <select
                         className="input w-auto"
                         value={assignDays != null ? ASSIGN : c.role}
@@ -376,7 +459,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       </select>
                       {assignDays != null && (
                         <span className="flex items-center gap-1 whitespace-nowrap text-sm">
-                          <AssignDaysInput value={assignDays} onChange={(n) => setCol({ assignDueDays: n })} label={t("Días del plazo de la columna {n}", { n: i + 1 })} />
+                          <AssignDaysInput value={assignDays} onChange={(n) => setCol({ assignDueDays: n })} label={t("Días del plazo de la columna {n}", { n: i + 1 })} column={i + 1} />
                           {assignDays === 1 ? t("día") : t("días")}
                         </span>
                       )}
@@ -425,7 +508,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                   return (
                     <li key={k.key} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                       <div className="flex items-center gap-2">
-                        <input className="input min-w-0 flex-1" value={k.name} onChange={(e) => rename(e.target.value)} maxLength={40} placeholder={t("Nombre")} aria-label={t("Nombre del tipo {n}", { n: i + 1 })} />
+                        <input {...nameProps(k.key)} className="input min-w-0 flex-1" value={k.name} onChange={(e) => rename(e.target.value)} maxLength={40} placeholder={t("Nombre")} aria-label={t("Nombre del tipo {n}", { n: i + 1 })} />
                         <button type="button" className="btn-icon" disabled={i === 0} onClick={() => patch({ kinds: move(draft.kinds, i, -1) })} aria-label={t("Subir el tipo {n}", { n: i + 1 })}><ArrowUp size={15} /></button>
                         <button type="button" className="btn-icon" disabled={i === draft.kinds.length - 1} onClick={() => patch({ kinds: move(draft.kinds, i, 1) })} aria-label={t("Bajar el tipo {n}", { n: i + 1 })}><ArrowDown size={15} /></button>
                         <button type="button" className="btn-icon hover:text-red-600" onClick={remove} aria-label={t("Quitar el tipo {n}", { n: i + 1 })}><Trash2 size={15} /></button>
@@ -504,7 +587,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       {items.map(({ r, index }, pos) => (
                         <li key={r.key} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                           <div className="flex items-center gap-2">
-                            <input className="input min-w-0 flex-1" value={r.name} onChange={(e) => setRel(index, { name: e.target.value })} maxLength={60} placeholder={t("Nombre")} aria-label={t("Nombre de la plantilla de release {n}", { n: pos + 1 })} />
+                            <input {...nameProps(r.key)} className="input min-w-0 flex-1" value={r.name} onChange={(e) => setRel(index, { name: e.target.value })} maxLength={60} placeholder={t("Nombre")} aria-label={t("Nombre de la plantilla de release {n}", { n: pos + 1 })} />
                             <button type="button" className="btn-icon" disabled={pos === 0} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos - 1]!.index) })} aria-label={t("Subir la plantilla de release {n}", { n: pos + 1 })}><ArrowUp size={15} /></button>
                             <button type="button" className="btn-icon" disabled={pos === items.length - 1} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos + 1]!.index) })} aria-label={t("Bajar la plantilla de release {n}", { n: pos + 1 })}><ArrowDown size={15} /></button>
                             <button type="button" className="btn-icon hover:text-red-600" onClick={() => patch({ releaseTemplates: draft.releaseTemplates.filter((_, j) => j !== index) })} aria-label={t("Quitar la plantilla de release {n}", { n: pos + 1 })}><Trash2 size={15} /></button>
@@ -528,7 +611,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                   const setLabel = (p: Partial<typeof l>) => patch({ labels: draft.labels.map((x, j) => (j === i ? { ...x, ...p } : x)) });
                   return (
                     <li key={l.key} className="flex flex-wrap items-center gap-2">
-                      <input className="input min-w-0 flex-1 basis-40" value={l.name} onChange={(e) => setLabel({ name: e.target.value })} maxLength={40} placeholder={t("Nombre")} aria-label={t("Nombre de la etiqueta {n}", { n: i + 1 })} />
+                      <input {...nameProps(l.key)} className="input min-w-0 flex-1 basis-40" value={l.name} onChange={(e) => setLabel({ name: e.target.value })} maxLength={40} placeholder={t("Nombre")} aria-label={t("Nombre de la etiqueta {n}", { n: i + 1 })} />
                       <ColorField value={l.color} onChange={(color) => setLabel({ color: color as typeof l.color })} colors={PALETTE} />
                       <button type="button" className="btn-icon hover:text-red-600" onClick={() => patch({ labels: draft.labels.filter((_, j) => j !== i) })} aria-label={t("Quitar la etiqueta {n}", { n: i + 1 })}><Trash2 size={15} /></button>
                     </li>

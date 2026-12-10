@@ -17,3 +17,11 @@ test("respeta números y guiones que forman parte del título", () => {
 test("recorta títulos demasiado largos", () => {
   assert.equal(parseTaskLines("x".repeat(500))[0]!.length, 210);
 });
+
+test("una línea solo con caracteres invisibles no cuenta como tarea (si no, el lote entero fallaba)", () => {
+  // Espacio de ancho cero, BOM, LRM/RLM, aislante bidi, guion suave y una viñeta seguida de un espacio de ancho cero.
+  const text = "zw uno\n​\n﻿\n‎‏\n⁦⁩\n­\n- ​\nzw dos";
+  const info = parseTaskLinesInfo(text);
+  assert.deepEqual(info.lines, ["zw uno", "zw dos"]);
+  assert.equal(info.clipped, 0);
+});

@@ -20,7 +20,10 @@ export const planIa: Record<string, string> = {
   "Al guardar, mover las tareas a": "When saving, move the tasks to",
   "Columna a la que se mueven las tareas": "Column the tasks are moved to",
   "Las fijas se quedan en la columna.": "Fixed tasks stay in the column.",
-  "El plan se ha guardado, pero no se han podido mover las tareas: {reason}": "The plan has been saved, but the tasks could not be moved: {reason}",
+  "El plan se ha guardado en Documentación como «{name}», pero no se han podido mover las tareas: {reason}":
+    "The plan has been saved to Documentation as “{name}”, but the tasks could not be moved: {reason}",
+  "El plan se ha guardado en Documentación como «{name}», pero sin conexión no se han podido mover las tareas: muévelas cuando vuelva la conexión.":
+    "The plan has been saved to Documentation as “{name}”, but without a connection the tasks could not be moved: move them when the connection is back.",
   "Esta columna ya no es un plan de trabajo para IA. Recarga el tablero.": "This column is no longer an AI work plan. Reload the board.",
 
   // Tareas fijas del plan

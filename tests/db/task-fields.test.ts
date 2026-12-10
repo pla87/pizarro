@@ -6,6 +6,7 @@ import { setTaskFields } from "../../src/actions/projects";
 import { createTask, createTasks, duplicateTask, restoreTaskSnapshot, updateTask } from "../../src/actions/tasks";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { projectClients } from "../../src/lib/board";
+import { flushLogs } from "../../src/lib/log";
 
 /** Proyecto con todos los campos activados y una persona administradora que lo gestiona. */
 async function setup(fields: string[] = ["cost", "hours", "priority", "client", "startDate"]) {
@@ -157,6 +158,29 @@ describe("historial y deshacer", () => {
     const before = await db.taskEvent.count({ where: { taskId: t.id } });
     expectOk(await updateTask(t.id, { cost: "10,00" }));
     assert.equal(await db.taskEvent.count({ where: { taskId: t.id } }), before);
+  });
+
+  // rv8 n.º 3: Alt+D → «Mañana» en una tarea que ya vencía mañana dejaba «Modificó …: fecha límite» y un deshacer vacío.
+  test("la misma fecha límite (o «Sin fecha» sin fecha) no es un cambio: ni deshacer ni «fecha límite» en Logs", async () => {
+    const { f } = await setup();
+    const t = expectOk(await createTask({ ...base(f), dueDate: "2026-12-11" }));
+    const plain = expectOk(await createTask({ ...base(f), title: "Sin fecha" }));
+    const undos = () => db.undoEntry.count({ where: { projectId: f.project.id } });
+    const before = await undos();
+    const since = new Date();
+    expectOk(await updateTask(t.id, { dueDate: "2026-12-11" }));
+    expectOk(await updateTask(plain.id, { dueDate: null }));
+    assert.equal(await undos(), before, "sin entrada de deshacer");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).dueDate?.toISOString().slice(0, 10), "2026-12-11");
+    await flushLogs();
+    const logs = await db.appLog.findMany({ where: { action: "tasks.updateTask", projectId: f.project.id, createdAt: { gte: since } }, select: { message: true } });
+    assert.equal(logs.length, 2, JSON.stringify(logs));
+    assert.ok(logs.every((l) => /: sin cambios$/.test(l.message)), JSON.stringify(logs));
+    // Una fecha distinta sí cuenta, y se deshace en un paso.
+    expectOk(await updateTask(t.id, { dueDate: "2026-12-12" }));
+    assert.equal(await undos(), before + 1);
+    expectOk(await undoLast(f.project.id));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).dueDate?.toISOString().slice(0, 10), "2026-12-11");
   });
 
   test("borrar la tarea y deshacer recupera los campos opcionales", async () => {

@@ -5,7 +5,8 @@
 // dirección, también a otra persona del proyecto. Desde fuera, sin cuenta: la página (sin scripts, noindex,
 // no-referrer, no-store), marcar como hecha (va arriba de «Hecho» y el tablero abierto lo ve sin recargar), cambiar la
 // fecha, comentar (firmado «<columna> (fuera)») y descargar un adjunto (attachment). Ctrl+Z en la app deshace lo de
-// fuera. Sin la dirección recuperable, «Crear un enlace nuevo» (con confirmación). «Revocar enlace» deja la dirección en
+// fuera. Las tablas de la descripción, con bordes y relleno, se desplazan en horizontal a 375 px (claro y oscuro, ronda
+// 83). Sin la dirección recuperable, «Crear un enlace nuevo» (con confirmación). «Revocar enlace» deja la dirección en
 // «ha caducado»; apagar la función la quita del menú. Crea y borra su proyecto (`fuera68_*`). Misma base y servidor que
 // tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-fuera-e2e.mjs   # PART=activar,rol,generar,fuera,nuevo,revocar,apagar
@@ -44,7 +45,7 @@ async function seed(columnId, title) {
   return id;
 }
 const taskA = await seed(COL.share, T.a);
-await seed(COL.share, T.b);
+const taskB = await seed(COL.share, T.b);
 // Un adjunto (no imagen) en la primera, con su fichero en la carpeta de subidas del servidor (el servidor y este script
 // comparten UPLOAD_DIR; por defecto ../uploads, como plan-ia-zip-e2e.mjs).
 const uploadDir = path.resolve(process.env.UPLOAD_DIR || path.join(import.meta.dirname, "..", "uploads"));
@@ -221,6 +222,29 @@ try {
     L.eq("FUERA: un adjunto ajeno da 404", foreign.status(), 404);
     await op.screenshot({ path: `${SHOTS}/fuera68-pagina.png`, fullPage: true });
     await octx.close();
+    // Una tabla ancha en la descripción (ronda 83): celdas con borde y relleno en claro y en oscuro, y a 375 px se desplaza
+    // dentro de su caja sin ensanchar la página.
+    const cells = Array.from({ length: 6 }, (_, i) => `Columna ancha ${i + 1}`);
+    await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [taskB, `| ${cells.join(" | ")} |\n|${" --- |".repeat(6)}\n| ${cells.map((_, i) => `muy largo texto en tabla ${i + 1}`).join(" | ")} |`]);
+    for (const colorScheme of ["light", "dark"]) {
+      const tctx = await b.newContext({ locale: "es-ES", colorScheme, viewport: { width: 375, height: 800 } });
+      const tp = await tctx.newPage();
+      await tp.goto(url);
+      const m = await tp.locator(`#t-${taskB} .desc table`).evaluate((tbl) => {
+        const td = getComputedStyle(tbl.querySelector("td"));
+        const th = getComputedStyle(tbl.querySelector("th"));
+        return {
+          border: parseFloat(td.borderTopWidth) > 0 && td.borderTopStyle === "solid" && td.borderTopColor !== getComputedStyle(document.querySelector(".card")).backgroundColor,
+          padding: parseFloat(td.paddingLeft) >= 6 && parseFloat(th.paddingLeft) >= 6,
+          left: th.textAlign === "left" || th.textAlign === "start",
+          scrolls: tbl.scrollWidth > tbl.clientWidth + 20,
+          page: document.documentElement.scrollWidth <= window.innerWidth,
+        };
+      }).catch((e) => ({ error: String(e) }));
+      L.eq(`FUERA: tabla de la descripción (${colorScheme}, 375 px): bordes, relleno, cabecera a la izquierda, se desplaza ella y no la página`, m, { border: true, padding: true, left: true, scrolls: true, page: true });
+      await tp.screenshot({ path: `${SHOTS}/fuera68-tabla-${colorScheme}.png`, fullPage: true });
+      await tctx.close();
+    }
   }
 
   if (only.includes("nuevo") && url) {

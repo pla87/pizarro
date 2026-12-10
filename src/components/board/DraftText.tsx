@@ -25,6 +25,9 @@ import type { ReleaseEditorApi, ReleaseRichEditor as RichEditorComponent } from 
  * (sin Editar / Vista previa): `content` es entonces el Markdown cargado en el editor y lo que la persona escribe se lee del
  * editor al usarlo (`currentText`). `richEmpty`: si lo ha dejado vacío (null mientras no lo toque).
  */
+/** Pausa al teclear tras la que se vuelve a contar el texto del editor con barra. */
+const LENGTH_DELAY_MS = 400;
+
 export function useDraftText(editorMode: EditorModeValue) {
   const rich = editorMode === "WYSIWYG";
   const [content, setContent] = useState("");
@@ -32,6 +35,11 @@ export function useDraftText(editorMode: EditorModeValue) {
   const [RichEditor, setRichEditor] = useState<typeof RichEditorComponent | null>(null);
   const richApi = useRef<ReleaseEditorApi>(null);
   const [richEmpty, setRichEmpty] = useState<boolean | null>(null);
+  // Largo del texto tras editar con barra (null: el cargado, `content`). El editor solo avisa de cada cambio; el Markdown se
+  // escribe un rato después de dejar de teclear (en una release de cientos de tareas escribirlo en cada tecla se notaba).
+  const [edited, setEdited] = useState<{ length: number; trimmed: number } | null>(null);
+  const lengthTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(lengthTimer.current), []);
   useEffect(() => {
     if (!rich) return;
     let alive = true;
@@ -41,14 +49,31 @@ export function useDraftText(editorMode: EditorModeValue) {
       alive = false;
     };
   }, [rich]);
+  const currentText = () => (rich && richApi.current ? richApi.current.read() : content);
   return {
-    rich, content, setContent, tab, setTab, RichEditor, richApi, richEmpty, setRichEmpty,
+    rich, content, setContent, tab, setTab, RichEditor, richApi, richEmpty,
     /** Markdown actual (lo que se copia, se descarga y se guarda). */
-    currentText: () => (rich && richApi.current ? richApi.current.read() : content),
+    currentText,
+    /** Cada cambio en el editor con barra: si ha quedado vacío y, al rato, cuánto mide el texto. */
+    onRichEdited: (isEmpty: boolean) => {
+      setRichEmpty(isEmpty);
+      window.clearTimeout(lengthTimer.current);
+      lengthTimer.current = window.setTimeout(() => {
+        const text = richApi.current?.read();
+        setEdited(text === undefined ? null : { length: text.length, trimmed: text.trim().length });
+      }, LENGTH_DELAY_MS);
+    },
+    /**
+     * Caracteres del texto (para avisar de que pasa del tope al guardar; `trim`: sin los espacios de los extremos). Con
+     * barra, el último recuento tras editar: recortar el texto vuelve a encender el botón y alargarlo lo apaga.
+     */
+    length: (trim = false) => (rich && edited ? (trim ? edited.trimmed : edited.length) : (trim ? content.trim() : content).length),
     /** Sustituye el texto entero (generar, cambiar cabecera o pie): el editor lo vuelve a cargar. */
     loadText: (text: string) => {
       setContent(text);
       setRichEmpty(null);
+      window.clearTimeout(lengthTimer.current);
+      setEdited(null);
     },
     /** ¿Ha quedado vacío? (para desactivar las acciones que guardan). */
     empty: () => richEmpty ?? !content.trim(),
@@ -69,7 +94,7 @@ export function DraftTextEditor({ draft, label, idPrefix, dataAttr, onEscape }: 
   onEscape: () => void;
 }) {
   const t = useT();
-  const { rich, RichEditor, content, setContent, tab, setTab, richApi, setRichEmpty } = draft;
+  const { rich, RichEditor, content, setContent, tab, setTab, richApi, onRichEdited } = draft;
   const textarea = (extra: Record<string, unknown>) => (
     <textarea
       className="input min-h-[45vh] flex-1 font-mono text-[13px] leading-relaxed"
@@ -83,7 +108,7 @@ export function DraftTextEditor({ draft, label, idPrefix, dataAttr, onEscape }: 
   if (rich) {
     return RichEditor ? (
       <div {...{ [dataAttr]: "rich" }} className="flex min-h-0 flex-1 flex-col">
-        <RichEditor value={content} label={label} onEdited={setRichEmpty} onEscape={onEscape} apiRef={richApi} />
+        <RichEditor value={content} label={label} onEdited={onRichEdited} onEscape={onEscape} apiRef={richApi} />
       </div>
     ) : (
       // Mientras llega el editor con barra (red lenta): el texto se puede ir editando aquí y el editor lo recoge.

@@ -215,7 +215,10 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
     const id = v.id.parse(projectId);
     const visibility = z.enum(["TEAM", "PRIVATE"]).parse(mode);
     const current = await findManageableProject(user, id);
-    if ((visibility === "PRIVATE") === current.isPrivate) return;
+    if ((visibility === "PRIVATE") === current.isPrivate) {
+      describeAction(visibility === "TEAM" ? "La visibilidad del proyecto ya era de equipo" : "La visibilidad del proyecto ya era privada");
+      return;
+    }
     if (visibility === "PRIVATE") {
       const members = await db.projectMember.findMany({ where: { projectId: id }, select: { userId: true } });
       const keep = [...new Set([...members.map((m) => m.userId), user.id])];

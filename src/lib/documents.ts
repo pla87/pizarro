@@ -163,6 +163,8 @@ export async function createDocumentWithinLimit(data: {
   noteContent?: string;
   /** Solo las notas nuevas («Nueva nota»): el nombre sale de la primera línea hasta que alguien la renombre. */
   noteAutoName?: boolean;
+  /** Clave de reintento del navegador (única): con una ya usada, el alta falla con P2002 y no queda nada a medias. */
+  clientRequestId?: string;
 }, nameFor?: DocumentNameFor): Promise<DocumentCreateResult> {
   return db.$transaction(async (tx) => {
     // `nameFor` suele escribir en la fila del proyecto (la versión: UPDATE "Project"): se bloquea ANTES del candado común
@@ -195,6 +197,8 @@ export type GeneratedDocumentProblem = DocumentLimitProblem | { reason: "size"; 
  */
 export async function saveGeneratedDocument(data: {
   projectId: string; name: string | DocumentNameFor; content: Uint8Array; mimeType: string; kind: DocumentKindName; createdById: string;
+  /** Ver createDocumentWithinLimit. */
+  clientRequestId?: string;
 }): Promise<{ ok: true; document: DocumentRow } | { ok: false; problem: GeneratedDocumentProblem }> {
   const project = await db.project.findUnique({ where: { id: data.projectId }, select: { fileMaxMb: true } });
   if (!project) throw notFound();
@@ -212,6 +216,7 @@ export async function saveGeneratedDocument(data: {
   const fixedName = typeof data.name === "string" ? sanitizeDocumentName(data.name) : "";
   const created = await createDocumentWithinLimit({
     id, projectId: data.projectId, name: fixedName, mimeType: data.mimeType, size: data.content.length, kind: data.kind, createdById: data.createdById,
+    ...(data.clientRequestId ? { clientRequestId: data.clientRequestId } : {}),
   }, typeof data.name === "function" ? data.name : undefined).catch(async (err) => {
     await removeDocumentFiles([id]);
     throw err;

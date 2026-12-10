@@ -271,8 +271,9 @@ const CommonMarkOrderedList = OrderedList.extend({
  */
 export function formatExtensions() {
   return [
-    // El subrayado ya viene en StarterKit y se serializa como ++texto++.
-    StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false }),
+    // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
+    // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
+    StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, dropcursor: false }),
     TrimmedCodeBlock,
     CommonMarkOrderedList,
     SafeParagraph,

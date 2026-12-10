@@ -14,6 +14,21 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 84 (ya aplicada, v1.84.0; sesión en la nube; la «R75» del propietario):** (M1) la línea de soltar del editor
+con barra ya no sale con archivos que solo se adjuntan (`AttachAwareDropcursor`); (M2) clic en el margen derecho del
+editor → final de esa línea (`clickPastLineEnd`); (M3) el anillo de foco del panel de fijas rodea toda la fila
+(`has-[…]`); (M4) Mayús+↑/↓ amplía la selección como una lista de escritorio (`rangeSelect.ts`, con el foco al momento
+para la tecla mantenida); (M5) en la release la descripción va antes que «Adjuntos:». Caza de fallos en tres vueltas
+(8 revisores de solo lectura sobre la app en marcha, por áreas y luego sobre el diff, y 7 arregladores en worktrees): sin
+fallos de seguridad; arreglados los reintentos tras un corte con la respuesta perdida (plan, programa e importar, con
+`ProjectDocument.clientRequestId`), títulos con Markdown/HTML escapados en release y plan, bloques de código sin cerrar
+dentro de listas, aviso de release o plan de más de 200.000 caracteres, líneas invisibles en *Varias tareas*, «Mover a…»
+la misma columna, Alt+D con la misma fecha, Atrás repetido en el editor de tipos, plantillas de proyecto (cambios sin
+guardar, nombre que falta, plazo no válido), `?doc=` en Documentación, aviso falso de la descarga del ZIP, tablas de
+*Compartir fuera* y más acciones que dejaban «OK» en Logs. Pendiente de decidir (informe final de la ronda): tope diario
+de «Cambiar mi email», Alt+↑/↓ con filtro, búsqueda de Archivadas con menciones, enlaces `javascript:` en la
+descripción, índice trigram en Logs, aviso de la pestaña 11.ª sin tiempo real, retirar `summarizeTemplate`.
+
 **Ronda 83 (ya aplicada, v1.83.2; sesión en la nube):** todo pasado en Linux antes de tocar nada (unitarias, con base,
 build de producción con su PDF de prueba y las 43 suites e2e con `install-e2e`): sin fallos propios de Linux. (1) El salto
 de *Ajustes del proyecto → Tipos de tarea* (ronda 82) se reprodujo con Playwright: solo al abrir la pestaña con otro nombre

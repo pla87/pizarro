@@ -7,14 +7,13 @@ import { describeAction, needOwnRefresh, recordTaskEvent, skipTaskEvents } from 
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { assertProjectAccess } from "@/lib/access";
-import { MAX_RELEASE_CONTENT } from "@/lib/constants";
 import { appTimeZone, listKinds } from "@/lib/board";
 import { lockProject } from "@/lib/caps";
 import { AppError } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
 import { spawnRecurrences } from "@/lib/recurrence";
 import { lastPositionIn, lockColumns, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
-import { computeReleaseCodes, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, titleWithReleaseCode, zonedDayRange } from "@/lib/release";
+import { computeReleaseCodes, RELEASE_CODE_RE, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseTooLong, titleWithReleaseCode, zonedDayRange } from "@/lib/release";
 import { runReleaseAttachmentsJob, type PendingJob } from "@/lib/release-attachments";
 import { nextReleaseNumber, retireReleaseNumber } from "@/lib/release-number";
 import { requireUser } from "@/lib/session";
@@ -26,7 +25,8 @@ import { removeReleaseAttachmentFiles } from "@/lib/uploads";
 import { addUndo, captureTasks } from "@/lib/undo";
 import { tasksN } from "@/lib/undo-label";
 import * as v from "@/lib/validation";
-import { getT } from "@/i18n/server";
+import { getLocale, getT } from "@/i18n/server";
+import { intlLocale } from "@/i18n/core";
 import { mentionsToPlain } from "@/lib/mentions";
 
 // Mensajes propios en los topes de las listas: sin ellos, con más tareas el diálogo mostraba el error de zod en inglés
@@ -37,11 +37,12 @@ const releaseTaskIds = z.array(v.id).max(RELEASE_MAX_TASKS, "Una release admite 
 const deploySchema = z.object({
   projectId: v.id,
   title: v.title,
-  content: z.string().min(1, "El contenido está vacío.").max(MAX_RELEASE_CONTENT, "El contenido es demasiado largo."),
+  // El tope (RELEASE_CONTENT_MAX) se comprueba después, con un mensaje que dice cuánto es y qué hacer (releaseTooLong).
+  content: z.string().min(1, "El contenido está vacío."),
   taskIds: releaseTaskIds.min(1, "Elige alguna tarea para la release."),
   destination: z.enum(["IN_PRODUCTION", "ARCHIVE"]),
   /** Tareas con adjuntos y su código en el texto (F1, C2…), en el orden del diálogo. */
-  attachments: z.array(z.object({ taskId: v.id, code: z.string().regex(/^(R\d{1,5})?[A-Z]{1,4}\d{1,4}$/) })).max(RELEASE_MAX_ATTACHMENT_TASKS, "Una release admite como mucho 200 tareas con adjuntos: quita alguna de la selección.").optional(),
+  attachments: z.array(z.object({ taskId: v.id, code: z.string().regex(RELEASE_CODE_RE) })).max(RELEASE_MAX_ATTACHMENT_TASKS, "Una release admite como mucho 200 tareas con adjuntos: quita alguna de la selección.").optional(),
   /** Número con el que se generaron los códigos (R32…): si otra persona desplegó antes, no coincide. */
   number: z.number().int().positive().optional(),
   /**
@@ -128,6 +129,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     const user = await requireUser();
     const data = deploySchema.parse(input);
     await assertProjectAccess(user, data.projectId);
+    if (data.content.length > RELEASE_CONTENT_MAX) throw new AppError(releaseTooLong(await getT(), data.content.length, intlLocale(await getLocale())));
     // Cambia títulos (códigos de release), columnas y tareas fijas de muchas tarjetas: esta pestaña también recarga.
     needOwnRefresh();
 
@@ -349,7 +351,10 @@ export async function deleteRelease(releaseId: string) {
       if (err instanceof AppError && err.message === "La release no existe.") return null;
       throw err;
     });
-    if (!release) return { id };
+    if (!release) {
+      describeAction("No borró nada: la release ya no existía");
+      return { id };
+    }
     // Los ids se leen antes de borrar: las filas caen en cascada con la release.
     const ids = (await db.releaseAttachment.findMany({ where: { releaseId: id }, select: { id: true } })).map((a) => a.id);
     const deleted = await db.$transaction(async (tx) => {
@@ -360,7 +365,10 @@ export async function deleteRelease(releaseId: string) {
       await retireReleaseNumber(tx, release.projectId, release.number);
       return true;
     });
-    if (!deleted) return { id };
+    if (!deleted) {
+      describeAction("No borró nada: la release ya no existía");
+      return { id };
+    }
     describeAction("Borró del histórico la release «{title}»", { title: release.title }, { releaseId: id });
     await removeReleaseAttachmentFiles(ids);
     return { id: release.id };

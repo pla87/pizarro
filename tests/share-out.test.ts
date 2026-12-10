@@ -158,6 +158,10 @@ test("página: sin scripts, con noindex, todo escapado, formularios a su ruta y 
   const done = sharePageHtml(pageData({ tasks: [{ ...pageData().tasks[0]!, done: true }] }), t);
   assert.ok(done.includes(">Hecha<") && !done.includes('value="done"'));
   assert.ok(sharePageHtml(pageData({ notice: "rate" }), t).includes("Demasiados cambios seguidos"));
+  // Las tablas de la descripción llevan bordes y relleno (en claro y en oscuro) y se desplazan solas en una pantalla estrecha.
+  assert.ok(html.includes(".desc th,.desc td{border:1px solid var(--cell);padding:4px 8px"));
+  assert.ok(html.includes(".desc table{display:block;max-width:100%;overflow-x:auto"));
+  assert.equal(html.match(/--cell:#/g)?.length, 2, "un color de borde de celda para el tema claro y otro para el oscuro");
   assert.ok(sharePageHtml(pageData({ lang: "en" }), makeT("en")).includes("Mark as done"), "en el idioma de la instalación");
   assert.ok(shareMessageHtml("expired", "es", t).includes("Esta lista de tareas ha caducado. Contacta con la persona que te ha dado el enlace."));
   assert.ok(shareMessageHtml("notFound", "es", t).includes("No encontrado"));

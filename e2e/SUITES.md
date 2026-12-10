@@ -46,7 +46,10 @@ cd e2e && BASE=http://localhost:3232 DATABASE_URL=postgresql://postgres:postgres
 
 ### Tablero
 
-Con la base `pz_qa` preparada por la suite y un servidor arrancado (`DATABASE_URL=$DBURL PORT=3231 npm start`):
+Con la base `pz_qa` preparada por la suite y un servidor arrancado (`DATABASE_URL=$DBURL PORT=3231 npm start`). La
+parte `fecha` prueba la fecha límite de la tarjeta (Alt+D): escrita con el teclado, Intro y el clic fuera guardan y
+Escape no; y (caza de bugs rv8) «Mañana» o «Sin fecha» cuando la tarea ya tenía esa fecha solo cierra el panel, sin
+línea en Logs ni paso de deshacer (un solo Ctrl+Z vuelve a la fecha de antes).
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-e2e.mjs
@@ -65,6 +68,15 @@ servidor:
 Ronda 60 (`tipos`): crear un proyecto de «Casa y familia» abre su tablero con la descripción copiada; el «+» trae la
 plantilla del tipo; cambiar de tipo no acumula descripción ni subtareas y conserva lo escrito («<prefijo> <título>»),
 también en el detalle con la descripción a medio editar; el editor de plantillas dice «Tipos generales que se usan».
+Ronda 83: en el editor de plantillas, sin cambios «Cancelar» cierra sin preguntar; con cambios, Escape, un clic fuera,
+Atrás y «Cancelar» preguntan «Cambios sin guardar» («Seguir editando» conserva lo escrito y la página; «Descartar
+cambios» cierra sin guardar); una «Nueva plantilla» con la columna 3 en blanco no se guarda, avisa «Falta el nombre de la
+columna 3.» y deja ese campo marcado (`aria-invalid`) y con el foco, hasta que se escribe. Caza de bugs rv7: el plazo de
+una columna «Asignación a persona» en 400 o vacío no se guarda (el formulario va con `noValidate`): avisa «El plazo de la
+columna 1 debe estar entre 1 y 365 días.» y lleva el foco al campo; en Ajustes → Tablero, «Nuevo tipo» con algo escrito:
+Atrás pregunta «Cambios sin guardar» y, tras «Seguir editando», el siguiente Atrás vuelve a preguntar sin salir de la
+página (dos veces), y lo escrito sigue. Caza de bugs rv8: con cambios en el editor de plantillas, recargar o cerrar la
+pestaña avisa (`beforeunload`); sin cambios, no.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e2e.mjs
@@ -75,10 +87,12 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e
 En un tablero con 250 tarjetas: dos Alt+↑ seguidos suben la tarjeta dos puestos, y con las acciones del servidor medio
 segundo más lentas (red lenta, `page.route`), Alt+→ y Alt+← seguidos la dejan al final de su columna y ahí sigue cuando
 llega la respuesta del primero (antes esa respuesta le ponía la posición de la otra columna y el Alt+↑ siguiente la subía
-dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). Misma base y servidor:
+dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). También (R75) el panel de fijas:
+con el foco de teclado en la parte que abre la tarea, el anillo rodea la fila entera (chips incluidos) y no solo el
+título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco · QA_CPU_THROTTLE=4
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas · QA_CPU_THROTTLE=4
 ```
 
 ### Arrastrar una selección
@@ -88,11 +102,15 @@ atenuadas en su sitio, el hueco de destino «N tarjetas irán aquí» y los avis
 tarjetas…», «Has soltado 3 tarjetas en…»). Al soltar van seguidas y en orden de tablero, con un solo paso de deshacer, y
 la selección se mantiene. Escape cancela; una sin seleccionar se mueve sola; Ctrl al soltar copia solo la cogida;
 dentro de su columna y entre dos tarjetas de otra; Alt+flechas sobre una seleccionada mueve todas; la otra persona lo ve
-por el canal en vivo; la columna de revisión pide confirmación; con el dedo (asa, 390 px) y en modo oscuro. Misma base y
-servidor:
+por el canal en vivo; la columna de revisión pide confirmación; con el dedo (asa, 390 px) y en modo oscuro. También
+(R75) Mayús+↓/↑ en una tarjeta enfocada: marca la de partida y la siguiente, mueve el foco, al volver desmarca la que deja
+(solo si la marcó el rango; lo que ya estaba seleccionado se respeta), en el borde de la columna no hace nada, no mueve
+tarjetas, se anuncia en `aria-keyshortcuts` y el recuento de la barra es una región en vivo. Con la tecla mantenida
+(pulsaciones seguidas sin pausa y la CPU 4× más lenta) no pierde pasos: 6 × Mayús+↓ marcan 7 tarjetas y 6 × Mayús+↑
+vuelven al ancla (antes el foco pasaba dos fotogramas después y las pulsaciones de en medio empezaban otro rango). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-seleccion-e2e.mjs   # PART=drag,cancel,single,copy,same,keys,live,review,touch,dark
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-seleccion-e2e.mjs   # PART=drag,cancel,single,copy,same,keys,range,live,review,touch,dark
 ```
 
 ### Panel de tareas fijas: scroll, copias con Ctrl y arrastres de ida y vuelta (ronda 55)
@@ -224,7 +242,9 @@ iniciase sesión como administrador pasaría por la verificación en dos pasos),
   `Cache-Control: no-store`, sin `<script>`; enseña solo las tareas publicadas. «Marcar como hecha» la lleva a «Hecho»
   y el tablero abierto la ve sin recargar; Ctrl+Z en la app la devuelve. Cambiar la fecha y comentar (firmado
   «Proveedor F68 (fuera)», también en el historial); los registros de lo de fuera llevan «/x/…» y ninguno el token; el
-  adjunto se descarga con su nombre y uno ajeno da 404.
+  adjunto se descarga con su nombre y uno ajeno da 404. Una tabla de seis columnas en la descripción (ronda 83), a 375 px en
+  claro y en oscuro: celdas con borde y relleno, cabeceras a la izquierda, y la tabla se desplaza en horizontal sin que la
+  página se ensanche.
 - `nuevo`: sin el token cifrado (como tras cambiar la clave sin rotarla), el botón «Link» explica que no puede
   enseñar la dirección; «Crear un enlace nuevo» pide confirmación y da otra dirección; la anterior responde 410.
 - `revocar`: el botón «Link» → «Revocar enlace» (con confirmación): la dirección responde 410 con «Esta lista de
@@ -264,13 +284,18 @@ la otra persona cambió también la descripción, se avisa junto a los botones y
 texto»; el aviso del cambio de tipo dice «plantilla de la descripción aplicada» o «quitada» (y nada con una descripción
 escrita por la persona) y su «Deshacer» nombra la tarea sin el prefijo del tipo; una imagen pegada (`ClipboardEvent`
 sintético con un `File`) o soltada en la descripción en edición se adjunta y se inserta donde está el cursor (editor con
-barra y Markdown), y fuera del editor solo se adjunta; con la subida retenida (`page.route`), «Guardar descripción» y
+barra y Markdown), y fuera del editor solo se adjunta; arrastrar un archivo que solo se adjunta (un ZIP, o cualquiera en
+«Nueva tarea») sobre la descripción saca «Suelta para adjuntar» sin la línea de soltar en el texto, que sí sale al arrastrar
+texto o una imagen sobre la descripción en edición del detalle («Suelta para insertar en la descripción»; ronda 83); un clic
+en el hueco a la derecha de una línea, hasta el borde (elemento de lista, línea partida, párrafo, cita; con el editor
+abierto o con doble clic en la vista de lectura), deja el cursor al final de esa línea, y arrastrar desde el margen sigue
+seleccionando (ronda 83); con la subida retenida (`page.route`), «Guardar descripción» y
 cerrar con «Descartar cambios» no guarda nada al llegar la imagen, «Cancelar» y volver a abrir no hereda la subida ni la
 deja cerrar el editor nuevo, y el «Guardar» del pie espera a la imagen y la guarda en el texto; y el pie dice «Deshacer
 todo» a 1500 y 2100 px. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,lenta,pie
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie
 ```
 
 
@@ -362,10 +387,12 @@ subtareas y las muestras de color, y la flecha propia de los desplegables a 6 px
 Trello por «Desde un fichero» («Formato detectado: Trello (tablero)», avisos de la archivada y del comentario, lista →
 columna por nombre o la primera, checklist → subtareas, etiqueta nueva, responsable por nombre), un CSV de Jira guardado
 en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción) y una tarjeta de Trello
-pegada en «Nueva tarea». Misma base y servidor:
+pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
+reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
+recargar). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
 ```
 
 ## Calendario
@@ -387,14 +414,18 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir
 
 Con más de 500 tareas marcadas, «Generar release» se desactiva con su motivo, también en inglés (antes salía el error de
 zod en inglés, «Too big: expected array…»); con más de 200 tareas con adjuntos lo hacen «Marcar como desplegado» y
-«Descargar adjuntos», y al quitar una se puede seguir. En el móvil, con la columna «Programa del curso» a 100 sesiones el
+«Descargar adjuntos», y al quitar una se puede seguir. Con un texto de más de 200.000 caracteres (12 tareas con
+descripciones de 18.600), «Marcar como desplegado» se desactiva y dice por qué con la cifra («La release tiene 223.825
+caracteres y en el histórico caben como mucho 200.000…», también al pasar el ratón), mientras «Copiar todo» y el .md
+siguen; con el editor con barra (el de serie), recortar el texto (Ctrl+A y escribir) vuelve a encenderlo y quita el aviso, y
+deshacerlo lo apaga otra vez; con 6 tareas vuelve a poderse (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
 «+» flotante se ve desactivado, como el de la cabecera, y al tocarlo dice por qué sin abrir «Nueva tarea»; en otra columna
 o al bajar de 100 vuelve a abrirla. Y el «+» flotante y «Crear varias tareas» ya no tapan la barra «Siempre en la release»
 / «Siempre en el plan» ni las filas del panel abierto (a 390 y 360 px), mientras que una columna sin panel sigue llegando
 hasta abajo y en tableta las columnas miden lo mismo. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs   # PART=release,adjuntos,flotante,panel
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs   # PART=release,adjuntos,largo,flotante,panel
 ```
 
 ## Plan de trabajo para IA
@@ -410,11 +441,14 @@ quitar el pie, cerrar con cambios, *Guardar en Documentación* («Plan de trabaj
 *Abrir Documentación*), la versión siguiente moviendo las tareas a otra columna (las fijas no), las plantillas de la
 persona y del proyecto, el editor con barra, añadir y quitar fijas, el rol en el menú (se repite y, al quitarlo, sus fijas
 pasan a normales), las plantillas en *Mi perfil* y en los ajustes del proyecto, «Curso o charla» con tarjetas de ejemplo y
-todo en inglés a 390 px en modo oscuro (versión siguiente a una importada). Borra su proyecto al terminar. Misma base y
-servidor:
+todo en inglés a 390 px en modo oscuro (versión siguiente a una importada). `PART=retry`: *Guardar en Documentación* con
+la respuesta perdida y reintentado deja un solo documento `_v1` (sin subir la versión ni el plan de la columna); si al
+guardar no se pueden mover las tareas por falta de red, un solo aviso («El plan se ha guardado en Documentación como…,
+pero sin conexión no se han podido mover las tareas…»), sin «no se ha guardado». Borra su proyecto al terminar. Misma
+base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry
 ```
 
 ### Plan de trabajo: adjuntos, ritmo por columna, columnas vacías y enlaces del pie (ronda 52)
@@ -433,17 +467,22 @@ un enlace del pie («tus plantillas») pide confirmar como cerrar. Necesita que 
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-zip-e2e.mjs   # PART=zip,en,ritmo,vacias,salir
 ```
 
-### Plan de trabajo para IA: Markdown, título y límite (caza de bugs 51a)
+### Plan de trabajo para IA: Markdown, título y límite (caza de bugs 51a; plan largo, R75)
 
 El plan generado con descripciones raras: un bloque de código sin cerrar se cierra tras su última línea (antes se tragaba
 las tareas siguientes y el pie), ``` dentro de un bloque de ```` queda tal cual, un título setext («Notas» subrayado con
 ---) pasa a ##### y se conservan los saltos de línea forzados y las tablas; a 390 px el título de «Generar plan de
 trabajo» y de «Generar release» conserva el icono y recorta el paso con «…»; y con más de 500 tareas marcadas «Generar»
-se desactiva con su motivo. Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
+se desactiva con su motivo. Con un plan de más de 200.000 caracteres (12 tareas largas) y el editor con barra,
+«Guardar en Documentación» se apaga con la cifra, recortar el texto lo enciende y deshacerlo lo apaga (R75). `escapar`
+(caza de bugs rv8): títulos de tarea y de subtarea con `<Select>`, `__init__`, `*args`, `` `npm ci` `` o `->` van escapados
+en el plan y en la release (`\<Select>`, `\_\_init\_\_`…) y se leen tal cual en la vista previa, en el editor con barra (sin
+perder `<Select>` ni salir en negrita) y en el histórico; abrir la release con el editor con barra y no tocar nada da en
+«Copiar todo» y en lo desplegado el mismo Markdown que con el campo de texto. Las fijas arrastradas entre los paneles de dos planes están en `tablero-fijas-e2e.mjs`
 (`PART=planes`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-markdown-e2e.mjs   # PART=markdown,titulo,limite,largo,escapar
 ```
 
 ## Plantillas y programa del curso
@@ -504,12 +543,14 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-curso-e
 
 Versiones: cada «Publicar» con la casilla de Documentación marcada guarda «Programa – fecha_vN.pdf» como documento nuevo
 (no sustituye al anterior); el diálogo dice «(versión N del programa)»; borrada para siempre la 2, la siguiente es la 3;
-sin guardar no gasta número. Tope: el contador de la columna dice «99/100»; se crea la 100 con «+», que queda desactivado
+sin guardar no gasta número; si la respuesta de la segunda se corta (la red se simula con `page.route`), el diálogo dice
+«Sin conexión…» y «Publicar» otra vez manda la misma `X-Pizarro-Request-Key` y dice la versión 2, sin guardar una 3 (caza
+de bugs rv7). Tope: el contador de la columna dice «99/100»; se crea la 100 con «+», que queda desactivado
 con su motivo; arrastrar una tarjeta de otra columna y «Mover a…» a la columna llena avisan («La columna «Programa» admite
 como mucho 100 sesiones.») y no mueven nada; con 103 por datos antiguos, el diálogo avisa antes y después de publicar y la
 vista previa lleva `X-Pizarro-Program-Omitted: 3`; el rol no se da a una columna con 101 tarjetas; y los textos en inglés a
-390 px. Crea y borra su propio proyecto privado. Genera cuatro PDF con el admin y tres con la segunda persona (límite: cinco
-por minuto y persona): después de `plantillas-curso-e2e.mjs` (cuatro con el admin), espera un minuto. Misma base y servidor:
+390 px. Crea y borra su propio proyecto privado. Genera cinco PDF con el admin y tres con la segunda persona (límite: cinco
+por minuto y persona): después de `plantillas-curso-e2e.mjs` (cuatro con el admin), espera un minuto (`scripts/e2e-all.sh` arranca un servidor por suite, así que no hace falta). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-programa-e2e.mjs   # PART=version,limite,pdf,rol,en
@@ -568,10 +609,15 @@ también llega. «Fijar en «Notas generales»» (menú ⋯) la sube a esa secci
 encuentra por una palabra de su texto sin tildes ni mayúsculas («CANCION» → «Canción») y no por otra. Dos pestañas
 editando a la vez: la segunda recibe «Esta nota ha cambiado en otra pestaña o por otra persona…» (con el foco), ve la versión de la otra y «Quedarme con la
 mía» guarda la suya sin pisar nada antes. Con el editor con barra (modo visual) también se guarda. Enviarla a la papelera
-desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. Misma base y servidor:
+desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. `enlace` (ronda 83): la nota abierta con
+`?doc=` se cierra con Escape y la dirección pierde el `?doc=` (sigue en la Documentación y al recargar no se reabre);
+abierta luego desde la lista, la dirección no lo lleva; con Atrás se cierra igual, sin salir de la página; un `?doc=` que
+no existe avisa «Ese documento ya no está en la Documentación» y también se quita. Caza de bugs rv8: abierta desde un
+aviso de la campana (sin recargar) y cerrada con Atrás, otro Atrás vuelve a Avisos, Adelante a la lista sin `?doc=` y otro
+Adelante vuelve a abrir la nota con su `?doc=` (la dirección y el visor coinciden; recargar enseña lo mismo). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
 ```
 
 ## Cuentas

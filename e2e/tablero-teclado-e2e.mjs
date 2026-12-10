@@ -3,12 +3,15 @@
 // después de pintar el segundo y dejaba la tarjeta con la posición de la otra columna: el Alt+↑ siguiente la subía dos
 // puestos o no hacía nada. Para que siempre llegue tarde, las acciones del servidor tardan medio segundo (red lenta).
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs      # PART=atajos
+// También (R75) el anillo de foco de las filas del panel de fijas («Siempre en la release»): rodea la fila entera, chips
+// incluidos, y el Tab siguiente va al interruptor de cadencia.
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs      # PART=atajos,foco,fijas
 // QA_CPU_THROTTLE=4 frena la CPU de las páginas (como con la máquina cargada; ver e2e/qa/lib.mjs).
+import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "atajos,foco").split(",");
+const only = (process.env.PART || "atajos,foco,fijas").split(",");
 
 await L.prepareUsers();
 
@@ -100,6 +103,50 @@ if (only.includes("foco")) {
   await L.sleep(300);
   L.check("el foco que puso el usuario en otra tarjeta se respeta", await onCard("Foco A"));
   L.assertNoErrors("foco", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- Panel de fijas: el foco resalta la fila entera ---------------------------------------------------------------------
+if (only.includes("fijas")) {
+  L.scenario("fijas: el anillo de foco rodea toda la fila del panel de fijas");
+  await L.cleanBoard();
+  const ids = await L.seedTasks(COL.next, ["Fija Uno", "Bug Hunt"]);
+  await L.q(`UPDATE "Task" SET evergreen=true, "evergreenEvery"=3 WHERE id = ANY($1)`, [ids]);
+  const s = await L.session({ viewport: U.WIDE });
+  const p = s.page;
+  await L.reload(p);
+  const toggle = L.colLoc(p, COL.next).locator("button[aria-controls^=evergreen-]");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const rows = p.locator("[data-evergreen-row]");
+  await L.eqEventually("el panel enseña las dos fijas", () => rows.count(), 2);
+  // Con el teclado: del interruptor de cadencia de la primera, Tab a la parte que abre la segunda.
+  await rows.nth(0).getByTestId("evergreen-every").focus();
+  await p.keyboard.press("Tab");
+  const state = () => p.evaluate(() => {
+    const row = [...document.querySelectorAll("[data-evergreen-row]")][1];
+    const open = row.querySelector("[role=button]");
+    const chip = row.querySelector('[data-testid="evergreen-every"]');
+    const st = (el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`;
+    const a = document.activeElement;
+    return { on: a === open ? "open" : a === chip ? "chip" : a?.tagName ?? null, row: st(row), open: st(open), chip: st(chip) };
+  });
+  let st = await state();
+  L.eq("Tab lleva el foco a la parte que abre «Bug Hunt»", st.on, "open");
+  L.eq("el anillo va en la fila entera (con los chips)", st.row, "solid 3px");
+  L.check("y no solo alrededor del título", st.open.startsWith("none"), st.open);
+  await p.screenshot({ path: `${process.env.SHOTS_DIR || os.tmpdir()}/r75-fija-foco.png`, clip: await rows.nth(1).boundingBox().then((b) => ({ x: b.x - 12, y: b.y - 12, width: b.width + 24, height: b.height + 24 })) });
+  await p.keyboard.press("Tab");
+  st = await state();
+  L.eq("el Tab siguiente va al interruptor «Cada tres»", st.on, "chip");
+  L.check("la fila ya no lleva anillo; lo lleva el interruptor", st.row.startsWith("none") && st.chip === "solid 2px", JSON.stringify(st));
+  // Enter en la parte enfocada sigue abriendo la tarea.
+  await p.keyboard.press("Shift+Tab");
+  await p.keyboard.press("Enter");
+  await L.checkEventually("Enter abre «Bug Hunt»", () => p.evaluate(() => !!document.querySelector("[role=dialog]")));
+  await p.keyboard.press("Escape");
+  await L.checkEventually("Esc lo cierra", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
+  L.assertNoErrors("fijas", [s]);
   await s.ctx.close();
   await L.cleanBoard();
 }

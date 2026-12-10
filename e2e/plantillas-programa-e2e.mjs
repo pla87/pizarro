@@ -82,9 +82,25 @@ try {
     L.eq("VER: la primera es la versión 1", [await st1.getAttribute("data-program-version"), (await st1.innerText()).replace(/\s+/g, " ")], ["1", `Guardado en Documentación como «Programa – ${today}_v1.pdf» (versión 1 del programa). Abrir Documentación`]);
     await page.screenshot({ path: `${SHOTS}/r51-programa-version1.png` });
     await dlg(page).getByRole("button", { name: "Cerrar" }).first().click();
+    // rv7#2: la segunda llega al servidor (se guarda) pero la respuesta se corta; «Publicar» otra vez manda la misma clave de
+    // reintento y dice la versión que ya se guardó, sin guardar otra (5 PDF en total en este bloque: el tope por minuto).
+    const keys = [];
+    let cut = true;
+    await page.route("**/program?**", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      keys.push(route.request().headers()["x-pizarro-request-key"]);
+      if (!cut) return route.continue();
+      cut = false;
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
     await openPublish(page);
+    await dlg(page).getByRole("button", { name: "Publicar", exact: true }).click();
+    L.check("VER: respuesta cortada: dice que no hay conexión", await dlg(page).getByText("Sin conexión: no se ha podido generar el programa.").waitFor({ timeout: 30000 }).then(() => true, () => false));
     await publish(page);
-    L.eq("VER: la segunda, la 2", await dlg(page).getByRole("status").getAttribute("data-program-version"), "2");
+    await page.unroute("**/program?**");
+    L.eq("VER: tras el corte, «Publicar» otra vez dice la 2 (la que ya se guardó)", await dlg(page).getByRole("status").getAttribute("data-program-version"), "2");
+    L.check("VER: los dos envíos llevan la misma clave de reintento", keys.length === 2 && !!keys[0] && keys[0] === keys[1], JSON.stringify(keys));
     await dlg(page).getByRole("button", { name: "Cerrar" }).first().click();
     const names = async () => (await L.q(`SELECT name FROM "ProjectDocument" WHERE "projectId"=$1 ORDER BY name`, [PID])).map((d) => d.name);
     L.eq("VER: las dos quedan en Documentación (no se sustituye la anterior)", await names(), [`Programa – ${today}_v1.pdf`, `Programa – ${today}_v2.pdf`]);
@@ -103,7 +119,8 @@ try {
     L.eq("VER: sin guardar, ni versión ni aviso de guardado", await dlg(page).getByRole("status").count(), 0);
     L.eq("VER: y no se gasta número", (await L.q(`SELECT "programVersion" v FROM "Project" WHERE id=$1`, [PID]))[0].v, 3);
     await dlg(page).getByRole("button", { name: "Cerrar" }).first().click();
-    L.assertNoErrors("VER", [s]);
+    // Salvo los del corte simulado de la red.
+    L.assertNoErrors("VER", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
     await s.ctx.close();
   }
 

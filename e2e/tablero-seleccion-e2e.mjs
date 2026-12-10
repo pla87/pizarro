@@ -5,13 +5,14 @@
 // seleccionada mueve todas; la otra persona lo ve por el canal en vivo; la columna de revisión pide confirmación; con el
 // dedo (asa) y en modo oscuro. Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-seleccion-e2e.mjs
-//   # PART=drag,cancel,single,copy,same,keys,live,review,touch,dark
+//   # PART=drag,cancel,single,copy,same,keys,range,live,review,touch,dark
+// (R75) Mayús+↓/↑ en una tarjeta enfocada amplía la selección a la siguiente/anterior de su columna (parte «range»).
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "drag,cancel,single,copy,same,keys,live,review,touch,dark").split(",");
+const only = (process.env.PART || "drag,cancel,single,copy,same,keys,range,live,review,touch,dark").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -258,6 +259,80 @@ if (only.includes("keys")) {
   L.eq("KEYS: las seleccionadas no se mueven", await L.dbOrder(COL.doing), ["Tec A", "Tec C"]);
   L.assertNoErrors("KEYS", [s]);
   await s.ctx.close();
+}
+
+// --- Teclado: Mayús+flechas amplía la selección ------------------------------------------------------------------------
+if (only.includes("range")) {
+  L.scenario("range: Mayús+↓/↑ selecciona hacia abajo y hacia arriba");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Ran 1", "Ran 2", "Ran 3", "Ran 4", "Ran 5"]);
+  await L.seedTasks(COL.doing, ["Ran Sola"]);
+  const s = await L.session({ viewport: { width: 1600, height: 950 } });
+  const { page } = s;
+  /** Las seleccionadas de una columna (en orden) y la que tiene el foco. */
+  const state = (col) => page.evaluate((name) => {
+    const cards = [...document.querySelectorAll(`[aria-label="${name}"] [data-task-card]`)];
+    return {
+      selected: cards.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.getAttribute("aria-label")),
+      focus: document.activeElement?.getAttribute("aria-label") ?? null,
+    };
+  }, col);
+  const step = async (key, label, want) => {
+    await page.keyboard.press(key);
+    await L.eqEventually(`RANGE: ${label}`, () => state(COL.backlog), want, { timeout: 3000 });
+  };
+  // Una ya seleccionada fuera del rango se respeta.
+  await select(page, "Ran 5");
+  await L.cardLoc(page, "Ran 2").focus();
+  L.check("RANGE: la tarjeta anuncia el atajo", (await L.cardLoc(page, "Ran 2").getAttribute("aria-keyshortcuts")).includes("Shift+ArrowDown"));
+  await step("Shift+ArrowDown", "desde una sin seleccionar: marca las dos y el foco baja", { selected: ["Ran 2", "Ran 3", "Ran 5"], focus: "Ran 3" });
+  L.check("RANGE: la barra dice «3 seleccionadas»", /3 seleccionadas/.test(await selectedCount(page)), await selectedCount(page));
+  L.eq("RANGE: el recuento de la barra se anuncia (región en vivo)", await page.locator("[data-selection-bar] [aria-live=polite]").count(), 1);
+  await step("Shift+ArrowDown", "otra más hacia abajo", { selected: ["Ran 2", "Ran 3", "Ran 4", "Ran 5"], focus: "Ran 4" });
+  await step("Shift+ArrowDown", "la siguiente ya estaba seleccionada: sigue", { selected: ["Ran 2", "Ran 3", "Ran 4", "Ran 5"], focus: "Ran 5" });
+  await step("Shift+ArrowUp", "al volver, la que ya estaba seleccionada antes no se desmarca", { selected: ["Ran 2", "Ran 3", "Ran 4", "Ran 5"], focus: "Ran 4" });
+  await step("Shift+ArrowUp", "la que se deja (marcada por el rango) se desmarca", { selected: ["Ran 2", "Ran 3", "Ran 5"], focus: "Ran 3" });
+  await step("Shift+ArrowUp", "hasta el ancla", { selected: ["Ran 2", "Ran 5"], focus: "Ran 2" });
+  await step("Shift+ArrowUp", "y pasado el ancla, crece hacia arriba", { selected: ["Ran 1", "Ran 2", "Ran 5"], focus: "Ran 1" });
+  await step("Shift+ArrowUp", "en la primera no pasa nada", { selected: ["Ran 1", "Ran 2", "Ran 5"], focus: "Ran 1" });
+  L.eq("RANGE: no se ha movido ninguna tarjeta", await L.dbOrder(COL.backlog), ["Ran 1", "Ran 2", "Ran 3", "Ran 4", "Ran 5"]);
+  // Un rango nuevo empieza donde está el foco ahora: la sola de su columna se marca y el foco se queda.
+  await L.cardLoc(page, "Ran Sola").focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  await L.eqEventually("RANGE: en una columna de una sola tarjeta, Mayús+↓ la marca", () => state(COL.doing), { selected: ["Ran Sola"], focus: "Ran Sola" }, { timeout: 3000 });
+  L.check("RANGE: 4 seleccionadas en total", /4 seleccionadas/.test(await selectedCount(page)), await selectedCount(page));
+  L.assertNoErrors("RANGE", [s]);
+  await s.ctx.close();
+
+  // Con la tecla mantenida (pulsaciones seguidas, sin esperar a que se pinte nada) y la CPU 4× más lenta: no se pierde
+  // ningún paso y al volver encoge hasta el ancla (rv4#1: el foco pasaba dos fotogramas después y las pulsaciones que
+  // llegaban antes empezaban otro rango).
+  await L.cleanBoard();
+  const reps = Array.from({ length: 12 }, (_, i) => `Rep ${String(i + 1).padStart(2, "0")}`);
+  await L.seedTasks(COL.backlog, reps);
+  const r = await L.session({ viewport: { width: 1600, height: 950 } });
+  const cdp = await r.page.context().newCDPSession(r.page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  const held = async (key, n, label, want) => {
+    await r.page.keyboard.down("Shift");
+    for (let i = 0; i < n; i++) await r.page.keyboard.down(key);
+    await r.page.keyboard.up(key);
+    await r.page.keyboard.up("Shift");
+    await L.eqEventually(`RANGE: ${label}`, () => r.page.evaluate((name) => {
+      const cards = [...document.querySelectorAll(`[aria-label="${name}"] [data-task-card]`)];
+      return {
+        selected: cards.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.getAttribute("aria-label")),
+        focus: document.activeElement?.getAttribute("aria-label") ?? null,
+      };
+    }, COL.backlog), want, { timeout: 5000 });
+  };
+  await L.cardLoc(r.page, "Rep 03").focus();
+  await held("ArrowDown", 6, "mantenida, 6 × Mayús+↓ seguidas marcan las 7", { selected: reps.slice(2, 9), focus: "Rep 09" });
+  await held("ArrowUp", 6, "y 6 × Mayús+↑ seguidas vuelven al ancla", { selected: ["Rep 03"], focus: "Rep 03" });
+  await held("ArrowUp", 2, "y pasado el ancla, crece hacia arriba", { selected: reps.slice(0, 3), focus: "Rep 01" });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  L.assertNoErrors("RANGE (mantenida)", [r]);
+  await r.ctx.close();
 }
 
 // --- Tiempo real: la otra persona lo ve sin recargar -----------------------------------------------------------------

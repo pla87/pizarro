@@ -5,7 +5,8 @@ import { formatDay, isoInZone } from "./dates";
 import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
-import { MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
+import { FENCE_CLOSE, FENCE_OPEN } from "./form-sections";
+import { MAX_RELEASE_CONTENT, MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
 import { clampTitle } from "./title-clamp";
 import { partSuffix } from "./zip-plan";
 import { esT, type T } from "@/i18n/shared";
@@ -21,6 +22,26 @@ export const RELEASE_MAX_TASKS = 500;
  * mensaje también lleva la cifra escrita (src/actions/releases.ts y ReleaseDialog.tsx).
  */
 export const RELEASE_MAX_ATTACHMENT_TASKS = 200;
+/**
+ * Código de una tarea con adjuntos que el diálogo manda al desplegar y al pedir el ZIP («R32F1», o «F1» sin número). El
+ * número admite 7 cifras: la importación deja proyectos con releases hasta la 1.000.000 (releaseFloorFromImport y el
+ * esquema del archivo), y la siguiente es la 1.000.001 (antes `R\d{1,5}` rechazaba los códigos desde R100000).
+ */
+export const RELEASE_CODE_RE = /^(R\d{1,7})?[A-Z]{1,4}\d{1,4}$/;
+
+/**
+ * Lo más largo que puede ser el texto de una release para desplegarla (lo que se guarda en el histórico). Es el mismo
+ * tope que comprueba el servidor (src/actions/releases.ts): el diálogo apaga «Marcar como desplegado» por encima.
+ */
+export const RELEASE_CONTENT_MAX = MAX_RELEASE_CONTENT;
+/**
+ * Por qué una release de `n` caracteres no se despliega y qué hacer: lo dicen el botón apagado del paso 2 y el servidor
+ * (antes solo el servidor, al desplegar, con «El contenido es demasiado largo.» sin cifra). Como aiPlanTooLong.
+ */
+export function releaseTooLong(t: T, n: number, locale: string): string {
+  const nf = new Intl.NumberFormat(locale);
+  return t("La release tiene {n} caracteres y en el histórico caben como mucho {max}: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.", { n: nf.format(n), max: nf.format(RELEASE_CONTENT_MAX) });
+}
 
 interface ReleaseKind {
   id: string;
@@ -65,6 +86,48 @@ interface ReleaseInput {
 /** Escapa los caracteres que romperían el texto de un enlace Markdown. */
 function escapeLinkText(text: string): string {
   return text.replace(/([\[\]\\])/g, "\\$1");
+}
+
+/** Direcciones y emails que el Markdown (GFM) enlaza solo: se dejan tal cual (un «\_» dentro cambiaría el enlace). */
+const AUTOLINK = /(?:https?:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+
+/** Letra o cifra: un «_» entre dos (`snake_case`) no da formato y se deja sin barra. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+/** Lo que abriría una etiqueta HTML tras «<» (`<Select>`, `</b>`, `<!--`, `<?`): «x < 3» o «<-» se quedan como están. */
+const TAG_START = /<(?=[A-Za-z/!?])/g;
+
+/**
+ * Texto de una línea (título de tarea o de subtarea) para escribirlo dentro de Markdown y que se lea igual que en la
+ * tarjeta: escapa lo que daría formato o se tomaría por HTML (`<Select>`, `__init__`, `*args`, `` `x` ``, `~x~`, `[x]`,
+ * `&copy;`) y lo que, al principio, lo volvería lista, cita o título (o, al final, el «#» que un título «### n.» quitaría).
+ * Lo demás queda tal cual para que el texto plano (Copiar todo, .txt) se siga leyendo bien: `->`, `x < 3`, `C#`,
+ * `snake_case`, menciones, emojis, y las direcciones y los emails (un «\_» dentro cambiaría el enlace). El editor con
+ * barra lo muestra sin las barras (y lo vuelve a escribir a su manera: `&lt;` en vez de `\<`).
+ */
+export function escapeInlineMarkdown(text: string): string {
+  const escape = (part: string) =>
+    part
+      .replace(/[\\`*~[\]]/g, "\\$&")
+      .replace(/_/g, (m, i: number, all: string) => (WORD_CHAR.test(all[i - 1] ?? "") && WORD_CHAR.test(all[i + 1] ?? "") ? m : "\\_"))
+      .replace(TAG_START, "\\<")
+      .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&");
+  let out = "";
+  let last = 0;
+  for (const m of text.matchAll(AUTOLINK)) {
+    const end = m.index + m[0].length;
+    // Con «<» justo detrás, la barra de «\<» se leería como parte de la dirección: entre <…>, que la cierran.
+    const closed = /^<[A-Za-z/!?]/.test(text.slice(end, end + 2)) && !m[0].includes(">");
+    out += escape(text.slice(last, m.index)) + (closed ? `<${m[0]}>` : m[0]);
+    last = end;
+  }
+  out += escape(text.slice(last));
+  return out
+    // «- x», «+ x», «1. x», «1) x», «> x» o «# x» al principio: sería una lista, una cita o un título dentro del punto.
+    .replace(/^([-+])(?=\s|$)/, "\\$1")
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
+    .replace(/^[>#]/, "\\$&")
+    // «… #» al final: el cierre de un título ATX («### 2. Ver #» perdería el «#»).
+    .replace(/(\s)(#+)(\s*)$/, (_m, sp: string, marks: string, tail: string) => `${sp}${marks.replace(/#/g, "\\#")}${tail}`);
 }
 
 /** Nombre de la sección de tipos desconocidos para los códigos (O1, O2…); el título de la sección se traduce. */
@@ -135,7 +198,7 @@ export function computeReleaseCodes(
  * tarjeta. Solo el primero (con «R5F1: R3F2: …», el de la última release). Sin código, null.
  */
 export function splitReleaseCode(title: string): { code: string; release: number; letters: string; order: number; rest: string } | null {
-  const m = /^R(\d{1,6})([A-Z]{1,4})(\d{1,4})(?=: )/.exec(title);
+  const m = /^R(\d{1,7})([A-Z]{1,4})(\d{1,4})(?=: )/.exec(title);
   if (!m) return null;
   return { code: m[0], release: Number(m[1]), letters: m[2]!, order: Number(m[3]), rest: title.slice(m[0].length) };
 }
@@ -217,7 +280,7 @@ function namedAttachmentFiles(prefix: string, attachments: ReleaseAttachmentInpu
 export function formatReleaseLine(task: Pick<ReleaseTaskInput, "title" | "linkUrl">, code?: string, t: T = esT): string {
   const title = mentionsToPlain(task.title).replace(/\s+/g, " ").trim();
   const link = task.linkUrl ? ` ([${escapeLinkText(t("enlace"))}](<${task.linkUrl.replace(/[<>]/g, "")}>))` : "";
-  return `- ${code ? `**${code}** · ` : ""}${escapeLinkText(title)}${link}`;
+  return `- ${code ? `**${code}** · ` : ""}${escapeInlineMarkdown(title)}${link}`;
 }
 
 /** Nombre en el ZIP de cada adjunto de la tarea (por su id), el mismo que el de attachmentFileNames. Sin id, no sale. */
@@ -231,43 +294,64 @@ export function attachmentFileMap(code: string, attachments: ReleaseAttachmentIn
 /** Imagen de Markdown con su texto y su dirección (`![texto](dirección)`, la dirección sin espacios ni paréntesis). */
 const MD_IMAGE = /!\[((?:\\.|[^\\[\]\n])*)\]\(\s*(<[^<>\n]*>|[^\s()<>]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 const APP_ATTACHMENT = /^(?:https?:\/\/[^/\s]+)?\/api\/attachments\/([^/?#\s]+)/;
-const CODE_FENCE = /^\s*(?:`{3,}|~{3,})/;
+/**
+ * Sigue los bloques de código línea a línea (con cualquier sangría: en la release todo va sangrado bajo su punto): devuelve
+ * la marca del bloque abierto tras `line`, o null fuera de bloque. Misma regla que el cierre de formatReleaseDescription
+ * (CommonMark): cierra solo una marca igual o más larga sin nada detrás («```js» no cierra), y «```a`b» no abre.
+ */
+function fenceAfter(open: string | null, line: string): string | null {
+  if (open === null) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    return m && !(m[1]![0] === "`" && m[2]!.includes("`")) ? m[1]! : null;
+  }
+  const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+  return close && close[0] === open[0] && close.length >= open.length ? null : open;
+}
 /** Fila de tabla, cita o elemento de lista: partir la línea para sacar la imagen rompería la tabla, la cita o la lista. */
 const KEEPS_LINE = /^\s*(?:\||>|(?:[-*+]|\d+[.)])\s)/;
 
 /**
  * La línea «Adjuntos:» de cada tarea, sin las imágenes que su descripción ya muestra enlazadas a su fichero del ZIP (como
- * hace el plan para IA); si era todo lo que decía, la línea (y su línea en blanco) no sale. La descripción de una tarea
- * llega hasta la siguiente línea sin sangría. Solo en lo que se descarga: «Copiar todo» y el histórico no cambian.
+ * hace el plan para IA); si era todo lo que decía, la línea (y su línea en blanco) no sale. Una tarea es su línea «- …» y
+ * lo sangrado que la sigue (la descripción va antes de los adjuntos desde la v1.84; en textos anteriores, después: se
+ * mira todo el bloque). Solo en lo que se descarga: «Copiar todo» y el histórico no cambian.
  */
 function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, string>, t: T): string[] {
   const prefix = `  ${t("Adjuntos")}: `;
   const out: string[] = [];
-  let fenced = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (!line.startsWith(prefix)) {
-      out.push(line);
-      continue;
-    }
+  let i = 0;
+  while (i < lines.length) {
+    // Bloque: una línea sin sangría y las siguientes sangradas o en blanco.
+    let end = i + 1;
+    while (end < lines.length && (!lines[end]!.trim() || /^\s/.test(lines[end]!))) end++;
+    const block = lines.slice(i, end);
     const cited = new Set<string>();
-    fenced = false;
-    for (let j = i + 1; j < lines.length; j++) {
-      const l = lines[j]!;
-      if (l.trim() && !/^\s/.test(l)) break;
-      if (CODE_FENCE.test(l)) fenced = !fenced;
-      if (fenced || !l.includes("](")) continue;
+    let fence: string | null = null;
+    for (const l of block) {
+      const was = fence;
+      fence = fenceAfter(fence, l);
+      if (was !== null || fence !== null || l.startsWith(prefix) || !l.includes("](")) continue;
       // matchAll parte del lastIndex que dejó otro uso de la expresión (global): se clona limpia.
       for (const m of l.matchAll(new RegExp(MD_IMAGE))) {
         const file = files.get(APP_ATTACHMENT.exec(m[2]!.startsWith("<") ? m[2]!.slice(1, -1) : m[2]!)?.[1] ?? "");
         if (file) cited.add(file);
       }
     }
-    const names = line.slice(prefix.length).split(", ");
-    const rest = names.filter((n) => !cited.has(n));
-    if (rest.length === names.length) out.push(line);
-    else if (rest.length) out.push(`${prefix}${rest.join(", ")}`);
-    else if (lines[i + 1] === "") i++;
+    for (let j = 0; j < block.length; j++) {
+      const line = block[j]!;
+      if (!line.startsWith(prefix) || cited.size === 0) {
+        out.push(line);
+        continue;
+      }
+      const names = line.slice(prefix.length).split(", ");
+      const rest = names.filter((n) => !cited.has(n));
+      if (rest.length === names.length) out.push(line);
+      else if (rest.length) out.push(`${prefix}${rest.join(", ")}`);
+      // Sin la línea, tampoco su línea en blanco: la de antes (va al final de la tarea) o, si no la hay, la de después.
+      else if (out.at(-1) === "" && j > 0) out.pop();
+      else if (block[j + 1] === "") j++;
+    }
+    i = end;
   }
   return out;
 }
@@ -281,11 +365,12 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
  * va dentro de un bloque de código. `t`: idioma de quien lo descarga.
  */
 export function releaseDownloadText(text: string, files: ReadonlyMap<string, string>, t: T = esT): string {
-  let fenced = false;
+  let fence: string | null = null;
   const out: string[] = [];
   for (const line of withoutCitedAttachments(text.split("\n"), files, t)) {
-    if (CODE_FENCE.test(line)) fenced = !fenced;
-    if (fenced || !line.includes("](")) {
+    const was = fence;
+    fence = fenceAfter(fence, line);
+    if (was !== null || fence !== null || !line.includes("](")) {
       out.push(line);
       continue;
     }
@@ -348,20 +433,39 @@ function formatReleaseDescription(description: string | null | undefined): strin
     lines.push(line);
   }
   while (lines.at(-1) === "") lines.pop();
+  // Un bloque de código sin cerrar se tragaría la línea de adjuntos y las tareas siguientes: se cierra con su misma marca.
+  // Mismo criterio que el plan para IA (FENCE_OPEN/FENCE_CLOSE): «```js» no cierra; el cierre lleva la sangría de la
+  // apertura (dentro de una lista, sin ella abriría otro bloque).
+  let open: string | null = null;
+  let indent = "";
+  for (const l of lines) {
+    if (open === null) {
+      const m = FENCE_OPEN.exec(l);
+      if (m && !(m[1]![0] === "`" && m[2]!.includes("`"))) {
+        open = m[1]!;
+        indent = /^ */.exec(l)![0];
+      }
+      continue;
+    }
+    const close = FENCE_CLOSE.exec(l)?.[1];
+    if (close && close[0] === open[0] && close.length >= open.length) open = null;
+  }
+  if (open !== null) lines.push(`${indent}${open}`);
   return lines.map((l) => (l ? `  ${l}` : ""));
 }
 
 /**
- * Línea de la tarea + adjuntos + descripción (los adjuntos antes, para que una lista al final de la descripción no los
- * absorba), cada parte en su párrafo dentro del punto (línea en blanco + sangría). Sin la línea en blanco, en Markdown la
+ * Línea de la tarea + descripción + adjuntos (desde la v1.84 la descripción va primero; una lista o una cita al final de la
+ * descripción no se queda la línea de adjuntos porque va en su propio párrafo, y un bloque de código sin cerrar se
+ * cierra), cada parte en su párrafo dentro del punto (línea en blanco + sangría). Sin la línea en blanco, en Markdown la
  * línea siguiente se unía al párrafo del título y la descripción salía seguida de él en el histórico y al copiar. (Un salto
  * forzado no sirve: el editor con barra lo vuelve a escribir sin sangría.)
  */
 function formatReleaseTask(task: ReleaseTaskInput, code: string, t: T): string {
   const parts = [formatReleaseLine(task, code, t)];
-  if (task.attachments?.length) parts.push(`  ${t("Adjuntos")}: ${attachmentFileNames(code, task.attachments).join(", ")}`);
   const description = formatReleaseDescription(task.description);
   if (description.length) parts.push(description.join("\n"));
+  if (task.attachments?.length) parts.push(`  ${t("Adjuntos")}: ${attachmentFileNames(code, task.attachments).join(", ")}`);
   return parts.join("\n\n");
 }
 

@@ -11,6 +11,7 @@ import { undoLast } from "../../src/actions/undo";
 import { POSITION_STEP as STEP } from "../../src/lib/positions";
 import { resolvePositionTies } from "../../src/lib/task-positions";
 import { runAction } from "../../src/lib/action";
+import { flushLogs } from "../../src/lib/log";
 
 async function setup() {
   const user = await makeUser();
@@ -316,6 +317,23 @@ describe("arrastrar una selección: moveTasks en bloque entre dos vecinas", () =
     assert.equal(res.ok, true);
     assert.equal(expectOk(res).moved.length, 0);
     assert.deepEqual(await order(f.columns.doing), ["A", "B", "N"]);
+  });
+
+  test("«Mover a…» la columna en la que ya están: no escribe nada y Logs lo dice (no «Movió 0 tareas»)", async () => {
+    const { f } = await setup();
+    const a = await task(f, "A", 1000);
+    const b = await task(f, "B", 2000);
+    const before = await db.task.findMany({ where: { id: { in: [a.id, b.id] } }, orderBy: { id: "asc" }, select: { id: true, position: true, updatedAt: true } });
+    const since = new Date();
+    const res = expectOk(await moveTasks([a.id, b.id], f.columns.todo));
+    assert.deepEqual(res.moved, []);
+    assert.equal(res.undo.id, undefined, "sin entrada de deshacer");
+    const after = await db.task.findMany({ where: { id: { in: [a.id, b.id] } }, orderBy: { id: "asc" }, select: { id: true, position: true, updatedAt: true } });
+    assert.deepEqual(after, before);
+    assert.equal(await db.undoEntry.count({ where: { projectId: f.project.id, createdAt: { gte: since } } }), 0);
+    await flushLogs();
+    const logs = await db.appLog.findMany({ where: { action: "tasks.moveTasks", projectId: f.project.id, createdAt: { gte: since } }, select: { message: true } });
+    assert.deepEqual(logs.map((l) => l.message), ["No movió nada: las tareas ya estaban en «Por hacer»"]);
   });
 });
 

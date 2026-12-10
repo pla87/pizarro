@@ -1,10 +1,14 @@
+import { z } from "zod";
 import { authorizeColumnRoute } from "@/lib/column-route";
+import { programDocumentVersion } from "@/lib/course-program";
+import { db } from "@/lib/db";
 import { saveGeneratedDocument, type GeneratedDocumentProblem } from "@/lib/documents";
 import { generateProgramPdf, isPdfQueueError, nextProgramVersion } from "@/lib/report-build";
 import { AppError } from "@/lib/errors";
 import { logEvent, logText } from "@/lib/log";
 import { publishChange } from "@/lib/realtime";
 import { quotaError } from "@/lib/quota-message";
+import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { clientIp, isSameOrigin } from "@/lib/request";
 import { intlLocale, type T } from "@/i18n/core";
 import { getT } from "@/i18n/server";
@@ -27,6 +31,10 @@ function problemMessage(problem: GeneratedDocumentProblem, t: T, ctx: { projectI
  * proyecto («Programa – fecha_vN.pdf», con la versión siguiente del programa del proyecto) si cabe. El resultado del
  * guardado va en las cabeceras `X-Pizarro-Document-*` (`-Version`: N). Como mucho PROGRAM_MAX_SESSIONS sesiones: si la
  * columna tiene más, `X-Pizarro-Program-Omitted` dice cuántas se han quedado fuera.
+ *
+ * Clave de reintento (uuid, lib/retry-key.ts) en la cabecera `X-Pizarro-Request-Key`: si la respuesta se perdió y se
+ * publica otra vez lo mismo, no se guarda otra versión; se devuelve el PDF con las cabeceras del documento de la primera
+ * vez. Con dos a la vez, la que pierde (choca con ProjectDocument.clientRequestId, única) devuelve el de la que ganó.
  */
 async function handle(req: Request, params: Params, method: "GET" | "POST") {
   const start = performance.now();
@@ -38,6 +46,19 @@ async function handle(req: Request, params: Params, method: "GET" | "POST") {
   const withAssignee = url.searchParams.get("assignee") === "1";
   const save = method === "POST" && url.searchParams.get("save") === "1";
   const path = `/api/projects/${projectId}/columns/${columnId}/program`;
+  const rawKey = save ? req.headers.get("X-Pizarro-Request-Key") : null;
+  const retryKey = rawKey ? z.uuid().safeParse(rawKey).data : undefined;
+  if (rawKey && !retryKey) return new Response(t("Error inesperado. Inténtalo de nuevo."), { status: 400 });
+  // El documento que guardó un envío anterior con la misma clave (de esta persona y este proyecto; si no, error genérico).
+  const earlier = async () => {
+    if (!retryKey) return null;
+    const found = await db.projectDocument.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, name: true, projectId: true, createdById: true } });
+    if (!found) return null;
+    if (found.createdById !== user.id || found.projectId !== projectId) return "foreign" as const;
+    return { id: found.id, name: found.name };
+  };
+  const already = await earlier();
+  if (already === "foreign") return new Response(t("Error inesperado. Inténtalo de nuevo."), { status: 400 });
   const report = await generateProgramPdf(projectId, columnId, { locale, withAssignee, signal: req.signal, owner: user.id }).catch((err) => { if (isPdfQueueError(err)) return err; throw err; });
   if (report instanceof AppError) return new Response(t(report.message), { status: report.status });
   if (!report) return new Response(t("No encontrado"), { status: 404 });
@@ -53,14 +74,32 @@ async function handle(req: Request, params: Params, method: "GET" | "POST") {
     "X-Content-Type-Options": "nosniff",
   };
   if (report.omitted) headers["X-Pizarro-Program-Omitted"] = String(report.omitted);
-  if (save) {
+  // Envío repetido: las cabeceras del documento ya guardado, sin guardar otro (su primera línea en Logs ya está).
+  const repeated = (doc: { id: string; name: string }) => {
+    headers["X-Pizarro-Document-Id"] = doc.id;
+    headers["X-Pizarro-Document-Name"] = encodeURIComponent(doc.name);
+    const version = programDocumentVersion(doc.name);
+    if (version) headers["X-Pizarro-Document-Version"] = String(version);
+    logEvent({
+      category: "api", action: "documents.uploadRepeated", label: { k: "Envío repetido al guardar el programa «{name}»: ya estaba guardado", p: { name: doc.name } },
+      userId: user.id, userName: user.name, projectId, path, ip: clientIp(req.headers), details: { projectId, documentId: doc.id, source: "program" },
+    });
+  };
+  if (save && already) repeated(already);
+  else if (save) {
     // El acceso al proyecto ya lo comprobó authorizeColumnRoute (las mismas reglas que para subir documentos).
     // La versión se reserva al dar de alta el documento (en su transacción): si no cabe, no se gasta ningún número.
     let version = 0;
     const name = async (tx: Parameters<typeof nextProgramVersion>[0]) => report.documentName((version = await nextProgramVersion(tx, projectId)));
-    const saved = await saveGeneratedDocument({ projectId, name, content: report.pdf, mimeType: "application/pdf", kind: "PDF", createdById: user.id })
-      .catch((err) => ({ ok: false as const, error: err instanceof AppError ? t(err.message) : t("No se pudo guardar en la Documentación.") }));
-    if (saved.ok) {
+    const saved = await saveGeneratedDocument({ projectId, name, content: report.pdf, mimeType: "application/pdf", kind: "PDF", createdById: user.id, clientRequestId: retryKey })
+      .catch(async (err) => {
+        // Dos envíos con la misma clave a la vez: el que pierde devuelve el documento del que ganó.
+        const winner = retryKey && isRetryKeyConflict(err) ? await earlier().catch(() => null) : null;
+        if (winner && winner !== "foreign") return { ok: "repeated" as const, document: winner };
+        return { ok: false as const, error: err instanceof AppError ? t(err.message) : t("No se pudo guardar en la Documentación.") };
+      });
+    if (saved.ok === "repeated") repeated(saved.document);
+    else if (saved.ok) {
       headers["X-Pizarro-Document-Id"] = saved.document.id;
       headers["X-Pizarro-Document-Name"] = encodeURIComponent(saved.document.name);
       headers["X-Pizarro-Document-Version"] = String(version);

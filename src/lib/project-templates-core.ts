@@ -72,3 +72,34 @@ export function dropColumnDefaultKind<C extends DefaultKindColumn>(columns: C[],
   if (!kindKey(name) || others.some((n) => kindKey(n) === kindKey(name))) return columns;
   return columns.map((c) => (kindKey(c.defaultKind) === kindKey(name) ? { ...c, defaultKind: null } : c));
 }
+
+// --- Nombres vacíos al guardar ---
+
+/** Fila sin nombre: cuál es (`n`, desde 1, dentro de su lista tal y como se ve) y su clave local (`null`: la plantilla). */
+export interface MissingTemplateName {
+  what: "template" | "column" | "kind" | "header" | "footer" | "label";
+  n: number;
+  key: string | null;
+}
+
+type NamedRow = { name: string; key: string };
+
+/**
+ * Primer nombre vacío (o solo espacios) en el orden del formulario: la plantilla, las columnas, los tipos propios, las
+ * cabeceras y los pies de release y las etiquetas. El servidor solo decía «El nombre es obligatorio.», sin decir cuál.
+ */
+export function missingTemplateName(d: { name: string; columns: NamedRow[]; kinds: NamedRow[]; releaseTemplates: (NamedRow & { kind: string })[]; labels: NamedRow[] }): MissingTemplateName | null {
+  if (!d.name.trim()) return { what: "template", n: 1, key: null };
+  const lists: [MissingTemplateName["what"], NamedRow[]][] = [
+    ["column", d.columns],
+    ["kind", d.kinds],
+    ["header", d.releaseTemplates.filter((r) => r.kind === "HEADER")],
+    ["footer", d.releaseTemplates.filter((r) => r.kind === "FOOTER")],
+    ["label", d.labels],
+  ];
+  for (const [what, list] of lists) {
+    const i = list.findIndex((x) => !x.name.trim());
+    if (i >= 0) return { what, n: i + 1, key: list[i]!.key };
+  }
+  return null;
+}

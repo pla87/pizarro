@@ -18,6 +18,7 @@ import { AppError } from "./errors";
 import { positionBetween, POSITION_STEP } from "./positions";
 import { lastPositionIn, lockColumns } from "./task-positions";
 import { rateLimit } from "./rate-limit";
+import { isRetryKeyConflict } from "./retry-key-conflict";
 import { assertTaskCapacity } from "./caps";
 import { assertColumnRoom } from "./column-capacity";
 import { columnAssignment, newTaskAssignment, type ColumnAssignment } from "./column-assign";
@@ -38,7 +39,18 @@ import type { BoardTask } from "./types";
 /** Avisos de etiquetas que no se pudieron crear que se dan por tarea; las demás se cuentan en uno solo. */
 const LABEL_NOTICES_PER_TASK = 3;
 
-const importOptions = z.object({ columnId: v.id.nullable().optional() }).strict();
+const importOptions = z.object({
+  columnId: v.id.nullable().optional(),
+  /** Clave de reintento del navegador (uuid, cabecera `X-Pizarro-Request-Key` de la ruta): si el envío se repite, no se crea nada. */
+  clientRequestId: z.uuid().optional(),
+}).strict();
+
+/**
+ * Clave de reintento de la tarea `i` del lote: la del envío más su posición. Va en `Task.clientRequestId` (única), así un
+ * envío repetido choca con la primera tarea y se encuentran todas las del lote. Nunca coincide con la de «Nueva tarea»,
+ * que es un uuid solo.
+ */
+const batchKey = (key: string, i: number) => `${key}:${i}`;
 
 /** Una tarea del texto lista para crear. */
 interface ImportItem {
@@ -104,6 +116,29 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     const raw = z.string().max(TASKS_TEXT_MAX_CHARS, t("El texto es demasiado largo para importarlo (máximo {mb} MB).", { mb: TASKS_TEXT_MAX_CHARS / 1_000_000 })).parse(text);
     const o = importOptions.parse(opts ?? {});
     await assertProjectAccess(user, pid);
+    // Reintento de un envío que ya llegó: se devuelven las tareas de la primera vez, sin crear otras ni avisar de nuevo.
+    // Los avisos de lo que no se pudo aplicar no se repiten (se calculan al crear).
+    const retryKey = o.clientRequestId;
+    const earlier = async (): Promise<ImportTasksData | null> => {
+      if (!retryKey) return null;
+      const first = await db.task.findUnique({ where: { clientRequestId: batchKey(retryKey, 0) }, select: { projectId: true, createdById: true } });
+      if (!first) return null;
+      if (first.createdById !== user.id || first.projectId !== pid) throw new AppError("Error inesperado. Inténtalo de nuevo.");
+      const rows = await db.task.findMany({
+        where: { projectId: pid, clientRequestId: { in: Array.from({ length: TASKS_JSON_MAX }, (_, i) => batchKey(retryKey, i)) } },
+        select: { id: true, clientRequestId: true },
+      });
+      const at = (key: string | null) => Number(key?.slice(retryKey.length + 1));
+      const ids = rows.sort((a, b) => at(a.clientRequestId) - at(b.clientRequestId)).map((r) => r.id);
+      return { tasks: await loadBoardTasksByIds(ids), notices: [], failed: [], warnings: [] };
+    };
+    // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
+    const repeated = (data: ImportTasksData) => {
+      describeAction("Envío repetido al importar {count}: ya estaban importadas", { count: tasksN(data.tasks.length) });
+      return data;
+    };
+    const already = await earlier();
+    if (already) return repeated(already);
     if (!rateLimit(`import-tasks:${user.id}`, 10, 60_000)) throw new AppError("Demasiadas importaciones seguidas. Espera un momento.");
     const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
     if (read.error) throw new AppError(read.error);
@@ -265,6 +300,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
               ...fieldData(pickTaskFields(f as z.infer<typeof taskFieldSchema>)),
               position,
               createdById: user.id,
+              clientRequestId: retryKey ? batchKey(retryKey, i) : null,
             };
           }),
           select: { id: true },
@@ -295,6 +331,11 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     } catch (err) {
       // Las etiquetas recién creadas no se quedan sin uso si la importación no llega a hacerse.
       if (createdLabels.length) await db.label.deleteMany({ where: { id: { in: createdLabels }, projectId: pid, tasks: { none: {} } } }).catch(() => undefined);
+      // Dos peticiones con la misma clave a la vez: la que pierde devuelve las tareas de la que ganó.
+      if (retryKey && isRetryKeyConflict(err)) {
+        const winner = await earlier();
+        if (winner) return repeated(winner);
+      }
       throw err;
     }
     // Deshacer (de la última a la primera): se borran las tareas y después las etiquetas que creó, si nadie más las usa.

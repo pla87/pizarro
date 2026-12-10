@@ -1585,7 +1585,7 @@ if (only.includes("acc")) {
   const desc = a?.description ?? "";
   L.check("ACC: la descripción lleva tipo, fecha, descripción y responsable", /Funcionalidad/.test(desc) && /Fecha límite: /.test(desc) && /Con descripción/.test(desc) && desc.includes(`Responsable: ${me.name}`), desc);
   L.eq("ACC: no seleccionada → aria-pressed=false", a?.pressed, false);
-  L.check("ACC: anuncia sus atajos (aria-keyshortcuts)", /^Enter Space F2 Alt\+ArrowLeft/.test((await card.getAttribute("aria-keyshortcuts")) ?? ""));
+  L.check("ACC: anuncia sus atajos (aria-keyshortcuts)", /^Enter Space Shift\+ArrowDown Shift\+ArrowUp F2 Alt\+ArrowLeft/.test((await card.getAttribute("aria-keyshortcuts")) ?? ""));
   await card.focus();
   await p.keyboard.press("Space");
   a = await snap();
@@ -1681,6 +1681,38 @@ if (only.includes("fecha")) {
   await p.mouse.click(700, 600);
   await sleep(800);
   L.eq("FECHA: sin escribir nada, el clic fuera solo cierra", [await panel.count(), await due()], [0, "2026-12-22"]);
+  // rv8 n.º 3: «Mañana» o «Sin fecha» cuando ya tenía esa fecha solo cierra: ni aviso, ni línea en Logs, ni deshacer.
+  const updates = async () => (await L.q(`SELECT count(*)::int n FROM "AppLog" WHERE action='tasks.updateTask' AND message LIKE '%Tarjeta fecha%'`))[0].n;
+  const quick = async (name) => {
+    await open();
+    await panel.getByRole("button", { name }).click();
+    await panel.waitFor({ state: "detached" });
+    await sleep(300);
+  };
+  const n0 = await updates();
+  await quick("Mañana");
+  for (let i = 0; i < 20 && (await due()) === "2026-12-22"; i++) await sleep(250);
+  const tomorrow = await due();
+  L.check("FECHA: «Mañana» cambia la fecha", tomorrow !== "2026-12-22" && !!tomorrow, tomorrow);
+  // Logs se escribe en tandas: se espera a que la línea del cambio de verdad ya esté antes de contar.
+  const settled = async (above) => {
+    for (let i = 0; i < 40 && (await updates()) <= above; i++) await sleep(250);
+    return updates();
+  };
+  let n = await settled(n0);
+  await quick("Mañana");
+  await sleep(1200);
+  L.eq("FECHA: «Mañana» otra vez: cierra sin cambiar nada ni anotarlo en Logs", [await panel.count(), await due(), await updates()], [0, tomorrow, n]);
+  // Deshacer quita de una vez el último cambio de verdad (de mañana a la fecha de antes), no uno de mañana a mañana.
+  await U.undoKey(p, "Control+z");
+  L.eq("FECHA: un solo Ctrl+Z vuelve a la fecha anterior", await waitDue("2026-12-22"), "2026-12-22");
+  const n1 = await updates();
+  await quick("Sin fecha");
+  L.eq("FECHA: «Sin fecha» la quita", await waitDue(null), null);
+  n = await settled(n1);
+  await quick("Sin fecha");
+  await sleep(1200);
+  L.eq("FECHA: «Sin fecha» sin fecha: ni cambio ni línea en Logs", [await due(), await updates()], [null, n]);
   L.assertNoErrors("FECHA", [s]);
   await s.ctx.close();
 }

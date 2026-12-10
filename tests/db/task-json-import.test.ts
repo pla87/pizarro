@@ -1,6 +1,7 @@
 // Exportar e importar varias tareas como JSON (exportTasksJson / importTasks): ida y vuelta, permisos, dependencias dentro
 // del lote, etiquetas creadas que se borran al deshacer, topes y rendimiento con 500 tareas.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
 import pg from "pg";
 import { assign, db, expectFail, expectOk, loginAs, logout, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
@@ -10,6 +11,7 @@ import { POST as importRoute } from "../../src/app/api/projects/[projectId]/impo
 import { assertFastAsync } from "../timing";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { TASKS_JSON_MAX } from "../../src/lib/task-json";
+import { flushLogs } from "../../src/lib/log";
 
 const undoCount = (projectId: string) => db.undoEntry.count({ where: { projectId, kind: "UNDO" } });
 const titles = async (projectId: string) => (await db.task.findMany({ where: { projectId }, orderBy: [{ column: { position: "asc" } }, { position: "asc" }] })).map((t) => t.title);
@@ -369,6 +371,67 @@ describe("importar más de 1 MB por la ruta, avisos de etiquetas y rehacer con e
     assert.equal(anon.status, 401);
     assert.match(((await anon.json()) as { error: string }).error, /Sesión caducada/);
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 0);
+  });
+
+  // rv5#1: si la respuesta se pierde (corte de red) y se vuelve a pulsar «Importar», el mismo envío no crea otras tareas.
+  test("clave de reintento (cabecera X-Pizarro-Request-Key): el mismo envío dos veces, o dos a la vez, crea las tareas una sola vez", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const text = lines({ title: "Primera", labels: ["nueva-reintento"] }, { title: "Segunda", dependsOn: { title: "Primera" } }, { title: "Tercera" });
+    const send = async (key?: string, query = "") => {
+      const res = await post(f.project.id, text, key ? { "x-pizarro-request-key": key } : {}, query);
+      return (await res.json()) as { ok: boolean; error?: string; data: { tasks: { id: string; title: string }[] } };
+    };
+    const KEY = randomUUID();
+    const first = await send(KEY);
+    assert.equal(first.ok, true);
+    assert.deepEqual(first.data.tasks.map((x) => x.title), ["Primera", "Segunda", "Tercera"]);
+    const undoBefore = await undoCount(f.project.id);
+    const again = await send(KEY);
+    assert.equal(again.ok, true);
+    assert.deepEqual(again.data.tasks.map((x) => x.id), first.data.tasks.map((x) => x.id));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 3);
+    assert.equal(await db.label.count({ where: { projectId: f.project.id, name: "nueva-reintento" } }), 1);
+    assert.equal(await undoCount(f.project.id), undoBefore);
+
+    // Dos a la vez con otra clave: un solo lote más.
+    const K2 = randomUUID();
+    const [a, b, c] = await Promise.all([send(K2), send(K2), send(K2)]);
+    assert.deepEqual(a.data.tasks.map((x) => x.id), b.data.tasks.map((x) => x.id));
+    assert.deepEqual(a.data.tasks.map((x) => x.id), c.data.tasks.map((x) => x.id));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 6);
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK» (tres: el reintento
+    // con KEY y las dos de K2 que no crearon nada).
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "tasks.importTasks", userId: user.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.filter((m) => m.startsWith("Envío repetido al importar 3 tareas")).length, 3, logs.join(" / "));
+    assert.ok(!logs.includes("OK"), logs.join(" / "));
+
+    // Sin clave, o con otra, crea otra vez; una que no es uuid no importa nada.
+    assert.equal((await send()).ok, true);
+    assert.equal((await send(randomUUID())).ok, true);
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 12);
+    assert.equal((await send("no-es-uuid")).ok, false);
+    // La clave usada en otro proyecto o por otra persona: error, sin crear nada.
+    const g = await makeProject({ members: [user] });
+    const foreign = (await (await post(g.project.id, text, { "x-pizarro-request-key": KEY })).json()) as { ok: boolean };
+    assert.equal(foreign.ok, false);
+    const intruder = await makeUser();
+    await db.projectMember.create({ data: { projectId: f.project.id, userId: intruder.id } });
+    await loginAs(intruder);
+    assert.equal((await send(KEY)).ok, false);
+    assert.equal(await db.task.count({ where: { projectId: { in: [f.project.id, g.project.id] } } }), 12);
+    // Deshacer la importación (Ctrl+Z tras el corte) y reintentar con la misma clave la vuelve a crear.
+    await loginAs(user);
+    expectOk(await undoLast(f.project.id));
+    expectOk(await undoLast(f.project.id));
+    expectOk(await undoLast(f.project.id));
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 0);
+    const redo = await send(KEY);
+    assert.equal(redo.ok, true);
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 3);
   });
 
   test("500 tareas con 20 etiquetas que no se pueden crear: rápido (sin coste cuadrático) y unos pocos avisos por tarea", async () => {

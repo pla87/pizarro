@@ -2,6 +2,7 @@
 // plan») como las de la release, plantillas del plan (persona y proyecto, aparte de las de release), datos para generar
 // el plan y «Guardar en Documentación» con su número de versión y sus límites.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +18,7 @@ import { undoLast } from "../../src/actions/undo";
 import { projectReleaseTemplates, userTemplates } from "../../src/lib/board";
 import { todayIso } from "../../src/lib/dates";
 import { appTimeZone } from "../../src/lib/format";
+import { flushLogs } from "../../src/lib/log";
 import { documentPath } from "../../src/lib/uploads";
 
 process.env.UPLOAD_DIR = await mkdtemp(path.join(tmpdir(), "pz-ai-plan-"));
@@ -208,6 +210,75 @@ describe("generar y guardar el plan", () => {
     await db.projectDocument.create({ data: { projectId: f.project.id, name: "Plan de trabajo – 2026-01-01_v2.md", mimeType: "text/markdown", size: 1, kind: "MARKDOWN" } });
     const saved = expectOk(await saveAiPlan({ projectId: f.project.id, columnId: f.columns.todo, content: "Plan" }));
     assert.equal(saved.name, `Work plan – ${todayIso(appTimeZone())}_v3.md`);
+  });
+});
+
+// rv5#1: si la respuesta se pierde (corte de red) y se vuelve a pulsar «Guardar en Documentación», el mismo envío no deja
+// otra versión ni adelanta el ritmo de las tareas fijas de la columna.
+describe("guardar el plan: clave de reintento", () => {
+  async function planSetup() {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    expectOk(await setColumnRole(f.columns.todo, "AI_PLAN"));
+    const counters = async () => ({
+      version: (await db.project.findUniqueOrThrow({ where: { id: f.project.id } })).aiPlanCount,
+      columnPlans: (await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } })).planCount,
+      docs: await db.projectDocument.count({ where: { projectId: f.project.id } }),
+    });
+    return { user, f, counters, input: { projectId: f.project.id, columnId: f.columns.todo, content: "# Plan\n\nUno" } };
+  }
+
+  test("el mismo envío dos veces deja un solo documento y no sube ni la versión ni el plan de la columna", async () => {
+    const { f, counters, input } = await planSetup();
+    const KEY = randomUUID();
+    const first = expectOk(await saveAiPlan({ ...input, clientRequestId: KEY }));
+    assert.deepEqual(await counters(), { version: 1, columnPlans: 1, docs: 1 });
+    const again = expectOk(await saveAiPlan({ ...input, clientRequestId: KEY }));
+    assert.deepEqual(again, first);
+    assert.deepEqual(await counters(), { version: 1, columnPlans: 1, docs: 1 });
+    // También si entretanto otra persona guardó otro plan, o el documento pasó a la papelera: devuelve el de esta clave.
+    expectOk(await saveAiPlan({ ...input, content: "Otro" }));
+    await db.projectDocument.update({ where: { id: first.id }, data: { deletedAt: new Date() } });
+    assert.equal(expectOk(await saveAiPlan({ ...input, clientRequestId: KEY })).id, first.id);
+    assert.deepEqual(await counters(), { version: 2, columnPlans: 2, docs: 2 });
+    // Una clave nueva guarda otra versión.
+    assert.equal(expectOk(await saveAiPlan({ ...input, clientRequestId: randomUUID() })).version, 3);
+    assert.equal((await db.projectDocument.findFirstOrThrow({ where: { projectId: f.project.id, clientRequestId: KEY } })).id, first.id);
+  });
+
+  test("dos peticiones a la vez con la misma clave guardan un solo documento y suben los contadores una vez", async () => {
+    const { user, counters, input } = await planSetup();
+    const KEY = randomUUID();
+    const all = await Promise.all(Array.from({ length: 4 }, () => saveAiPlan({ ...input, clientRequestId: KEY })));
+    assert.equal(new Set(all.map((r) => expectOk(r).id)).size, 1);
+    assert.deepEqual(await counters(), { version: 1, columnPlans: 1, docs: 1 });
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK».
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "aiPlan.saveAiPlan", userId: user.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.length, 4);
+    assert.equal(logs.filter((m) => m.startsWith("Guardó en la Documentación")).length, 1, logs.join(" / "));
+    assert.equal(logs.filter((m) => m.startsWith("Envío repetido al guardar el plan de trabajo")).length, 3, logs.join(" / "));
+    // Dos guardados distintos a la vez no comparten versión.
+    const [c, d] = await Promise.all([saveAiPlan({ ...input, content: "C" }), saveAiPlan({ ...input, content: "D" })]);
+    assert.deepEqual([expectOk(c).version, expectOk(d).version].sort(), [2, 3]);
+    assert.deepEqual(await counters(), { version: 3, columnPlans: 3, docs: 3 });
+  });
+
+  test("la clave de otra persona o de otro proyecto da error y no guarda nada; una que no es uuid se rechaza", async () => {
+    const { user, f, counters, input } = await planSetup();
+    const KEY = randomUUID();
+    expectOk(await saveAiPlan({ ...input, clientRequestId: KEY }));
+    const other = await makeProject({ members: [user] });
+    expectOk(await setColumnRole(other.columns.todo, "AI_PLAN"));
+    expectFail(await saveAiPlan({ projectId: other.project.id, columnId: other.columns.todo, content: "x", clientRequestId: KEY }));
+    const intruder = await makeUser();
+    await db.projectMember.create({ data: { projectId: f.project.id, userId: intruder.id } });
+    await loginAs(intruder);
+    expectFail(await saveAiPlan({ ...input, clientRequestId: KEY }));
+    expectFail(await saveAiPlan({ ...input, clientRequestId: "no-es-uuid" }));
+    assert.deepEqual(await counters(), { version: 1, columnPlans: 1, docs: 1 });
+    assert.equal(await db.projectDocument.count({ where: { projectId: other.project.id } }), 0);
   });
 });
 

@@ -5,8 +5,9 @@
 // Documentación» («Plan de trabajo – fecha_vN.md», N sube) con y sin mover las tareas, el editor con barra, el panel de
 // fijas, el rol en el menú, las plantillas en Mi perfil y en los ajustes del proyecto, «Curso o charla» con tarjetas de
 // ejemplo y su columna de plan, todo en inglés a 390 px en modo oscuro, y el mismo aspecto del botón de acción en todas
-// las columnas especiales (claro, oscuro y móvil). Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en
+// las columnas especiales (claro, oscuro y móvil). «retry» (rv5): guardar con la respuesta perdida y reintentar deja una
+// sola versión; si mover las tareas falla sin red, un solo aviso. Misma base y servidor que tablero-e2e.mjs:
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +15,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "buttons,plan,move,tpl,rich,fixed,role,settings,curso,en").split(",");
+const only = (process.env.PART || "buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "r51-plan-"));
 
 await L.prepareUsers();
@@ -507,6 +508,75 @@ if (only.includes("en")) {
   } finally {
     await L.q(`UPDATE "User" SET locale='ES' WHERE id=$1`, [adm.id]);
   }
+}
+
+// --- Guardar con la respuesta perdida y mover sin red (rv5) ----------------------------------------------------------------
+if (only.includes("retry")) {
+  L.scenario("retry: guardar con la respuesta perdida y reintentar deja una versión; si mover falla sin red, un solo aviso claro");
+  await seed();
+  const s = await L.session();
+  const { page } = s;
+  const toasts = async () => (await page.locator("div.fixed[aria-live=polite] > div").allInnerTexts().catch(() => [])).filter((x) => x.trim()).join(" | ");
+  const counters = async () => {
+    const [{ aiPlanCount }] = await L.q(`SELECT "aiPlanCount" FROM "Project" WHERE id=$1`, [PID]);
+    const [{ planCount }] = await L.q(`SELECT "planCount" FROM "Column" WHERE id='r51_plan'`);
+    return { docs: (await docs()).map((d) => d.name), aiPlanCount, planCount };
+  };
+  await openBoard(page);
+  const today = await appToday(page);
+  const v1 = `Plan de trabajo – ${today}_v1.md`;
+  let aborted = 0;
+  // La petición llega al servidor (route.fetch) pero la respuesta no vuelve al navegador (abort).
+  await page.route((u) => u.pathname === `/p/${PID}`, async (route) => {
+    const req = route.request();
+    if (aborted === 0 && req.method() === "POST" && req.headers()["next-action"] && (req.postData() ?? "").includes('"content"')) {
+      aborted++;
+      await route.fetch();
+      await route.abort("connectionreset");
+      return;
+    }
+    await route.continue();
+  });
+  let dlg = await openPlan(page);
+  await toStep2(dlg, await dlg.locator("ul li input:checked").count());
+  const save = dlg.getByRole("button", { name: "Guardar en Documentación" });
+  await save.click();
+  await L.checkEventually("RETRY: la respuesta se pierde (una vez)", async () => aborted === 1);
+  await L.eqEventually("RETRY: el servidor sí guardó el plan", async () => (await counters()).docs, [v1]);
+  await L.checkEventually("RETRY: el diálogo sigue abierto y «Guardar» vuelve a estar disponible", () => save.isEnabled());
+  await save.click();
+  await dlg.waitFor({ state: "detached", timeout: 15000 });
+  L.eq("RETRY: un solo documento, sin otra versión ni otro plan en la columna", await counters(), { docs: [v1], aiPlanCount: 1, planCount: 1 });
+  await L.checkEventually("RETRY: el aviso dice dónde se guardó", async () => (await toasts()).includes(`Guardado en Documentación como «${v1}».`));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+
+  // Mover las tareas falla sin red (moveTasks no llega): un solo aviso que dice que el plan sí se guardó.
+  await openBoard(page);
+  let cut = 0;
+  await page.route((u) => u.pathname === `/p/${PID}`, async (route) => {
+    const req = route.request();
+    if (req.method() === "POST" && req.headers()["next-action"] && (req.postData() ?? "").includes('"r51_curso"') && !(req.postData() ?? "").includes('"content"')) {
+      cut++;
+      await route.abort("internetdisconnected");
+      return;
+    }
+    await route.continue();
+  });
+  dlg = await openPlan(page);
+  await toStep2(dlg, await dlg.locator("ul li input:checked").count());
+  await dlg.getByLabel("Al guardar, mover las tareas a").check();
+  await dlg.getByRole("button", { name: "Guardar en Documentación" }).click();
+  await dlg.waitFor({ state: "detached", timeout: 15000 });
+  const v2 = `Plan de trabajo – ${today}_v2.md`;
+  L.eq("MOVE-OFF: se intentó mover", cut > 0, true);
+  L.eq("MOVE-OFF: el plan sí se guardó", (await counters()).docs, [v1, v2]);
+  await L.checkEventually("MOVE-OFF: aviso de guardado sin mover", async () => (await toasts()).includes(`El plan se ha guardado en Documentación como «${v2}», pero sin conexión no se han podido mover las tareas: muévelas cuando vuelva la conexión.`));
+  const shown = await toasts();
+  L.check("MOVE-OFF: sin «no se ha guardado» ni el aviso de guardado normal", !shown.includes("no se ha guardado") && !shown.includes("Guardado en Documentación como"), shown);
+  L.eq("MOVE-OFF: las tareas siguen en el plan", (await L.q(`SELECT count(*)::int n FROM "Task" WHERE "columnId"='r51_plan'`))[0].n, 4);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  L.assertNoErrors("RETRY", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|ERR_INTERNET_DISCONNECTED|Failed to load resource|Failed to fetch/i.test(e)) }]);
+  await s.ctx.close();
 }
 
 await L.q(`DELETE FROM "Project" WHERE id=$1`, [PID]);

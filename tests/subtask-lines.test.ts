@@ -20,3 +20,8 @@ test("subtareas pegadas: cada línea se recorta al máximo sin partir emojis", (
   assert.equal(clampLength("abc", 10), "abc");
   assert.equal(clampLength("ab😀", 3), "ab");
 });
+
+test("subtareas pegadas: las líneas solo con caracteres invisibles se descartan como las vacías", () => {
+  const text = "Uno\n​\n﻿ \n‎‏\n⁧⁩\n­\n- ​\nDos";
+  assert.deepEqual(subtaskLines(text, 210), ["Uno", "Dos"]);
+});

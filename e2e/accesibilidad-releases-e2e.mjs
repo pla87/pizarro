@@ -32,7 +32,7 @@ if (only.includes("release")) {
   L.scenario("release: descripción debajo de su punto, <h2> con el botón dentro y error al copiar");
   await L.q(`DELETE FROM "Release" WHERE "projectId"=$1`, [p.id]);
   // Como la genera ahora la app (buildReleaseMarkdown) y como la generaban las versiones anteriores.
-  const nuevo = "### Funcionalidad\n- **R2F1** · Login bh54\n\n  Adjuntos: R2F1_captura.webp\n\n  Permite entrar con **Google**.\n- **R2F2** · Sin descripción bh54\n";
+  const nuevo = "### Funcionalidad\n- **R2F1** · Login bh54\n\n  Permite entrar con **Google**.\n\n  Adjuntos: R2F1_captura.webp\n- **R2F2** · Sin descripción bh54\n";
   const antiguo = "### Funcionalidad\n- **R1F1** · Antigua bh54\n  Descripción antigua bh54\n";
   await L.q(`INSERT INTO "Release"(id,"projectId",number,title,content,"deployedAt") VALUES ('bh54_r2',$1,2,'Release nueva bh54',$2,NOW()), ('bh54_r1',$1,1,'Release antigua bh54',$3,NOW() - interval '1 day')`, [p.id, nuevo, antiguo]);
   const s = await L.session();
@@ -51,8 +51,8 @@ if (only.includes("release")) {
   // El Markdown llega aparte (LazyMarkdown) la primera vez que se abre una release.
   await item.waitFor({ timeout: 8000 });
   const paragraphs = await item.locator(":scope > p").allInnerTexts();
-  L.eq("REL: título, adjuntos y descripción, cada uno en su párrafo dentro del punto", paragraphs, ["R2F1 · Login bh54", "Adjuntos: R2F1_captura.webp", "Permite entrar con Google."]);
-  const [titleBox, descBox] = await Promise.all([item.locator(":scope > p").nth(0).boundingBox(), item.locator(":scope > p").nth(2).boundingBox()]);
+  L.eq("REL: título, descripción y adjuntos, cada uno en su párrafo dentro del punto", paragraphs, ["R2F1 · Login bh54", "Permite entrar con Google.", "Adjuntos: R2F1_captura.webp"]);
+  const [titleBox, descBox] = await Promise.all([item.locator(":scope > p").nth(0).boundingBox(), item.locator(":scope > p").nth(1).boundingBox()]);
   L.check("REL: la descripción va debajo del título", descBox.y > titleBox.y + titleBox.height - 1, JSON.stringify({ titleBox, descBox }));
   await page.screenshot({ path: `${SHOTS}/bh54-release.png` });
   await entry.locator("p").first().click({ force: true }); // el ::after del botón la cubre (lo que se comprueba)

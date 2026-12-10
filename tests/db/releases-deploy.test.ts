@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter } from "./helpers";
 import { countReleasesOn, deleteRelease, deployRelease, getReleaseTaskDetails } from "../../src/actions/releases";
-import { RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS } from "../../src/lib/release";
+import { RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS } from "../../src/lib/release";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { discardUndo } from "../../src/lib/undo";
 import { releaseAttachmentFileSize, saveReleaseAttachmentFile } from "../../src/lib/uploads";
@@ -285,6 +285,26 @@ describe("deshacer un despliegue", () => {
     const res = await redoChecked(f.project.id);
     assert.equal(res.ok, false);
     assert.equal(await db.release.count({ where: { id: releaseId } }), 0);
+  });
+
+  test("texto de más de 200.000 caracteres: lo rechaza diciendo cuánto tiene y cuánto cabe (antes «El contenido es demasiado largo.»)", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const input = { projectId: f.project.id, title: "R", destination: "IN_PRODUCTION" as const, taskIds: [a.id] };
+    expectFail(await deployRelease({ ...input, content: "x".repeat(RELEASE_CONTENT_MAX + 1) }), /^La release tiene 200\.001 caracteres y en el histórico caben como mucho 200\.000: para desplegarla, recorta el texto o genera una con menos tareas\./);
+    assert.equal(await db.release.count({ where: { projectId: f.project.id } }), 0);
+    // Justo en el tope, sí.
+    expectOk(await deployRelease({ ...input, content: "x".repeat(RELEASE_CONTENT_MAX) }));
+  });
+
+  test("códigos con el número de 7 cifras que deja la importación (R1000001F1): se aceptan (antes solo hasta R99999)", async () => {
+    const { f } = await setup();
+    const a = await makeTask(f, { columnId: f.columns.done });
+    const input = { projectId: f.project.id, title: "R", content: "x", destination: "IN_PRODUCTION" as const, taskIds: [a.id] };
+    // 8 cifras no: más de lo que deja la importación.
+    expectFail(await deployRelease({ ...input, attachments: [{ taskId: a.id, code: "R10000000F1" }] }));
+    assert.equal(await db.release.count({ where: { projectId: f.project.id } }), 0);
+    expectOk(await deployRelease({ ...input, attachments: [{ taskId: a.id, code: "R1000001F1" }] }));
   });
 
   test("aviso de cuota: el uso que da ya suma las copias de los adjuntos (antes «supera su cuota (0,6 de 1 MB)»)", async () => {

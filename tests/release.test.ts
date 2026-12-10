@@ -4,6 +4,7 @@ import {
   attachmentFileNames,
   buildReleaseMarkdown,
   computeReleaseCodes,
+  escapeInlineMarkdown,
   defaultReleaseTitle,
   evergreenDue,
   attachmentFileMap,
@@ -13,13 +14,18 @@ import {
   formatReleaseLine,
   isoDate,
   releaseFileName,
+  releaseTooLong,
   releaseZipName,
+  RELEASE_CODE_RE,
+  RELEASE_CONTENT_MAX,
   splitReleaseCode,
   swapTemplateBlock,
   titleWithReleaseCode,
   zonedDayRange,
 } from "../src/lib/release";
-import { MAX_TITLE } from "../src/lib/constants";
+import { MAX_RELEASE_CONTENT, MAX_TITLE } from "../src/lib/constants";
+import { makeT } from "../src/i18n/core";
+import { Marked } from "marked";
 
 const kinds = [
   { id: "k1", name: "Funcionalidad" },
@@ -59,6 +65,49 @@ test("omite secciones vacías y plantillas vacías; tipos desconocidos van a «O
 
 test("escapa corchetes y normaliza espacios del título", () => {
   assert.equal(formatReleaseLine({ title: "Arreglo [x]\n  en  modal" }), "- Arreglo \\[x\\] en modal");
+});
+
+/** Texto que se lee al renderizar el Markdown (como el histórico, Documentación o GitHub): sin etiquetas ni entidades. */
+const rendered = (md: string) => new Marked({ gfm: true }).parse(md, { async: false }).replace(/<[^>]+>/g, "")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+
+test("el título de la tarea se lee en la release igual que en la tarjeta: <Etiqueta>, __x__, *x*, `x`, # y entidades no dan formato", () => {
+  const titles = [
+    "Arreglar el <Select> del formulario de alta",
+    "Renombrar __init__ y *args en el módulo",
+    "rv8 B <script>alert(1)</script>",
+    "Usar `npm ci` con ~x~ y _cursiva_ en C# [beta] \\ fin",
+    "AT&T y &copy; tal cual",
+    "Ir -> volver => <- ok 🚀",
+    "- empieza con guion",
+    "1. empieza con número",
+    "> parece una cita",
+    "# parece un título",
+    "Revisar el issue #",
+    "snake_case, x < 3 y C# sin cambios",
+  ];
+  for (const title of titles) {
+    const line = formatReleaseLine({ title }, "R2C1");
+    assert.equal(rendered(line), `R2C1 · ${title}`, line);
+    // Sin código, el título va justo detrás de la viñeta: tampoco se vuelve una lista, una cita o un título.
+    assert.equal(rendered(formatReleaseLine({ title })), title, title);
+  }
+  assert.equal(formatReleaseLine({ title: "Arreglar el <Select>" }, "R2C1"), "- **R2C1** · Arreglar el \\<Select>");
+  assert.equal(escapeInlineMarkdown("Renombrar __init__ y *args"), "Renombrar \\_\\_init\\_\\_ y \\*args");
+  // Lo que no da formato se queda sin barras (el texto plano de Copiar todo y del .txt se sigue leyendo bien).
+  assert.equal(escapeInlineMarkdown("Ir -> volver, x < 3, C# y snake_case"), "Ir -> volver, x < 3, C# y snake_case");
+  assert.equal(escapeInlineMarkdown("Revisar el issue #"), "Revisar el issue \\#");
+});
+
+test("el título escapado no toca direcciones, emails, menciones ni emojis", () => {
+  const title = "Ver https://example.com/a_b_c*d?x=<b> y a_b@example.com con @[Ana](user:u1) 🎉";
+  const line = formatReleaseLine({ title });
+  assert.ok(line.includes("<https://example.com/a_b_c*d?x=>\\<b>"), line);
+  assert.ok(line.includes(" a_b@example.com ") && line.includes("@Ana 🎉"), line);
+  const html = new Marked({ gfm: true }).parse(line, { async: false });
+  assert.match(html, /href="https:\/\/example\.com\/a_b_c\*d\?x="/);
+  assert.match(html, /href="mailto:a_b@example\.com"/);
+  assert.equal(rendered(line), "Ver https://example.com/a_b_c*d?x=<b> y a_b@example.com con @Ana 🎉");
 });
 
 test("cambiar de cabecera o pie en un texto ya editado", () => {
@@ -207,7 +256,7 @@ test("descripción sangrada con menciones y adjuntos renombrados", () => {
   });
   assert.equal(
     md,
-    "### Funcionalidad\n- **F1** · Feat\n\n  Adjuntos: F1_captura.webp, F1_captura-2.webp, F1_Vista_Árbol__1_.webp\n\n  Hola @Ana\n\n  - punto\n- **F2** · Sin nada\n",
+    "### Funcionalidad\n- **F1** · Feat\n\n  Hola @Ana\n\n  - punto\n\n  Adjuntos: F1_captura.webp, F1_captura-2.webp, F1_Vista_Árbol__1_.webp\n- **F2** · Sin nada\n",
   );
 });
 
@@ -342,6 +391,25 @@ test("splitReleaseCode: el código del principio del título, para explicarlo en
   for (const title of ["R3F1 sin dos puntos", "Revisar F1: algo", "R3: algo", "r3f1: algo", "F1: algo", ""]) assert.equal(splitReleaseCode(title), null, title);
 });
 
+test("códigos de release con el número que deja la importación (hasta 1.000.000, y la siguiente 1.000.001)", () => {
+  // La importación admite releases hasta la 1.000.000 (releaseFloorFromImport, tests/db/project-export.test.ts): la
+  // siguiente lleva 7 cifras. Antes `R\d{1,5}` en el despliegue y
+  // en el ZIP rechazaba los códigos desde R100000 («Datos no válidos»).
+  const next = 1_000_001;
+  const codes = computeReleaseCodes(kinds, [{ id: "a", kindId: "k1" }, { id: "b", kindId: "k2" }], next);
+  for (const code of codes.values()) assert.match(code, RELEASE_CODE_RE, code);
+  for (const code of ["R100000F1", "R1000001FU12", "F1", "R1C500"]) assert.match(code, RELEASE_CODE_RE, code);
+  for (const code of ["R10000000F1", "rF1", "R1F", "R1F12345", "R1F1/../x"]) assert.doesNotMatch(code, RELEASE_CODE_RE, code);
+  assert.deepEqual(splitReleaseCode(titleWithReleaseCode("Respuesta", "R1000001F1")), { code: "R1000001F1", release: 1_000_001, letters: "F", order: 1, rest: ": Respuesta" });
+});
+
+test("release demasiado larga: el mismo tope que el servidor y un motivo con la cifra", () => {
+  assert.equal(RELEASE_CONTENT_MAX, MAX_RELEASE_CONTENT);
+  assert.equal(RELEASE_CONTENT_MAX, 200_000);
+  assert.equal(releaseTooLong(makeT("es"), 230_500, "es-ES"), "La release tiene 230.500 caracteres y en el histórico caben como mucho 200.000: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.");
+  assert.match(releaseTooLong(makeT("en"), 230_500, "en-US"), /^The release has 230,500 characters and the history holds at most 200,000: to deploy it, shorten the text or generate one with fewer tasks\./);
+});
+
 test("descarga: las imágenes de la descripción, en su línea y con la ruta del ZIP (o en texto sin ZIP)", () => {
   const attachments = [{ id: "a1", originalName: "pegada.png" }, { id: "a2", originalName: "log.txt", isImage: false }];
   const files = attachmentFileMap("R3F1", attachments);
@@ -375,6 +443,10 @@ test("descarga: las imágenes de la descripción, en su línea y con la ruta del
   assert.equal(releaseDownloadText(withList("R3F1_pegada.webp"), files), ["- **R3F1** · Tarea", "", "  ![p](R3F1_pegada.webp)", "", "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n"));
   assert.ok(releaseDownloadText(withList("R3F1_pegada.webp, R3F1_log.txt"), files).includes("  Adjuntos: R3F1_log.txt\n"));
   assert.equal(releaseDownloadText(withList("R3F1_pegada.webp"), new Map()).includes("Adjuntos: R3F1_pegada.webp"), true, "sin ZIP no hay fichero que citar: se queda");
+  // Orden de la v1.84: descripción y después «Adjuntos:»; sin la línea, tampoco su línea en blanco de antes.
+  const descFirst = (names: string) => ["- **R3F1** · Tarea", "", "  ![p](/api/attachments/a1)", "", `  Adjuntos: ${names}`, "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n");
+  assert.equal(releaseDownloadText(descFirst("R3F1_pegada.webp"), files), ["- **R3F1** · Tarea", "", "  ![p](R3F1_pegada.webp)", "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n"));
+  assert.ok(releaseDownloadText(descFirst("R3F1_pegada.webp, R3F1_log.txt"), files).includes("  ![p](R3F1_pegada.webp)\n\n  Adjuntos: R3F1_log.txt\n"));
   // Sin ZIP: texto, nunca un enlace roto. En inglés, «image».
   assert.ok(releaseDownloadText("  ![pegada.png](/api/attachments/a1)", new Map()).startsWith("  [imagen: pegada.png]"));
   assert.equal(releaseDownloadText("![](/api/attachments/a1)", new Map(), (x) => (x === "imagen" ? "image" : x)), "[image]");
@@ -384,4 +456,39 @@ test("descarga: las imágenes de la descripción, en su línea y con la ruta del
   assert.equal(releaseDownloadText("> cita ![a](/api/attachments/a1) fin", zip), "> cita ![a](adjuntos/a.webp) fin");
   assert.equal(releaseDownloadText("- punto ![](/api/attachments/b9)", zip), "- punto [imagen]");
   assert.equal(releaseDownloadText("  2) ![a](/api/attachments/a1)", zip), "  2) ![a](adjuntos/a.webp)");
+});
+
+test("la descripción va antes que los adjuntos y un bloque de código sin cerrar se cierra", () => {
+  const md = buildReleaseMarkdown({
+    header: "",
+    footer: "",
+    kinds: [{ id: "k1", name: "Funcionalidad" }],
+    tasks: [
+      { id: "t1", title: "Uno", kindId: "k1", description: "Texto\n\n```js\nconst a = 1;", attachments: [{ originalName: "log.txt", isImage: false }] },
+      { id: "t2", title: "Dos", kindId: "k1", description: "- lista", attachments: [{ originalName: "a.png" }] },
+    ],
+  });
+  assert.match(md, /- \*\*F1\*\* · Uno\n\n {2}Texto\n\n {2}```js\n {2}const a = 1;\n {2}```\n\n {2}Adjuntos: F1_log\.txt\n- \*\*F2\*\* · Dos\n\n {2}- lista\n\n {2}Adjuntos: F2_a\.webp\n/);  // Dentro de una lista, el cierre lleva la sangría de la apertura; «```js» no cierra un bloque (CommonMark).
+  const nested = buildReleaseMarkdown({
+    header: "",
+    footer: "",
+    kinds: [{ id: "k1", name: "Funcionalidad" }],
+    tasks: [
+      { id: "t1", title: "Uno", kindId: "k1", description: "- paso\n  ```\n  código", attachments: [{ originalName: "x.png" }] },
+      { id: "t2", title: "Dos", kindId: "k1", description: "```js\ncode\n```js", attachments: [{ originalName: "y.png" }] },
+    ],
+  });
+  assert.match(nested, /\n {4}código\n {4}```\n\n {2}Adjuntos: F1_x\.webp\n/);
+  assert.match(nested, /\n {2}```js\n {2}code\n {2}```js\n {2}```\n\n {2}Adjuntos: F2_y\.webp\n/);
+});
+
+test("descarga: tras un bloque con «```js» (que no cierra) y su cierre automático, las imágenes siguientes se convierten", () => {
+  const tasks = [
+    { id: "t1", title: "Uno", kindId: "k1", description: "```\ncodigo\n```js" },
+    { id: "t2", title: "Dos", kindId: "k1", description: "![plano](/api/attachments/a2)", attachments: [{ id: "a2", originalName: "plano.png" }] },
+  ];
+  const md = buildReleaseMarkdown({ header: "", footer: "", kinds: [{ id: "k1", name: "Funcionalidad" }], tasks, releaseNumber: 5 });
+  const text = releaseDownloadText(md, attachmentFileMap("R5F2", tasks[1]!.attachments!));
+  assert.match(text, /\n {2}!\[plano\]\(R5F2_plano\.webp\)/);
+  assert.ok(!text.includes("/api/attachments/"), text);
 });
