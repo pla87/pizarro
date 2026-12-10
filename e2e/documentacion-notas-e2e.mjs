@@ -7,13 +7,15 @@
 // (buscar) el buscador encuentra la nota por una palabra de su texto sin tildes ni mayúsculas, y no por otra; (conflicto)
 // dos pestañas editando a la vez: la segunda recibe «Esta nota ha cambiado en otra pestaña o por otra persona…», con el foco, y «Quedarme con la mía» guarda
 // la suya sin perder nada; (visual) con el editor con barra (modo visual) también se guarda; (papelera) enviarla a la
-// papelera desde el menú ⋯ la quita de la lista, en la papelera se ve su texto y se restaura. Misma base y servidor que
+// papelera desde el menú ⋯ la quita de la lista, en la papelera se ve su texto y se restaura; (enlace) la nota abierta con
+// `?doc=` se cierra (con Escape o con Atrás) y la dirección pierde el `?doc=`: al recargar no se reabre, y tampoco tras abrir
+// otra vez la nota desde la lista; un `?doc=` que no existe avisa y también se quita. Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "mencion,recargar,fijar,buscar,conflicto,visual,papelera").split(",");
+const only = (process.env.PART || "mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -145,6 +147,43 @@ if (only.includes("recargar") && noteId) {
   await L.checkEventually("RECARGAR: tras recargar, la nota tiene todo", async () => (await U.dialog(page).locator("[data-testid=doc-markdown]").textContent())?.includes("Última línea antes de cerrar."));
   await closeViewer(page);
   L.assertNoErrors("RECARGAR", [s]);
+}
+
+// --- Enlace: el `?doc=` con el que se entró se quita al cerrar el visor -----------------------------------------------------
+if (only.includes("enlace") && noteId) {
+  L.scenario("enlace: al cerrar la nota abierta con ?doc=, la dirección lo pierde y recargar no la reabre");
+  const docParam = () => new URL(page.url()).searchParams.get("doc");
+  const viewerOpen = async () => (await U.dialog(page).locator("[data-testid=note-editor]").count()) > 0;
+  await L.goto(page, `${DOCS}?doc=${noteId}`);
+  await U.dialog(page).locator("[data-testid=note-editor]").waitFor({ timeout: 10000 });
+  await sleep(800); // hidratación
+  L.eq("ENLACE: con ?doc= se abre la nota", docParam(), noteId);
+  await page.keyboard.press("Escape");
+  await U.dialog(page).waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  await L.eqEventually("ENLACE: al cerrarla con Escape, la dirección pierde ?doc=", async () => docParam(), null);
+  L.check("ENLACE: y sigue en la Documentación, con la lista", new URL(page.url()).pathname.endsWith("/docs") && (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1, page.url());
+  await page.reload();
+  await page.getByRole("heading", { name: /Documentación/ }).first().waitFor({ timeout: 15000 });
+  await sleep(1000);
+  L.check("ENLACE: al recargar no se reabre", !(await viewerOpen()));
+  // Abierta desde la lista y recargada: la dirección no lleva ?doc= (no se reabre la del enlace).
+  await page.locator(`[data-doc-open="${noteId}"]`).first().click();
+  await U.dialog(page).locator("[data-testid=note-editor]").waitFor({ timeout: 10000 });
+  L.eq("ENLACE: abierta desde la lista, la dirección no lleva ?doc=", docParam(), null);
+  await closeViewer(page);
+  // Con Atrás: cierra el visor (sin salir de la página) y también quita ?doc=.
+  await L.goto(page, `${DOCS}?doc=${noteId}`);
+  await U.dialog(page).locator("[data-testid=note-editor]").waitFor({ timeout: 10000 });
+  await sleep(800);
+  await page.goBack();
+  await U.dialog(page).waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  await L.eqEventually("ENLACE: Atrás cierra el visor y la dirección pierde ?doc=", async () => docParam(), null);
+  L.check("ENLACE: tras Atrás sigue en la Documentación", new URL(page.url()).pathname.endsWith("/docs") && !(await viewerOpen()), page.url());
+  // Un enlace a un documento que no existe: el aviso, y la dirección también lo pierde.
+  await L.goto(page, `${DOCS}?doc=noexiste0000000000000000`);
+  L.check("ENLACE: ?doc= de uno que no existe avisa", await page.getByText("Ese documento ya no está en la Documentación").first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await L.eqEventually("ENLACE: y la dirección lo pierde", async () => docParam(), null);
+  L.assertNoErrors("ENLACE", [s]);
 }
 
 // --- Fijar: «Notas generales» ------------------------------------------------------------------------------------------

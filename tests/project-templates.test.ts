@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildTemplateApplication, summarizeTemplate, templateInputSchema } from "../src/lib/project-templates";
 import { POSITION_STEP } from "../src/lib/positions";
-import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, setGeneralKindUsed } from "../src/lib/project-templates-core";
+import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, missingTemplateName, setGeneralKindUsed } from "../src/lib/project-templates-core";
 
 const base = {
   name: "Web",
@@ -154,4 +154,22 @@ test("tipo por defecto: un nombre a medio escribir que coincide con otro tipo no
     if (typed === "Bug ") assert.equal(cols[0]!.defaultKind, null, "con el nombre de otro tipo la columna queda sin tipo, a la espera");
   }
   assert.equal(cols[0]!.defaultKind, "Bug urgente");
+});
+
+test("editor de plantillas: dice qué nombre falta (la plantilla, la columna 3, el pie 1…) en el orden del formulario", () => {
+  const row = (name: string, key: string) => ({ name, key });
+  const draft = {
+    name: "Web",
+    columns: [row("Todo", "c1"), row("Hecho", "c2")],
+    kinds: [row("Error", "k1")],
+    releaseTemplates: [{ ...row("Cabecera", "r1"), kind: "HEADER" }, { ...row("Pie", "r2"), kind: "FOOTER" }],
+    labels: [row("Urgente", "l1")],
+  };
+  assert.equal(missingTemplateName(draft), null);
+  assert.deepEqual(missingTemplateName({ ...draft, name: "  " }), { what: "template", n: 1, key: null });
+  assert.deepEqual(missingTemplateName({ ...draft, columns: [...draft.columns, row(" ", "c3")], labels: [row("", "l1")] }), { what: "column", n: 3, key: "c3" });
+  assert.deepEqual(missingTemplateName({ ...draft, kinds: [row("Error", "k1"), row("", "k2")] }), { what: "kind", n: 2, key: "k2" });
+  // Cabeceras y pies se cuentan por separado, como se ven en el editor.
+  assert.deepEqual(missingTemplateName({ ...draft, releaseTemplates: [{ ...row("", "r9"), kind: "FOOTER" }, ...draft.releaseTemplates] }), { what: "footer", n: 1, key: "r9" });
+  assert.deepEqual(missingTemplateName({ ...draft, labels: [row("Urgente", "l1"), row("\t", "l2")] }), { what: "label", n: 2, key: "l2" });
 });

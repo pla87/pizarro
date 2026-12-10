@@ -65,6 +65,10 @@ servidor:
 Ronda 60 (`tipos`): crear un proyecto de «Casa y familia» abre su tablero con la descripción copiada; el «+» trae la
 plantilla del tipo; cambiar de tipo no acumula descripción ni subtareas y conserva lo escrito («<prefijo> <título>»),
 también en el detalle con la descripción a medio editar; el editor de plantillas dice «Tipos generales que se usan».
+Ronda 83: en el editor de plantillas, sin cambios «Cancelar» cierra sin preguntar; con cambios, Escape, un clic fuera,
+Atrás y «Cancelar» preguntan «Cambios sin guardar» («Seguir editando» conserva lo escrito y la página; «Descartar
+cambios» cierra sin guardar); una «Nueva plantilla» con la columna 3 en blanco no se guarda, avisa «Falta el nombre de la
+columna 3.» y deja ese campo marcado (`aria-invalid`) y con el foco, hasta que se escribe.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e2e.mjs
@@ -230,7 +234,9 @@ iniciase sesión como administrador pasaría por la verificación en dos pasos),
   `Cache-Control: no-store`, sin `<script>`; enseña solo las tareas publicadas. «Marcar como hecha» la lleva a «Hecho»
   y el tablero abierto la ve sin recargar; Ctrl+Z en la app la devuelve. Cambiar la fecha y comentar (firmado
   «Proveedor F68 (fuera)», también en el historial); los registros de lo de fuera llevan «/x/…» y ninguno el token; el
-  adjunto se descarga con su nombre y uno ajeno da 404.
+  adjunto se descarga con su nombre y uno ajeno da 404. Una tabla de seis columnas en la descripción (ronda 83), a 375 px en
+  claro y en oscuro: celdas con borde y relleno, cabeceras a la izquierda, y la tabla se desplaza en horizontal sin que la
+  página se ensanche.
 - `nuevo`: sin el token cifrado (como tras cambiar la clave sin rotarla), el botón «Link» explica que no puede
   enseñar la dirección; «Crear un enlace nuevo» pide confirmación y da otra dirección; la anterior responde 410.
 - `revocar`: el botón «Link» → «Revocar enlace» (con confirmación): la dirección responde 410 con «Esta lista de
@@ -584,10 +590,13 @@ también llega. «Fijar en «Notas generales»» (menú ⋯) la sube a esa secci
 encuentra por una palabra de su texto sin tildes ni mayúsculas («CANCION» → «Canción») y no por otra. Dos pestañas
 editando a la vez: la segunda recibe «Esta nota ha cambiado en otra pestaña o por otra persona…» (con el foco), ve la versión de la otra y «Quedarme con la
 mía» guarda la suya sin pisar nada antes. Con el editor con barra (modo visual) también se guarda. Enviarla a la papelera
-desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. Misma base y servidor:
+desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. `enlace` (ronda 83): la nota abierta con
+`?doc=` se cierra con Escape y la dirección pierde el `?doc=` (sigue en la Documentación y al recargar no se reabre);
+abierta luego desde la lista, la dirección no lo lleva; con Atrás se cierra igual, sin salir de la página; un `?doc=` que
+no existe avisa «Ese documento ya no está en la Documentación» y también se quita. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
 ```
 
 ## Cuentas
