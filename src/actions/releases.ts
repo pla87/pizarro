@@ -351,7 +351,10 @@ export async function deleteRelease(releaseId: string) {
       if (err instanceof AppError && err.message === "La release no existe.") return null;
       throw err;
     });
-    if (!release) return { id };
+    if (!release) {
+      describeAction("No borró nada: la release ya no existía");
+      return { id };
+    }
     // Los ids se leen antes de borrar: las filas caen en cascada con la release.
     const ids = (await db.releaseAttachment.findMany({ where: { releaseId: id }, select: { id: true } })).map((a) => a.id);
     const deleted = await db.$transaction(async (tx) => {
@@ -362,7 +365,10 @@ export async function deleteRelease(releaseId: string) {
       await retireReleaseNumber(tx, release.projectId, release.number);
       return true;
     });
-    if (!deleted) return { id };
+    if (!deleted) {
+      describeAction("No borró nada: la release ya no existía");
+      return { id };
+    }
     describeAction("Borró del histórico la release «{title}»", { title: release.title }, { releaseId: id });
     await removeReleaseAttachmentFiles(ids);
     return { id: release.id };

@@ -265,6 +265,7 @@ export const server: Record<string, string> = {
   "No archivó nada: las tareas ya no existían": "Archived nothing: the tasks no longer existed",
   "No archivó nada: las tareas ya estaban archivadas": "Archived nothing: the tasks were already archived",
   "No borró nada: las tareas ya no existían": "Deleted nothing: the tasks no longer existed",
+  "No borró nada: la release ya no existía": "Deleted nothing: the release no longer existed",
   "Borró la tarea «{title}»": "Deleted the task “{title}”",
   "Borró {count}: {titles}": "Deleted {count}: {titles}",
   "Añadió la subtarea «{subtask}» en «{task}»": "Added the subtask “{subtask}” in “{task}”",

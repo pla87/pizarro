@@ -7,4 +7,5 @@
 export const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 /** Si `s` tiene forma de id de fila: para descartar los ids mal formados de una URL antes de consultar. */
-export const isRowId = (s: string) => ID_RE.test(s);
+// Solo texto: `RegExp.test` convierte lo que recibe (null, 123, ["id"] pasaban y llegaban a Prisma como «Error inesperado»).
+export const isRowId = (s: unknown): s is string => typeof s === "string" && ID_RE.test(s);

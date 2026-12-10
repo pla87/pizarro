@@ -109,7 +109,7 @@ const saveSchema = z.object({
  * versión no se gasta.
  */
 export async function saveAiPlan(input: z.input<typeof saveSchema>) {
-  return runAction({ name: "aiPlan.saveAiPlan", args: [{ ...input, content: `(${input.content?.length ?? 0} caracteres)` }] }, async () => {
+  return runAction({ name: "aiPlan.saveAiPlan", args: [{ ...input, content: `(${input?.content?.length ?? 0} caracteres)` }] }, async () => {
     const user = await requireUser();
     const data = saveSchema.parse(input);
     await assertProjectAccess(user, data.projectId);
