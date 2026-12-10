@@ -108,9 +108,15 @@ describe("createTask: clave de reintento", () => {
   test("dos peticiones a la vez con la misma clave crean una sola tarea", async () => {
     const KEY = randomUUID();
     const { f } = await setup();
-    const [a, b] = await Promise.all([createTask({ ...base(f), clientRequestId: KEY }), createTask({ ...base(f), clientRequestId: KEY })]);
-    assert.equal(expectOk(a).id, expectOk(b).id);
+    const all = await Promise.all(Array.from({ length: 4 }, () => createTask({ ...base(f), clientRequestId: KEY })));
+    assert.equal(new Set(all.map((r) => expectOk(r).id)).size, 1);
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK».
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "tasks.createTask", projectId: f.project.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.length, 4, logs.join(" / "));
+    assert.equal(logs.filter((m) => m.startsWith("Envío repetido al crear «Con extras»")).length, 3, logs.join(" / "));
+    assert.ok(!logs.includes("OK"), logs.join(" / "));
   });
 
   test("la clave de otra persona (o de otro proyecto) da error y no crea nada", async () => {

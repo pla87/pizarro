@@ -95,6 +95,7 @@
       "src/components/ProjectMenu.tsx",
       "src/components/ReportButton.tsx",
       "src/components/board/lastKind.ts",
+      "src/components/kinds/**",
       "src/lib/presence.ts",
       "src/lib/graphemes.ts",
       "src/lib/title-clamp.ts",
@@ -361,7 +362,8 @@
       "src/lib/program-limit.ts",
       "src/lib/report*.ts",
       "src/lib/report-pdf.tsx",
-      "src/app/api/projects/[projectId]/report/**"
+      "src/app/api/projects/[projectId]/report/**",
+      "src/app/api/projects/[projectId]/columns/[columnId]/program/**"
     ],
     "documentacion-formatos-e2e": [
       "src/components/docs/**",

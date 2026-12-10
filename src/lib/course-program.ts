@@ -62,6 +62,12 @@ export function programDocumentName(t: T, today: string, version: number): strin
   return `${t("Programa")} – ${today}_v${version}.pdf`;
 }
 
+/** La versión de un nombre de programDocumentName («…_v3.pdf» → 3); null si no la lleva (p. ej. se renombró). */
+export function programDocumentVersion(name: string): number | null {
+  const n = Number(/_v(\d{1,6})\.pdf$/i.exec(name)?.[1] ?? 0);
+  return n > 0 ? n : null;
+}
+
 /** Lo que pinta el PDF: cada sesión con sus bloques en lugar del Markdown. */
 export type ProgramPdfDocument = Omit<ProgramPdfInput, "sessions"> & { sessions: (Omit<ProgramSession, "description"> & { blocks: PdfBlock[] })[] };
 

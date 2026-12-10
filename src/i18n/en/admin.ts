@@ -123,6 +123,7 @@ export const admin: Record<string, string> = {
   // Editor de plantillas: qué nombre falta al guardar y aviso al cerrar con cambios.
   "Falta el nombre de la plantilla.": "The template needs a name.",
   "Falta el nombre de la columna {n}.": "Column {n} needs a name.",
+  "Revisa el campo «{name}»: {reason}": "Check the field “{name}”: {reason}",
   "Falta el nombre del tipo {n}.": "Type {n} needs a name.",
   "Falta el nombre de la cabecera {n}.": "Header {n} needs a name.",
   "Falta el nombre del pie {n}.": "Footer {n} needs a name.",

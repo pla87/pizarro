@@ -18,6 +18,7 @@ import { undoLast } from "../../src/actions/undo";
 import { projectReleaseTemplates, userTemplates } from "../../src/lib/board";
 import { todayIso } from "../../src/lib/dates";
 import { appTimeZone } from "../../src/lib/format";
+import { flushLogs } from "../../src/lib/log";
 import { documentPath } from "../../src/lib/uploads";
 
 process.env.UPLOAD_DIR = await mkdtemp(path.join(tmpdir(), "pz-ai-plan-"));
@@ -247,11 +248,17 @@ describe("guardar el plan: clave de reintento", () => {
   });
 
   test("dos peticiones a la vez con la misma clave guardan un solo documento y suben los contadores una vez", async () => {
-    const { counters, input } = await planSetup();
+    const { user, counters, input } = await planSetup();
     const KEY = randomUUID();
-    const [a, b] = await Promise.all([saveAiPlan({ ...input, clientRequestId: KEY }), saveAiPlan({ ...input, clientRequestId: KEY })]);
-    assert.equal(expectOk(a).id, expectOk(b).id);
+    const all = await Promise.all(Array.from({ length: 4 }, () => saveAiPlan({ ...input, clientRequestId: KEY })));
+    assert.equal(new Set(all.map((r) => expectOk(r).id)).size, 1);
     assert.deepEqual(await counters(), { version: 1, columnPlans: 1, docs: 1 });
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK».
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "aiPlan.saveAiPlan", userId: user.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.length, 4);
+    assert.equal(logs.filter((m) => m.startsWith("Guardó en la Documentación")).length, 1, logs.join(" / "));
+    assert.equal(logs.filter((m) => m.startsWith("Envío repetido al guardar el plan de trabajo")).length, 3, logs.join(" / "));
     // Dos guardados distintos a la vez no comparten versión.
     const [c, d] = await Promise.all([saveAiPlan({ ...input, content: "C" }), saveAiPlan({ ...input, content: "D" })]);
     assert.deepEqual([expectOk(c).version, expectOk(d).version].sort(), [2, 3]);

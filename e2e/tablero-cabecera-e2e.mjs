@@ -467,10 +467,49 @@ if (only.includes("tipos")) {
     L.eq("TIPOS: plantilla sin nombre de columna: no se guarda", (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n, 0);
     await col3.fill("Revisión");
     L.check("TIPOS: plantilla: al escribir el nombre deja de estar marcada", (await col3.getAttribute("aria-invalid")) === null);
+
+    // 8. rv7#4: el formulario va sin la comprobación del navegador (noValidate); un plazo de «Asignación a persona» fuera de
+    // 1-365 o vacío no se guarda con otro número: dice cuál y lleva el foco a él.
+    await nw.locator('select[aria-label="Rol especial"]').first().selectOption("ASSIGN");
+    const days = nw.getByLabel("Días del plazo de la columna 1");
+    await days.fill("400");
+    const daysSaveBlocked = async (label) => {
+      await nw.getByRole("button", { name: "Guardar" }).click();
+      const said = await page.getByText("El plazo de la columna 1 debe estar entre 1 y 365 días.").first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+      L.check(`TIPOS: plantilla con plazo ${label}: avisa «El plazo de la columna 1 debe estar entre 1 y 365 días.» y lleva el foco al campo`, said && (await days.evaluate((el) => el === document.activeElement)));
+      L.eq(`TIPOS: plantilla con plazo ${label}: no se guarda`, (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n, 0);
+    };
+    await daysSaveBlocked("400");
+    await days.fill("");
+    await daysSaveBlocked("vacío");
     await nw.getByRole("button", { name: "Cancelar" }).click();
     await ask.waitFor({ timeout: 5000 });
     await ask.getByRole("button", { name: "Descartar cambios" }).click();
     await nw.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+
+    // 9. rv7#1: editor de tipos de tarea (Ajustes → Tablero) con cambios: tras Atrás y «Seguir editando», el siguiente Atrás
+    // vuelve a preguntar (antes salía de la página y se perdía lo escrito).
+    await L.goto(page, `${L.BASE}/p/${proj.id}/settings?tab=tablero`);
+    await page.getByRole("button", { name: "Nuevo tipo" }).first().click();
+    const kd = page.getByRole("dialog").filter({ hasText: "Nuevo tipo de tarea" });
+    await kd.waitFor();
+    await sleep(400);
+    await kd.locator("input").first().fill("Tipo R83 a medias");
+    const kindUrl = page.url();
+    for (const n of [1, 2]) {
+      await page.goBack();
+      const asked = await ask.waitFor({ timeout: 5000 }).then(() => true, () => false);
+      L.check(`TIPOS: editor de tipos con cambios: el Atrás n.º ${n} pregunta «Cambios sin guardar» sin salir de la página`, asked && page.url() === kindUrl, page.url());
+      if (!asked) break;
+      await ask.getByRole("button", { name: "Seguir editando" }).click();
+      await ask.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+      await sleep(300);
+      L.eq(`TIPOS: editor de tipos: tras el Atrás n.º ${n} y «Seguir editando», lo escrito sigue`, await kd.locator("input").first().inputValue().catch((e) => e.message), "Tipo R83 a medias");
+    }
+    await kd.getByRole("button", { name: "Cancelar" }).click();
+    await ask.waitFor({ timeout: 5000 });
+    await ask.getByRole("button", { name: "Descartar cambios" }).click();
+    await kd.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     L.assertNoErrors("TIPOS", [s]);
   } finally {
     await s.ctx.close();

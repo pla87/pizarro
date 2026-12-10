@@ -165,12 +165,14 @@ export async function createTask(input: z.input<typeof createSchema>) {
       if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
       return withClip(await loadBoardTask(found.id), clipOf(input.title));
     };
-    const already = await earlier();
-    if (already) {
-      // El primer envío ya dejó su línea («Creó…»): esta solo dice que llegó repetido.
+    // El primer envío ya dejó (o deja) su línea («Creó…»): esta solo dice que llegó repetido. También la que pierde la
+    // carrera de la clave (si no, quedaría como «OK» en Logs).
+    const repeated = <T>(task: T) => {
       describeAction("Envío repetido al crear «{title}»: la tarea ya estaba creada", { title: mentionsToPlain(data.title) });
-      return already;
-    }
+      return task;
+    };
+    const already = await earlier();
+    if (already) return repeated(already);
     const optional = pickTaskFields(data);
     // Solo se admite evergreen en la columna de la release o en una de plan de trabajo para IA.
     const evergreenColumn = data.evergreen ? db.column.count({ where: { id: data.columnId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } }) : Promise.resolve(0);
@@ -236,7 +238,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
       // Dos peticiones con la misma clave a la vez: la que pierde devuelve la tarea de la que ganó.
       if (retryKey && isRetryKeyConflict(err)) {
         const winner = await earlier();
-        if (winner) return winner;
+        if (winner) return repeated(winner);
       }
       throw err;
     }
@@ -1984,11 +1986,13 @@ export async function addComment(taskId: string, body: string, parentId?: string
       if (found.authorId !== user.id || found.taskId !== taskId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
       return toCommentInfo(found);
     };
-    const already = await earlier();
-    if (already) {
+    // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
+    const repeated = <T>(comment: T) => {
       describeAction("Envío repetido de un comentario: ya estaba publicado");
-      return already;
-    }
+      return comment;
+    };
+    const already = await earlier();
+    if (already) return repeated(already);
     const text = commentBody.parse(body);
     // Los comentarios borrados que conservan respuestas no cuentan para el máximo (ajuste de administración).
     const maxComments = await getMaxCommentsPerTask();
@@ -2010,7 +2014,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
       // Dos peticiones con la misma clave a la vez: la que pierde devuelve el comentario de la que ganó.
       if (retryKey && isRetryKeyConflict(err)) {
         const winner = await earlier();
-        if (winner) return winner;
+        if (winner) return repeated(winner);
       }
       throw err;
     }

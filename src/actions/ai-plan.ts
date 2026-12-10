@@ -130,12 +130,14 @@ export async function saveAiPlan(input: z.input<typeof saveSchema>) {
       if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
       return { id: found.id, name: found.name, version: highestPlanVersion([found.name]) };
     };
+    // El primer envío ya dejó (o deja) su línea («Guardó en la Documentación…»): esta solo dice que llegó repetido. También
+    // la que pierde la carrera de la clave, que si no quedaría como «OK» en Logs.
+    const repeated = (doc: { id: string; name: string; version: number }) => {
+      describeAction("Envío repetido al guardar el plan de trabajo «{name}»: ya estaba guardado", { name: doc.name }, { documentId: doc.id });
+      return doc;
+    };
     const already = await earlier();
-    if (already) {
-      // El primer envío ya dejó su línea («Guardó en la Documentación…»): esta solo dice que llegó repetido.
-      describeAction("Envío repetido al guardar el plan de trabajo «{name}»: ya estaba guardado", { name: already.name }, { documentId: already.id });
-      return already;
-    }
+    if (already) return repeated(already);
     const column = await planColumn(data.projectId, data.columnId);
     const t = await getT();
     if (data.content.length > AI_PLAN_SAVE_MAX) throw new AppError(aiPlanTooLong(t, data.content.length, intlLocale(await getLocale())));
@@ -160,7 +162,7 @@ export async function saveAiPlan(input: z.input<typeof saveSchema>) {
       // Dos peticiones con la misma clave a la vez: la que pierde devuelve el documento de la que ganó.
       if (retryKey && isRetryKeyConflict(err)) {
         const winner = await earlier();
-        if (winner) return winner;
+        if (winner) return repeated(winner);
       }
       throw err;
     }

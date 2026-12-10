@@ -68,7 +68,11 @@ también en el detalle con la descripción a medio editar; el editor de plantill
 Ronda 83: en el editor de plantillas, sin cambios «Cancelar» cierra sin preguntar; con cambios, Escape, un clic fuera,
 Atrás y «Cancelar» preguntan «Cambios sin guardar» («Seguir editando» conserva lo escrito y la página; «Descartar
 cambios» cierra sin guardar); una «Nueva plantilla» con la columna 3 en blanco no se guarda, avisa «Falta el nombre de la
-columna 3.» y deja ese campo marcado (`aria-invalid`) y con el foco, hasta que se escribe.
+columna 3.» y deja ese campo marcado (`aria-invalid`) y con el foco, hasta que se escribe. Caza de bugs rv7: el plazo de
+una columna «Asignación a persona» en 400 o vacío no se guarda (el formulario va con `noValidate`): avisa «El plazo de la
+columna 1 debe estar entre 1 y 365 días.» y lleva el foco al campo; en Ajustes → Tablero, «Nuevo tipo» con algo escrito:
+Atrás pregunta «Cambios sin guardar» y, tras «Seguir editando», el siguiente Atrás vuelve a preguntar sin salir de la
+página (dos veces), y lo escrito sigue.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-cabecera-e2e.mjs
@@ -531,12 +535,14 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-curso-e
 
 Versiones: cada «Publicar» con la casilla de Documentación marcada guarda «Programa – fecha_vN.pdf» como documento nuevo
 (no sustituye al anterior); el diálogo dice «(versión N del programa)»; borrada para siempre la 2, la siguiente es la 3;
-sin guardar no gasta número. Tope: el contador de la columna dice «99/100»; se crea la 100 con «+», que queda desactivado
+sin guardar no gasta número; si la respuesta de la segunda se corta (la red se simula con `page.route`), el diálogo dice
+«Sin conexión…» y «Publicar» otra vez manda la misma `X-Pizarro-Request-Key` y dice la versión 2, sin guardar una 3 (caza
+de bugs rv7). Tope: el contador de la columna dice «99/100»; se crea la 100 con «+», que queda desactivado
 con su motivo; arrastrar una tarjeta de otra columna y «Mover a…» a la columna llena avisan («La columna «Programa» admite
 como mucho 100 sesiones.») y no mueven nada; con 103 por datos antiguos, el diálogo avisa antes y después de publicar y la
 vista previa lleva `X-Pizarro-Program-Omitted: 3`; el rol no se da a una columna con 101 tarjetas; y los textos en inglés a
-390 px. Crea y borra su propio proyecto privado. Genera cuatro PDF con el admin y tres con la segunda persona (límite: cinco
-por minuto y persona): después de `plantillas-curso-e2e.mjs` (cuatro con el admin), espera un minuto. Misma base y servidor:
+390 px. Crea y borra su propio proyecto privado. Genera cinco PDF con el admin y tres con la segunda persona (límite: cinco
+por minuto y persona): después de `plantillas-curso-e2e.mjs` (cuatro con el admin), espera un minuto (`scripts/e2e-all.sh` arranca un servidor por suite, así que no hace falta). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-programa-e2e.mjs   # PART=version,limite,pdf,rol,en

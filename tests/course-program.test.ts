@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { makeT } from "../src/i18n/core";
-import { buildProgramSessions, programBlocks, programDateLabel, programDocumentName } from "../src/lib/course-program";
+import { buildProgramSessions, programBlocks, programDateLabel, programDocumentName, programDocumentVersion } from "../src/lib/course-program";
 import { markdownToPdfBlocks } from "../src/lib/pdf-markdown";
 import { canonicalTemplate } from "../src/lib/builtin-templates";
 import { canonicalTemplateEn } from "../src/lib/builtin-templates-en";
@@ -123,6 +123,11 @@ describe("sesiones del programa", () => {
   test("nombre del documento guardado en Documentación, con la versión, en cada idioma", () => {
     assert.equal(programDocumentName(es, "2026-11-13", 1), "Programa – 2026-11-13_v1.pdf");
     assert.equal(programDocumentName(en, "2026-11-13", 12), "Program – 2026-11-13_v12.pdf");
+    // La versión de vuelta (reintento de «Publicar»: las cabeceras del documento ya guardado); renombrado, ninguna.
+    assert.equal(programDocumentVersion(programDocumentName(es, "2026-11-13", 7)), 7);
+    assert.equal(programDocumentVersion("Program – 2026-11-13_v12.PDF"), 12);
+    assert.equal(programDocumentVersion("Mi programa.pdf"), null);
+    assert.equal(programDocumentVersion("Programa – 2026-11-13_v0.pdf"), null);
   });
 
   test("tope de sesiones de una columna «Programa»: solo PROGRAM, contando las no archivadas", () => {

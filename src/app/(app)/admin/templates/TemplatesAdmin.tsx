@@ -35,7 +35,7 @@ const ASSIGN = "ASSIGN";
 const DEFAULT_TEMPLATE_ASSIGN_DAYS = 7;
 
 /** Días del plazo de una columna «Asignación a persona» de la plantilla: guarda solo un número válido (1-365). */
-function AssignDaysInput({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+function AssignDaysInput({ value, onChange, label, column }: { value: number; onChange: (n: number) => void; label: string; column: number }) {
   const [text, setText] = useState(String(value));
   const invalid = typeof parseAssignDays(text) !== "number";
   return (
@@ -55,6 +55,7 @@ function AssignDaysInput({ value, onChange, label }: { value: number; onChange: 
       aria-invalid={invalid || undefined}
       aria-label={label}
       title={label}
+      data-assign-column={column}
     />
   );
 }
@@ -242,6 +243,20 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
       setInvalid(id);
       toast(missingNameMessage(missing, t), "error");
       document.getElementById(id)?.focus();
+      return;
+    }
+    // El formulario va sin la comprobación del navegador (noValidate): un campo que no la pasa (el plazo de una columna
+    // «Asignación a persona» vacío o fuera de 1-365) se guardaría con su último valor válido. Se dice cuál y se lleva el foco.
+    const bad = document.getElementById("template-form")?.querySelector<HTMLInputElement>("input:invalid, select:invalid, textarea:invalid");
+    if (bad) {
+      const column = Number(bad.dataset.assignColumn);
+      toast(
+        column
+          ? t("El plazo de la columna {n} debe estar entre 1 y {max} días.", { n: column, max: MAX_ASSIGN_DUE_DAYS })
+          : t("Revisa el campo «{name}»: {reason}", { name: bad.getAttribute("aria-label") ?? bad.labels?.[0]?.textContent ?? bad.name, reason: bad.validationMessage }),
+        "error",
+      );
+      bad.focus();
       return;
     }
     start(async () => {
@@ -441,7 +456,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       </select>
                       {assignDays != null && (
                         <span className="flex items-center gap-1 whitespace-nowrap text-sm">
-                          <AssignDaysInput value={assignDays} onChange={(n) => setCol({ assignDueDays: n })} label={t("Días del plazo de la columna {n}", { n: i + 1 })} />
+                          <AssignDaysInput value={assignDays} onChange={(n) => setCol({ assignDueDays: n })} label={t("Días del plazo de la columna {n}", { n: i + 1 })} column={i + 1} />
                           {assignDays === 1 ? t("día") : t("días")}
                         </span>
                       )}

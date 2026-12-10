@@ -41,7 +41,7 @@ const LABEL_NOTICES_PER_TASK = 3;
 
 const importOptions = z.object({
   columnId: v.id.nullable().optional(),
-  /** Clave de reintento del navegador (uuid, cabecera RETRY_KEY_HEADER de la ruta): si el envío se repite, no se crea nada. */
+  /** Clave de reintento del navegador (uuid, cabecera `X-Pizarro-Request-Key` de la ruta): si el envío se repite, no se crea nada. */
   clientRequestId: z.uuid().optional(),
 }).strict();
 
@@ -132,11 +132,13 @@ export async function importTasks(projectId: string, text: string, opts: z.input
       const ids = rows.sort((a, b) => at(a.clientRequestId) - at(b.clientRequestId)).map((r) => r.id);
       return { tasks: await loadBoardTasksByIds(ids), notices: [], failed: [], warnings: [] };
     };
+    // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
+    const repeated = (data: ImportTasksData) => {
+      describeAction("Envío repetido al importar {count}: ya estaban importadas", { count: tasksN(data.tasks.length) });
+      return data;
+    };
     const already = await earlier();
-    if (already) {
-      describeAction("Envío repetido al importar {count}: ya estaban importadas", { count: tasksN(already.tasks.length) });
-      return already;
-    }
+    if (already) return repeated(already);
     if (!rateLimit(`import-tasks:${user.id}`, 10, 60_000)) throw new AppError("Demasiadas importaciones seguidas. Espera un momento.");
     const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
     if (read.error) throw new AppError(read.error);
@@ -332,7 +334,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
       // Dos peticiones con la misma clave a la vez: la que pierde devuelve las tareas de la que ganó.
       if (retryKey && isRetryKeyConflict(err)) {
         const winner = await earlier();
-        if (winner) return winner;
+        if (winner) return repeated(winner);
       }
       throw err;
     }

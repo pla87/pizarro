@@ -46,6 +46,7 @@ export const asignacion: Record<string, string> = {
   "día": "day",
   "días": "days",
   "Días del plazo de la columna {n}": "Deadline days for column {n}",
+  "El plazo de la columna {n} debe estar entre 1 y {max} días.": "The deadline of column {n} must be between 1 and {max} days.",
   // «Nueva tarea» en una columna «Asignación a persona»
   "Esta columna asigna sus tarjetas a {name}": "This column assigns its cards to {name}",
   // «Generar plan» bajo la cabecera, descargado; añadir personas; nota con el plazo en «Nueva tarea»

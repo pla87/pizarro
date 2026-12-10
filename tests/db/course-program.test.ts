@@ -2,6 +2,7 @@
 // inglés), rol PROGRAM, PDF del programa por la ruta (orden, fechas, responsable, acceso) y copia en la Documentación
 // con sus límites (cuota y tamaño máximo).
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +16,7 @@ import { lockProject } from "../../src/lib/caps";
 import { nextProgramVersion } from "../../src/lib/report-build";
 import { todayIso } from "../../src/lib/dates";
 import { appTimeZone } from "../../src/lib/format";
+import { flushLogs } from "../../src/lib/log";
 import { resetRateLimit } from "../../src/lib/rate-limit";
 import { stopPdfWorker } from "../../src/lib/report-render";
 import { documentPath } from "../../src/lib/uploads";
@@ -29,8 +31,8 @@ after(() => stopPdfWorker());
 const params = (projectId: string, columnId: string) => ({ params: Promise.resolve({ projectId, columnId }) });
 const url = (projectId: string, columnId: string, query: string) => `http://localhost/api/projects/${projectId}/columns/${columnId}/program?${query}`;
 const getReq = (p: string, c: string, q = "") => new Request(url(p, c, q));
-const postReq = (p: string, c: string, q = "save=1", origin = true) =>
-  new Request(url(p, c, q), { method: "POST", headers: origin ? { origin: "http://localhost", host: "localhost" } : { host: "localhost" } });
+const postReq = (p: string, c: string, q = "save=1", origin = true, key?: string) =>
+  new Request(url(p, c, q), { method: "POST", headers: { ...(origin ? { origin: "http://localhost" } : {}), host: "localhost", ...(key ? { "x-pizarro-request-key": key } : {}) } });
 const text = async (res: Response) => pdfRuns(new Uint8Array(await res.arrayBuffer())).join("");
 
 /** Proyecto creado desde la plantilla de serie «Curso o charla», con tres sesiones en «Programa». */
@@ -190,6 +192,64 @@ describe("Publicar programa (PDF)", () => {
     resetRateLimit(`column-program:${admin.id}`);
     const other = await programPost(postReq(projectId, second.id), params(projectId, second.id));
     assert.equal(other.headers.get("X-Pizarro-Document-Version"), "7");
+  });
+
+  // rv7#2: si la respuesta se pierde (corte de red) y se vuelve a pulsar «Publicar», el mismo envío no guarda otra versión.
+  test("clave de reintento (X-Pizarro-Request-Key): el mismo envío dos veces, o varios a la vez, guarda un solo documento", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    await loginAs(admin);
+    const { projectId, programId } = await courseProject(admin);
+    const today = todayIso(appTimeZone());
+    const publish = async (key?: string, pid = projectId, cid = programId) => {
+      resetRateLimit(`column-program:${admin.id}`);
+      const res = await programPost(postReq(pid, cid, "save=1", true, key), params(pid, cid));
+      const body = await res.arrayBuffer();
+      return { status: res.status, bytes: body.byteLength, id: res.headers.get("X-Pizarro-Document-Id"), version: res.headers.get("X-Pizarro-Document-Version"), name: decodeURIComponent(res.headers.get("X-Pizarro-Document-Name") ?? "") };
+    };
+    const state = async () => ({ docs: await db.projectDocument.count({ where: { projectId } }), version: (await db.project.findUniqueOrThrow({ where: { id: projectId } })).programVersion });
+    const KEY = randomUUID();
+    const first = await publish(KEY);
+    assert.deepEqual([first.status, first.version, first.name], [200, "1", `Programa – ${today}_v1.pdf`]);
+    // El reintento devuelve el PDF y las cabeceras del documento de la primera vez, sin guardar otro ni gastar versión.
+    const again = await publish(KEY);
+    assert.deepEqual([again.status, again.id, again.version, again.name], [200, first.id, "1", first.name]);
+    assert.ok(again.bytes > 0);
+    assert.deepEqual(await state(), { docs: 1, version: 1 });
+    // Dos a la vez con otra clave (más, la cola de PDF de una persona responde 503): un solo documento más; el que pierde
+    // devuelve el del que ganó.
+    const K2 = randomUUID();
+    const race = await Promise.all([publish(K2), publish(K2)]);
+    assert.equal(new Set(race.map((r) => r.id)).size, 1, JSON.stringify(race));
+    assert.deepEqual(race.map((r) => [r.status, r.version]), [[200, "2"], [200, "2"]]);
+    assert.deepEqual(await state(), { docs: 2, version: 2 });
+    // En Logs: dos documentos guardados y dos envíos repetidos (ninguno como un guardado más).
+    await flushLogs();
+    const logs = await db.appLog.findMany({ where: { projectId, action: { in: ["documents.upload", "documents.uploadRepeated"] } }, select: { action: true, message: true } });
+    assert.equal(logs.filter((l) => l.action === "documents.upload").length, 2);
+    assert.deepEqual(logs.filter((l) => l.action === "documents.uploadRepeated").map((l) => l.message).sort(), [
+      `Envío repetido al guardar el programa «${first.name}»: ya estaba guardado`,
+      `Envío repetido al guardar el programa «Programa – ${today}_v2.pdf»: ya estaba guardado`,
+    ].sort());
+    // Renombrado entretanto: el mismo documento con su nombre nuevo, sin versión (no se puede saber).
+    await db.projectDocument.update({ where: { id: first.id! }, data: { name: "Mi programa.pdf" } });
+    const renamed = await publish(KEY);
+    assert.deepEqual([renamed.id, renamed.version, renamed.name], [first.id, null, "Mi programa.pdf"]);
+    // Sin clave, o con una nueva, otra versión; una que no es uuid, error sin guardar nada.
+    assert.equal((await publish()).version, "3");
+    assert.equal((await publish(randomUUID())).version, "4");
+    assert.equal((await publish("no-es-uuid")).status, 400);
+    assert.deepEqual(await state(), { docs: 4, version: 4 });
+    // La clave de otra persona o de otro proyecto: error genérico, sin guardar nada.
+    const other = await courseProject(admin);
+    assert.equal((await publish(KEY, other.projectId, other.programId)).status, 400);
+    assert.equal(await db.projectDocument.count({ where: { projectId: other.projectId } }), 0);
+    const someone = await makeUser({ role: "ADMIN" });
+    await loginAs(someone);
+    await db.projectMember.create({ data: { projectId, userId: someone.id } }).catch(() => undefined);
+    resetRateLimit(`column-program:${someone.id}`);
+    const foreign = await programPost(postReq(projectId, programId, "save=1", true, KEY), params(projectId, programId));
+    assert.equal(foreign.status, 400);
+    assert.deepEqual(await state(), { docs: 4, version: 4 });
   });
 
   test("como mucho 100 sesiones en el PDF: con más (datos antiguos), las primeras 100 y aviso de cuántas faltan", async () => {

@@ -76,8 +76,10 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
     setForm(values);
     setEditing(id);
   };
-  const closeForm = async () => {
-    if (asking.current) return;
+  // Devuelve si se cerró: con «Seguir editando», false, y useBackToClose (Modal) vuelve a poner la entrada del historial
+  // para que el siguiente Atrás pregunte otra vez en vez de salir de la página.
+  const closeForm = async (): Promise<boolean> => {
+    if (asking.current) return false;
     const f = form;
     const i = initial.current;
     const changed = f.name !== i.name || f.color !== i.color || f.titleTemplate !== i.titleTemplate || f.descriptionTemplate !== i.descriptionTemplate || f.subtasks !== i.subtasks;
@@ -91,9 +93,10 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
         danger: true,
       }).catch(() => false);
       asking.current = false;
-      if (!ok) return;
+      if (!ok) return false;
     }
     setEditing(null);
+    return true;
   };
   const [deleting, setDeleting] = useState<KindRow | null>(null);
   const [replacement, setReplacement] = useState("");
@@ -157,7 +160,7 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
       {editing && (
         <Modal
           open
-          onClose={() => void closeForm()}
+          onClose={closeForm}
           title={editing === "new" ? t("Nuevo tipo de tarea") : t("Editar tipo de tarea")}
           size="lg"
           footer={

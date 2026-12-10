@@ -7,6 +7,7 @@ import { addComment, deleteComment, getOlderComments, getTaskDetail } from "../.
 import { saveMaxCommentsPerTask } from "../../src/actions/settings";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { mentionToken } from "../../src/lib/mentions";
+import { flushLogs } from "../../src/lib/log";
 import { COMMENT_LIMIT_DEFAULT, COMMENT_LIMIT_KEY, getMaxCommentsPerTask, invalidateAppSettings, setMaxCommentsPerTask } from "../../src/lib/app-settings";
 
 /** n comentarios con fechas crecientes (de 1 s en 1 s, para que el orden sea claro). */
@@ -306,9 +307,15 @@ describe("addComment: clave de reintento", () => {
     const f = await makeProject({ members: [user] });
     const task = await makeTask(f);
     await loginAs(user);
-    const [a, b] = await Promise.all([addComment(task.id, "A la vez", null, KEY), addComment(task.id, "A la vez", null, KEY)]);
-    assert.equal(expectOk(a).id, expectOk(b).id);
+    const all = await Promise.all(Array.from({ length: 4 }, () => addComment(task.id, "A la vez", null, KEY)));
+    assert.equal(new Set(all.map((r) => expectOk(r).id)).size, 1);
     assert.equal(await db.taskComment.count({ where: { taskId: task.id } }), 1);
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK».
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "tasks.addComment", userId: user.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.length, 4, logs.join(" / "));
+    assert.equal(logs.filter((m) => m === "Envío repetido de un comentario: ya estaba publicado").length, 3, logs.join(" / "));
+    assert.ok(!logs.includes("OK"), logs.join(" / "));
   });
 
   test("la clave de otra persona da error; sin clave se comenta como siempre", async () => {

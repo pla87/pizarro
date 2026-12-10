@@ -11,6 +11,7 @@ import { POST as importRoute } from "../../src/app/api/projects/[projectId]/impo
 import { assertFastAsync } from "../timing";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { TASKS_JSON_MAX } from "../../src/lib/task-json";
+import { flushLogs } from "../../src/lib/log";
 
 const undoCount = (projectId: string) => db.undoEntry.count({ where: { projectId, kind: "UNDO" } });
 const titles = async (projectId: string) => (await db.task.findMany({ where: { projectId }, orderBy: [{ column: { position: "asc" } }, { position: "asc" }] })).map((t) => t.title);
@@ -396,9 +397,16 @@ describe("importar más de 1 MB por la ruta, avisos de etiquetas y rehacer con e
 
     // Dos a la vez con otra clave: un solo lote más.
     const K2 = randomUUID();
-    const [a, b] = await Promise.all([send(K2), send(K2)]);
+    const [a, b, c] = await Promise.all([send(K2), send(K2), send(K2)]);
     assert.deepEqual(a.data.tasks.map((x) => x.id), b.data.tasks.map((x) => x.id));
+    assert.deepEqual(a.data.tasks.map((x) => x.id), c.data.tasks.map((x) => x.id));
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 6);
+    // rv7#3: las que pierden la carrera de la clave dicen en Logs que el envío llegó repetido, no «OK» (tres: el reintento
+    // con KEY y las dos de K2 que no crearon nada).
+    await flushLogs();
+    const logs = (await db.appLog.findMany({ where: { action: "tasks.importTasks", userId: user.id }, select: { message: true } })).map((l) => l.message);
+    assert.equal(logs.filter((m) => m.startsWith("Envío repetido al importar 3 tareas")).length, 3, logs.join(" / "));
+    assert.ok(!logs.includes("OK"), logs.join(" / "));
 
     // Sin clave, o con otra, crea otra vez; una que no es uuid no importa nada.
     assert.equal((await send()).ok, true);
