@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
 import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
@@ -12,6 +13,7 @@ import { saveGeneratedDocument } from "@/lib/documents";
 import { AppError } from "@/lib/errors";
 import { appTimeZone } from "@/lib/format";
 import { quotaError } from "@/lib/quota-message";
+import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { requireUser } from "@/lib/session";
 import { tasksN } from "@/lib/undo-label";
 import * as v from "@/lib/validation";
@@ -26,8 +28,8 @@ const PLAN_PREFIX = "Plan de trabajo";
 const PLAN_PREFIXES = [PLAN_PREFIX, "Work plan"];
 
 /** Mayor versión de plan guardada en la Documentación del proyecto (también las que están en la papelera). */
-async function highestSavedVersion(projectId: string): Promise<number> {
-  const docs = await db.projectDocument.findMany({
+async function highestSavedVersion(projectId: string, client: Prisma.TransactionClient = db): Promise<number> {
+  const docs = await client.projectDocument.findMany({
     where: { projectId, OR: PLAN_PREFIXES.map((p) => ({ name: { startsWith: `${p} – ` } })) },
     select: { name: true },
   });
@@ -99,43 +101,70 @@ const saveSchema = z.object({
   columnId: v.id,
   // El tope (AI_PLAN_SAVE_MAX) se comprueba después, con un mensaje que dice cuánto es y qué hacer.
   content: z.string().trim().min(1, "El contenido está vacío."),
+  /** Clave de reintento del navegador (uuid): si el envío se repite, no se guarda otra versión. */
+  clientRequestId: z.uuid().optional(),
 });
 
 /**
  * «Guardar en Documentación»: guarda el plan como «Plan de trabajo – AAAA-MM-DD_vN.md», con N la versión siguiente del
  * proyecto (el contador solo crece, y nunca queda por debajo de la versión más alta ya guardada, también tras importar el
  * proyecto). Cada guardado suma además un plan a la columna (Column.planCount): el ritmo de sus tareas fijas cuenta con él,
- * no con la versión del proyecto. Solo se guarda el .md, no el ZIP de adjuntos (ya están en las tareas). Mismos límites que una subida (tamaño por archivo, máximo de documentos, cuotas). Si no se guarda, la
- * versión no se gasta.
+ * no con la versión del proyecto. Solo se guarda el .md, no el ZIP de adjuntos (ya están en las tareas). Mismos límites
+ * que una subida (tamaño por archivo, máximo de documentos, cuotas). Los dos contadores suben en la misma transacción que
+ * da de alta el documento: si no se guarda, no se gasta nada.
+ *
+ * `clientRequestId`: si la conexión se cortó después de guardar, el reintento con la misma clave devuelve el documento de
+ * la primera vez, sin otra versión ni otro plan en la columna. Con dos a la vez, la que pierde choca con la clave única y
+ * su transacción (contadores incluidos) se deshace entera.
  */
 export async function saveAiPlan(input: z.input<typeof saveSchema>) {
   return runAction({ name: "aiPlan.saveAiPlan", args: [{ ...input, content: `(${input?.content?.length ?? 0} caracteres)` }] }, async () => {
     const user = await requireUser();
     const data = saveSchema.parse(input);
     await assertProjectAccess(user, data.projectId);
+    const retryKey = data.clientRequestId;
+    const earlier = async () => {
+      if (!retryKey) return null;
+      const found = await db.projectDocument.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, name: true, projectId: true, createdById: true } });
+      if (!found) return null;
+      if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
+      return { id: found.id, name: found.name, version: highestPlanVersion([found.name]) };
+    };
+    const already = await earlier();
+    if (already) {
+      // El primer envío ya dejó su línea («Guardó en la Documentación…»): esta solo dice que llegó repetido.
+      describeAction("Envío repetido al guardar el plan de trabajo «{name}»: ya estaba guardado", { name: already.name }, { documentId: already.id });
+      return already;
+    }
     const column = await planColumn(data.projectId, data.columnId);
     const t = await getT();
     if (data.content.length > AI_PLAN_SAVE_MAX) throw new AppError(aiPlanTooLong(t, data.content.length, intlLocale(await getLocale())));
-    const floor = await highestSavedVersion(data.projectId);
-    const [row] = await db.$queryRaw<{ aiPlanCount: number }[]>`
-      UPDATE "Project" SET "aiPlanCount" = GREATEST("aiPlanCount", ${floor}) + 1 WHERE "id" = ${data.projectId} RETURNING "aiPlanCount"`;
-    if (!row) throw new AppError("No encontrado o sin acceso.", 404);
-    const version = row.aiPlanCount;
-    // El ritmo de las tareas fijas se cuenta por columna: cada plan guardado suma uno a la suya (y solo a la suya).
-    await db.$executeRaw`UPDATE "Column" SET "planCount" = "planCount" + 1 WHERE "id" = ${column.id}`;
-    const release = async () => {
-      await db.$executeRaw`UPDATE "Project" SET "aiPlanCount" = "aiPlanCount" - 1 WHERE "id" = ${data.projectId} AND "aiPlanCount" = ${version}`;
-      await db.$executeRaw`UPDATE "Column" SET "planCount" = GREATEST("planCount" - 1, 0) WHERE "id" = ${column.id}`;
+    let version = 0;
+    // Dentro de la transacción del alta y con la fila del proyecto ya bloqueada (createDocumentWithinLimit): dos guardados
+    // a la vez no comparten versión, y si el documento no se da de alta los contadores vuelven atrás con ella.
+    const nameFor = async (tx: Prisma.TransactionClient) => {
+      const floor = await highestSavedVersion(data.projectId, tx);
+      const [row] = await tx.$queryRaw<{ aiPlanCount: number }[]>`
+        UPDATE "Project" SET "aiPlanCount" = GREATEST("aiPlanCount", ${floor}) + 1 WHERE "id" = ${data.projectId} RETURNING "aiPlanCount"`;
+      if (!row) throw new AppError("No encontrado o sin acceso.", 404);
+      version = row.aiPlanCount;
+      // El ritmo de las tareas fijas se cuenta por columna: cada plan guardado suma uno a la suya (y solo a la suya).
+      await tx.$executeRaw`UPDATE "Column" SET "planCount" = "planCount" + 1 WHERE "id" = ${column.id}`;
+      return aiPlanFileName(t(PLAN_PREFIX), todayIso(appTimeZone()), version);
     };
-    const name = aiPlanFileName(t(PLAN_PREFIX), todayIso(appTimeZone()), version);
     const content = new TextEncoder().encode(data.content.endsWith("\n") ? data.content : `${data.content}\n`);
-    const saved = await saveGeneratedDocument({ projectId: data.projectId, name, content, mimeType: "text/markdown", kind: "MARKDOWN", createdById: user.id })
-      .catch(async (err) => {
-        await release();
-        throw err;
-      });
+    let saved: Awaited<ReturnType<typeof saveGeneratedDocument>>;
+    try {
+      saved = await saveGeneratedDocument({ projectId: data.projectId, name: nameFor, content, mimeType: "text/markdown", kind: "MARKDOWN", createdById: user.id, clientRequestId: retryKey });
+    } catch (err) {
+      // Dos peticiones con la misma clave a la vez: la que pierde devuelve el documento de la que ganó.
+      if (retryKey && isRetryKeyConflict(err)) {
+        const winner = await earlier();
+        if (winner) return winner;
+      }
+      throw err;
+    }
     if (!saved.ok) {
-      await release();
       const p = saved.problem;
       if (p.reason === "size") throw new AppError(t("El archivo supera el tamaño máximo del proyecto ({mb} MB por archivo).", { mb: p.maxMb }), 413);
       if (p.reason === "count") throw new AppError(t("La documentación del proyecto ya tiene el máximo de {n} archivos.", { n: p.limit }), 409);

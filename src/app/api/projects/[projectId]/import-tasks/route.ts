@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * «Importar tareas» del tablero (ImportTasksDialog): el cuerpo es el texto tal cual (UTF-8, `text/plain`) y la columna
- * forzada, si la hay, va en `?columnId=`. No es una acción de servidor porque las acciones admiten como mucho 1 MB y una
+ * forzada, si la hay, va en `?columnId=`; la clave de reintento (uuid, lib/retry-key.ts), en la cabecera
+ * `X-Pizarro-Request-Key`: si el envío se repite porque se cortó la respuesta, devuelve las tareas ya creadas. No es una acción de servidor porque las acciones admiten como mucho 1 MB y una
  * exportación de 500 tareas pasa de ahí: aquí el cuerpo se lee con su propio tope (TASKS_TEXT_MAX_BYTES; después cuenta
  * TASKS_TEXT_MAX_CHARS). Por eso queda fuera del matcher de src/proxy.ts, que guardaría en memoria hasta 2 MB y descartaría
  * el resto: el origen y la sesión se comprueban aquí, antes de leer nada. Hace lo mismo que hacía la acción, con su
@@ -69,7 +70,8 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
     }
     if (text.length > TASKS_TEXT_MAX_CHARS) return tooBig();
     const columnId = new URL(req.url).searchParams.get("columnId") || null;
-    return NextResponse.json(await importTasks(projectId, text, { columnId }));
+    const clientRequestId = req.headers.get("X-Pizarro-Request-Key") || undefined;
+    return NextResponse.json(await importTasks(projectId, text, { columnId, clientRequestId }));
   } finally {
     release();
   }

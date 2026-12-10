@@ -379,10 +379,12 @@ subtareas y las muestras de color, y la flecha propia de los desplegables a 6 px
 Trello por «Desde un fichero» («Formato detectado: Trello (tablero)», avisos de la archivada y del comentario, lista →
 columna por nombre o la primera, checklist → subtareas, etiqueta nueva, responsable por nombre), un CSV de Jira guardado
 en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción) y una tarjeta de Trello
-pegada en «Nueva tarea». Misma base y servidor:
+pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
+reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
+recargar). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
 ```
 
 ## Calendario
@@ -431,11 +433,14 @@ quitar el pie, cerrar con cambios, *Guardar en Documentación* («Plan de trabaj
 *Abrir Documentación*), la versión siguiente moviendo las tareas a otra columna (las fijas no), las plantillas de la
 persona y del proyecto, el editor con barra, añadir y quitar fijas, el rol en el menú (se repite y, al quitarlo, sus fijas
 pasan a normales), las plantillas en *Mi perfil* y en los ajustes del proyecto, «Curso o charla» con tarjetas de ejemplo y
-todo en inglés a 390 px en modo oscuro (versión siguiente a una importada). Borra su proyecto al terminar. Misma base y
-servidor:
+todo en inglés a 390 px en modo oscuro (versión siguiente a una importada). `PART=retry`: *Guardar en Documentación* con
+la respuesta perdida y reintentado deja un solo documento `_v1` (sin subir la versión ni el plan de la columna); si al
+guardar no se pueden mover las tareas por falta de red, un solo aviso («El plan se ha guardado en Documentación como…,
+pero sin conexión no se han podido mover las tareas…»), sin «no se ha guardado». Borra su proyecto al terminar. Misma
+base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry
 ```
 
 ### Plan de trabajo: adjuntos, ritmo por columna, columnas vacías y enlaces del pie (ronda 52)

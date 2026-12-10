@@ -575,6 +575,9 @@ model ProjectDocument {
   /// Nota que aún toma su nombre de la primera línea al guardarse (v1.77): true al crearla con «Nueva nota», false en
   /// cuanto alguien la renombra a mano (ver saveNoteRow).
   noteAutoName Boolean  @default(false)
+  /// Clave que genera el navegador al guardar un plan para IA (ver `Task.clientRequestId`): si el envío se repite, no se
+  /// guarda otra versión. No se exporta ni se copia.
+  clientRequestId String? @unique
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdBy   User?    @relation("DocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   deletedBy   User?    @relation("DocumentDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)

@@ -8,11 +8,12 @@
 // «Desde un fichero», y una tarjeta de Trello en «Nueva tarea». Misma base y servidor que tablero-e2e.mjs:
 // «pegar» (R54C1): Ctrl+V de una tarea copiada en «Nueva tarea» con el foco en el título vacío y en cualquier otro sitio, y
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros
+// «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros").split(",");
+const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry").split(",");
 
 await L.prepareUsers();
 const p0 = await L.project();
@@ -726,6 +727,47 @@ if (only.includes("otros")) {
   await L.eqEventually("NUEVA: la tarjeta de Trello rellena título y columna", async () => [await nt.getByRole("textbox", { name: "Título", exact: true }).inputValue(), await nt.getByLabel("Columna").locator("option:checked").innerText()], ["Tarjeta suelta", COL.doing]);
   await nt.getByRole("button", { name: "Cancelar" }).click();
   L.assertNoErrors("otros", [s]);
+  await s.ctx.close();
+}
+
+// --- Importar con la respuesta perdida y reintentar (rv5) ---------------------------------------------------------------
+if (only.includes("retry")) {
+  L.scenario("retry: importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez");
+  await L.cleanBoard();
+  const s = await L.session();
+  const { page } = s;
+  await L.goto(page, `${L.BASE}/p/${p0.id}`);
+  await L.liveOpen(page);
+  const TITLE = "Importada con red perdida rv5";
+  const count = async () => (await L.q(`SELECT count(*)::int n FROM "Task" WHERE "projectId"=$1 AND title=$2`, [p0.id, TITLE]))[0].n;
+  let aborted = 0;
+  // La petición llega al servidor (route.fetch) pero la respuesta no vuelve al navegador (abort).
+  await page.route("**/import-tasks*", async (route) => {
+    if (aborted === 0) {
+      aborted++;
+      await route.fetch();
+      await route.abort("connectionreset");
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Importar", exact: true }).click();
+  const dlg = importDialog(page);
+  await dlg.locator("textarea").fill(JSON.stringify({ format: "pizarro.task", version: 1, title: TITLE }));
+  const submit = dlg.locator("[data-import-submit]");
+  await L.checkEventually("RETRY: «Importar 1 tarea»", async () => (await submit.innerText()).trim() === "Importar 1 tarea");
+  await submit.click();
+  await L.checkEventually("RETRY: la respuesta se pierde (una vez)", async () => aborted === 1);
+  await L.eqEventually("RETRY: el servidor sí la creó", count, 1);
+  await L.checkEventually("RETRY: el diálogo sigue abierto e «Importar» vuelve a estar disponible", () => submit.isEnabled());
+  await submit.click();
+  await dlg.waitFor({ state: "detached", timeout: 15000 });
+  L.eq("RETRY: una sola fila en la base", await count(), 1);
+  await L.eqEventually("RETRY: una sola tarjeta", () => page.locator("[data-task-card]").filter({ hasText: TITLE }).count(), 1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await L.goto(page, `${L.BASE}/p/${p0.id}`);
+  await L.eqEventually("RETRY: tras recargar, una sola tarjeta", () => page.locator("[data-task-card]").filter({ hasText: TITLE }).count(), 1);
+  L.assertNoErrors("RETRY", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
   await s.ctx.close();
 }
 

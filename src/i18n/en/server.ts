@@ -409,6 +409,8 @@ export const server: Record<string, string> = {
   "Borró el proyecto «{name}»": "Deleted the project “{name}”",
   "Envío repetido al crear «{title}»: la tarea ya estaba creada": "Repeated request to create “{title}”: the task was already created",
   "Envío repetido de un comentario: ya estaba publicado": "Repeated request for a comment: it was already posted",
+  "Envío repetido al guardar el plan de trabajo «{name}»: ya estaba guardado": "Repeated request to save the work plan “{name}”: it was already saved",
+  "Envío repetido al importar {count}: ya estaban importadas": "Repeated request to import {count}: they were already imported",
   "{name} pidió otro código por email para entrar": "{name} asked for another email code to sign in",
   "{name} eligió configurar la verificación en dos pasos con «{method}»": "{name} chose to set up two-step verification with “{method}”",
   "{name} activó la verificación en dos pasos con «{method}»": "{name} turned on two-step verification with “{method}”",

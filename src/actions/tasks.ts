@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
+import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { db } from "@/lib/db";
 import { forgetAttachments, forgetTaskAttachments } from "@/lib/attachment-cache";
 import { runAction } from "@/lib/action";
@@ -149,11 +150,6 @@ const createSchema = z.object({
   clientRequestId: z.uuid().optional(),
   ...taskFieldShape,
 });
-
-/** P2002 de la clave de reintento (otra petición con la misma clave ganó la carrera). */
-function isRetryKeyConflict(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && JSON.stringify(err.meta ?? {}).includes("clientRequestId");
-}
 
 export async function createTask(input: z.input<typeof createSchema>) {
   return runAction({ name: "tasks.createTask", args: [input] }, async () => {
