@@ -43,7 +43,7 @@ test("al editar el título de una tarea solo cambia ese elemento; el resto (cabe
   assert.notEqual(expected, base);
   assert.equal(out, expected);
   assert.match(out, /^# Novedades\n\nHola \*\*equipo\*\*, esto es <importante> & más\.\n/);
-  assert.match(out, /\(\[enlace\]\(<https:\/\/example\.com\/x\?a=1&b=2>\)\)\n\n {2}Adjuntos: R3F1_captura\.webp\n\n {2}Permite entrar\./);
+  assert.match(out, /\(\[enlace\]\(<https:\/\/example\.com\/x\?a=1&b=2>\)\)\n\n {2}Permite entrar\.\n\n {2}- punto uno\n {2}- punto dos\n\n {2}Adjuntos: R3F1_captura\.webp\n/);
   assert.ok(out.endsWith("_Gracias_ — el equipo\n"));
 });
 

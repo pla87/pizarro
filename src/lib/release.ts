@@ -237,37 +237,45 @@ const KEEPS_LINE = /^\s*(?:\||>|(?:[-*+]|\d+[.)])\s)/;
 
 /**
  * La línea «Adjuntos:» de cada tarea, sin las imágenes que su descripción ya muestra enlazadas a su fichero del ZIP (como
- * hace el plan para IA); si era todo lo que decía, la línea (y su línea en blanco) no sale. La descripción de una tarea
- * llega hasta la siguiente línea sin sangría. Solo en lo que se descarga: «Copiar todo» y el histórico no cambian.
+ * hace el plan para IA); si era todo lo que decía, la línea (y su línea en blanco) no sale. Una tarea es su línea «- …» y
+ * lo sangrado que la sigue (la descripción va antes de los adjuntos desde la v1.84; en textos anteriores, después: se
+ * mira todo el bloque). Solo en lo que se descarga: «Copiar todo» y el histórico no cambian.
  */
 function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, string>, t: T): string[] {
   const prefix = `  ${t("Adjuntos")}: `;
   const out: string[] = [];
-  let fenced = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (!line.startsWith(prefix)) {
-      out.push(line);
-      continue;
-    }
+  let i = 0;
+  while (i < lines.length) {
+    // Bloque: una línea sin sangría y las siguientes sangradas o en blanco.
+    let end = i + 1;
+    while (end < lines.length && (!lines[end]!.trim() || /^\s/.test(lines[end]!))) end++;
+    const block = lines.slice(i, end);
     const cited = new Set<string>();
-    fenced = false;
-    for (let j = i + 1; j < lines.length; j++) {
-      const l = lines[j]!;
-      if (l.trim() && !/^\s/.test(l)) break;
+    let fenced = false;
+    for (const l of block) {
       if (CODE_FENCE.test(l)) fenced = !fenced;
-      if (fenced || !l.includes("](")) continue;
+      if (fenced || l.startsWith(prefix) || !l.includes("](")) continue;
       // matchAll parte del lastIndex que dejó otro uso de la expresión (global): se clona limpia.
       for (const m of l.matchAll(new RegExp(MD_IMAGE))) {
         const file = files.get(APP_ATTACHMENT.exec(m[2]!.startsWith("<") ? m[2]!.slice(1, -1) : m[2]!)?.[1] ?? "");
         if (file) cited.add(file);
       }
     }
-    const names = line.slice(prefix.length).split(", ");
-    const rest = names.filter((n) => !cited.has(n));
-    if (rest.length === names.length) out.push(line);
-    else if (rest.length) out.push(`${prefix}${rest.join(", ")}`);
-    else if (lines[i + 1] === "") i++;
+    for (let j = 0; j < block.length; j++) {
+      const line = block[j]!;
+      if (!line.startsWith(prefix) || cited.size === 0) {
+        out.push(line);
+        continue;
+      }
+      const names = line.slice(prefix.length).split(", ");
+      const rest = names.filter((n) => !cited.has(n));
+      if (rest.length === names.length) out.push(line);
+      else if (rest.length) out.push(`${prefix}${rest.join(", ")}`);
+      // Sin la línea, tampoco su línea en blanco: la de antes (va al final de la tarea) o, si no la hay, la de después.
+      else if (out.at(-1) === "" && j > 0) out.pop();
+      else if (block[j + 1] === "") j++;
+    }
+    i = end;
   }
   return out;
 }
@@ -348,20 +356,30 @@ function formatReleaseDescription(description: string | null | undefined): strin
     lines.push(line);
   }
   while (lines.at(-1) === "") lines.pop();
+  // Un bloque de código sin cerrar se tragaría la línea de adjuntos y las tareas siguientes: se cierra con su misma marca.
+  let open: string | null = null;
+  for (const l of lines) {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+    if (!fence) continue;
+    if (open === null) open = fence;
+    else if (fence[0] === open[0] && fence.length >= open.length) open = null;
+  }
+  if (open !== null) lines.push(open);
   return lines.map((l) => (l ? `  ${l}` : ""));
 }
 
 /**
- * Línea de la tarea + adjuntos + descripción (los adjuntos antes, para que una lista al final de la descripción no los
- * absorba), cada parte en su párrafo dentro del punto (línea en blanco + sangría). Sin la línea en blanco, en Markdown la
+ * Línea de la tarea + descripción + adjuntos (desde la v1.84 la descripción va primero; una lista o una cita al final de la
+ * descripción no se queda la línea de adjuntos porque va en su propio párrafo, y un bloque de código sin cerrar se
+ * cierra), cada parte en su párrafo dentro del punto (línea en blanco + sangría). Sin la línea en blanco, en Markdown la
  * línea siguiente se unía al párrafo del título y la descripción salía seguida de él en el histórico y al copiar. (Un salto
  * forzado no sirve: el editor con barra lo vuelve a escribir sin sangría.)
  */
 function formatReleaseTask(task: ReleaseTaskInput, code: string, t: T): string {
   const parts = [formatReleaseLine(task, code, t)];
-  if (task.attachments?.length) parts.push(`  ${t("Adjuntos")}: ${attachmentFileNames(code, task.attachments).join(", ")}`);
   const description = formatReleaseDescription(task.description);
   if (description.length) parts.push(description.join("\n"));
+  if (task.attachments?.length) parts.push(`  ${t("Adjuntos")}: ${attachmentFileNames(code, task.attachments).join(", ")}`);
   return parts.join("\n\n");
 }
 

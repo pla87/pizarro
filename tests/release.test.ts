@@ -207,7 +207,7 @@ test("descripción sangrada con menciones y adjuntos renombrados", () => {
   });
   assert.equal(
     md,
-    "### Funcionalidad\n- **F1** · Feat\n\n  Adjuntos: F1_captura.webp, F1_captura-2.webp, F1_Vista_Árbol__1_.webp\n\n  Hola @Ana\n\n  - punto\n- **F2** · Sin nada\n",
+    "### Funcionalidad\n- **F1** · Feat\n\n  Hola @Ana\n\n  - punto\n\n  Adjuntos: F1_captura.webp, F1_captura-2.webp, F1_Vista_Árbol__1_.webp\n- **F2** · Sin nada\n",
   );
 });
 
@@ -375,6 +375,10 @@ test("descarga: las imágenes de la descripción, en su línea y con la ruta del
   assert.equal(releaseDownloadText(withList("R3F1_pegada.webp"), files), ["- **R3F1** · Tarea", "", "  ![p](R3F1_pegada.webp)", "", "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n"));
   assert.ok(releaseDownloadText(withList("R3F1_pegada.webp, R3F1_log.txt"), files).includes("  Adjuntos: R3F1_log.txt\n"));
   assert.equal(releaseDownloadText(withList("R3F1_pegada.webp"), new Map()).includes("Adjuntos: R3F1_pegada.webp"), true, "sin ZIP no hay fichero que citar: se queda");
+  // Orden de la v1.84: descripción y después «Adjuntos:»; sin la línea, tampoco su línea en blanco de antes.
+  const descFirst = (names: string) => ["- **R3F1** · Tarea", "", "  ![p](/api/attachments/a1)", "", `  Adjuntos: ${names}`, "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n");
+  assert.equal(releaseDownloadText(descFirst("R3F1_pegada.webp"), files), ["- **R3F1** · Tarea", "", "  ![p](R3F1_pegada.webp)", "- **R3F2** · Otra", "", "  Adjuntos: R3F2_x.webp"].join("\n"));
+  assert.ok(releaseDownloadText(descFirst("R3F1_pegada.webp, R3F1_log.txt"), files).includes("  ![p](R3F1_pegada.webp)\n\n  Adjuntos: R3F1_log.txt\n"));
   // Sin ZIP: texto, nunca un enlace roto. En inglés, «image».
   assert.ok(releaseDownloadText("  ![pegada.png](/api/attachments/a1)", new Map()).startsWith("  [imagen: pegada.png]"));
   assert.equal(releaseDownloadText("![](/api/attachments/a1)", new Map(), (x) => (x === "imagen" ? "image" : x)), "[image]");
@@ -384,4 +388,17 @@ test("descarga: las imágenes de la descripción, en su línea y con la ruta del
   assert.equal(releaseDownloadText("> cita ![a](/api/attachments/a1) fin", zip), "> cita ![a](adjuntos/a.webp) fin");
   assert.equal(releaseDownloadText("- punto ![](/api/attachments/b9)", zip), "- punto [imagen]");
   assert.equal(releaseDownloadText("  2) ![a](/api/attachments/a1)", zip), "  2) ![a](adjuntos/a.webp)");
+});
+
+test("la descripción va antes que los adjuntos y un bloque de código sin cerrar se cierra", () => {
+  const md = buildReleaseMarkdown({
+    header: "",
+    footer: "",
+    kinds: [{ id: "k1", name: "Funcionalidad" }],
+    tasks: [
+      { id: "t1", title: "Uno", kindId: "k1", description: "Texto\n\n```js\nconst a = 1;", attachments: [{ originalName: "log.txt", isImage: false }] },
+      { id: "t2", title: "Dos", kindId: "k1", description: "- lista", attachments: [{ originalName: "a.png" }] },
+    ],
+  });
+  assert.match(md, /- \*\*F1\*\* · Uno\n\n {2}Texto\n\n {2}```js\n {2}const a = 1;\n {2}```\n\n {2}Adjuntos: F1_log\.txt\n- \*\*F2\*\* · Dos\n\n {2}- lista\n\n {2}Adjuntos: F2_a\.webp\n/);
 });
