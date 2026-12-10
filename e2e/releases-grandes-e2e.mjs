@@ -4,12 +4,14 @@
 // columna «Programa del curso» a 100 sesiones ya no abre «Nueva tarea» (el servidor la rechazaba al crear): se ve
 // desactivado y dice por qué; y el «+» flotante ya no tapa la barra «Siempre en la release» / «Siempre en el plan» al pie
 // de la columna (ni la lista del panel abierto), que desde la ronda 59 llega hasta abajo como las demás. Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs      # PART=release,adjuntos,flotante,panel
+// Caza de bugs R75 rv3#1: una release que pasa de 200.000 caracteres apaga «Marcar como desplegado» y dice por qué, con la
+// cifra (antes solo fallaba al desplegar con «El contenido es demasiado largo.»); copiar y descargar siguen.
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs      # PART=release,adjuntos,largo,flotante,panel
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "release,adjuntos,flotante,panel").split(",");
+const only = (process.env.PART || "release,adjuntos,largo,flotante,panel").split(",");
 
 await L.prepareUsers();
 const PID = "bh51c_project";
@@ -124,6 +126,48 @@ if (only.includes("adjuntos")) {
   L.eq("ADJ: y sin aviso", await dlg.getByRole("alert").count(), 0);
   await page.keyboard.press("Escape");
   L.assertNoErrors("ADJ", [s]);
+  await s.ctx.close();
+}
+
+// --- Texto de más de 200.000 caracteres -------------------------------------------------------------------------------------
+if (only.includes("largo")) {
+  L.scenario("largo: con un texto de más de 200.000 caracteres, «Marcar como desplegado» se desactiva y dice por qué, con la cifra");
+  await seed([["bh51c_r", "Salto", "NEXT_RELEASE"], ["bh51c_p", "En producción", "IN_PRODUCTION"]]);
+  await addTasks("bh51c_r", 12, "Larga");
+  // 12 descripciones de 18.000 caracteres (el máximo por tarea es 20.000): más de 216.000 en el texto.
+  await L.q(`UPDATE "Task" SET description = repeat('Texto largo de la descripción. ', 600) WHERE "columnId"='bh51c_r'`);
+  const s = await L.session();
+  const { page } = s;
+  await openBoard(page, "Salto");
+  await L.colLoc(page, "Salto").getByRole("button", { name: "Generar release" }).click();
+  const dlg = releaseDialog(page);
+  const gen = dlg.getByRole("button", { name: /^\s*Generar con \d+ tarea/ });
+  await gen.waitFor({ timeout: 10000 });
+  await dlg.locator("[data-release-number=ready]").waitFor({ timeout: 10000 });
+  await sleep(500);
+  await gen.click();
+  const deploy = dlg.getByRole("button", { name: "Marcar como desplegado" });
+  await deploy.waitFor({ timeout: 30000 });
+  await sleep(300);
+  L.eq("LARGO: «Marcar como desplegado» desactivado", await deploy.isDisabled(), true);
+  const alert = (await dlg.getByRole("alert").innerText()).trim();
+  L.check(`LARGO: con el motivo y la cifra (${alert.slice(0, 60)}…)`, /^La release tiene 2\d{2}\.\d{3} caracteres y en el histórico caben como mucho 200\.000: para desplegarla, recorta el texto o genera una con menos tareas\./.test(alert));
+  L.eq("LARGO: el botón lo explica al pasar el ratón", await deploy.getAttribute("title"), alert);
+  L.eq("LARGO: «Copiar todo» sigue disponible", await dlg.getByRole("button", { name: "Copiar todo" }).isDisabled(), false);
+  L.eq("LARGO: la descarga .md sigue disponible", await dlg.getByRole("button", { name: ".md" }).isDisabled(), false);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), dlg.getByRole("button", { name: ".md" }).click()]);
+  L.check("LARGO: y descarga el .md", /\.md$/.test(download.suggestedFilename()));
+  await page.screenshot({ path: `${SHOTS}/r75-release-larga.png` });
+  // Con menos tareas cabe: se puede desplegar y el aviso desaparece.
+  await dlg.getByRole("button", { name: "Cambiar tareas" }).click();
+  for (let i = 0; i < 6; i++) await dlg.getByRole("checkbox").nth(i).uncheck();
+  await gen.click();
+  await deploy.waitFor({ timeout: 30000 });
+  await sleep(300);
+  L.eq("LARGO: con 6 tareas, «Marcar como desplegado» disponible", await deploy.isDisabled(), false);
+  L.eq("LARGO: y sin aviso", await dlg.getByRole("alert").count(), 0);
+  await page.keyboard.press("Escape");
+  L.assertNoErrors("LARGO", [s]);
   await s.ctx.close();
 }
 

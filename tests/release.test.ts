@@ -13,13 +13,17 @@ import {
   formatReleaseLine,
   isoDate,
   releaseFileName,
+  releaseTooLong,
   releaseZipName,
+  RELEASE_CODE_RE,
+  RELEASE_CONTENT_MAX,
   splitReleaseCode,
   swapTemplateBlock,
   titleWithReleaseCode,
   zonedDayRange,
 } from "../src/lib/release";
-import { MAX_TITLE } from "../src/lib/constants";
+import { MAX_RELEASE_CONTENT, MAX_TITLE } from "../src/lib/constants";
+import { makeT } from "../src/i18n/core";
 
 const kinds = [
   { id: "k1", name: "Funcionalidad" },
@@ -340,6 +344,25 @@ test("splitReleaseCode: el código del principio del título, para explicarlo en
   assert.equal(splitReleaseCode("R5F1: R3F2: Respuesta")?.code, "R5F1");
   // Sin «: » detrás, o sin el formato R + número + letras + número, no es un código.
   for (const title of ["R3F1 sin dos puntos", "Revisar F1: algo", "R3: algo", "r3f1: algo", "F1: algo", ""]) assert.equal(splitReleaseCode(title), null, title);
+});
+
+test("códigos de release con el número que deja la importación (hasta 1.000.000, y la siguiente 1.000.001)", () => {
+  // La importación admite releases hasta la 1.000.000 (releaseFloorFromImport, tests/db/project-export.test.ts): la
+  // siguiente lleva 7 cifras. Antes `R\d{1,5}` en el despliegue y
+  // en el ZIP rechazaba los códigos desde R100000 («Datos no válidos»).
+  const next = 1_000_001;
+  const codes = computeReleaseCodes(kinds, [{ id: "a", kindId: "k1" }, { id: "b", kindId: "k2" }], next);
+  for (const code of codes.values()) assert.match(code, RELEASE_CODE_RE, code);
+  for (const code of ["R100000F1", "R1000001FU12", "F1", "R1C500"]) assert.match(code, RELEASE_CODE_RE, code);
+  for (const code of ["R10000000F1", "rF1", "R1F", "R1F12345", "R1F1/../x"]) assert.doesNotMatch(code, RELEASE_CODE_RE, code);
+  assert.deepEqual(splitReleaseCode(titleWithReleaseCode("Respuesta", "R1000001F1")), { code: "R1000001F1", release: 1_000_001, letters: "F", order: 1, rest: ": Respuesta" });
+});
+
+test("release demasiado larga: el mismo tope que el servidor y un motivo con la cifra", () => {
+  assert.equal(RELEASE_CONTENT_MAX, MAX_RELEASE_CONTENT);
+  assert.equal(RELEASE_CONTENT_MAX, 200_000);
+  assert.equal(releaseTooLong(makeT("es"), 230_500, "es-ES"), "La release tiene 230.500 caracteres y en el histórico caben como mucho 200.000: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.");
+  assert.match(releaseTooLong(makeT("en"), 230_500, "en-US"), /^The release has 230,500 characters and the history holds at most 200,000: to deploy it, shorten the text or generate one with fewer tasks\./);
 });
 
 test("descarga: las imágenes de la descripción, en su línea y con la ruta del ZIP (o en texto sin ZIP)", () => {

@@ -6,7 +6,7 @@ import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
 import { FENCE_CLOSE, FENCE_OPEN } from "./form-sections";
-import { MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
+import { MAX_RELEASE_CONTENT, MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
 import { clampTitle } from "./title-clamp";
 import { partSuffix } from "./zip-plan";
 import { esT, type T } from "@/i18n/shared";
@@ -22,6 +22,26 @@ export const RELEASE_MAX_TASKS = 500;
  * mensaje también lleva la cifra escrita (src/actions/releases.ts y ReleaseDialog.tsx).
  */
 export const RELEASE_MAX_ATTACHMENT_TASKS = 200;
+/**
+ * Código de una tarea con adjuntos que el diálogo manda al desplegar y al pedir el ZIP («R32F1», o «F1» sin número). El
+ * número admite 7 cifras: la importación deja proyectos con releases hasta la 1.000.000 (releaseFloorFromImport y el
+ * esquema del archivo), y la siguiente es la 1.000.001 (antes `R\d{1,5}` rechazaba los códigos desde R100000).
+ */
+export const RELEASE_CODE_RE = /^(R\d{1,7})?[A-Z]{1,4}\d{1,4}$/;
+
+/**
+ * Lo más largo que puede ser el texto de una release para desplegarla (lo que se guarda en el histórico). Es el mismo
+ * tope que comprueba el servidor (src/actions/releases.ts): el diálogo apaga «Marcar como desplegado» por encima.
+ */
+export const RELEASE_CONTENT_MAX = MAX_RELEASE_CONTENT;
+/**
+ * Por qué una release de `n` caracteres no se despliega y qué hacer: lo dicen el botón apagado del paso 2 y el servidor
+ * (antes solo el servidor, al desplegar, con «El contenido es demasiado largo.» sin cifra). Como aiPlanTooLong.
+ */
+export function releaseTooLong(t: T, n: number, locale: string): string {
+  const nf = new Intl.NumberFormat(locale);
+  return t("La release tiene {n} caracteres y en el histórico caben como mucho {max}: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.", { n: nf.format(n), max: nf.format(RELEASE_CONTENT_MAX) });
+}
 
 interface ReleaseKind {
   id: string;
@@ -136,7 +156,7 @@ export function computeReleaseCodes(
  * tarjeta. Solo el primero (con «R5F1: R3F2: …», el de la última release). Sin código, null.
  */
 export function splitReleaseCode(title: string): { code: string; release: number; letters: string; order: number; rest: string } | null {
-  const m = /^R(\d{1,6})([A-Z]{1,4})(\d{1,4})(?=: )/.exec(title);
+  const m = /^R(\d{1,7})([A-Z]{1,4})(\d{1,4})(?=: )/.exec(title);
   if (!m) return null;
   return { code: m[0], release: Number(m[1]), letters: m[2]!, order: Number(m[3]), rest: title.slice(m[0].length) };
 }

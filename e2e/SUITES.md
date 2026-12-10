@@ -396,14 +396,17 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir
 
 Con más de 500 tareas marcadas, «Generar release» se desactiva con su motivo, también en inglés (antes salía el error de
 zod en inglés, «Too big: expected array…»); con más de 200 tareas con adjuntos lo hacen «Marcar como desplegado» y
-«Descargar adjuntos», y al quitar una se puede seguir. En el móvil, con la columna «Programa del curso» a 100 sesiones el
+«Descargar adjuntos», y al quitar una se puede seguir. Con un texto de más de 200.000 caracteres (12 tareas con
+descripciones de 18.600), «Marcar como desplegado» se desactiva y dice por qué con la cifra («La release tiene 223.825
+caracteres y en el histórico caben como mucho 200.000…», también al pasar el ratón), mientras «Copiar todo» y el .md
+siguen; con 6 tareas vuelve a poderse (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
 «+» flotante se ve desactivado, como el de la cabecera, y al tocarlo dice por qué sin abrir «Nueva tarea»; en otra columna
 o al bajar de 100 vuelve a abrirla. Y el «+» flotante y «Crear varias tareas» ya no tapan la barra «Siempre en la release»
 / «Siempre en el plan» ni las filas del panel abierto (a 390 y 360 px), mientras que una columna sin panel sigue llegando
 hasta abajo y en tableta las columnas miden lo mismo. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs   # PART=release,adjuntos,flotante,panel
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node releases-grandes-e2e.mjs   # PART=release,adjuntos,largo,flotante,panel
 ```
 
 ## Plan de trabajo para IA

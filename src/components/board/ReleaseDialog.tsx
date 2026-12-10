@@ -4,7 +4,7 @@ import { appTimeZone } from "@/lib/format";
 import { ArrowLeft, Check, ClipboardCopy, Download, FileArchive, FileText, Loader2, Rocket } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { countReleasesOn, deployRelease, getReleaseTaskDetails } from "@/actions/releases";
-import { attachmentFileMap, buildReleaseMarkdown, computeReleaseCodes, defaultReleaseTitle, evergreenDue, isoDate, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseFileName, releaseDownloadText, releasesUntilDue, releaseZipName, swapTemplateBlock } from "@/lib/release";
+import { attachmentFileMap, buildReleaseMarkdown, computeReleaseCodes, defaultReleaseTitle, evergreenDue, isoDate, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseFileName, releaseDownloadText, releasesUntilDue, releaseTooLong, releaseZipName, swapTemplateBlock } from "@/lib/release";
 import type { BoardTask, TemplateOption } from "@/lib/types";
 import { useIntlLocale, useLocale, useT } from "@/i18n/client";
 import { copyText, downloadText } from "../ui/clipboard";
@@ -225,6 +225,11 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
 
   const attachmentTotal = zipItems.reduce((n, i) => n + i.count, 0);
   const tooManyAttachments = zipItems.length > RELEASE_MAX_ATTACHMENT_TASKS;
+  // Una release de cientos de tareas con descripciones largas puede pasar del tope del histórico: «Marcar como desplegado»
+  // se apaga y dice por qué, con la cifra (copiar y descargar siguen). Antes solo fallaba al desplegar con «El contenido
+  // es demasiado largo.». Con el editor con barra se mira el texto cargado; si se alarga escribiendo, lo dice deploy().
+  const contentLength = step === "edit" ? draft.content.length : 0;
+  const tooLong = contentLength > RELEASE_CONTENT_MAX ? releaseTooLong(t, contentLength, intlLocale) : null;
   /** El texto de .md y .txt: sin enlaces de Pizarro (que fuera no abren); sin ZIP posible, las imágenes salen como texto. */
   const downloadable = () => releaseDownloadText(currentText(), tooManyAttachments ? new Map() : zipFiles, t);
 
@@ -242,6 +247,8 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   const deploy = async () => {
     // Un texto sin número (no debería poder generarse) no se despliega: los códigos de las tarjetas no coincidirían.
     if (generatedNumber == null) return toast(t("Vuelve a generar el texto: falta el número de la release."), "error");
+    const length = currentText().length;
+    if (length > RELEASE_CONTENT_MAX) return toast(releaseTooLong(t, length, intlLocale), "error");
     const n = generatedTasks.length;
     const name = inProduction?.name ?? "";
     const message = destination === "IN_PRODUCTION"
@@ -319,7 +326,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
                 {zipping ? <Loader2 size={15} className="animate-spin" /> : <FileArchive size={15} />} {t("Descargar adjuntos ({n})", { n: attachmentTotal })}
               </button>
             )}
-            <button className="btn-primary" onClick={deploy} disabled={busy || draft.empty() || tooManyAttachments || (destination === "IN_PRODUCTION" && !inProduction)}>
+            <button className="btn-primary" onClick={deploy} disabled={busy || draft.empty() || tooManyAttachments || !!tooLong || (destination === "IN_PRODUCTION" && !inProduction)} title={tooLong ?? undefined} aria-describedby={tooLong ? "release-too-long" : undefined}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Rocket size={15} />} {t("Marcar como desplegado")}
             </button>
           </>
@@ -376,6 +383,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
               {t("Archivar tarjetas")}
             </label>
           </fieldset>
+          {tooLong && <p id="release-too-long" className="text-xs text-red-600 dark:text-red-400" role="alert">{tooLong}</p>}
           {tooManyAttachments && (
             <p className="text-xs text-red-600 dark:text-red-400" role="alert">{t("Una release admite como mucho 200 tareas con adjuntos: quita alguna de la selección.")}</p>
           )}

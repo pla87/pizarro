@@ -65,7 +65,6 @@ export const server: Record<string, string> = {
   "Máximo 120 caracteres.": "Maximum 120 characters.",
   "La plantilla es demasiado larga.": "The template is too long.",
   "El contenido está vacío.": "The content is empty.",
-  "El contenido es demasiado largo.": "The content is too long.",
   "El comentario está vacío.": "The comment is empty.",
   "El comentario es demasiado largo.": "The comment is too long.",
   "No hay tareas que crear.": "There are no tasks to create.",
@@ -404,4 +403,7 @@ export const server: Record<string, string> = {
   "Activó la verificación en dos pasos con «{method}»": "Turned on two-step verification with “{method}”",
   "Desactivó la verificación en dos pasos": "Turned off two-step verification",
   "Generó códigos de recuperación nuevos (los anteriores dejan de valer)": "Generated new recovery codes (the previous ones stop working)",
+  // Release demasiado larga antes de decir la cifra (ahora releaseTooLong, en src/lib/release.ts):
+  // textos guardados por versiones anteriores (Logs)
+  "El contenido es demasiado largo.": "The content is too long.",
 };
