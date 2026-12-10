@@ -400,5 +400,16 @@ test("la descripción va antes que los adjuntos y un bloque de código sin cerra
       { id: "t2", title: "Dos", kindId: "k1", description: "- lista", attachments: [{ originalName: "a.png" }] },
     ],
   });
-  assert.match(md, /- \*\*F1\*\* · Uno\n\n {2}Texto\n\n {2}```js\n {2}const a = 1;\n {2}```\n\n {2}Adjuntos: F1_log\.txt\n- \*\*F2\*\* · Dos\n\n {2}- lista\n\n {2}Adjuntos: F2_a\.webp\n/);
+  assert.match(md, /- \*\*F1\*\* · Uno\n\n {2}Texto\n\n {2}```js\n {2}const a = 1;\n {2}```\n\n {2}Adjuntos: F1_log\.txt\n- \*\*F2\*\* · Dos\n\n {2}- lista\n\n {2}Adjuntos: F2_a\.webp\n/);  // Dentro de una lista, el cierre lleva la sangría de la apertura; «```js» no cierra un bloque (CommonMark).
+  const nested = buildReleaseMarkdown({
+    header: "",
+    footer: "",
+    kinds: [{ id: "k1", name: "Funcionalidad" }],
+    tasks: [
+      { id: "t1", title: "Uno", kindId: "k1", description: "- paso\n  ```\n  código", attachments: [{ originalName: "x.png" }] },
+      { id: "t2", title: "Dos", kindId: "k1", description: "```js\ncode\n```js", attachments: [{ originalName: "y.png" }] },
+    ],
+  });
+  assert.match(nested, /\n {4}código\n {4}```\n\n {2}Adjuntos: F1_x\.webp\n/);
+  assert.match(nested, /\n {2}```js\n {2}code\n {2}```js\n {2}```\n\n {2}Adjuntos: F2_y\.webp\n/);
 });

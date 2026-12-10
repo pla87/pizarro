@@ -182,6 +182,8 @@ describe("texto del plan de trabajo para IA", () => {
   test("planDescription: un bloque de código sin cerrar se cierra (no se traga el resto del plan)", () => {
     assert.equal(planDescription("```\nsin cerrar\n# hola"), "```\nsin cerrar\n# hola\n```");
     assert.equal(planDescription("~~~~\nx\n~~~"), "~~~~\nx\n~~~\n~~~~");
+    // Dentro de una lista, el cierre lleva la sangría de la apertura (sin ella abriría otro bloque que se traga el resto).
+    assert.equal(planDescription("- paso\n  ```\n  código"), "- paso\n  ```\n  código\n  ```");
     // Con el plan entero: la tarea siguiente y el pie siguen siendo títulos.
     const md = buildAiPlanMarkdown(base({ tasks: [{ id: "a", title: "Una", description: "```js\nconst a = 1;" }, { id: "b", title: "Otra" }] }));
     assert.match(md, /const a = 1;\n```\n\n### 2\. Otra/);

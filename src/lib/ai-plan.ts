@@ -347,6 +347,8 @@ export function planDescription(description: string | null | undefined, origin?:
   const out: string[] = [];
   /** Apertura del bloque de código en curso («```», «````», «~~~»…). */
   let fence: string | null = null;
+  /** Sangría de esa apertura: el cierre que se añade lleva la misma (dentro de una lista, sin ella abriría otro bloque). */
+  let fenceIndent = "";
   /** Líneas seguidas de texto normal al final de `out` (las que un subrayado setext convertiría en título). */
   let paragraph = 0;
   for (const raw of withoutEmptyFormSections(text.split(/\r\n|\r|\n/))) {
@@ -360,6 +362,7 @@ export function planDescription(description: string | null | undefined, origin?:
     const open = FENCE_OPEN.exec(raw);
     if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
       fence = open[1]!;
+      fenceIndent = /^ */.exec(raw)![0];
       paragraph = 0;
       out.push(raw);
       continue;
@@ -397,7 +400,7 @@ export function planDescription(description: string | null | undefined, origin?:
     }
   }
   while (out.at(-1) === "") out.pop();
-  if (fence) out.push(fence);
+  if (fence) out.push(`${fenceIndent}${fence}`);
   return out.join("\n");
 }
 

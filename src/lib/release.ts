@@ -5,6 +5,7 @@ import { formatDay, isoInZone } from "./dates";
 import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
+import { FENCE_CLOSE, FENCE_OPEN } from "./form-sections";
 import { MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
 import { clampTitle } from "./title-clamp";
 import { partSuffix } from "./zip-plan";
@@ -357,14 +358,23 @@ function formatReleaseDescription(description: string | null | undefined): strin
   }
   while (lines.at(-1) === "") lines.pop();
   // Un bloque de código sin cerrar se tragaría la línea de adjuntos y las tareas siguientes: se cierra con su misma marca.
+  // Mismo criterio que el plan para IA (FENCE_OPEN/FENCE_CLOSE): «```js» no cierra; el cierre lleva la sangría de la
+  // apertura (dentro de una lista, sin ella abriría otro bloque).
   let open: string | null = null;
+  let indent = "";
   for (const l of lines) {
-    const fence = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
-    if (!fence) continue;
-    if (open === null) open = fence;
-    else if (fence[0] === open[0] && fence.length >= open.length) open = null;
+    if (open === null) {
+      const m = FENCE_OPEN.exec(l);
+      if (m && !(m[1]![0] === "`" && m[2]!.includes("`"))) {
+        open = m[1]!;
+        indent = /^ */.exec(l)![0];
+      }
+      continue;
+    }
+    const close = FENCE_CLOSE.exec(l)?.[1];
+    if (close && close[0] === open[0] && close.length >= open.length) open = null;
   }
-  if (open !== null) lines.push(open);
+  if (open !== null) lines.push(`${indent}${open}`);
   return lines.map((l) => (l ? `  ${l}` : ""));
 }
 
