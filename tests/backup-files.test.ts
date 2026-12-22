@@ -20,7 +20,7 @@ import {
   type FullManifest,
   type ManifestFile,
 } from "../src/lib/backup-files";
-import { restoreFiles } from "../src/lib/backup-restore";
+import { parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
 import { isDeleteRefused, S3Client } from "../src/lib/backup-s3";
 import { startFakeS3 } from "./fake-s3";
 
@@ -206,8 +206,18 @@ test("destinos: subida incremental, reanudación, retención y restauración de 
     bad[bad.length - 20] = bad[bad.length - 20]! ^ 1;
     s3.objects.set(victim, bad);
     await rm(path.join(target, "releases/r1.bin"));
-    await assert.rejects(restoreFiles(s3dest, m3, target, key), /releases\/r1.bin/);
+    // …pero no impide restaurar los demás (antes se paraba ahí y no había forma de saltarlo), ni uno que ya no está.
+    const absent = m3.files.find((f) => f.p === "a3.webp")!;
+    s3.objects.delete(`pizarro/${objectKey(absent.o)}`);
+    const target2 = await tmp();
+    const partial = await restoreFiles(s3dest, m3, target2, key);
+    assert.deepEqual([partial.restored, partial.failed.map((f) => f.path).sort()], [3, ["a3.webp", "releases/r1.bin"]]);
+    assert.deepEqual((await restoreFiles(s3dest, m3, target, key)).failed.map((f) => f.path), ["releases/r1.bin"]);
     await assert.rejects(readFile(path.join(target, "releases/r1.bin")), "no queda un fichero a medias");
+    // Lo que afecta a todos sí para: un almacenamiento que falla no se confunde con ficheros perdidos.
+    s3.failIf = (method, k) => method === "GET" && k.includes("files/");
+    await assert.rejects(restoreFiles(s3dest, m3, await tmp(), key), /HTTP 500/);
+    s3.failIf = null;
 
     // Firma: con otra clave secreta, S3 responde 403 y el error no muestra secretos.
     const wrong = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "otra-clave", prefix: "" });

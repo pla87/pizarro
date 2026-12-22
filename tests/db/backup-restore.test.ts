@@ -177,6 +177,35 @@ describe("copias completas", () => {
     assert.deepEqual(noSessions(await fingerprint(url)), noSessions(expected));
   });
 
+  test("lo que no se puede restaurar entero se dice antes de borrar la base de destino", async () => {
+    const key = Buffer.from(process.env.BACKUP_KEY!, "base64");
+    const url = await newDatabase();
+    const localDir = path.join(await tmp(), "backups");
+    await mkdir(localDir, { recursive: true });
+    const saved = process.env.UPLOAD_DIR;
+    try {
+      // Con destino externo, la copia local no guarda los ficheros.
+      const up = path.dirname(localDir);
+      Object.assign(process.env, { UPLOAD_DIR: up, BACKUP_LOCAL_FILES: "0" });
+      await writeFile(path.join(up, "a1.bin"), "uno");
+      assert.equal((await createBackup()).ok, true);
+      const opts = { databaseUrl: url, key, migrationsDir: MIGRATIONS, files: true, uploadRoot: up, force: true };
+      await restoreBackup({ ...opts, source: parseSource("latest", { localDir }) }); // el fichero sigue en su sitio: vale
+      await db.$queryRawUnsafe("SELECT 1");
+      const before = await fingerprint(url);
+      await rm(path.join(up, "a1.bin"));
+      await assert.rejects(restoreBackup({ ...opts, source: parseSource("latest", { localDir }) }), /faltan 1 de 1 ficheros.*No se ha tocado nada: usa external:/);
+      // Un .pzbak suelto no lleva ficheros.
+      const [pzbak] = (await readdir(localDir)).filter((n) => n.endsWith(".pzbak"));
+      const alone = await tmp();
+      await writeFile(path.join(alone, pzbak!), await readFile(path.join(localDir, pzbak!)));
+      await assert.rejects(restoreBackup({ ...opts, source: parseSource(path.join(alone, pzbak!), { localDir }) }), /solo la base de datos.*No se ha tocado nada/);
+      assert.deepEqual(await fingerprint(url), before);
+    } finally {
+      Object.assign(process.env, { UPLOAD_DIR: saved, BACKUP_LOCAL_FILES: "1" });
+    }
+  });
+
   test("copia de una versión anterior: migra hasta la de la copia, carga y sigue migrando", async () => {
     const all = await listMigrations(MIGRATIONS);
     const old = all[2]!;
