@@ -505,6 +505,8 @@ Origen de la copia (primer argumento):
 | `s3:pizarro-backup-AAAAMMDDTHHMMSSZ` | Una copia concreta (con `local:`, `s3:` o `external:` delante). |
 | `/ruta/pizarro-backup-….pzman` | Una copia en una carpeta montada en el contenedor (con su `files/` al lado). Un `.pzbak` suelto (p. ej. el de *Descargar*) restaura solo la base de datos. |
 
+> Con un destino externo configurado (S3 o carpeta), los **ficheros** de los adjuntos solo se guardan en ese destino (salvo con `BACKUP_LOCAL_FILES=1`): la copia local lleva la base de datos. Para recuperar también los ficheros usa `s3:…` o `external:…`; con `external:…`, la carpeta tiene que estar montada en el contenedor (`docker-compose.override.yml`, como al configurarla).
+
 Opciones: `--files` (también los ficheros), `--files-only` (solo los ficheros; para reanudar si se cortó), `--list` (ver las copias del origen), `--force` (**borra** la base de destino aunque tenga datos).
 
 **Servidor nuevo o disco perdido.** Instala como en las secciones 2 y 3 con el **mismo `.env`** (la misma `BACKUP_KEY` y el mismo destino externo), pero **no arranques todavía la app**:
