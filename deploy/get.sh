@@ -319,8 +319,11 @@ main() {
     CHANGED=""
     for f in Caddyfile compose.yml; do
       if [ -f "$DIR/deploy/$f" ] && [ -f "$NEWDIR/deploy/$f" ] && ! $SUDO cmp -s "$DIR/deploy/$f" "$NEWDIR/deploy/$f" </dev/null; then
-        $SUDO cp -p "$DIR/deploy/$f" "$NEWDIR/deploy/$f.anterior" </dev/null || die "No se pudo guardar copia de deploy/$f."
-        CHANGED="$CHANGED $f.anterior"
+        # Sin pisar la copia de otra actualización: ahí pueden estar tus cambios.
+        kept="$f.anterior"; n=2
+        while [ -e "$DIR/deploy/$kept" ]; do kept="$f.anterior-$n"; n=$((n + 1)); done
+        $SUDO cp -p "$DIR/deploy/$f" "$NEWDIR/deploy/$kept" </dev/null || die "No se pudo guardar copia de deploy/$f."
+        CHANGED="$CHANGED $kept"
       fi
     done
     $SUDO mv "$DIR" "$DIR.old" </dev/null || die "No se pudo apartar la carpeta actual $DIR."

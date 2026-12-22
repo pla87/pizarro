@@ -131,6 +131,12 @@ test("get.sh: al actualizar conserva los ficheros que se han añadido (override,
   assert.match(r.stdout, /Caddyfile\.anterior/);
   assert.equal(existsSync(`${dir}.old`), false);
 
+  // Otra actualización que también lo cambia no pisa la copia de tus cambios.
+  assert.equal(run(["--local", "--dir", dir, "--tarball", makeTarball("m3", full({ "deploy/Caddyfile": "tres\n" }))]).status, 0);
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior"), "utf8"), "el mío\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior-2"), "utf8"), "dos\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile"), "utf8"), "tres\n");
+
   // Cortada después del cambio: lo que quedó en .old se recupera antes de borrarlo.
   mkdirSync(`${dir}.old/deploy`, { recursive: true });
   writeFileSync(`${dir}.old/deploy/otro.dump`, "a medias\n");
