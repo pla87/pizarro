@@ -9,7 +9,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { backupStem, parseBackupFileName, selectBackupsToKeep } from "./backup-core";
-import { decodeManifest, encryptFileObject, mapLimit, objectKey, objectSize, selectGarbage, uniqueObjects, FILES_PREFIX, type FullManifest, type ManifestFile } from "./backup-files";
+import { decodeManifest, encodeManifest, encryptFileObject, mapLimit, objectKey, objectSize, selectGarbage, uniqueObjects, FILES_PREFIX, type FullManifest, type ManifestFile } from "./backup-files";
 import { isDeleteRefused, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
 import { esText } from "./es-text";
 
@@ -447,6 +447,8 @@ export function lastGoodCopy(copies: CopySummary[], accepted?: string | null): {
 interface SyncResult {
   /** Ficheros del manifiesto que ya no existían al subirlos (borrados después de la copia). */
   missing?: number;
+  /** El manifiesto escrito, si no es el que se pidió (sin los ficheros de `missing`). */
+  manifest?: FullManifest;
   uploaded: number;
   skipped: number;
   bytes: number;
@@ -468,6 +470,7 @@ export async function syncBackup(
   log: (m: string) => void = () => {},
 ): Promise<SyncResult> {
   const result: SyncResult = { uploaded: 0, skipped: 0, bytes: 0 };
+  const gone = new Set<string>();
   if (dest.files) {
     const present = await listObjectKeys(dest);
     const todo = uniqueObjects(manifest.files).filter((entry) => !present.has(objectKey(entry.o)));
@@ -478,6 +481,7 @@ export async function syncBackup(
       // con aviso en lugar de hacer fallar toda la subida hasta la copia del día siguiente.
       if (!src.store?.keys.has(objectKey(entry.o)) && !(await exists(path.join(src.uploadRoot, ...entry.p.split("/"))))) {
         result.missing = (result.missing ?? 0) + 1;
+        gone.add(entry.o);
         log(`Fichero ya borrado, se omite: ${entry.p}`);
         return;
       }
@@ -487,6 +491,13 @@ export async function syncBackup(
       result.bytes += Buffer.isBuffer(body) ? body.length : body.size;
       if (result.uploaded % 500 === 0) log(`${result.uploaded} ficheros subidos…`);
     });
+  }
+  // Lo que no se pudo guardar tampoco se anota: un manifiesto que promete ficheros que no están hace fallar la
+  // restauración y la prueba semanal de una copia que por lo demás vale.
+  if (gone.size) {
+    const files = manifest.files.filter((f) => !gone.has(f.o));
+    result.manifest = { ...manifest, files, fileCount: files.length, fileBytes: files.reduce((n, f) => n + f.s, 0) };
+    manifestBytes = await encodeManifest(result.manifest, src.key);
   }
   if ((await dest.head(dumpKey(manifest.stem))) !== manifest.db.bytes) {
     if (dump.place) await dump.place();

@@ -227,6 +227,33 @@ test("destinos: subida incremental, reanudación, retención y restauración de 
   }
 });
 
+test("un fichero borrado mientras se hace la copia no se promete en su manifiesto (restaurarla fallaba)", async () => {
+  const root = await tmp();
+  const backups = path.join(root, "backups");
+  await mkdir(backups, { recursive: true });
+  for (const n of ["a.bin", "b.bin", "c.bin"]) await writeFile(path.join(root, n), n);
+  const b = await makeBackup(root, backups, new Date("2026-10-01T03:00:00Z"));
+  await rm(path.join(root, "b.bin"));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const r = await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+  assert.equal(r.missing, 1);
+  const saved = await readManifest(dest, b.manifest.stem, key);
+  assert.deepEqual([saved.files.map((f) => f.p), saved.fileCount, saved.fileBytes], [["a.bin", "c.bin"], 2, 10]);
+  assert.deepEqual((await restoreFiles(dest, saved, await tmp(), key)).failed, []);
+  // Repetir la subida no reescribe el manifiesto (con un bloqueo de retención fallaría).
+  assert.equal((await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root })).bytes, 0);
+});
+
+test("origen de la restauración: el nombre a secas es la carpeta local, una carpeta que no existe se dice y un .pzman sin su .pzbak también", async () => {
+  const root = await tmp();
+  const stem = "pizarro-backup-20261001T030000Z";
+  assert.equal(parseSource(stem, { localDir: root }).dest.id, "local");
+  await writeFile(path.join(root, `${stem}.pzman`), "x");
+  await assert.rejects(resolveStem(parseSource(stem, { localDir: root })), /Falta el volcado de la base de datos \(.*\.pzbak\)/);
+  const env = { BACKUP_EXTERNAL_DIR: path.join(root, "sin-montar") };
+  await assert.rejects(resolveStem(parseSource("external:latest", { localDir: root, env })), /sin-montar no existe aquí.*compose\.override\.yml/);
+});
+
 test("copia mucho menor que la del destino: se detecta con mínimos (filas y ficheros)", async () => {
   assert.equal(backupShrink({ rows: 10, fileCount: 0 }, { rows: 499, fileCount: 19 }), null, "destino pequeño: no se compara");
   assert.deepEqual(backupShrink({ rows: 40, fileCount: 30 }, { rows: 5000, fileCount: 30 }), { what: "rows", local: 40, remote: 5000 });
