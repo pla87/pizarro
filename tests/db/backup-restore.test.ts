@@ -86,6 +86,11 @@ describe("copias completas", () => {
     await db.session.create({ data: { id: "sesion-de-la-copia", userId: owner.id, expiresAt: new Date(Date.now() + 86400_000) } });
     const f = await makeProject({ owner });
     await makeTask(f, { title: "Tarea con adjunto «ñ» 日本" });
+    // Una columna que pasó a ser de rutinas con tareas ya dentro: su origen sigue vacío (al restaurar, el disparador de la
+    // tabla se lo ponía).
+    const routines = await db.column.create({ data: { projectId: f.project.id, name: "Rutinas", position: 99 } });
+    await db.task.update({ where: { id: (await makeTask(f, { title: "De antes" })).id }, data: { columnId: routines.id } });
+    await db.column.update({ where: { id: routines.id }, data: { role: "ROUTINES" } });
     // Ficheros como los de la app: adjuntos, miniaturas, copias de releases, documentos; y cosas que NO van.
     await mkdir(path.join(uploads, "releases"), { recursive: true });
     await mkdir(path.join(uploads, "documentos", f.project.id), { recursive: true });

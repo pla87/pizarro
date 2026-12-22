@@ -160,6 +160,12 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${tables.map(quoteIdent).join(", ")} CASCADE`);
       for (const k of defer) await tx.$executeRawUnsafe(`ALTER TABLE ${quoteIdent(k.child)} ALTER CONSTRAINT ${quoteIdent(k.name)} DEFERRABLE INITIALLY IMMEDIATE`);
       if (defer.length) await tx.$executeRawUnsafe(`SET CONSTRAINTS ${defer.map((k) => quoteIdent(k.name)).join(", ")} DEFERRED`);
+      // Los datos vuelven tal cual: un disparador (columna de origen de las rutinas, fecha de entrada en la columna) los
+      // cambiaría al insertarlos.
+      const triggers = (await tx.$queryRawUnsafe<{ t: string }[]>(
+        "SELECT DISTINCT c.relname AS t FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND NOT g.tgisinternal AND g.tgenabled <> 'D'",
+      )).map((r) => quoteIdent(r.t));
+      for (const t of triggers) await tx.$executeRawUnsafe(`ALTER TABLE ${t} DISABLE TRIGGER USER`);
       const inserted = new Map<string, number>();
       let table: string | null = null;
       let batch: string[] = [];
@@ -191,6 +197,7 @@ export async function restoreDatabase(client: Client, file: string, key: Buffer,
         await tx.$executeRawUnsafe(`SET CONSTRAINTS ${defer.map((k) => quoteIdent(k.name)).join(", ")} IMMEDIATE`);
         for (const k of defer) await tx.$executeRawUnsafe(`ALTER TABLE ${quoteIdent(k.child)} ALTER CONSTRAINT ${quoteIdent(k.name)} NOT DEFERRABLE`);
       }
+      for (const t of triggers) await tx.$executeRawUnsafe(`ALTER TABLE ${t} ENABLE TRIGGER USER`);
       for (const t of kept) {
         if ((inserted.get(t.name) ?? 0) !== t.rows) throw new Error(`Tabla ${t.name}: se esperaban ${t.rows} filas y se insertaron ${inserted.get(t.name) ?? 0}.`);
       }
