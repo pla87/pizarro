@@ -156,6 +156,16 @@ describe("documento subido a un proyecto que se borra durante la subida", () => 
   });
 });
 
+test("tarea archivada mientras llega el archivo: el adjunto no entra", async () => {
+  const { task, dir } = await setup();
+  const archive = async () => { await db.task.update({ where: { id: task.id }, data: { archivedAt: new Date() } }); };
+  const res = await attachRoute(await streamedUpload(`${ORIGIN}/api/tasks/${task.id}/attachments`, "a.bin", archive), { params: Promise.resolve({ taskId: task.id }) });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /está archivada/);
+  assert.equal(await db.taskAttachment.count({ where: { taskId: task.id } }), 0);
+  assert.deepEqual(await filesIn(dir), []);
+});
+
 describe("quien deja de tener acceso mientras llega el archivo", () => {
   for (const how of ["sale del proyecto", "se desactiva"] as const) {
     test(`${how}: ni adjunto ni documento, y nada en el disco`, async () => {

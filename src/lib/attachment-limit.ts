@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertNotArchivedRow } from "./access";
 import { db } from "./db";
 import { AppError } from "./errors";
 import type { QuotaExceeded } from "./quota";
@@ -57,8 +58,10 @@ export async function createAttachmentWithinLimit<S extends Prisma.TaskAttachmen
     // La tarea se ha podido borrar durante la subida. FOR KEY SHARE espera a un borrado que esté en curso (y entonces no
     // la encuentra) y, si llega antes, hace esperar al borrado hasta el alta: sin esto el INSERT fallaba con la clave
     // ajena (P2003) y la subida acababa en un 500. Quien llama borra el fichero ya escrito.
-    const alive = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Task" WHERE id = ${data.taskId} FOR KEY SHARE`;
+    const alive = await tx.$queryRaw<{ archivedAt: Date | null }[]>`SELECT "archivedAt" FROM "Task" WHERE id = ${data.taskId} FOR KEY SHARE`;
     if (!alive.length) throw taskGone();
+    // Archivada mientras llegaba el archivo: como si ya lo estuviera al empezar.
+    assertNotArchivedRow(alive[0]!);
     const problem = await attachmentLimitProblem(data.taskId, data.size, tx);
     if (problem) return { ok: false as const, ...problem };
     const attachment = await tx.taskAttachment.create({ data, select });
