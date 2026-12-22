@@ -43,6 +43,13 @@ function ExportProgress({ jobId, onClose }: { jobId: string; onClose: () => void
           {job ? <TransferProgress job={job} /> : <p className="text-sm text-slate-500">{t("Calculando…")}</p>}
         </>
       )}
+      {job?.status === "DONE" && result && "missingFiles" in result && result.missingFiles > 0 && (
+        <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
+          {result.missingFiles === 1
+            ? t("1 archivo adjunto no está en el servidor y no va en la exportación.")
+            : t("{n} archivos adjuntos no están en el servidor y no van en la exportación.", { n: result.missingFiles })}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={onClose}>{t("Cerrar")}</button>
         {job?.status === "DONE" && result && "size" in result && <DownloadButton id={job.id} size={result.size} />}

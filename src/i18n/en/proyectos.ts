@@ -95,6 +95,8 @@ export const proyectos: Record<string, string> = {
   "El archivo se exportó con una versión más reciente de Pizarro. Actualiza esta instalación para importarlo.": "The file was exported with a newer version of Pizarro. Update this installation to import it.",
   "No se puede importar un archivo de una versión tan antigua del formato.": "A file in such an old format version cannot be imported.",
   // Exportar e importar en segundo plano
+  "1 archivo adjunto no está en el servidor y no va en la exportación.": "1 attached file is missing from the server and is not in the export.",
+  "{n} archivos adjuntos no están en el servidor y no van en la exportación.": "{n} attached files are missing from the server and are not in the export.",
   "La exportación está lista. El archivo estará disponible 24 horas.": "The export is ready. The file will be available for 24 hours.",
   "El archivo ha caducado (24 h). Vuelve a exportar el proyecto.": "The file has expired (24 h). Export the project again.",
   "Preparando el archivo en el servidor. Puedes cerrar esta ventana: te avisaremos cuando esté listo.": "Preparing the file on the server. You can close this window: we will let you know when it is ready.",

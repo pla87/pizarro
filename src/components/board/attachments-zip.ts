@@ -90,7 +90,7 @@ export async function downloadAttachmentsZip(opts: {
     const url = `/api/projects/${projectId}/release-attachments`;
     const planRes = await fetch(`${url}?plan=1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
     if (!planRes.ok) throw new Error(planRes.status === 429 ? await planRes.text() : "");
-    const plan = (await planRes.json()) as { parts: { oversize: boolean }[]; maxMb: number; v?: string; ticket?: string; busy?: boolean };
+    const plan = (await planRes.json()) as { parts: { oversize: boolean }[]; maxMb: number; v?: string; ticket?: string; busy?: boolean; missing?: number };
     if (!plan.ticket) throw new Error("");
     if (plan.busy) throw new Error(t("Ya se está preparando otro ZIP. Inténtalo de nuevo en unos segundos."));
     const total = plan.parts.length;
@@ -105,6 +105,9 @@ export async function downloadAttachmentsZip(opts: {
       }
     }
     if (total > 1) toast(t("Adjuntos descargados en {n} paquetes de hasta {mb} MB", { n: total, mb: plan.maxMb }));
+    if (plan.missing) {
+      toast(plan.missing === 1 ? t("1 archivo adjunto no está en el servidor y no va en el ZIP.") : t("{n} archivos adjuntos no están en el servidor y no van en el ZIP.", { n: plan.missing }), "error");
+    }
     if (plan.parts.some((p) => p.oversize)) toast(t("Algún archivo supera por sí solo los {mb} MB y va en su propio paquete.", { mb: plan.maxMb }), "error");
   } catch (e) {
     // El navegador puede haberlo descargado: que lo compruebe en vez de decirle que no ha llegado.

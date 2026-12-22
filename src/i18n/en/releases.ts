@@ -10,6 +10,10 @@ export const releases: Record<string, string> = {
   "Una de las tareas ha cambiado de título mientras tanto: vuelve a generar la release.": "One of the tasks has been renamed in the meantime: generate the release again.",
   "{n} de las tareas han cambiado de título mientras tanto: vuelve a generar la release.": "{n} of the tasks have been renamed in the meantime: generate the release again.",
 
+  "Los tipos de tarea han cambiado mientras tanto y los códigos del texto ya no coinciden: vuelve a generar la release.": "The task types have changed in the meantime and the codes in the text no longer match: generate the release again.",
+
+  "1 archivo adjunto no está en el servidor y no va en el ZIP.": "1 attached file is missing from the server and is not in the ZIP.",
+  "{n} archivos adjuntos no están en el servidor y no van en el ZIP.": "{n} attached files are missing from the server and are not in the ZIP.",
   // Adjunto de una release
   "¿Borrar el adjunto de esta release? El texto se conserva.": "Delete this release's attachment? The text is kept.",
 
