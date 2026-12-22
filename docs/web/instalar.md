@@ -567,8 +567,8 @@ Antes de actualizar, haz una copia: *Administración → Copias de seguridad →
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh
 ```
 
-Descarga la última versión publicada, la arranca y conserva tu configuración, el kit de recuperación y tus datos. Los
-cambios que necesite la base de datos se aplican solos. Si la actualización se corta a medias, la instalación anterior
+Descarga la última versión publicada, la arranca y conserva tu configuración, el kit de recuperación, los ficheros que
+hayas añadido en `deploy/` y tus datos. Los cambios que necesite la base de datos se aplican solos. Si la actualización se corta a medias, la instalación anterior
 sigue intacta.
 
 **En Railway** no tienes que hacer nada: si el servicio sigue la rama `stable`, se actualiza solo cada vez que se

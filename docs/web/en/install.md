@@ -573,8 +573,8 @@ Before updating, make a backup: *Administration → Backups → Create backup no
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh
 ```
 
-It downloads the latest published version, starts it and keeps your configuration, the recovery kit and your data. Any
-changes the database needs are applied automatically. If the update is interrupted halfway, the previous installation
+It downloads the latest published version, starts it and keeps your configuration, the recovery kit, any files you added
+to `deploy/` and your data. Any changes the database needs are applied automatically. If the update is interrupted halfway, the previous installation
 stays intact.
 
 **On Railway** you don't need to do anything: if the service follows the `stable` branch, it updates itself every time

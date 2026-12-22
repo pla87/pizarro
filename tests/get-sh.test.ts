@@ -104,6 +104,41 @@ test("get.sh: instala, pasa --domain a install.sh y en la 2ª ejecución conserv
   assert.match(r3.stdout, /No se ha arrancado nada \(--no-start\)/);
 });
 
+// La guía manda crear deploy/compose.override.yml (destino externo de copias) y hacer el volcado previo en deploy/:
+// actualizar los borraba sin avisar.
+test("get.sh: al actualizar conserva los ficheros que se han añadido (override, volcados, carpetas) y copia de Caddyfile si cambia", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
+  const dir = join(root, "inst-mios");
+  const d = (...p: string[]) => join(dir, ...p);
+  assert.equal(run(["--local", "--dir", dir, "--tarball", makeTarball("m1", full({ "deploy/Caddyfile": "uno\n" }))]).status, 0);
+  mkdirSync(d("deploy", "mis copias"));
+  const mine: Record<string, string> = {
+    "deploy/compose.override.yml": "services: {}\n",
+    "deploy/pizarro-2026-01-01.dump": "volcado\n",
+    "deploy/uploads 2026.tgz": "adjuntos\n",
+    "deploy/.env.antes": "A=1\n",
+    "deploy/mis copias/a.pzbak": "copia\n",
+    "pizarro.dump": "volcado 2\n",
+  };
+  for (const [f, body] of Object.entries(mine)) writeFileSync(d(f), body);
+  writeFileSync(d("deploy", "Caddyfile"), "el mío\n");
+  const tar2 = makeTarball("m2", full({ "deploy/Caddyfile": "dos\n" }));
+  const r = run(["--local", "--dir", dir, "--tarball", tar2]);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  for (const [f, body] of Object.entries(mine)) assert.equal(readFileSync(d(f), "utf8"), body, f);
+  assert.match(r.stdout, /Se conservan también tus ficheros:\n(.*\n)*  deploy\/compose\.override\.yml/);
+  assert.equal(readFileSync(d("deploy", "Caddyfile"), "utf8"), "dos\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior"), "utf8"), "el mío\n");
+  assert.match(r.stdout, /Caddyfile\.anterior/);
+  assert.equal(existsSync(`${dir}.old`), false);
+
+  // Cortada después del cambio: lo que quedó en .old se recupera antes de borrarlo.
+  mkdirSync(`${dir}.old/deploy`, { recursive: true });
+  writeFileSync(`${dir}.old/deploy/otro.dump`, "a medias\n");
+  assert.equal(run(["--local", "--dir", dir, "--tarball", tar2]).status, 0);
+  assert.equal(readFileSync(d("deploy", "otro.dump"), "utf8"), "a medias\n");
+  assert.equal(existsSync(`${dir}.old`), false);
+});
+
 test("get.sh: --domain distinto del que ya hay avisa; el mismo no", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
   const tar = makeTarball("w", full());
   const dir = join(root, "inst-warn");

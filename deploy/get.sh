@@ -63,8 +63,8 @@ código de la versión elegida (sin necesitar git), lo coloca en la carpeta de i
 deploy/install.sh, que descarga la imagen ya construida (no se construye nada en tu servidor).
 
 Se puede repetir sin riesgo: actualiza a la última versión (o a la que pidas con --version; sirve también
-para volver a una anterior) y conserva deploy/.env, el kit de recuperación y los
-datos (viven en volúmenes de Docker). Si pides otro dominio del que ya hay en deploy/.env, se avisa y
+para volver a una anterior) y conserva deploy/.env, el kit de recuperación, los
+ficheros que hayas añadido en deploy/ y los datos (viven en volúmenes de Docker). Si pides otro dominio del que ya hay en deploy/.env, se avisa y
 se mantiene el actual. Guía completa: docs/INSTALL.md.
 EOT
 }
@@ -238,12 +238,37 @@ main() {
   fi
 
   # --- Colocar en la carpeta de instalación --------------------------------------------
-  # Solo se sustituye el código; se conservan deploy/.env y deploy/recovery-kit.txt. Los datos viven en
-  # volúmenes de Docker, fuera de esta carpeta. El código nuevo se prepara aparte ($DIR.new, en el mismo
-  # sistema de ficheros) y se cambia de golpe: una ejecución interrumpida nunca deja la carpeta vaciada.
+  # Solo se sustituye el código; se conservan deploy/.env, deploy/recovery-kit.txt y lo que haya puesto ahí quien
+  # administra el servidor (keep_yours). Los datos viven en volúmenes de Docker, fuera de esta carpeta. El código nuevo
+  # se prepara aparte ($DIR.new, en el mismo sistema de ficheros) y se cambia de golpe: una ejecución interrumpida nunca
+  # deja la carpeta vaciada.
+
+  # Pasa de la carpeta anterior ($1) a la nueva ($2) lo que la versión nueva no trae: todo lo de deploy/ (el
+  # compose.override.yml del destino externo de copias, los volcados de la guía, sección 4.3…) y, en la carpeta principal,
+  # los ficheros con pinta de copia. Se mueven, no se copian: un volcado grande no ocupa el doble y una carpeta montada
+  # en un contenedor sigue siendo la misma. Imprime lo que ha movido.
+  keep_yours() {
+    $SUDO sh -c '
+      set -e
+      old=$1; new=$2
+      move() { # $1 = ruta dentro de la carpeta
+        if [ ! -e "$old/$1" ] && [ ! -L "$old/$1" ]; then return 0; fi
+        if [ -e "$new/$1" ] || [ -L "$new/$1" ]; then return 0; fi
+        mv "$old/$1" "$new/$1"
+        printf "%s\n" "$1"
+      }
+      cd "$old"
+      for f in deploy/* deploy/.[!.]* deploy/postgres-init/* \
+               *.dump *.sql *.sql.gz *.tar *.tar.gz *.tgz *.zip *.pzbak *.pzman; do move "$f"; done
+    ' sh "$1" "$2" </dev/null
+  }
   $SUDO mkdir -p "$(dirname "$DIR")" </dev/null
   # Restos de una ejecución interrumpida: si se cortó entre los dos «mv», la copia buena está en $DIR.old.
   if [ ! -e "$DIR" ] && [ -d "$DIR.old" ]; then $SUDO mv "$DIR.old" "$DIR" </dev/null; fi
+  # Si se cortó después del cambio, en $DIR.old pueden quedar ficheros tuyos sin pasar.
+  if [ -d "$DIR.old" ] && [ -d "$DIR/deploy" ]; then
+    keep_yours "$DIR.old" "$DIR" >/dev/null || die "No se pudieron recuperar tus ficheros de $DIR.old. No se ha borrado nada."
+  fi
   $SUDO rm -rf "$DIR.old" "$DIR.new" </dev/null
   EXISTING=0
   if [ -e "$DIR" ] || [ -L "$DIR" ]; then
@@ -260,7 +285,7 @@ main() {
     fi
   fi
   if [ "$EXISTING" = 1 ]; then
-    say "Actualizando el código en $DIR (se conservan deploy/.env y el kit de recuperación)..."
+    say "Actualizando el código en $DIR (se conservan deploy/.env, el kit de recuperación y los ficheros que hayas añadido en deploy/)..."
   else
     say "Instalando en $DIR..."
   fi
@@ -274,12 +299,26 @@ main() {
         $SUDO cp -p "$DIR/deploy/$keep" "$NEWDIR/deploy/$keep" </dev/null || die "No se pudo conservar deploy/$keep."
       fi
     done
+    # Estos dos los sustituye la versión nueva: si eran distintos (quizá los cambiaste tú), queda copia al lado.
+    CHANGED=""
+    for f in Caddyfile compose.yml; do
+      if [ -f "$DIR/deploy/$f" ] && [ -f "$NEWDIR/deploy/$f" ] && ! $SUDO cmp -s "$DIR/deploy/$f" "$NEWDIR/deploy/$f" </dev/null; then
+        $SUDO cp -p "$DIR/deploy/$f" "$NEWDIR/deploy/$f.anterior" </dev/null || die "No se pudo guardar copia de deploy/$f."
+        CHANGED="$CHANGED $f.anterior"
+      fi
+    done
     $SUDO mv "$DIR" "$DIR.old" </dev/null || die "No se pudo apartar la carpeta actual $DIR."
     if ! $SUDO mv "$NEWDIR" "$DIR" </dev/null; then
       $SUDO mv "$DIR.old" "$DIR" </dev/null || true
       die "No se pudo colocar el código nuevo en $DIR (se ha dejado como estaba)."
     fi
     NEWDIR=""
+    YOURS=$(keep_yours "$DIR.old" "$DIR") || die "No se pudieron pasar tus ficheros a la carpeta nueva. Siguen en $DIR.old: no lo borres y repite el comando."
+    if [ -n "$YOURS" ]; then
+      say "Se conservan también tus ficheros:"
+      printf '%s\n' "$YOURS" | sed 's/^/  /'
+    fi
+    if [ -n "$CHANGED" ]; then say "Si habías cambiado Caddyfile o compose.yml, los de antes quedan en deploy/:$CHANGED"; fi
     $SUDO rm -rf "$DIR.old" </dev/null
   else
     $SUDO rm -rf "$DIR" </dev/null
