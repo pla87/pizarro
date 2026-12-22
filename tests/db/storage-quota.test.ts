@@ -33,10 +33,14 @@ afterEach(async () => {
 
 /** Adjunto de tarea con fichero real (y miniatura si es imagen). */
 async function attach(taskId: string, size: number, opts: { image?: boolean } = {}) {
+  // Las archivadas ya tenían sus adjuntos al archivarse: a una archivada no se le añaden (createAttachmentWithinLimit).
+  const { archivedAt } = await db.task.findUniqueOrThrow({ where: { id: taskId }, select: { archivedAt: true } });
+  if (archivedAt) await db.task.update({ where: { id: taskId }, data: { archivedAt: null } });
   const r = await createAttachmentWithinLimit(
     { taskId, originalName: "f.bin", mimeType: opts.image ? "image/webp" : "application/octet-stream", isImage: !!opts.image, size },
     { id: true },
   );
+  if (archivedAt) await db.task.update({ where: { id: taskId }, data: { archivedAt } });
   assert.ok(r.ok);
   const id = r.attachment.id;
   if (opts.image) await saveAttachmentFiles(id, { full: Buffer.alloc(size), thumb: Buffer.alloc(8), width: 1, height: 1 });

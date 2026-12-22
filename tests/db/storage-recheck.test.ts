@@ -16,7 +16,11 @@ const MB = 1024 * 1024;
 const exists = (file: string) => stat(file).then(() => true, () => false);
 
 async function attach(taskId: string, size: number) {
+  // Las archivadas ya tenían sus adjuntos al archivarse: a una archivada no se le añaden (createAttachmentWithinLimit).
+  const { archivedAt } = await db.task.findUniqueOrThrow({ where: { id: taskId }, select: { archivedAt: true } });
+  if (archivedAt) await db.task.update({ where: { id: taskId }, data: { archivedAt: null } });
   const r = await createAttachmentWithinLimit({ taskId, originalName: "f.bin", mimeType: "application/octet-stream", isImage: false, size }, { id: true });
+  if (archivedAt) await db.task.update({ where: { id: taskId }, data: { archivedAt } });
   assert.ok(r.ok);
   await saveRawAttachmentFile(r.attachment.id, Buffer.alloc(size));
   return r.attachment.id;
