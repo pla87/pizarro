@@ -114,7 +114,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
     // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
     if (title === task.title && !descChanged) return detail ? null : undefined;
-    return { taskId: task.id, ...(detail ? { base: detail.textVersion } : {}), ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
+    // Sin el detalle (sin red), un borrador recuperado conserva la versión de la que partió: sin ella, guardarlo después
+    // pisaba sin avisar lo que otra persona hubiera escrito entretanto.
+    const base = detail ? { base: detail.textVersion } : draft && "base" in draft ? { base: draft.base } : {};
+    return { taskId: task.id, ...base, ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
   }, ownsDraft);
   const onClose = () => {
     discardDraft();

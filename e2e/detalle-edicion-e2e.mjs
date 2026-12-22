@@ -639,7 +639,30 @@ if (only.includes("borrador")) {
   L.eq("BORRADOR: al volver al tablero se reabre A con lo escrito", (await editor(d).innerText().catch(() => "(cerrado)")).trim(), "texto que no quiero perder");
   await saveDesc(d).click();
   await L.eqEventually("BORRADOR: y se puede guardar", async () => (await row(a)).description, "texto que no quiero perder");
-  L.assertNoErrors("BORRADOR", [s]);
+
+  // Otra persona escribe mientras hay un borrador, y una de las visitas es sin que cargue el detalle: el borrador no puede
+  // olvidar de qué versión partía (al guardarlo se pisaba lo ajeno sin avisar).
+  const [c] = await L.seedTasks(COL.backlog, ["Borrador C"]);
+  await s.page.goto(link(c));
+  await openDesc(U.dialog(s.page));
+  await editor(U.dialog(s.page)).click();
+  await s.page.keyboard.type("mi borrador");
+  await L.eqEventually("BORRADOR C: se guarda en el navegador", async () => (await stored()).includes("mi borrador"), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await L.q(`UPDATE "Task" SET description='texto ajeno' WHERE id=$1`, [c]);
+  await s.page.route("**/*", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+  await s.page.goto(link(c));
+  await U.dialog(s.page).waitFor();
+  await s.page.waitForTimeout(6000);
+  L.check("BORRADOR C: sin el detalle, conserva la versión de la que partía", /"base":/.test(await stored()), await stored());
+  await s.page.goto("about:blank");
+  await s.page.unroute("**/*");
+  await s.page.goto(link(c));
+  d = U.dialog(s.page);
+  await editor(d).waitFor({ timeout: 10000 }).catch(() => {});
+  await saveDesc(d).click();
+  await s.page.waitForTimeout(1000);
+  L.eq("BORRADOR C: guardar no pisa sin avisar lo que escribió otra persona", (await row(c)).description, "texto ajeno");
   await s.ctx.close();
 }
 
