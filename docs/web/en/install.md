@@ -560,6 +560,9 @@ If you lose the server, you need the recovery kit and your external destination:
    docker compose up -d
    ```
 
+If your backups are in a folder (disk, NAS) and not in S3, mount it before restoring, the way you did when you set it up
+([technical documentation](../../INSTALL.md#4-copias-de-seguridad), in Spanish), and use `external:latest` instead of `s3:latest`.
+
 To pick a specific backup, go back to an earlier backup on the same server or restore on Railway, Render or Fly.io,
 see the
 [technical documentation](../../INSTALL.md#6-restaurar) (in Spanish).

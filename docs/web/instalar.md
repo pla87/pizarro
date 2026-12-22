@@ -554,6 +554,9 @@ Si pierdes el servidor, necesitas el kit de recuperación y tu destino externo:
    docker compose up -d
    ```
 
+Si tus copias están en una carpeta (disco, NAS) y no en S3, móntala antes de restaurar como cuando la configuraste
+([documentación técnica](../INSTALL.md#4-copias-de-seguridad)) y usa `external:latest` en lugar de `s3:latest`.
+
 Para elegir una copia concreta, volver a una copia anterior en el mismo servidor o restaurar en Railway, Render o
 Fly.io, mira la
 [documentación técnica](../INSTALL.md#6-restaurar).

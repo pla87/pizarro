@@ -270,6 +270,16 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   línea, anillo de foco de las fijas y tres vueltas de caza de fallos (reintentos sin duplicar con
   `ProjectDocument.clientRequestId`, títulos escapados, release o plan demasiado largos, plantillas, Logs). 3890 e2e.
 
+- **Ronda 85 (sin publicar, sesión en la nube):** caza de fallos y mejoras de más de 600 comprobaciones; el registro, con riesgos,
+  resultado y estado de cada una, en `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`.
+  No lleva migraciones. Falta el permiso del propietario para fusionar; al publicarla: versión, `changelog.json` y sección
+  nueva en `docs/PRUEBAS.md`. Lo pendiente, en `docs/FUTURO.md` («Funcionalidad» e «Instalación y operación»).
+
+**Decisiones pendientes de la ronda 85:** (1) enlace de pago (`BUY_URL`) y email de contacto en la web: hoy no se puede comprar ni
+preguntar, y la licencia (§10) remite a un email que no sale; (2) avisar antes de quitar o desactivar a alguien que es la persona
+de una columna «Asignación a persona» o recibe el informe semanal (Sí); (3) un borrador por tarea en vez de uno por proyecto
+(Sí); (4) Mayús+clic para seleccionar un tramo (Sí); (5) reintentar una vez los emails con fallo pasajero (Sí).
+
 **Siguiente sesión:** la que marque el propietario, con el método de siempre (§2-§5). En la próxima local con Claude in
 Chrome: comprobar que la instalación de prueba despliega la v1.84.0 y pasar `docs/PRUEBAS.md` §35 (más lo que quede de §32
 a §34; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 84»). Dependabot abrirá PR nuevos: se revisan como dice

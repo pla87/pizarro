@@ -188,6 +188,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   pasa `keepEntry` (ref a true antes de cerrar) para que el cierre no haga el «atrás» silencioso, que llegaba antes que el
   router y anulaba la navegación (lo detectaron `accesibilidad-releases-e2e` e `interfaz-auditoria-e2e`). Cualquier
   panel nuevo con `useBackToClose` que se cierre al pulsar un enlace necesita lo mismo.
+- (Ronda 85) El borrador de una tarea tiene un solo sitio por proyecto: `useDraftAutosave` recibe `owns` y no borra el de otra. El
+  editor de mientras se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
+
 ## Logs
 
 - (Ronda 62) Mensajes de Logs traducibles: `logEvent({ label })` guarda la plantilla `{k, p}` en `details.$msg` (`LOG_LABEL_KEY`,
@@ -317,6 +320,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   Release apuntan al fichero del ZIP (`R3F1_nombre.webp`), o «[imagen: nombre]» sin ZIP; «Copiar todo» y el histórico
   conservan los enlaces internos.
 - (Ronda 79) En el `catch` final de una ruta de subida, `clientGone(req, err)` → 499 sin log: solo si `req.signal` está abortada o el error es `BodyCutError` (lo lanza `readBodyLimited` al cortarse la lectura). Un ECONNRESET posterior puede ser de la base y se registra.
+- (Ronda 85) Una subida puede tardar minutos: el acceso (`assertStillAllowed`) y que la tarea no esté archivada
+  (`createAttachmentWithinLimit`) se vuelven a mirar con el archivo ya entero.
 
 ## Importar y exportar
 
@@ -344,6 +349,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   con el nombre de un tipo general entra como «Nombre (2)» (aviso) y las columnas y tareas que lo usaban lo conservan;
   una columna con el tipo por defecto renombrado queda con el tipo del proyecto.
 - (Ronda 76) `createExportJob` rechaza con `tooBigForJson()` si la estimación supera `MAX_ESTIMATED_JSON_BYTES` (64 MB × 1,25) antes de leer nada. `fitImportLimits` recorta las plantillas de cabecera/pie a 20 por tipo y nombres de 60; `releaseSchema.number` ≤ 1.000.000.
+- (Ronda 85) `parseCsv` tolera unas comillas sin cerrar (la detección de formato lee solo el principio); quien lee todas las
+  filas pasa `openQuoteText(t)` para dar el error con la línea.
 
 ## i18n
 
@@ -523,6 +530,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 76) `purgeOrphanFiles` saca los ids de `UndoEntry.ops` en SQL (`undoReferencedTokens`), sin traer `ops` (puede pesar MB por entrada).
 - (Ronda 79) `runJob`: un arranque sin final de hace más de 30 min se da por interrumpido (despliegue) y no cuenta para `everyMs`. Resumen diario rechazado para siempre (`smtpRejected`): la reserva se queda y un aviso por día, como el informe semanal.
 - (Ronda 79) Leer una copia línea a línea con `splitLines` (`backup-core.ts`): nunca acumular el texto pendiente y volver a buscar el salto desde el principio (con una fila de 85 MB eran minutos de CPU). Una prueba que deje filas enormes en la base las borra al terminar (las pruebas de un mismo proceso comparten base). Ninguna prueba lanza procesos externos lentos con `spawnSync` (bloquea el proceso y la prueba no puede ni avisar).
+- (Ronda 85) `syncBackup` busca otro fichero con el mismo contenido antes de dar uno por perdido, y al restaurar solo un error
+  del propio objeto (404, no se descifra) se salta: los de red llevan `code` y paran.
 
 ## Plantillas y tipos
 
@@ -579,6 +588,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   fuera», siempre otra persona; el nombre sale de `userName`/`authorName`), así que el filtro es `OR: [{ campo: null }, {
   campo: { not: userId } }]`, nunca `not: null`. Prueba: `tests/db/undo-conflicts.test.ts`.
 - (Ronda 79) `restoreTaskSnapshot` («Cerrar sin guardar») consulta siempre `othersActivity`: con `others.complete`, no revierte campos, etiquetas ni campos de subtarea que otra persona tocó después (el texto lo sigue protegiendo `since`, con su aviso).
+- (Ronda 85) `column.set` y `column.remove` guardan en `left` cómo quedó la columna; si al deshacer no coincide, se pregunta. Las
+  entradas anteriores no lo llevan y se aplican como antes. `task.remove` lleva `next: true` solo cuando la tarea nació al
+  terminar una repetida (`recurrence.ts`): esa no se quita si ya se terminó. El espejo la conserva en `task.restore`; sin la
+  marca, rehacer un borrado no borraba la repetida intermedia.
 
 ## Pruebas y código sin uso
 
