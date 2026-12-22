@@ -156,6 +156,29 @@ describe("documento subido a un proyecto que se borra durante la subida", () => 
   });
 });
 
+describe("quien deja de tener acceso mientras llega el archivo", () => {
+  for (const how of ["sale del proyecto", "se desactiva"] as const) {
+    test(`${how}: ni adjunto ni documento, y nada en el disco`, async () => {
+      const { m, dir } = await setup();
+      const f = await makeProject({ members: [m], visibility: "PRIVATE", owner: await makeUser() });
+      const task = await makeTask(f);
+      const leave = async () => {
+        if (how === "sale del proyecto") await db.projectMember.deleteMany({ where: { projectId: f.project.id, userId: m.id } });
+        else await db.user.update({ where: { id: m.id }, data: { active: false } });
+      };
+      const a = await attachRoute(await streamedUpload(`${ORIGIN}/api/tasks/${task.id}/attachments`, "a.bin", leave), { params: Promise.resolve({ taskId: task.id }) });
+      assert.equal(a.status, how === "se desactiva" ? 401 : 404);
+      await db.user.update({ where: { id: m.id }, data: { active: true } });
+      await db.projectMember.createMany({ data: [{ projectId: f.project.id, userId: m.id }], skipDuplicates: true });
+      await loginAs(m);
+      const d = await documentsRoute(await streamedUpload(`${ORIGIN}/api/projects/${f.project.id}/documents`, "d.txt", leave), { params: Promise.resolve({ projectId: f.project.id }) });
+      assert.equal(d.status, how === "se desactiva" ? 401 : 404);
+      assert.deepEqual([await db.taskAttachment.count({ where: { taskId: task.id } }), await db.projectDocument.count({ where: { projectId: f.project.id } })], [0, 0]);
+      assert.deepEqual(await filesIn(dir), []);
+    });
+  }
+});
+
 describe("subida cortada por el cliente", () => {
   /** Petición cuyo cuerpo se corta a mitad: con la señal abortada (`signal`) o solo con el error del flujo. */
   function cutUpload(url: string, signal: boolean): Request {

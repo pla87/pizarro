@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { assertNotArchivedRow, loadTaskWithAccess } from "@/lib/access";
+import { assertNotArchivedRow, assertStillAllowed, loadTaskWithAccess } from "@/lib/access";
 import { AppError, notFound } from "@/lib/errors";
 import * as v from "@/lib/validation";
 import { actionContext } from "@/lib/action-context";
@@ -95,6 +95,7 @@ async function handlePost(req: Request, ctx: { params: Promise<{ taskId: string 
       if (err instanceof UploadTooSlowError) throw new AppError(UPLOAD_TOO_SLOW_MESSAGE, 408);
       throw err instanceof BodyTooLargeError ? await tooBig() : err;
     });
+    await assertStillAllowed(user, (await db.task.findUnique({ where: { id: taskId }, select: { projectId: true } }))?.projectId);
     const file = form.get("file");
     if (!(file instanceof File)) throw new AppError("No se ha recibido ningún archivo.");
     fileInfo = { name: file.name, type: file.type, size: file.size };
