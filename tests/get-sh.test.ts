@@ -402,7 +402,7 @@ test("install.sh: el kit de recuperación lleva las cuatro claves y los pasos de
 
 // Arranque con un docker falso que anota cada llamada: se descargan todas las imágenes (Caddy y PostgreSQL también se
 // actualizan), y con --build las de Caddy y PostgreSQL antes de construir la de Pizarro.
-test("install.sh: descarga las imágenes de todos los servicios, no solo la de la app", () => {
+test("install.sh: descarga las imágenes de todos los servicios, no solo la de la app, y Caddy estrena su Caddyfile", () => {
   const dir = join(root, "inst-pull", "deploy");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
@@ -411,18 +411,25 @@ test("install.sh: descarga las imágenes de todos los servicios, no solo la de l
   const dbin = join(root, "docker-log-bin");
   mkdirSync(dbin, { recursive: true });
   const calls = join(root, "docker-calls.txt");
+  let caddyHas = "";
   writeFileSync(
     join(dbin, "docker"),
-    `#!/bin/sh\necho "$*" >> "${calls}"\ncase "$*" in\n  "compose ps -q app") echo cid ;;\n  inspect*) echo healthy ;;\n  "compose logs app") echo "introduce el código: ABCD-1234" ;;\nesac\nexit 0\n`,
+    `#!/bin/sh\necho "$*" >> "${calls}"\ncase "$*" in\n  "compose ps -q app") echo cid ;;\n  "compose exec -T caddy cat"*) echo "$CADDY_HAS" ;;\n  inspect*) echo healthy ;;\n  "compose logs app") echo "introduce el código: ABCD-1234" ;;\nesac\nexit 0\n`,
   );
   chmodSync(join(dbin, "docker"), 0o755);
   const go = (...args: string[]) => {
     rmSync(calls, { force: true });
-    const r = spawnSync("sh", [join(dir, "install.sh"), "--domain", "a.example.com", ...args], { encoding: "utf8", env: mkEnv(`${dbin}:${process.env.PATH}`), stdio: ["ignore", "pipe", "pipe"] });
+    const r = spawnSync("sh", [join(dir, "install.sh"), "--domain", "a.example.com", ...args], { encoding: "utf8", env: mkEnv(`${dbin}:${process.env.PATH}`, { CADDY_HAS: caddyHas }), stdio: ["ignore", "pipe", "pipe"] });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     return readFileSync(calls, "utf8").split("\n");
   };
+  // Caddy solo se reinicia si su contenedor tiene otro Caddyfile (montado como fichero suelto, Compose no ve el cambio).
+  writeFileSync(join(dir, "Caddyfile"), "nuevo\n");
+  caddyHas = "viejo";
+  assert.ok(go().includes("compose restart caddy"));
+  caddyHas = "nuevo";
   const normal = go();
+  assert.equal(normal.includes("compose restart caddy"), false);
   assert.ok(normal.includes("compose pull"), normal.join("\n"));
   assert.equal(normal.includes("compose pull app"), false);
   assert.ok(normal.indexOf("compose pull") < normal.indexOf("compose up -d"));

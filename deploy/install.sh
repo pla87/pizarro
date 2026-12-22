@@ -311,6 +311,13 @@ else
   say "Arrancando Pizarro..."
   docker compose up -d
 fi
+# Caddyfile va montado como fichero suelto: al cambiarlo, Compose no ve nada nuevo y el contenedor de Caddy sigue con el
+# de antes. Se reinicia solo si no es el mismo (un instante sin servicio).
+if [ -f Caddyfile ] && caddy_has=$(docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null </dev/null) \
+   && [ -n "$caddy_has" ] && [ "$caddy_has" != "$(cat Caddyfile)" ]; then
+  say "El Caddyfile ha cambiado: se reinicia Caddy para que lo use."
+  docker compose restart caddy
+fi
 
 say "Esperando a que la app esté lista..."
 i=0
