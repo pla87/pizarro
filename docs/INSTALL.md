@@ -538,6 +538,35 @@ Notas:
 - `--files` no borra ficheros que no estén en la copia; los sobrantes los quita la limpieza de huérfanos al día siguiente.
 - Para restaurar un `.pzbak` descargado: `docker compose run --rm --no-deps -v "$PWD":/restaurar app node dist/restore.mjs /restaurar/pizarro-backup-AAAAMMDDTHHMMSSZ.pzbak`.
 
+### 6.4 He perdido `deploy/.env` (y los datos siguen en el servidor)
+
+El instalador se niega a seguir («ya tiene datos de Pizarro… falta su contraseña»): crear claves nuevas dejaría la aplicación sin poder entrar en su base. Con el **kit de recuperación** se rehace el fichero; la contraseña de PostgreSQL no hace falta conocerla, se pone una nueva desde dentro del contenedor.
+
+1. Crea `/opt/pizarro/deploy/.env` con la dirección, las cuatro claves del kit y una contraseña inventada, larga y solo con letras y números:
+
+   ```bash
+   DOMAIN="pizarro.example.com"
+   APP_URL="https://pizarro.example.com"
+   SESSION_SECRET="…"
+   TOKEN_SECRET="…"
+   ENCRYPTION_KEY="…"
+   BACKUP_KEY="…"
+   POSTGRES_PASSWORD="una-inventada-larga"
+   ```
+
+   En red local, `DOMAIN=":80"` y `APP_URL="http://…"`. Si tenías otras variables (destino externo de copias, email…), añádelas.
+
+2. Pon esa misma contraseña en la base y arranca:
+
+   ```bash
+   cd /opt/pizarro/deploy
+   docker compose up -d --wait postgres
+   docker compose exec postgres psql -U pizarro -c "ALTER USER pizarro PASSWORD 'una-inventada-larga'"
+   ./install.sh
+   ```
+
+La aplicación entra entonces con el usuario principal de la base; para volver al rol sin superusuario, sección 3.5. Sin el kit también se recuperan los datos (deja que `install.sh` cree las cuatro claves), pero todos tendrán que configurar de nuevo su verificación en dos pasos y las copias antiguas no se podrán leer.
+
 ## 7. Estado y diagnóstico
 
 - **Salud:** `GET /api/health` responde `{"status":"ok"}` (200) si la base de datos contesta y la carpeta de subidas se puede escribir. Si no, 503 con un motivo: `database` o `uploads_not_writable` (y `shutting_down` mientras se apaga). Docker la usa para marcar el contenedor como *unhealthy*, y Railway, Render y Fly.io, para dar por bueno un despliegue (en Railway hay que ponerla en *Settings → Deploy → Healthcheck Path*; en Render la pone `render.yaml` y en Fly.io, `deploy/fly.toml`). Si a su disco le quedan menos de `HEALTH_MIN_FREE_MB` (200 MB por defecto) libres, sigue en 200 con el aviso `"warnings":["low_disk_space"]` (así se puede desplegar una versión nueva) y *Administración* lo avisa.

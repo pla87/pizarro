@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 // deploy/get.sh con un docker falso, un tarball local y un install.sh de mentira (que anota sus argumentos).
 const GET = join(process.cwd(), "deploy", "get.sh");
@@ -260,7 +260,7 @@ test("Caddyfile: mientras la app no contesta sale un aviso en los dos idiomas qu
   assert.match(block, /HTML \{err\.status_code\}/);
 });
 
-test("cleanup", () => {
+after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -338,6 +338,39 @@ test("install.sh: --version fija la imagen, --unpin la suelta, --build usa compo
   assert.match(go("--unpin"), /registro\.example\.com\/pizarro:7/);
   const bad = spawnSync("sh", [join(dir, "install.sh"), "--version", "1.x"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
   assert.equal(bad.status, 2);
+});
+
+// Otra carpeta (o la misma sin su .env) sobre un volumen que ya existe: se generaban claves nuevas, la app no podía entrar
+// en su base y, si había otra instalación en marcha, se quedaba parada.
+test("install.sh: con datos de Pizarro en el servidor y sin su contraseña, se para antes de crear nada y dice qué hacer", () => {
+  const dir = join(root, "inst-volumen", "deploy");
+  const other = join(root, "inst-otra", "deploy");
+  for (const d of [dir, other]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
+  writeFileSync(join(dir, "install.sh"), readFileSync("deploy/install.sh", "utf8"));
+  const vbin = join(root, "docker-vol-bin");
+  mkdirSync(vbin, { recursive: true });
+  writeFileSync(join(vbin, "docker"), `#!/bin/sh\ncase "$1" in\n  volume) printf 'x_pgdata\\n%s\\n' "$FAKE_VOL" ;;\n  ps) echo "$FAKE_DIR" ;;\nesac\nexit 0\n`);
+  chmodSync(join(vbin, "docker"), 0o755);
+  const go = (FAKE_VOL: string, FAKE_DIR: string) =>
+    spawnSync("sh", [join(dir, "install.sh"), "--local", "--no-start"], { encoding: "utf8", env: mkEnv(`${vbin}:${process.env.PATH}`, { FAKE_VOL, FAKE_DIR }), stdio: ["ignore", "pipe", "pipe"] });
+
+  const lost = go("pizarro_pgdata", "");
+  assert.equal(lost.status, 1);
+  assert.match(lost.stderr, /ya tiene datos de Pizarro.*falta su contraseña/);
+  assert.match(lost.stderr, /sección 6\.4/);
+  assert.equal(existsSync(join(dir, ".env")), false, "no se ha creado .env");
+
+  writeFileSync(join(other, ".env"), "A=1\n");
+  const second = go("pizarro_pgdata", other);
+  assert.equal(second.status, 1);
+  assert.ok(second.stderr.includes(`ya hay un Pizarro, en ${join(root, "inst-otra")}.`), second.stderr);
+
+  // Sin volumen, o con la contraseña ya puesta en .env (recuperar), sigue como siempre.
+  writeFileSync(join(dir, ".env"), 'POSTGRES_PASSWORD="la-de-antes"\n');
+  assert.equal(go("pizarro_pgdata", "").status, 0);
+  rmSync(join(dir, ".env"));
+  assert.equal(go("otro_pgdata", "").status, 0);
 });
 
 // Modo red local: la dirección va tal cual a APP_URL (http://…), así que se valida como el dominio.

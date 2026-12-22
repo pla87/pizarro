@@ -135,6 +135,23 @@ ask() { # $1 = pregunta, $2 = valor por defecto
   fi
 }
 
+# --- ¿Hay ya una base de datos de Pizarro en este servidor? ---------------------
+# Sin la contraseña de PostgreSQL en .env se generaría una nueva, pero un volumen que ya existe conserva la suya: la app
+# no podría entrar y, si es de otra instalación en marcha, se la dejaría parada (comparten nombre de proyecto). Se
+# comprueba antes de crear nada.
+if [ -z "$(get_var POSTGRES_PASSWORD)" ] && command -v docker >/dev/null 2>&1; then
+  project="${COMPOSE_PROJECT_NAME:-pizarro}"
+  if docker volume ls -q 2>/dev/null | grep -qx "${project}_pgdata"; then
+    other=$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | grep -v "^$DIR\$" | head -n 1) || other=""
+    if [ -n "$other" ] && [ -f "$other/.env" ]; then
+      die "En este servidor ya hay un Pizarro, en $(dirname "$other"). No se ha tocado nada. Para actualizarlo, usa esa carpeta (--dir $(dirname "$other")); en un mismo servidor solo cabe una instalación."
+    fi
+    die "Este servidor ya tiene datos de Pizarro (volumen ${project}_pgdata), pero falta su contraseña en $ENV_FILE. No se ha tocado nada.
+  Si quieres esos datos: recupera el deploy/.env de antes o sigue docs/INSTALL.md, sección 6.4 («He perdido deploy/.env»).
+  Si quieres empezar de cero y perderlos para siempre: borra los contenedores que queden y el volumen (docker volume rm ${project}_pgdata ${project}_uploads) y repite."
+  fi
+fi
+
 # --- .env ---------------------------------------------------------------------
 umask 077
 if [ ! -f "$ENV_FILE" ]; then
