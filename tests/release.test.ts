@@ -99,6 +99,15 @@ test("el título de la tarea se lee en la release igual que en la tarjeta: <Etiq
   assert.equal(escapeInlineMarkdown("Revisar el issue #"), "Revisar el issue \\#");
 });
 
+test("el encabezado de un tipo propio con signos de Markdown sale tal cual", () => {
+  const md = buildReleaseMarkdown({
+    header: "", footer: "", releaseNumber: 1, kinds: [{ id: "k", name: "Mejora <rara> *ya*" }, { id: "n", name: "Bug C#" }] as never,
+    tasks: [{ id: "a", title: "Uno", kindId: "k", linkUrl: null, description: "", attachments: [] }, { id: "b", title: "Dos", kindId: "n", linkUrl: null, description: "", attachments: [] }] as never,
+  });
+  assert.match(md, /^### Mejora \\<rara> \\\*ya\\\*$/m);
+  assert.match(md, /^### Bug C#$/m);
+});
+
 test("el título escapado no toca direcciones, emails, menciones ni emojis", () => {
   const title = "Ver https://example.com/a_b_c*d?x=<b> y a_b@example.com con @[Ana](user:u1) 🎉";
   const line = formatReleaseLine({ title });
