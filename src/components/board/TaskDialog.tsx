@@ -300,6 +300,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // Cómo estaba la tarea al abrir el diálogo (para «Descartar cambios»): la tarjeta al montar y el detalle en su primera carga.
   const initialTask = useRef(task);
   const initialDetail = useRef<TaskDetail | null>(null);
+  /** Adjuntos subidos desde este diálogo que siguen puestos (ver editedSinceOpen). */
+  const uploadedHere = useRef(new Set<string>());
   // Desde cuándo cuenta lo que se hace en el diálogo: la hora del servidor al cargar el detalle (sin depender del reloj
   // del navegador) o, si no llegó a cargarse, la del navegador al abrirlo.
   const [openedAtLocal] = useState(() => new Date().toISOString());
@@ -557,6 +559,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     if (keys.some((k) => t0[k] !== now[k])) return true;
     if ((t0.blockedBy?.id ?? null) !== (now.blockedBy?.id ?? null)) return true;
     if ([...t0.labelIds].sort().join() !== [...now.labelIds].sort().join()) return true;
+    // Lo subido mientras se esperaba a que terminase la subida aún no está en el `detail` de este clic.
+    if (uploadedHere.current.size) return true;
     const d0 = initialDetail.current;
     if (!d0 || !detail) return false;
     if (d0.description !== detail.description) return true;
@@ -770,6 +774,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
           setPending((p) => ({ ...p, [kind]: p[kind] - 1 }));
         }
         uploaded.push(att);
+        uploadedHere.current.add(att.id);
         setDetail((d) => (d ? { ...d, attachments: [...d.attachments, att] } : d));
         // Con el diálogo ya cerrado nadie recalcula desde la lista: los contadores de la tarjeta se ponen aquí.
         board.patchTask(task.id, monotonicTotals(board.getTask(task.id), att.totals));
@@ -804,6 +809,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const removeAttachment = async (id: string) => {
     const res = await board.track(deleteAttachment(id));
     if (!res.ok) return toast(res.error, "error");
+    uploadedHere.current.delete(id);
     setDetail((d) => (d ? { ...d, attachments: d.attachments.filter((x) => x.id !== id) } : d));
     setTotalRejected(false);
     // `independent`: el servidor deshace un borrado de adjuntos aunque no sea lo último (undoEntry).
