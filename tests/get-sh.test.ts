@@ -354,6 +354,22 @@ test("install.sh: --version fija la imagen, --unpin la suelta, --build usa compo
   assert.equal(bad.status, 2);
 });
 
+test("install.sh --domain: una dirección IP o un guion al principio se rechazan, y con la IP dice que se use --local", () => {
+  const dir = join(root, "inst-dominio", "deploy");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
+  writeFileSync(join(dir, "install.sh"), readFileSync("deploy/install.sh", "utf8"));
+  const go = (domain: string) => {
+    rmSync(join(dir, ".env"), { force: true });
+    return spawnSync("sh", [join(dir, "install.sh"), "--no-start", "--domain", domain], { encoding: "utf8", env: mkEnv(`${bin}:${process.env.PATH}`), stdio: ["ignore", "pipe", "pipe"] });
+  };
+  const ip = go("http://203.0.113.5/");
+  assert.equal(ip.status, 1);
+  assert.match(ip.stderr, /«203\.0\.113\.5» es una dirección IP.*--local/);
+  for (const bad of ["-a.example.com", "a.example-"]) assert.match(go(bad).stderr, /no es válido/, bad);
+  for (const ok of ["a.example.com", "1.example.com", "360.es", "4.5a"]) assert.equal(go(ok).status, 0, ok);
+});
+
 // Otra carpeta (o la misma sin su .env) sobre un volumen que ya existe: se generaban claves nuevas, la app no podía entrar
 // en su base y, si había otra instalación en marcha, se quedaba parada.
 test("install.sh: con datos de Pizarro en el servidor y sin su contraseña, se para antes de crear nada y dice qué hacer", () => {

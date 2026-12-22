@@ -199,8 +199,9 @@ if [ -z "$cur_domain" ] || [ -z "$cur_url" ]; then
     [ -n "$dom" ] || dom=$(ask "Dominio de Pizarro (p. ej. pizarro.miempresa.com)" "")
     dom=$(printf '%s' "$dom" | tr 'A-Z' 'a-z' | sed 's#^https\{0,1\}://##; s#/.*$##')
     case "$dom" in
-      ""|*[!a-z0-9.-]*|.*|*..*) die "El dominio «$dom» no es válido." ;;
-      *.*) ;;
+      ""|*[!a-z0-9.-]*|.*|*..*|-*|*-) die "El dominio «$dom» no es válido." ;;
+      *[!0-9.]*.*|*.*[!0-9.]*) ;;
+      *.*) die "«$dom» es una dirección IP, no un dominio: para una IP no hay certificado HTTPS y el navegador daría error. Usa un dominio que apunte a este servidor o, si es solo para tu red local, --local." ;;
       *) die "El dominio «$dom» no es válido (falta el sufijo, p. ej. .com)." ;;
     esac
     set_var DOMAIN "$dom"
