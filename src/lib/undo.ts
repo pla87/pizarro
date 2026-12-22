@@ -1003,6 +1003,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const s = op.snap;
           if (await db.task.count({ where: { id: s.task.id } })) { miss++; break; }
           const t = s.task;
+          // Rehacer «terminar» una repetida que entretanto terminó otra persona: su siguiente aparición ya está; otra más
+          // duplicaba la serie.
+          if (op.next && t.recurrenceFromId && (await db.task.count({ where: { recurrenceFromId: t.recurrenceFromId } }))) break;
           const kindOk = await db.taskKind.count({ where: { id: t.kindId } });
           const kindId = kindOk ? t.kindId : (await db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }))?.id;
           const columnId = await safeColumn(t.columnId);

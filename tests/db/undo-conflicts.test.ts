@@ -463,6 +463,22 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     }
   });
 
+  test("rehacer terminar una repetida que entretanto terminó otra persona no crea una segunda siguiente", async () => {
+    const { me, ana, f } = await team();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY", dueDate: new Date("2026-12-20") });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    expectOk(await undoChecked(f.project.id));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+    await loginAs(ana);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    const next = await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } });
+    await loginAs(me);
+    const ask = expectOk(await redoChecked(f.project.id));
+    if (ask.conflict) expectOk(await redoChecked(f.project.id, null, ask.conflict.entryId));
+    assert.deepEqual((await db.task.findMany({ where: { projectId: f.project.id, id: { not: t.id } }, select: { id: true } })).map((r) => r.id), [next.id]);
+  });
+
   test("columna de origen borrada: la tarea va a la primera y se dice que no se ha podido del todo", async () => {
     const { me, ana, f } = await team();
     const t = await makeTask(f, { columnId: f.columns.doing, title: "Informe" });
