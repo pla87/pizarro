@@ -155,7 +155,7 @@ aparte del código, y no se tocan al actualizar.
 
 **Otras opciones del instalador** (se añaden al final del comando):
 
-- `--version 1.49.0` instala esa versión en vez de la última (de la 1.38.0 en adelante).
+- `--version 1.49.0` instala esa versión en vez de la última (de la 1.47.0 en adelante).
 - `--dir /srv/pizarro` usa otra carpeta (por defecto, `/opt/pizarro`).
 - `--yes` instala Docker sin preguntar, si falta.
 - `--build` construye Pizarro en el servidor en vez de descargarlo ya hecho (necesita 2 GB de RAM).

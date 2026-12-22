@@ -39,7 +39,7 @@ services:
 
   app:
     # Imagen publicada en GHCR para cada versión (linux/amd64 y linux/arm64): no se construye nada en el servidor.
-    # PIZARRO_IMAGE fija una versión concreta (p. ej. ghcr.io/pla87/pizarro:1.38.0) o apunta a tu propio registro.
+    # PIZARRO_IMAGE fija una versión concreta (p. ej. ghcr.io/pla87/pizarro:1.47.0) o apunta a tu propio registro.
     # Para construirla desde el código en lugar de descargarla: compose.build.yml (docs/INSTALL.md).
     image: ${PIZARRO_IMAGE:-ghcr.io/pla87/pizarro:latest}
     # «missing»: solo descarga si la imagen no está. Se actualiza a propósito con «docker compose pull».

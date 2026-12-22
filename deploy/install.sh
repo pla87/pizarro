@@ -5,7 +5,7 @@
 #   ./install.sh --domain pizarro.example.com  sin preguntas
 #   ./install.sh --local                       solo red local, por HTTP (sin dominio)
 #   ./install.sh --no-start                    solo prepara deploy/.env y el kit de recuperación
-#   ./install.sh --version 1.38.0              fija esa versión de la imagen (ghcr.io/pla87/pizarro:1.38.0)
+#   ./install.sh --version 1.47.0              fija esa versión de la imagen (ghcr.io/pla87/pizarro:1.47.0)
 #   ./install.sh --unpin                       vuelve a seguir «latest» (quita una versión fijada antes)
 #   ./install.sh --build                       construye la imagen aquí, desde el código, en vez de descargarla
 
@@ -45,9 +45,9 @@ done
 VERSION_ARG="${VERSION_ARG#v}"
 case "$VERSION_ARG" in
   "") ;;
-  *[!0-9.]*|.*|*.|*..*) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." >&2; exit 2 ;;
+  *[!0-9.]*|.*|*.|*..*) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." >&2; exit 2 ;;
   *.*.*) ;;
-  *) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." >&2; exit 2 ;;
+  *) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." >&2; exit 2 ;;
 esac
 [ "$BUILD" = 1 ] || BUILD=0
 

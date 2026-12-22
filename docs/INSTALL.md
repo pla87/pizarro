@@ -28,7 +28,7 @@ En el servidor, como root (o con `sudo` disponible):
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- --domain pizarro.example.com
 ```
 
-Opciones: `--local` (solo red local, por HTTP y sin dominio), `--dir /opt/pizarro` (carpeta; por defecto esa), `--version X.Y.Z` (instala esa versión, de la 1.38.0 en adelante; sin ella, la última publicada), `--ref <rama|tag>` (código de una rama o etiqueta; una rama se construye en el servidor), `--build` (construye la imagen en el servidor en vez de descargarla, ver «Construir la imagen en tu servidor»), `--no-start`, `--yes` (instala Docker sin preguntar) y `--help`. Sin `--domain` ni `--local`, el script los pregunta.
+Opciones: `--local` (solo red local, por HTTP y sin dominio), `--dir /opt/pizarro` (carpeta; por defecto esa), `--version X.Y.Z` (instala esa versión, de la 1.47.0 en adelante; sin ella, la última publicada), `--ref <rama|tag>` (código de una rama o etiqueta; una rama se construye en el servidor), `--build` (construye la imagen en el servidor en vez de descargarla, ver «Construir la imagen en tu servidor»), `--no-start`, `--yes` (instala Docker sin preguntar) y `--help`. Sin `--domain` ni `--local`, el script los pregunta.
 
 El script:
 
@@ -190,7 +190,7 @@ cd /opt/pizarro/deploy
 ./install.sh                                # pregunta el dominio (o el modo red local)
 ./install.sh --domain pizarro.example.com   # sin preguntas
 ./install.sh --local                        # solo red local, por HTTP (ver 3.3)
-./install.sh --version 1.38.0               # fija esa versión de la imagen (ver sección 5)
+./install.sh --version 1.47.0               # fija esa versión de la imagen (ver sección 5)
 ./install.sh --build                        # construye la imagen aquí en vez de descargarla
 ```
 
@@ -451,7 +451,7 @@ Esto solo funciona si no fijaste una versión (ver abajo): una instalación fija
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- --version 1.49.0
 ```
 
-Instala el código de la etiqueta `v1.49.0` y fija la imagen `ghcr.io/pla87/pizarro:1.49.0` (`PIZARRO_IMAGE` en `deploy/.env`). Admite de la 1.38.0 en adelante (la primera con imagen publicada); una anterior se rechaza con un aviso. Las versiones publicadas están en <https://github.com/pla87/pizarro/releases>. Para volver a seguir siempre la última: repite el comando sin `--version`. Sirve igual para actualizar a una versión concreta (no solo para volver atrás). Si la versión nueva no arranca, puedes volver a la anterior así, pero las migraciones de la base de datos solo avanzan: si la versión nueva ya migró los datos, volver puede exigir restaurar antes la copia de seguridad (sección 6), porque una versión anterior puede no entender una base migrada por otra posterior. Por eso la copia previa a actualizar es imprescindible.
+Instala el código de la etiqueta `v1.49.0` y fija la imagen `ghcr.io/pla87/pizarro:1.49.0` (`PIZARRO_IMAGE` en `deploy/.env`). Admite de la 1.47.0 en adelante (la primera con imagen publicada); una anterior se rechaza con un aviso. Las versiones publicadas están en <https://github.com/pla87/pizarro/releases>. Para volver a seguir siempre la última: repite el comando sin `--version`. Sirve igual para actualizar a una versión concreta (no solo para volver atrás). Si la versión nueva no arranca, puedes volver a la anterior así, pero las migraciones de la base de datos solo avanzan: si la versión nueva ya migró los datos, volver puede exigir restaurar antes la copia de seguridad (sección 6), porque una versión anterior puede no entender una base migrada por otra posterior. Por eso la copia previa a actualizar es imprescindible.
 
 **Railway** sigue construyendo desde el repositorio de GitHub con su `Dockerfile` (no usa la imagen publicada). Despliega desde la rama **`stable`**: el workflow *Release* la mueve al commit de cada versión publicada, así que Railway se actualiza solo al publicarse una versión, nunca con commits sueltos de `main`. Para quedarte en una versión, desactiva el despliegue automático del servicio (o apúntalo a la etiqueta `vX.Y.Z` si tu Railway lo permite). Para cambiar a `stable` una instalación que hoy sigue `main`: mira qué versión tienes (*Historial de versiones*) y cuál es la última publicada (<https://github.com/pla87/pizarro/releases>); si la tuya es más nueva (desplegaste commits de `main` posteriores), espera a la siguiente versión, porque una anterior puede no entender la base ya migrada. Haz una copia (*Administración → Copias de seguridad*) y, en el servicio de Pizarro, *Settings → Source → Branch* → `stable`: Railway despliega la última versión publicada. Si `stable` se ha quedado en una versión anterior a la última (falló el job «Rama stable» de *Release*), un mantenedor la pone al día con **Actions → Mover stable → Run workflow** (rama `main`).
 

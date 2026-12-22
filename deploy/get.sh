@@ -14,9 +14,9 @@ set -eu
 REPO="pla87/pizarro"
 DIR="/opt/pizarro"
 REF="" # vacío = la última versión publicada
-# Primera versión que este script sabe instalar: la 1.38.0 trajo la imagen publicada (ghcr.io/pla87/pizarro:X.Y.Z) y
-# las opciones --version, --unpin y --build de deploy/install.sh, que este script le pasa (la 1.37.0 aún no las tenía).
-MIN_VERSION="1.38.0"
+# Primera versión publicada (etiqueta, release e imagen ghcr.io/pla87/pizarro:X.Y.Z): de las anteriores no hay nada que
+# descargar.
+MIN_VERSION="1.47.0"
 VERSION=""
 BUILD=0
 DOMAIN_ARG=""
@@ -53,7 +53,7 @@ Opciones:
   --local             Solo red local, por HTTP y sin dominio
   --dir <ruta>        Carpeta de instalación, ruta absoluta (por defecto /opt/pizarro)
   --version <X.Y.Z>   Instala esa versión (código de la etiqueta vX.Y.Z e imagen ghcr.io/pla87/pizarro:X.Y.Z).
-                      Desde la 1.38.0. Sin ella se instala la última versión publicada (si no se puede saber cuál es,
+                      Desde la 1.47.0. Sin ella se instala la última versión publicada (si no se puede saber cuál es,
                       se aborta; con --build se usa la rama stable, la de la última versión publicada)
   --ref <rama|tag>    Descarga el código de esa rama o etiqueta (una rama se construye en el servidor)
   --build             Construye la imagen en el servidor, desde el código, en vez de descargar la publicada
@@ -104,24 +104,23 @@ main() {
   if [ -n "$VERSION" ]; then
     [ -z "$REF" ] || die "Usa --version o --ref, no los dos."
     case "$VERSION" in
-      *[!0-9.]*|.*|*.|*..*) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." ;;
+      *[!0-9.]*|.*|*.|*..*) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." ;;
       *.*.*) ;;
-      *) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." ;;
+      *) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." ;;
     esac
     REF="v$VERSION"
   fi
   case "$REF" in
     *[!A-Za-z0-9._/-]*|-*|*..*) die "La referencia «$REF» no es válida (solo letras, números, . _ - /, y sin «..»)." ;;
   esac
-  # Una versión anterior a la 1.38.0 no tiene imagen publicada y su install.sh no entiende las opciones que se le pasan
-  # (fallaba con «Opción desconocida: --version» después de haber cambiado el código de la carpeta).
+  # Una versión anterior a la 1.47.0 no está publicada: mejor decirlo que «Comprueba la conexión».
   case "$REF" in
     v[0-9]*.[0-9]*.[0-9]*)
       v="${REF#v}"
       case "$v" in
         *[!0-9.]*|*.*.*.*) ;;
         *) version_ge "$v" "$MIN_VERSION" \
-             || die "La versión $v es anterior a la $MIN_VERSION, la primera que instala este script (antes no había imagen publicada ni las opciones --version y --unpin). Elige la $MIN_VERSION o una posterior (https://github.com/$REPO/releases)." ;;
+             || die "La versión $v es anterior a la $MIN_VERSION, la primera que se publicó. Elige la $MIN_VERSION o una posterior (https://github.com/$REPO/releases)." ;;
       esac ;;
   esac
   case "$DIR" in

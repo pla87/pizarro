@@ -285,9 +285,9 @@ test("get.sh: --version valida el formato, no se mezcla con --ref y se pasa a in
   assert.match(run(["--version", "1.2.3", "--ref", "main"]).stderr, /no los dos/);
   const tar = makeTarball("v", full());
   const dir = join(root, "inst-v");
-  const r = run(["--domain", "pizarro.example.com", "--version", "v1.38.0", "--dir", dir, "--tarball", tar]);
+  const r = run(["--domain", "pizarro.example.com", "--version", "v1.47.0", "--dir", dir, "--tarball", tar]);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --version 1.38.0");
+  assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --version 1.47.0");
   const b = run(["--domain", "pizarro.example.com", "--build", "--dir", dir, "--tarball", tar]);
   assert.equal(b.status, 0, b.stderr + b.stdout);
   assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --build");
@@ -297,20 +297,19 @@ test("get.sh: --version valida el formato, no se mezcla con --ref y se pasa a in
   assert.match(readFileSync(join(dir, "deploy", "args.txt"), "utf8"), /--build/);
 });
 
-// La 1.38.0 trajo la imagen publicada y las opciones --version, --unpin y --build de install.sh (la 1.37.0 no las tenía):
-// una versión anterior fallaba con «Opción desconocida» después de haber cambiado ya el código de la carpeta.
-test("get.sh: rechaza con un mensaje claro --version (o --ref vX.Y.Z) anterior a la 1.38.0, antes de tocar nada", () => {
+// La 1.47.0 es la primera con etiqueta, release e imagen publicadas: con una anterior (la guía decía 1.38.0) la descarga
+// daba 404 y el mensaje mandaba comprobar la conexión.
+test("get.sh: rechaza con un mensaje claro --version (o --ref vX.Y.Z) anterior a la 1.47.0, antes de tocar nada", () => {
   const dir = join(root, "inst-old");
-  for (const args of [["--version", "1.37.0"], ["--version", "v1.9.12"], ["--version", "0.99.99"], ["--ref", "v1.20.0"]]) {
+  for (const args of [["--version", "1.46.0"], ["--version", "v1.9.12"], ["--version", "0.99.99"], ["--ref", "v1.20.0"]]) {
     const r = run([...args, "--local", "--dir", dir, "--tarball", "/nada"]);
     assert.equal(r.status, 1, args.join(" "));
-    assert.match(r.stderr, /es anterior a la 1\.38\.0, la primera que instala este script/, args.join(" "));
-    assert.match(r.stderr, /--version y --unpin/);
+    assert.match(r.stderr, /es anterior a la 1\.47\.0, la primera que se publicó/, args.join(" "));
     assert.doesNotMatch(r.stdout, /Docker listo/, "falla antes de mirar Docker");
     assert.equal(existsSync(dir), false);
   }
-  // 1.38.0 y posteriores (orden numérico: 1.100.0 > 1.38.0) pasan la comprobación y siguen.
-  for (const v of ["1.38.0", "1.100.0", "2.0.0"]) {
+  // 1.47.0 y posteriores (orden numérico: 1.100.0 > 1.47.0) pasan la comprobación y siguen.
+  for (const v of ["1.47.0", "1.100.0", "2.0.0"]) {
     const r = run(["--version", v, "--local", "--dir", dir, "--tarball", "/nada"]);
     assert.doesNotMatch(r.stderr, /es anterior/, v);
     assert.match(r.stderr, /No existe el fichero \/nada/, v);
@@ -345,7 +344,7 @@ test("install.sh: --version fija la imagen, --unpin la suelta, --build usa compo
     return readFileSync(join(dir, ".env"), "utf8");
   };
   assert.doesNotMatch(go(), /PIZARRO_IMAGE|COMPOSE_FILE/);
-  assert.match(go("--version", "v1.38.0"), /^PIZARRO_IMAGE="ghcr\.io\/pla87\/pizarro:1\.38\.0"$/m);
+  assert.match(go("--version", "v1.47.0"), /^PIZARRO_IMAGE="ghcr\.io\/pla87\/pizarro:1\.47\.0"$/m);
   assert.doesNotMatch(go("--unpin"), /PIZARRO_IMAGE/);
   assert.match(go("--build"), /^COMPOSE_FILE="compose\.yml:compose\.build\.yml"$/m);
   assert.doesNotMatch(go("--unpin"), /COMPOSE_FILE/);

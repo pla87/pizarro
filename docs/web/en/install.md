@@ -157,7 +157,7 @@ and updates don't touch it.
 
 **Other installer options** (added at the end of the command):
 
-- `--version 1.49.0` installs that version instead of the latest one (1.38.0 or later).
+- `--version 1.49.0` installs that version instead of the latest one (1.47.0 or later).
 - `--dir /srv/pizarro` uses another folder (by default, `/opt/pizarro`).
 - `--yes` installs Docker without asking, if it is missing.
 - `--build` builds Pizarro on the server instead of downloading it ready-made (needs 2 GB of RAM).
