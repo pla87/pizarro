@@ -21,6 +21,8 @@ export const licencia: Record<string, string> = {
   "{price} € + IVA": "€{price} + VAT",
   "Pago con tarjeta en la web y factura automática con los datos de tu empresa o con los tuyos (el DNI o NIF es opcional). El IVA se suma después.": "Pay by card on the website, with an automatic invoice with your company's details or your own (ID or tax number optional). VAT is added afterwards.",
   "Comprar": "Buy",
+  "¿Quitar el registro de la licencia?": "Remove the license record?",
+  "Se borran el titular ({holder}), la factura y el email anotados, y los administradores volverán a ver el recordatorio.": "The recorded holder ({holder}), invoice and email are deleted, and administrators will see the reminder again.",
   "Se compra en getpizarro.com; emitimos factura con los datos de tu empresa. El IVA se suma después.": "You buy it at getpizarro.com; we issue an invoice with your company's details. VAT is added afterwards.",
   "Empresa Ejemplo, S.L.": "Example Company, Ltd.",
   "compras@example.com": "purchases@example.com",

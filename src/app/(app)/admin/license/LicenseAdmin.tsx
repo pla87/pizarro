@@ -48,7 +48,9 @@ export function LicenseAdmin({ status: initial, buyHref }: { status: LicenseStat
       licenseResolved();
       done(t("Licencia registrada."));
     });
-  const remove = () =>
+  const remove = async () => {
+    // El titular y el número de factura no están en ningún otro sitio de Pizarro.
+    if (saved && !(await confirm({ title: t("¿Quitar el registro de la licencia?"), message: t("Se borran el titular ({holder}), la factura y el email anotados, y los administradores volverán a ver el recordatorio.", { holder: saved.holder }), confirmLabel: t("Quitar registro") }))) return;
     start(async () => {
       const res = await removeLicense().catch((e) => actionThrowResult(e, t));
       if (!res.ok) return toast(res.error, "error");
@@ -58,6 +60,7 @@ export function LicenseAdmin({ status: initial, buyHref }: { status: LicenseStat
       setEmail("");
       done(t("Registro de licencia quitado."));
     });
+  };
   const declarePersonal = async () => {
     if (status.kind === "licensed" && !(await confirm({ ...personalUseConfirm(t), message: t("Se quitará la licencia registrada a nombre de {holder}. Uso personal es el de una persona en su propio servidor, sin fines comerciales ni profesionales; uso educativo, el de un centro de enseñanza y su profesorado y alumnado para dar clase, aprender, investigar u organizar el centro.", { holder: status.license.holder }) }))) return;
     if (status.kind !== "licensed" && !(await confirm(personalUseConfirm(t)))) return;
