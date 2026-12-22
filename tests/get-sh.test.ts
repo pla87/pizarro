@@ -139,6 +139,21 @@ test("get.sh: al actualizar conserva los ficheros que se han añadido (override,
   assert.equal(existsSync(`${dir}.old`), false);
 });
 
+test("get.sh: al volver a una versión anterior avisa de que la base de datos no se deshace; al subir, no", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
+  const dir = join(root, "inst-atras");
+  const v = (n: string) => makeTarball(`ver-${n}`, full({ "package.json": `{\n  "name": "pizarro",\n  "version": "${n}"\n}\n` }));
+  const nueva = v("1.100.0");
+  assert.doesNotMatch(run(["--local", "--dir", dir, "--tarball", nueva]).stdout, /AVISO/);
+  const down = run(["--local", "--dir", dir, "--tarball", v("1.60.0")]);
+  assert.equal(down.status, 0, down.stderr);
+  assert.match(down.stdout, /AVISO: vuelves de la 1\.100\.0 a la 1\.60\.0/);
+  assert.match(down.stdout, /has vuelto a la versión 1\.60\.0/);
+  assert.doesNotMatch(down.stdout, /está actualizado/);
+  const up = run(["--local", "--dir", dir, "--tarball", nueva]);
+  assert.doesNotMatch(up.stdout, /vuelves/);
+  assert.match(up.stdout, /Pizarro está actualizado/);
+});
+
 test("get.sh: --domain distinto del que ya hay avisa; el mismo no", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
   const tar = makeTarball("w", full());
   const dir = join(root, "inst-warn");

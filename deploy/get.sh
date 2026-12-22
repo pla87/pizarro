@@ -38,6 +38,10 @@ version_ge() {
   [ "$a2" -ne "$b2" ] && { [ "$a2" -gt "$b2" ]; return; }
   [ "$a3" -ge "$b3" ]
 }
+# Versión del código que hay en la carpeta $1 (package.json); vacío si no se sabe.
+code_version() {
+  $SUDO sed -n 's/^  "version": "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' "$1/package.json" 2>/dev/null </dev/null | head -n 1
+}
 usage() {
   cat <<'EOT'
 Instalación de Pizarro en un paso (Docker Compose: Caddy + Pizarro + PostgreSQL 16).
@@ -289,6 +293,19 @@ main() {
   else
     say "Instalando en $DIR..."
   fi
+  # ¿Se vuelve a una versión anterior? La base de datos no se deshace: hay que decirlo antes de arrancar.
+  OLDER=""
+  NEW_V=$(code_version "$SRC")
+  if [ "$EXISTING" = 1 ]; then
+    OLD_V=$(code_version "$DIR")
+    if [ -n "$OLD_V" ] && [ -n "$NEW_V" ] && ! version_ge "$NEW_V" "$OLD_V"; then
+      OLDER="$OLD_V"
+      say ""
+      say "AVISO: vuelves de la $OLD_V a la $NEW_V. Los cambios que la $OLD_V hizo en la base de datos no se deshacen, y la $NEW_V puede no entenderlos todos."
+      say "Si algo falla, vuelve a la $OLD_V (--version $OLD_V) o restaura la copia de antes de actualizar (docs/INSTALL.md, sección 6)."
+      say ""
+    fi
+  fi
   NEWDIR="$DIR.new"
   $SUDO mkdir -p "$NEWDIR" </dev/null
   $SUDO cp -R "$SRC"/. "$NEWDIR"/ </dev/null
@@ -397,6 +414,8 @@ main() {
     say "  1. Abre la dirección que ha mostrado el instalador (/setup) y crea el primer administrador con el código."
     say "  2. Guarda $DIR/deploy/recovery-kit.txt FUERA del servidor (sin él, las copias de seguridad no se pueden leer)."
     say "  3. Configura el email en Administración → Integraciones y revisa las copias (docs/INSTALL.md, sección 4)."
+  elif [ -n "$OLDER" ]; then
+    say "Hecho: has vuelto a la versión $NEW_V. La base de datos sigue como la dejó la $OLDER: comprueba que todo funciona."
   else
     say "Hecho: Pizarro está actualizado."
   fi
