@@ -1,4 +1,3 @@
-import { getPublicContactEmail } from "@/lib/google-config";
 import { getLicenseStatus } from "@/lib/license-registry";
 import { buyHref } from "@/lib/product";
 import { requireAdminPage } from "@/lib/session";
@@ -12,6 +11,6 @@ export async function generateMetadata() {
 
 export default async function LicensePage() {
   await requireAdminPage();
-  const [status, contact, locale] = await Promise.all([getLicenseStatus(), getPublicContactEmail().catch(() => ""), getLocale()]);
-  return <LicenseAdmin status={status} buyHref={buyHref(contact, locale)} />;
+  const [status, locale] = await Promise.all([getLicenseStatus(), getLocale()]);
+  return <LicenseAdmin status={status} buyHref={buyHref(locale)} />;
 }

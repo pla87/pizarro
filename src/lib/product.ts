@@ -42,27 +42,23 @@ export const INSTALL_SECTIONS = {
 } as const;
 export const installSectionUrl = (section: keyof typeof INSTALL_SECTIONS, locale: string = "es"): string =>
   `${installUrl(locale)}#${INSTALL_SECTIONS[section][locale === "en" ? "en" : "es"]}`;
+/** Apartado del precio en la web. @public (scripts/build-site.mjs comprueba que las dos páginas lo tienen) */
+export const PRICE_ANCHOR = { es: "precio", en: "pricing" } as const;
+export const sitePriceUrl = (locale: string = "es"): string => (locale === "en" ? `${SITE_URL}/en/#${PRICE_ANCHOR.en}` : `${SITE_URL}/#${PRICE_ANCHOR.es}`);
 /** @public (scripts/build-site.mjs) */
 export const IMAGE_URL = `${REPO_URL}/pkgs/container/pizarro`;
 
 /**
- * A dónde lleva el botón «Comprar»: el enlace de compra si existe; si no, el email de contacto público
- * y, si tampoco hay, la página /licencia.
+ * A dónde lleva el botón «Comprar»: el enlace de compra si esta versión lo trae; si no, el precio en la web del producto,
+ * que siempre tiene el último. Nunca al email de contacto público de la instalación: es el de quien la administra, es
+ * decir, el del propio comprador.
  */
-export function buyHref(contactEmail: string, locale: string = "es", buyUrl: string = BUY_URL): string {
-  const url = buyUrl.trim();
-  if (url) return url;
-  const email = contactEmail.trim();
-  if (email) return `mailto:${email}`;
-  return `/licencia?lang=${locale === "en" ? "en" : "es"}`;
+export function buyHref(locale: string = "es", buyUrl: string = BUY_URL): string {
+  return buyUrl.trim() || sitePriceUrl(locale);
 }
 
-/**
- * Frase bajo el precio de la presentación. Solo promete pago con tarjeta y factura automática si hay enlace de pago
- * (BUY_URL); sin él, el botón lleva al email de contacto (o a la licencia) y la frase no promete pasarela.
- */
-export function buyNote(t: T, contactEmail: string, buyUrl: string = BUY_URL): string {
+/** Frase bajo el precio de la presentación. Solo promete pago con tarjeta y factura automática si hay enlace de pago. */
+export function buyNote(t: T, buyUrl: string = BUY_URL): string {
   if (buyUrl.trim()) return t("Pago con tarjeta en la web y factura automática con los datos de tu empresa o con los tuyos (el DNI o NIF es opcional). El IVA se suma después.");
-  if (contactEmail.trim()) return t("Escríbenos para comprarla; emitimos factura con los datos de tu empresa. El IVA se suma después.");
-  return t("Lee la licencia para saber cómo comprarla; emitimos factura con los datos de tu empresa. El IVA se suma después.");
+  return t("Se compra en getpizarro.com; emitimos factura con los datos de tu empresa. El IVA se suma después.");
 }

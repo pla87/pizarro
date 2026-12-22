@@ -40,12 +40,10 @@ describe("licencia", () => {
     assert.match(LICENSE_EN, /payment gateway/);
     assert.equal(LICENSE_PRICE_EUR, 100);
   });
-  test("enlace de compra: BUY_URL, si no el email de contacto y si no /licencia", () => {
-    assert.equal(buyHref("", "es", "https://pago.example.com/x"), "https://pago.example.com/x");
-    assert.equal(buyHref("ventas@example.com", "es", "https://pago.example.com/x"), "https://pago.example.com/x");
-    assert.equal(buyHref(" ventas@example.com ", "es", ""), "mailto:ventas@example.com");
-    assert.equal(buyHref("", "en", ""), "/licencia?lang=en");
-    assert.equal(buyHref("", "es", "  "), "/licencia?lang=es");
+  test("enlace de compra: BUY_URL y, si no, el precio en la web (nunca el email de la instalación, que es el del comprador)", () => {
+    assert.equal(buyHref("es", " https://pago.example.com/x "), "https://pago.example.com/x");
+    assert.equal(buyHref("es", "  "), "https://getpizarro.com/#precio");
+    assert.equal(buyHref("en", ""), "https://getpizarro.com/en/#pricing");
     assert.equal(typeof BUY_URL, "string");
   });
   test("registro de licencia: lo ilegible cuenta como uso personal", () => {

@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import type { Locale, T } from "@/i18n/core";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { landingFaq, landingHero, landingIncludes, landingPillars, landingSteps, type PillarKey } from "@/lib/landing-content";
-import { buyHref, buyNote, installUrl, LICENSE_PRICE_EUR, REPO_URL, SITE_URL } from "@/lib/product";
+import { buyHref, buyNote, installUrl, LICENSE_PRICE_EUR, REPO_URL, SITE_URL, sitePriceUrl } from "@/lib/product";
 
 const PILLAR_ICONS: Record<PillarKey, LucideIcon> = { simple: Sparkles, once: Wallet, data: Lock, small: Users };
 
@@ -18,7 +18,7 @@ function SectionTitle({ id, title }: { id: string; title: string }) {
 
 export function Landing({ t, locale, contactEmail }: { t: T; locale: Locale; contactEmail: string }) {
   const other = locale === "es" ? "en" : "es";
-  const buy = buyHref(contactEmail, locale);
+  const buy = buyHref(locale);
   const buyExternal = /^https?:\/\//.test(buy);
 
   const hero = landingHero(t);
@@ -111,13 +111,13 @@ export function Landing({ t, locale, contactEmail }: { t: T; locale: Locale; con
               <h3 className="text-lg font-bold">{t("Licencia para empresas")}</h3>
               <p className="mt-2 text-slate-600 dark:text-slate-400">{t("Pago único por servidor. Actualizaciones gratis para siempre. Sin soporte incluido.")}</p>
               <p className="mt-3 text-2xl font-bold" data-testid="price">{t("{price} € + IVA", { price: LICENSE_PRICE_EUR })}<span className="text-sm font-medium text-slate-500">, {t("pago único por servidor")}</span></p>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{buyNote(t, contactEmail)}</p>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{buyNote(t)}</p>
               <a href={buy} {...(buyExternal ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="btn-primary mt-3 inline-flex max-w-full" data-testid="pricing-buy"><Wallet size={16} aria-hidden />{t("Comprar")}</a>
             </article>
           </div>
           <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <Link href={`/licencia?lang=${locale}`} className="font-medium text-brand-700 underline dark:text-brand-300" data-testid="license-link">{t("Lee la licencia")}</Link>
-            <a href={locale === "en" ? `${SITE_URL}/en/#pricing` : `${SITE_URL}/#precios`} rel="noopener noreferrer" className="font-medium text-brand-700 underline dark:text-brand-300" data-testid="site-link">{t("Más sobre la licencia en getpizarro.com")}</a>
+            <a href={sitePriceUrl(locale)} rel="noopener noreferrer" className="font-medium text-brand-700 underline dark:text-brand-300" data-testid="site-link">{t("Más sobre la licencia en getpizarro.com")}</a>
           </p>
         </section>
 

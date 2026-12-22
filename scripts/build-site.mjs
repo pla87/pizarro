@@ -339,7 +339,7 @@ function home(locale) {
   const half = "(min-width: 1240px) 680px, (min-width: 960px) 56vw, calc(100vw - 32px)";
 
   const buy = BUY
-    ? `<a class="btn btn-primary btn-block" href="${esc(BUY)}" rel="noopener">${esc(s.buy)}</a><p class="fine">${esc(product.buyNote(t, "", BUY))}</p>`
+    ? `<a class="btn btn-primary btn-block" href="${esc(BUY)}" rel="noopener">${esc(s.buy)}</a><p class="fine">${esc(product.buyNote(t, BUY))}</p>`
     : `<button class="btn btn-primary btn-block" type="button" disabled aria-describedby="soon-note">${esc(s.soon)}</button><p class="fine" id="soon-note">${esc(s.soonNote)}</p>`;
 
   const blockImages = {
@@ -708,6 +708,11 @@ for (const locale of ["es", "en"]) {
 write("404.html", notFound());
 write("sitemap.xml", sitemap());
 write(".nojekyll", "");
+
+// Los enlaces «Precio y compra» de la app van a este apartado de la portada.
+for (const locale of ["es", "en"]) {
+  if (L[locale].ids.pricing !== product.PRICE_ANCHOR[locale]) throw new Error(`PRICE_ANCHOR.${locale} (src/lib/product.ts) debe ser «${L[locale].ids.pricing}», el apartado del precio de la portada`);
+}
 
 if (missing.size) {
   console.error(`Faltan traducciones al inglés (añádelas en src/i18n/en/):\n${[...missing].map((k) => `  ${JSON.stringify(k)}`).join("\n")}`);
