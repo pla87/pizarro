@@ -15,7 +15,10 @@ test("cifrado AES-GCM de tokens", () => {
   const enc = encryptSecret("1//refresh-token");
   assert.notEqual(enc, encryptSecret("1//refresh-token"), "IV aleatorio");
   assert.equal(decryptSecret(enc), "1//refresh-token");
-  const tampered = enc.slice(0, -2) + (enc.endsWith("A") ? "B" : "A") + enc.slice(-1);
+  // Se cambia un carácter de verdad y lejos del final (los últimos pueden llevar bits que no cuentan).
+  const at = enc.length - 8;
+  const tampered = enc.slice(0, at) + (enc[at] === "A" ? "B" : "A") + enc.slice(at + 1);
+  assert.notEqual(tampered, enc);
   assert.throws(() => decryptSecret(tampered));
 });
 
