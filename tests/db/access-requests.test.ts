@@ -167,6 +167,23 @@ describe("aprobar y rechazar", () => {
     expectFail(await rejectAccessRequest(request.id), NOT_FOUND);
   });
 
+  test("una persona aprueba y otra rechaza a la vez: solo gana una y a la otra se le dice", async () => {
+    for (let i = 0; i < 4; i++) {
+      const { member, requester, f, request } = await pending();
+      const other = await makeUser();
+      await db.projectMember.create({ data: { projectId: f.project.id, userId: other.id } });
+      await loginAs(member);
+      const approve = approveAccessRequest(request.id);
+      await new Promise((r) => setTimeout(r, 0));
+      await loginAs(other);
+      const [a, r] = await Promise.all([approve, rejectAccessRequest(request.id)]);
+      assert.equal([a, r].filter((x) => x.ok).length, 1, JSON.stringify([a, r]));
+      assert.equal(await isMember(f.project.id, requester.id), a.ok, "dentro solo si se aprobó");
+      if (!r.ok) assert.match(r.error, /ya ha resuelto esta petición|No encontrado/);
+      if (!a.ok) assert.match(a.error, /ya ha resuelto esta petición|No encontrado/);
+    }
+  });
+
   test("si la persona ya no está activa, la petición se descarta con un mensaje y no se la añade", async () => {
     const { member, requester, f, request } = await pending();
     await db.user.update({ where: { id: requester.id }, data: { active: false } });
