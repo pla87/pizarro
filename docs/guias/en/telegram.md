@@ -44,7 +44,7 @@ see “On: bot @…”.
 
 Each person does this once:
 
-1. In **My profile → Notices → Notices on your phone**, press **Connect Telegram**.
+1. In **My profile → Notifications → Notifications on your phone**, press **Connect Telegram**.
 2. Press **Open Telegram** (or scan the QR code with your phone if you're on a computer).
 3. In Telegram, press **Start**. The bot replies “Done…” and Pizarro shows “Connected”.
 4. Choose which notices you want on Telegram and press **Save**. By default only **mentions** and **assignments** arrive.
