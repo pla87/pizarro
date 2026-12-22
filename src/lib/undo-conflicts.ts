@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { fingerprintOps, type UndoOp } from "./undo";
+import { COLUMN_LEFT_KEYS, fingerprintOps, type UndoOp } from "./undo";
 
 // Antes de deshacer (o rehacer) se mira si otra persona cambió después lo que la entrada va a tocar: su historial
 // (TaskEvent) en esas tareas desde que se creó la entrada y, si la entrada quita una tarea entera (deshacer su
@@ -21,6 +21,24 @@ export interface UndoConflicts {
   added: { comments: number; attachments: number; links: number };
   /** La huella de la entrada cambió pero el historial no dice quién (cambios que no dejan historial). */
   generic: boolean;
+  /** Otra persona generó después la web de «Compartir fuera» de una columna que dejaría de serlo: su enlace se perdería. */
+  shareLink: boolean;
+}
+
+/** ¿Han cambiado después las columnas que toca la entrada? (y si alguna comparte fuera con un enlace de otra persona). */
+async function columnConflicts(ops: UndoOp[], userId: string, projectId: string, since: Date): Promise<{ changed: boolean; shareLink: boolean }> {
+  const columnOps = ops.flatMap((op) => (op.t === "column.set" || op.t === "column.remove" ? [op] : []));
+  if (!columnOps.length) return { changed: false, shareLink: false };
+  const rows = new Map((await db.column.findMany({ where: { id: { in: columnOps.map((op) => op.id) }, projectId } })).map((c) => [c.id, c]));
+  const changed = columnOps.some((op) => {
+    const row = rows.get(op.id);
+    return !!row && !!op.left && COLUMN_LEFT_KEYS.some((k) => op.left![k] !== undefined && op.left![k] !== row[k]);
+  });
+  const unshared = columnOps.filter((op) => op.t === "column.remove" || (op.data.role ?? "NONE") !== "NONE" || !!op.data.assigneeId).map((op) => op.id);
+  const shareLink = unshared.length > 0 && (await db.columnShare.count({
+    where: { columnId: { in: unshared }, tokenHash: { not: null }, revokedAt: null, generatedAt: { gt: since }, OR: [{ generatedById: null }, { generatedById: { not: userId } }] },
+  })) > 0;
+  return { changed, shareLink };
 }
 
 /**
@@ -86,9 +104,11 @@ export async function findUndoConflicts(
   for (const l of links) note(l.taskId, l.createdBy?.name);
   const added = { comments: comments.length, attachments: attachments.length, links: links.length };
   const affected = all.length;
-  if (hit.size) return { names, tasks: hit.size, affected, added, generic: false };
+  const columns = await columnConflicts(ops, userId, projectId, since);
+  if (hit.size) return { names, tasks: hit.size, affected, added, generic: false, shareLink: columns.shareLink };
+  if (columns.changed || columns.shareLink) return { names: [], tasks: 0, affected, added, generic: true, shareLink: columns.shareLink };
   if (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint) {
-    return { names: [], tasks: 0, affected, added, generic: true };
+    return { names: [], tasks: 0, affected, added, generic: true, shareLink: false };
   }
   return null;
 }
