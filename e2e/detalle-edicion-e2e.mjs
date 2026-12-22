@@ -649,7 +649,7 @@ if (only.includes("borrador")) {
   await s.page.keyboard.type("mi borrador");
   await L.eqEventually("BORRADOR C: se guarda en el navegador", async () => (await stored()).includes("mi borrador"), true, { timeout: 12000 });
   await s.page.goto("about:blank");
-  await L.q(`UPDATE "Task" SET description='texto ajeno' WHERE id=$1`, [c]);
+  await L.q(`UPDATE "Task" SET description='texto ajeno', "contentUpdatedAt"=now() at time zone 'utc' WHERE id=$1`, [c]);
   await s.page.route("**/*", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
   await s.page.goto(link(c));
   await U.dialog(s.page).waitFor();
