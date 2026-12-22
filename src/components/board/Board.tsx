@@ -512,7 +512,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       const edit = readDraft<EditTaskDraft>(draftKey("edit", data.currentUserId, data.project.id));
       // Solo reabre un borrador con título o descripción sin guardar (el detalle no guarda otros) y de una tarea que siga en
       // el tablero: lo leído de localStorage puede venir incompleto o de otra tarea.
-      if (edit && (edit.title !== undefined || edit.description !== undefined) && !initialTaskId && data.tasks.some((t) => t.id === edit.taskId)) {
+      if (edit && (edit.title !== undefined || edit.description !== undefined) && (!initialTaskId || initialTaskId === edit.taskId) && data.tasks.some((t) => t.id === edit.taskId)) {
         setEditDraft(edit);
         setOpenTaskId(edit.taskId);
       }
@@ -2367,7 +2367,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
 
         {openTask && (
           <TaskDialog
-            key={openTask.id}
+            // Con un enlace a la tarea, el detalle ya está abierto cuando se lee su borrador: se monta de nuevo con él.
+            key={editDraft?.taskId === openTask.id ? `${openTask.id}:borrador` : openTask.id}
             task={openTask}
             gone={openGone}
             draft={editDraft?.taskId === openTask.id ? editDraft : null}

@@ -107,12 +107,14 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [draftUsed, setDraftUsed] = useState(false);
   // Borrador local cada 5 s: al volver tras cerrar la página, la tarea se reabre con lo escrito.
   // Solo hay borrador si queda algo sin guardar; si no, se borra (no se reabre una tarea ya cerrada).
-  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null => {
+  const ownsDraft = () => (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId ?? task.id) === task.id;
+  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null | undefined => {
     const desc = descDraft.current;
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
-    if (title === task.title && !descChanged) return null;
+    // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
+    if (title === task.title && !descChanged) return detail ? null : undefined;
     return { taskId: task.id, ...(detail ? { base: detail.textVersion } : {}), ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
-  });
+  }, ownsDraft);
   const onClose = () => {
     discardDraft();
     forgetTaskReturn();
