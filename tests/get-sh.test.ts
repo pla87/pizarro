@@ -350,6 +350,15 @@ test("install.sh: --version fija la imagen, --unpin la suelta, --build usa compo
   assert.doesNotMatch(go("--unpin"), /COMPOSE_FILE/);
   writeFileSync(join(dir, ".env"), `${readFileSync(join(dir, ".env"), "utf8")}PIZARRO_IMAGE="registro.example.com/pizarro:7"\n`);
   assert.match(go("--unpin"), /registro\.example\.com\/pizarro:7/);
+  // Un «$» sin comillas simples lo recorta Compose: se avisa de qué variable es, sin enseñar el valor.
+  const envOk = readFileSync(join(dir, ".env"), "utf8");
+  const warn = (line: string) => {
+    writeFileSync(join(dir, ".env"), `${envOk}${line}\n`);
+    return spawnSync("sh", [join(dir, "install.sh"), "--no-start"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).stdout;
+  };
+  assert.match(warn('SMTP_PASS="ab$cd"\nBACKUP_S3_SECRET=x$y'), /AVISO: hay un «\$» en SMTP_PASS BACKUP_S3_SECRET /);
+  assert.doesNotMatch(warn('SMTP_PASS="ab$cd"'), /ab\$cd/);
+  for (const line of ["SMTP_PASS='ab$cd'", '# SMTP_PASS="a$b"', 'SMTP_PASS="ab$$cd"', 'SMTP_PASS="abcd" # sin $ dentro']) assert.doesNotMatch(warn(line), /AVISO/, line);
   const bad = spawnSync("sh", [join(dir, "install.sh"), "--version", "1.x"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
   assert.equal(bad.status, 2);
 });

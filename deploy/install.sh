@@ -255,6 +255,13 @@ for v in POSTGRES_PASSWORD SESSION_SECRET BACKUP_KEY DOMAIN APP_URL; do
   [ -n "$(get_var "$v")" ] || die "Falta $v en $ENV_FILE."
 done
 
+# Docker Compose sustituye $algo dentro de los valores (vacío si no existe): una contraseña con «$» llega recortada a la
+# app y solo se nota en que el correo o las copias externas no conectan. Entre comillas simples va tal cual.
+dollar=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | grep -vE "^[^=]*='" | sed 's/\$\$//g; s/[[:space:]]#.*$//' | grep -F '$' | sed 's/=.*//' | tr '\n' ' ') || true
+if [ -n "$dollar" ]; then
+  say "AVISO: hay un «\$» en ${dollar% } ($ENV_FILE). Docker lo tomaría por una variable y recortaría el valor: ponlo entre comillas simples, como VARIABLE='va\$lor'."
+fi
+
 # --- Kit de recuperación --------------------------------------------------------
 # Opciones de get.sh para preparar el servidor nuevo: las de esta instalación (dominio o red local, y carpeta).
 kit_get_opts() {

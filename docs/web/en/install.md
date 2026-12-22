@@ -174,7 +174,8 @@ nano /opt/pizarro/deploy/.env
 ```
 
 Move around with the arrow keys and type or change what you need. To save, press **Ctrl+O** and then Enter; to exit,
-**Ctrl+X** (on a Mac too: Ctrl, not Cmd). Then apply the change:
+**Ctrl+X** (on a Mac too: Ctrl, not Cmd). If a password contains the `$` sign, put it in single quotes
+(`SMTP_PASS='a$b'`): in double quotes, Docker cuts it short. Then apply the change:
 
 ```bash
 cd /opt/pizarro/deploy
