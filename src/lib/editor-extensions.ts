@@ -2,7 +2,7 @@ import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
-import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
+import { ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import StarterKit from "@tiptap/starter-kit";
 import { isAttachmentSrc } from "./attachment-refs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -223,13 +223,37 @@ export function escapeBlockStarts(md: string): string {
  * documento no es válida; aquí se queda dentro. Al guardar, se escapa lo que parecería otro bloque (escapeBlockStarts).
  */
 const SafeParagraph = Paragraph.extend({
+  addAttributes() {
+    // Nivel del título que abre un elemento de lista (ver HeadingListItem). El elemento que sale al pulsar Intro no lo hereda.
+    return {
+      itemHeading: { default: null, keepOnSplit: false, parseHTML: () => null, renderHTML: (a: { itemHeading?: number | null }) => (a.itemHeading ? { class: "font-semibold" } : {}) },
+    };
+  },
   parseMarkdown(token, helpers) {
     const tokens = token.tokens ?? [];
     if (tokens.length === 1 && tokens[0]?.type === "image") return helpers.createNode("paragraph", undefined, helpers.parseInline(tokens));
     return this.parent!(token, helpers);
   },
   renderMarkdown(node, h, ctx) {
-    return escapeBlockStarts(this.parent!(node, h, ctx));
+    const text = escapeBlockStarts(this.parent!(node, h, ctx));
+    const level = Number(node.attrs?.itemHeading) || 0;
+    return level && text.trim() ? `${"#".repeat(level)} ${text}` : text;
+  },
+});
+
+/**
+ * Elemento de lista que empieza por un título («- ## Alcance»): TipTap solo admite párrafos ahí y al guardar se perdían las
+ * almohadillas. Se edita como un párrafo que recuerda su nivel.
+ */
+const HeadingListItem = ListItem.extend({
+  parseMarkdown(token, helpers) {
+    const [first, ...rest] = token.tokens ?? [];
+    // La línea en blanco tras el título no es un párrafo vacío.
+    const own = first?.type === "heading" && rest[0]?.type === "space" ? { ...token, tokens: [first, ...rest.slice(1)] } : token;
+    const node = this.parent!(own, helpers) as { content?: { type: string; attrs?: Record<string, unknown> }[] };
+    const para = node.content?.[0];
+    if (first?.type === "heading" && /^ {0,3}#/.test(first.raw ?? "") && para?.type === "paragraph") para.attrs = { ...para.attrs, itemHeading: first.depth };
+    return node as never;
   },
 });
 
@@ -300,8 +324,9 @@ export function formatExtensions() {
   return [
     // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
-    StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, dropcursor: false }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
+    HeadingListItem,
     TrimmedCodeBlock,
     CommonMarkOrderedList,
     SafeParagraph,
