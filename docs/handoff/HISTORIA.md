@@ -14,7 +14,7 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
-**Ronda 85 (aplicada en su rama, sin publicar; sesión en la nube):** caza de fallos con más de 600 comprobaciones ejecutadas,
+**Ronda 85 (aplicada en su rama, sin publicar; sesión en la nube):** caza de fallos con 689 comprobaciones ejecutadas,
 cada una con su resultado en `docs/BUGS-300.md` (riesgos ordenados por daño, tabla y estado). Un arreglo por commit, con su
 prueba. Lo que podía costar datos o servicio: el migrador se recupera de un corte o un disco lleno a mitad de una migración;
 actualizar conserva los ficheros añadidos en `deploy/` y estrena el Caddyfile nuevo (el propio queda en `.anterior`); el

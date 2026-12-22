@@ -676,6 +676,7 @@ if (only.includes("literal")) {
     "script": "<script>alert(1)</script>",
     "details": "<details><summary>Ver</summary>\nERROR 500\n</details>",
     "títulos 1 y 4": "# Plan\n\n#### Detalle",
+    "título en una lista": "- ## Alcance\n- normal",
   };
   for (const [name, md] of Object.entries(cases)) {
     const [id] = await L.seedTasks(COL.backlog, [`Literal ${name}`]);

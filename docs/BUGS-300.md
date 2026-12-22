@@ -1,4 +1,4 @@
-# Registro de comprobaciones: 300 vueltas
+# Registro de comprobaciones (ronda 85)
 
 Cada fila es una comprobación que se ejecutó y dejó resultado (quién, dónde, con qué dato raro, qué debía pasar y qué pasó).
 Si una sesión se corta, la siguiente sigue por el número que toque. Partida: v1.84.0. El repositorio es público: sin datos
@@ -31,6 +31,50 @@ Ordenados por daño. Por aquí se empieza.
 | R15 | Avisos que se envían de más, a quien no toca o que cuestan dinero (WhatsApp); o que dejan de salir en silencio | Dinero, confianza | Avisos |
 | R16 | Un servicio externo caído o lento bloquea la app entera | Servicio | Avisos |
 | R17 | Quien compra no entiende qué paga, qué recibe o qué soporte tiene | Dinero | Compra |
+
+## Resumen
+
+| Bloque | Vueltas | Bien | Fallos | Mejoras |
+|---|---|---|---|---|
+| Instalar | 46 | 33 | 11 | 2 |
+| Copias | 73 | 55 | 6 | 12 |
+| Quién ve qué | 67 | 65 | 2 | 0 |
+| Tablero | 73 | 59 | 11 | 3 |
+| Tarjetas | 125 | 102 | 17 | 6 |
+| Releases | 57 | 53 | 2 | 2 |
+| Exportar | 58 | 50 | 3 | 5 |
+| Avisos | 55 | 42 | 4 | 9 |
+| Idiomas | 31 | 24 | 4 | 3 |
+| Compra | 12 | 7 | 4 | 1 |
+| Revisión independiente | 18 | 8 | 5 | 5 |
+| Repaso final | 61 | 51 | 3 | 7 |
+| Compilación definitiva | 13 | 13 | 0 | 0 |
+| **Total** | **689** | 562 | 72 | 55 |
+
+Fallos por gravedad (varias filas pueden ser el mismo fallo visto desde otro sitio): crítica, 1 (arreglados 1); alta, 14 (arreglados 13); media, 36 (arreglados 36); baja, 21 (arreglados 19).
+
+## Mejoras pendientes, por orden
+
+Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas salen como «arreglado» en la tabla.
+
+| # | Mejora | A quién ayuda | Coste | Recomendación |
+|---|---|---|---|---|
+| 1 | Enlace de pago y un email de contacto en la web: hoy no se puede comprar ni preguntar | Dueño y clientes | S | Sí, lo primero (decisión del dueño) |
+| 2 | Avisar al quitar o desactivar a alguien que es la persona de una columna «Asignación a persona» o recibe el informe semanal | Administradores | S | Sí |
+| 3 | Un borrador por tarea, en vez de uno por proyecto | Todos | M | Sí |
+| 4 | Reintentar una vez los emails con un fallo pasajero del servidor | Todos | M | Sí |
+| 5 | Marcar las copias que necesitan una `BACKUP_KEY` anterior | Quien instala | S | Sí |
+| 6 | Importar un proyecto: decir que el informe semanal pasa a quien importa | Administradores | S | Sí |
+| 7 | Mayús+clic para seleccionar un tramo de tarjetas | Todos | M | Sí |
+| 8 | Que un almacenamiento S3 que no contesta no retrase la copia local | Quien instala | M | Sí |
+| 9 | Reintentar la captura pegada sin red | Todos | M | Sí |
+| 10 | Asistente de instalación en el idioma del navegador desde el primer paso | Clientes en inglés | S | Sí |
+| 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Sí |
+| 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Sí |
+| 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Sí |
+| 14 | Decir el formato esperado cuando el coste o la zona horaria no valen | Todos | S | Sí |
+| 15 | Importar tareas por CSV: coste y horas, o avisar de que no se leen | Quien migra | M | Cuando se pida |
+| 16 | Pegar de Word las viñetas como lista | Todos | M | Cuando se pida |
 
 ## Vueltas
 
@@ -651,3 +695,77 @@ Ordenados por daño. Por aquí se empieza.
 | 613 | Revisión independiente | Instalador · install.sh | Aviso de «$»: comillas dobles, simples, $$ y \$ | bien | Avisa en dobles; calla en simples y $$; con \$ sin comillas también avisa |  | — |
 | 614 | Revisión independiente | Arranque · migrador | Tests de migrador, subidas, releases y deshacer | bien | BD 93/93 en 5 ficheros (incluidos restauración); get-sh, copias e importación 100/100 |  | — |
 | 615 | Revisión independiente | Usuario · release | Tipo general renombrado con el tablero abierto (sospecha, sin reproducir) | mejora | Lectura: actions/kinds.ts no publica a otros tableros; volver a generar repetiría el 409 hasta recargar | baja | arreglado |
+| 616 | Repaso final | 2 miembros · tablero, deshacer repetida | A termina una semanal, B pasa la copia a «En curso», A deshace y rehace | bien | acción real en BD: deshacer pide confirmación («cambió 1 de estas tareas después»); sin confirmar, rehacer dice «No hay nada que rehacer» y no cambia nada | — | — |
+| 617 | Repaso final | 2 miembros · tablero, rehacer repetida | A termina una diaria, deshace, B la termina, A rehace y confirma «Rehacer igualmente» | fallo | quedan 3 tarjetas: la de Hecho y DOS siguientes con la misma fecha (una sin recurrenceFromId), ambas diarias; el aviso no dice que se duplicará (2 de 2 veces) | media | arreglado |
+| 618 | Repaso final | 2 miembros · tablero, deshacer columna terminada | A marca terminada una columna con una mensual del día 31, B la archiva, A deshace y rehace | bien | no nace ninguna copia, la tarjeta sigue archivada, la columna vuelve a no terminada | — | — |
+| 619 | Repaso final | 2 miembros · tablero, deshacer en bloque | A termina 3 semanales, B borra la siguiente de una, A deshace y rehace | bien | deshacer devuelve las 3 y quita las 2 copias vivas; rehacer no resucita la serie que B borró; sin duplicados | — | — |
+| 620 | Repaso final | 2 miembros · columnas, deshacer | A lleva «Hecho» al principio, B crea una columna y la coloca, A deshace y rehace | bien | deshacer devuelve «Hecho» al final y conserva la de B; rehacer la vuelve a poner primera; posiciones sin empates | — | — |
+| 621 | Repaso final | 2 miembros · columnas, deshacer | A borra «En curso», la recupera, B mete una tarjeta en ella, A rehace el borrado | bien | la columna no se borra y la tarjeta de B sigue dentro | — | — |
+| 622 | Repaso final | miembro · borrador de tarea nueva | columna elegida «Temporal», se borra la columna y se recarga; enlace externo mal escrito y subtarea sin añadir | bien | reabre con todo, la columna pasa a Backlog, no crea con el enlace inválido; al vaciarlo crea con descripción y subtarea | — | — |
+| 623 | Repaso final | miembro · borrador de edición | título sin guardar; otra persona archiva la tarjeta, se recarga, la restaura y se vuelve a recargar | bien | archivada: no reabre ni avisa y el borrador se conserva; restaurada: reabre con el título escrito | — | — |
+| 624 | Repaso final | miembro · borrador y cambio de proyecto | tarea nueva «Cada mes» día 31, cambiar a otro proyecto y volver | bien | en el otro proyecto no se abre; al volver reabre con Cada mes día 31 y se crea así | — | — |
+| 625 | Repaso final | miembro · descripción, editor con barra | pegar HTML con <script> literal, tabla con «\|» y «<br>» como texto y bloque de código con ``` dentro; guardar, editar otra línea y guardar | bien | una tabla, el HTML queda como texto, valla de 4 acentos; el segundo guardado solo cambia la letra | — | — |
+| 626 | Repaso final | miembro · descripción, editor con barra | títulos 2-6 como primer contenido de elementos de lista (también en lista dentro de cita): editar otra línea y guardar | fallo | la vista mostraba H2/H3/H4/H5 dentro de la lista; el editor los enseña como párrafos y al guardar quedan sin # (2 de 2); el H6 en la cita fuera de lista se conserva | media | arreglado |
+| 627 | Repaso final | miembro · descripción, editor con barra | tabla y código dentro de cita, y tabla y cita con código dentro de un elemento de lista; editar otra línea y guardar | bien | misma estructura antes y después (tablas, PRE y citas en su sitio) | — | — |
+| 628 | Repaso final | miembro · tablero con buscador puesto | soltar al final de una columna con tarjetas ocultas y de otra con todas ocultas; Ctrl+Z | bien | queda detrás de las ocultas en ambas; deshacer la devuelve a Backlog en su sitio | — | — |
+| 629 | Repaso final | miembro · alta y detalle, coste con miles | alta «1.234,56»; en el detalle «1.234», « 12 345,6 € », «0,005», «-3», «12.345,6» y Guardar y cerrar con texto inválido | mejora | alta y 12.345,6 bien; «1.234» y «€» se rechazan con «debe ser un importe entre 0 y 9.999.999.999,99», que no dice el formato; Guardar y cerrar cierra y descarta lo inválido con solo el aviso | baja | pendiente |
+| 630 | Repaso final | miembro · importar tarea por JSON | coste «1.234,56», «1,234.56», «2.000,5 €», «1.234», vacío, null, «0,00»; copiar 1234567,8 y pegarlo en otra | bien | miles bien leídos; «1.234» ambiguo no se aplica y sale en lo omitido; copiar y pegar conserva coste y horas | — | — |
+| 631 | Repaso final | miembro · Generar release | dos regeneraciones («Cambiar tareas» quitando y volviendo a poner una) con un tipo propio «Mejora <rara> *ya*» y despliegue | fallo | selección, numeración M1-M2 y aviso de cambios bien; el encabezado del tipo no se escapa: «*ya*» sale en cursiva en la vista previa, el .md y la release guardada (los títulos sí se escapan) | baja | arreglado |
+| 632 | Repaso final | 2 pestañas · adjunto mientras se archiva | subida retenida en la red, otra pestaña archiva la tarea, llega la subida; luego Deshacer | bien | rechaza con «La tarea está archivada. Restáurala para modificarla.», avisa del archivado, sin fila de adjunto; deshacer restaura la tarjeta | — | — |
+| 633 | Repaso final | miembro · tablero 375 táctil | tarjeta con coste 9.999.999.999,99, urgente, fecha pasada y cliente de 108 caracteres sin espacios | bien | sin desborde; importe y distintivos dentro de la tarjeta, scrollWidth=375 | — | — |
+| 634 | Repaso final | miembro · Generar release 375 | los dos pasos con un tipo de 48 letras sin espacios; llegar a «Marcar como desplegado» | bien | nada se sale de 375 px y el botón queda visible a y=618 de 667 | — | — |
+| 635 | Repaso final | miembro · tablero 375x480 | menú «Opciones de columna» en pantalla baja, llegar a «Borrar columna» y cerrar con Escape | bien | el menú cabe (155-448 px), 8 opciones visibles, el foco vuelve al botón | — | — |
+| 636 | Repaso final | miembro · selección 375x480 | seleccionar columna, «Mover a… Cerrado» con el desplegable y Deshacer desde la cabecera | bien | 2 movidas en orden, aviso dentro de la pantalla; deshacer las devuelve | — | — |
+| 637 | Repaso final | miembro · teclado en el tablero | Enter sobre una tarjeta y Escape; Mayús+↓ y Alt+→ con dos seleccionadas | bien | el foco vuelve a la tarjeta; las dos pasan juntas en su orden, al final de la columna, y el foco sigue | — | — |
+| 638 | Repaso final | miembro · teclado, «?» | abrir Atajos desde una tarjeta, 15 tabuladores y Escape | bien | el foco no sale del diálogo y vuelve a la tarjeta | — | — |
+| 639 | Repaso final | miembro · teclado, tarea abierta | Alt+A desde el detalle abierto con Enter; dónde queda el foco, y Alt+Z | mejora | archiva y restaura bien, pero el foco cae en el documento: el siguiente Tab empieza en «Saltar al contenido» (2 de 2); no pasa a la tarjeta vecina | baja | pendiente |
+| 640 | Repaso final | miembro · teclado, renombrar (F2) | Escape tras escribir, Enter con solo espacios, Enter con «» y <b> | bien | Escape y vacío no cambian nada; guarda el texto literal y el foco sigue en la tarjeta | — | — |
+| 641 | Repaso final | miembro · teclado, duplicar | Alt+Mayús+D en una semanal con fecha y subtarea hecha | bien | copia detrás, sin repetición y con aviso que lo dice, subtarea sin marcar, foco en el original | — | — |
+| 642 | Repaso final | miembro · Filtros 375 táctil | etiqueta de 51 letras sin espacios: abrir panel, filtrar, cambiar de columna y recargar | bien | sin desborde; los contadores de columna pasan a 0/1 y el filtro sigue tras recargar | — | — |
+| 643 | Repaso final | miembro · tarea nueva y comentario 375 | crear con Ctrl+Enter desde el botón flotante, mencionar con «@Segu», Enter y Ctrl+Enter | bien | tarea creada con descripción, lista de menciones dentro de 375 px, comentario con la mención | — | — |
+| 644 | Repaso final | miembro quitado · adjunto ya en caché | pide con su If-None-Match un adjunto que acababa de ver (antes 200) | bien | 404 «No encontrado», no 304 | — | — |
+| 645 | Repaso final | miembro quitado · «Archivadas» abierta | lo quitan desde Ajustes mientras tiene la lista abierta y pulsa Restaurar | bien | «No encontrado o sin acceso.» y la tarea sigue archivada | — | — |
+| 646 | Repaso final | miembro quitado · Generar release, paso 2 | pulsa «Marcar como desplegado» con el diálogo abierto de antes | bien | «No encontrado o sin acceso.», ninguna release; la pantalla pasa a «No tienes acceso a este proyecto» | — | — |
+| 647 | Repaso final | miembro quitado · nota en Documentación abierta | sigue escribiendo tras quitarlo y pulsa «Listo» | bien | «No encontrado o sin acceso.», la nota no cambia y el texto nuevo queda en pantalla y en el borrador local | — | — |
+| 648 | Repaso final | visitante · web compartida abierta | quitan del proyecto a quien generó el enlace y recarga | bien | la web sigue (el enlace es de la columna, como hasta ahora) y ofrece las mismas acciones | — | — |
+| 649 | Repaso final | visitante · web compartida, enlace revocado | escribe un comentario mientras revocan el enlace y lo envía; luego se genera web nueva | bien | «Enlace no disponible», no se guarda el comentario; la dirección nueva es distinta | — | — |
+| 650 | Repaso final | visitante · «Compartir fuera» apagado | pulsa «Marcar como hecha» en una web abierta antes de apagarlo en el proyecto | bien | página «Enlace caducado» y la tarea no se mueve | — | — |
+| 651 | Repaso final | miembro · tarea abierta, proyecto borrado por otro | título y comentario a medias, otro borra el proyecto; Guardar y cerrar y enviar después | bien | el título ya estaba guardado antes del borrado; las acciones siguientes responden «No encontrado o sin acceso.» | — | — |
+| 652 | Repaso final | admin · exportar e importar proyecto | descripción escrita con el editor (tabla con «\|», código con ``` dentro, cita con H4 y listas, HTML literal, subrayado, tachado) | bien | el texto importado es idéntico salvo el id del adjunto; el HTML pintado es el mismo | — | — |
+| 653 | Repaso final | admin · exportar e importar proyecto | captura «captura ñ (1).png» pegada en la descripción | bien | id de adjunto nuevo en el enlace y la imagen carga (60 px) en original y copia | — | — |
+| 654 | Repaso final | admin · exportar e importar proyecto | comentario con mención y código, subtareas hecha/sin hacer, coste 1.234,56, mensual día 31 y «bloqueada por» | bien | todo igual en la copia; bloqueo apunta a la tarea importada | — | — |
+| 655 | Repaso final | admin · exportar e importar proyecto | enlace pegado en la descripción a otra tarea del mismo proyecto («…/p/<id>?task=<id>») | mejora | en la copia sigue apuntando a la tarea del proyecto original (en otra instalación no abriría nada); no lo avisa | baja | pendiente |
+| 656 | Repaso final | admin · exportar e importar proyecto | tres notas de Documentación con el mismo nombre | bien | llegan las tres con su contenido y tamaño | — | — |
+| 657 | Repaso final | admin · exportar «Todo el histórico» e importar | release con título «__init__ y *a* <b>», enlace con paréntesis y bloque de código | bien | release importada con contenido, número y título idénticos; tarjeta, enlace y descripción iguales | — | — |
+| 658 | Repaso final | admin · exportar e importar | nota fijada con H3, tabla con «<y> \|» y bloque de código con líneas vacías dentro de lista | bien | contenido, nombre y fijado idénticos | — | — |
+| 659 | Repaso final | miembro · Importar tareas, CSV | BOM, «;», cabeceras entrecomilladas, «""» y salto de línea dentro de campo, título de una sola comilla; columnas «cost» «1.234,56» y «estimatedHours» | mejora | comillas, saltos y etiquetas bien; coste y horas se descartan sin ningún aviso (el CSV no los admite) | baja | pendiente |
+| 660 | Repaso final | miembro · copiar tarjetas como JSON a otro proyecto | descripción del editor con tabla, valla de 4 acentos, cita con H4, barra invertida y emoji familia; título con «» y comillas | bien | descripción y título idénticos en destino | — | — |
+| 661 | Repaso final | admin EN · Plantillas de proyecto | editar una columna de la plantilla de serie «Events and travel» con «» y guardar | bien | aviso «Template updated», marca «modified» y botón Reset | — | — |
+| 662 | Repaso final | admin EN · Plantillas de proyecto | «Restore built-in templates» tras borrar una, y «Reset» de otra renombrada «Casa mía» | bien | «1 template restored» y «Template reset»; vuelven los nombres ingleses | — | — |
+| 663 | Repaso final | admin EN · New project | crear desde «Events and travel» después de editarla, borrarla y restaurarla | bien | 7 columnas y 7 tipos en inglés, sin el cambio antiguo ni texto en español | — | — |
+| 664 | Repaso final | miembro EN · detalle, coste | escribir «1.234» en Cost | bien | aviso en inglés con formato inglés «0 and 9,999,999,999.99»; no cambia | — | — |
+| 665 | Repaso final | miembro EN · tablero, deshacer | Ctrl+Z tras mover otra persona la misma tarjeta | bien | «Changes by other people… Segunda Persona changed this task afterwards. Undo anyway?», todo en inglés | — | — |
+| 666 | Repaso final | miembro EN · tarea archivada por otro | enviar un comentario con el detalle abierto | bien | «The task is archived. Restore it to modify it.» | — | — |
+| 667 | Repaso final | admin · Ajustes, máximo de comentarios | poner 1, comentar y enviar un segundo comentario | bien | «Esta tarea ya tiene el máximo de 1 comentario.», el texto sigue en la caja y no se guarda | — | — |
+| 668 | Repaso final | admin · Ajustes, nombre de la organización | «Peña & <b>Hijos</b> "SL"» con emoji familia; mirar /login, manifest e icono | bien | sale literal en título y manifest, sin interpretar <b>; nombre bajo el icono recortado a 12 | — | — |
+| 669 | Repaso final | admin · Ajustes, zona horaria | escribir «Europa/Madrid» (mal) y luego «America/Argentina/Buenos_Aires» | mejora | la mala solo deja «Guardar» apagado, sin decir por qué (2 de 2); la buena se guarda y persiste | baja | pendiente |
+| 670 | Repaso final | admin · Usuarios, renombrar | renombrar a «Zoë O'Brien [QA] (x) *y*»; ver responsable, mención antigua y mencionar de nuevo | mejora | responsable y avisos bien, la mención antigua conserva el nombre de entonces; en la mención nueva se quitan los corchetes y «*y*» se pinta en cursiva (nombre muy raro) | baja | pendiente |
+| 671 | Repaso final | admin · Usuarios, desactivar | desmarcar «Usuario activo» a la responsable de una tarjeta | bien | queda inactiva; la tarjeta y el detalle pasan a «Sin responsable» y ya no sale en el desplegable | — | — |
+| 672 | Repaso final | miembro · teclado, Alt+D | escribir 28/02/2027 y luego 31/02/2027 en el panel de fecha y Enter | bien | la válida guarda con aviso y devuelve el foco; con la inexistente no cambia la fecha y el panel sigue abierto con el campo marcado por el navegador | — | — |
+| 673 | Repaso final | miembro · teclado, Alt+M con selección | dos tarjetas marcadas con Espacio, Alt+M sobre una; Escape y Alt+M sobre otra | bien | solo cambia la tarjeta enfocada, como dicen los atajos, con «Asignada a ti»; el foco sigue | — | — |
+| 674 | Repaso final | miembro · Archivadas 375 táctil | título de 120 letras sin espacios; abrir desde el menú y restaurar | bien | sin desborde; «Tarea restaurada en «Backlog»» | — | — |
+| 675 | Repaso final | admin · Ajustes, Usuarios y Plantillas 375 | con nombre de organización con <b> y emoji y un usuario de nombre raro | bien | scrollWidth 375 y ningún botón o campo fuera en las tres páginas | — | — |
+| 676 | Repaso final | admin · Logs, buscador | buscar «%», «_», «\», «Zoë», «zoe» y «Hijos</b>» | mejora | «%» y «_» se buscan literales (6 de 6 filas con «_»), sin error; «zoe» no encuentra «Zoë», al contrario que la búsqueda de Archivadas | baja | pendiente |
+| 677 | Compilación definitiva | Miembro · editor con barra | Intro al final de un título dentro de una lista | bien | "- ## Alcance\n- nuevo\n- fin" | — | — |
+| 678 | Compilación definitiva | Miembro · editor con barra | Partir por la mitad un título de lista: las dos mitades siguen siendo título | bien | "- ## Alc\n- ## ance\n- fin" | — | — |
+| 679 | Compilación definitiva | Miembro · editor con barra | Sangrar con Tab un elemento bajo un título de lista | bien | "- ## Alcance\n - fin" | — | — |
+| 680 | Compilación definitiva | Miembro · editor con barra | Ctrl+Z tras partir un título de lista y seguir escribiendo | bien | "- ## Alcance\n- fin!" | — | — |
+| 681 | Compilación definitiva | Miembro · editor con barra | Lista numerada, cita, HTML y «<» juntos: solo cambia lo tocado | bien | "1. ### Uno\n2. dos!\n\n> - # Cita\n\n&lt;b>texto&lt;/b> y a < b" | — | — |
+| 682 | Compilación definitiva | Admin · Licencia | «Quitar registro» pregunta con el nombre del titular; Cancelar lo conserva | bien | ¿Quitar el registro de la licencia? Se borran el titular (Empresa de prueba), la factura y el email anotados, y los administradores volverán a ver el recordatorio. Cancelar Quitar registro | — | — |
+| 683 | Compilación definitiva | Admin · Licencia | Confirmar quita el registro y vuelve el formulario vacío | bien |  | — | — |
+| 684 | Compilación definitiva | Miembro · dirección a mano | Entrar en Administración → Licencia y → Copias | bien | sin contenido de administración | — | — |
+| 685 | Compilación definitiva | Miembro · API | Pedir tarjetas con ids inventados, vacíos y 5.000 seguidos | bien | ningún 5xx | — | — |
+| 686 | Compilación definitiva | Miembro · detalle, 375 px | Título de lista de 136 letras sin espacios y tabla ancha | bien | sin desplazamiento de la página; elementos desbordados 7 | — | — |
+| 687 | Compilación definitiva | Dos personas · la misma tarea abierta | A cambia el título: B lo ve sin recargar | bien | De A | — | — |
+| 688 | Compilación definitiva | Dos personas · deshacer | A deshace su título cuando B ya lo cambió: pregunta y no lo pisa solo | bien | título: De B; Cambios de otras personas Segunda Persona cambió esta tarea después. ¿Deshacer igualmente? Cancelar Deshacer igualmente | — | — |
+| 689 | Compilación definitiva | Todos · consola del navegador | Errores de JavaScript en todo el recorrido | bien | solo el 400 que responde el servidor a los ids inventados de la comprobación anterior | — | — |

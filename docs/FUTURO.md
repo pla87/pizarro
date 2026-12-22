@@ -53,6 +53,8 @@ de aquí y su decisión pasa a la historia.
 - **Pegar de Word** las viñetas como lista, y un texto con sangría sin líneas en blanco de más.
 - **Imagen con enlace** (`[![x](a)](url)`): el editor con barra pierde el enlace al guardar.
 - **Soltar una tarjeta en la cabecera de su propia columna** no la pone la primera.
+- **Foco tras archivar con Alt+A** desde el detalle: hoy cae al principio de la página; llevarlo a la tarjeta vecina.
+- **Coste o zona horaria no válidos**: decir el formato esperado. **CSV de tareas**: leer coste y horas, o avisar de que no.
 - **Avisos por email con un fallo pasajero** del servidor (4xx): se pierden; reintentar una vez.
 
 ## Instalación y operación

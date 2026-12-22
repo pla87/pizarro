@@ -270,7 +270,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   línea, anillo de foco de las fijas y tres vueltas de caza de fallos (reintentos sin duplicar con
   `ProjectDocument.clientRequestId`, títulos escapados, release o plan demasiado largos, plantillas, Logs). 3890 e2e.
 
-- **Ronda 85 (sin publicar, sesión en la nube):** caza de fallos y mejoras de más de 600 comprobaciones; el registro, con riesgos,
+- **Ronda 85 (sin publicar, sesión en la nube):** caza de fallos y mejoras de 689 comprobaciones; el registro, con riesgos,
   resultado y estado de cada una, en `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`.
   No lleva migraciones. Falta el permiso del propietario para fusionar; al publicarla: versión, `changelog.json` y sección
   nueva en `docs/PRUEBAS.md`. Lo pendiente, en `docs/FUTURO.md` («Funcionalidad» e «Instalación y operación»).
