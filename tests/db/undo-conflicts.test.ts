@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTaskLink, editComment, moveTask, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
+import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
 import { createColumn, deleteColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
 import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
 import { redoChecked, undoChecked, undoLast } from "../../src/actions/undo";
@@ -443,6 +443,24 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: copy.id } })).columnId, f.columns.done);
     expectOk(await moveTask(t.id, f.columns.done, null, null));
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 3, "la original, la copia terminada y la siguiente");
+  });
+
+  test("rehacer el borrado de una repetida intermedia (con origen y siguiente) la vuelve a borrar, sola y en bloque", async () => {
+    const { me, f } = await team();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY", dueDate: new Date("2026-12-20") });
+    const other = await makeTask(f, { title: "Otra" });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    const mid = await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } });
+    expectOk(await moveTask(mid.id, f.columns.done, null, null));
+    for (const ids of [[mid.id], [mid.id, other.id]]) {
+      expectOk(await deleteTasks(ids));
+      assert.equal(expectOk(await undoChecked(f.project.id)).applied?.skipped, 0);
+      assert.equal(await db.task.count({ where: { id: { in: ids } } }), ids.length);
+      assert.equal(expectOk(await redoChecked(f.project.id)).applied?.skipped, 0);
+      assert.equal(await db.task.count({ where: { id: { in: ids } } }), 0);
+      expectOk(await undoChecked(f.project.id));
+    }
   });
 
   test("columna de origen borrada: la tarea va a la primera y se dice que no se ha podido del todo", async () => {

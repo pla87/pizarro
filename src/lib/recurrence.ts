@@ -276,7 +276,7 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       if (id) {
         created.push(id);
         spawned.push({ src: items[i]!.src, id });
-        addUndo({ t: "task.remove", id });
+        addUndo({ t: "task.remove", id, next: true });
       } else {
         // No nació: deja de contar para el tope del proyecto.
         const projectId = items[i]!.src.projectId;

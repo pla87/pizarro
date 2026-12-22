@@ -103,8 +103,10 @@ export type UndoOp =
    * entra en la huella.
    */
   | { t: "task.set"; id: string; data: TaskData; labelIds?: string[]; relink?: true }
-  | { t: "task.remove"; id: string }
-  | { t: "task.restore"; snap: TaskSnapshot }
+  /** `next`: nació sola al terminar una repetida (recurrence.ts). Si esa siguiente ya se terminó también, no se quita (ver applyOne). */
+  | { t: "task.remove"; id: string; next?: true }
+  /** `next`: su contraria es un `task.remove` con esa marca (rehacer y volver a deshacer lo que terminó la repetida). */
+  | { t: "task.restore"; snap: TaskSnapshot; next?: true }
   | { t: "subtask.set"; id: string; data: { title?: string; done?: boolean; position?: number } }
   | { t: "subtask.remove"; id: string }
   | { t: "subtask.restore"; row: SubtaskRow }
@@ -552,7 +554,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
   const once = (key: string) => (seen.has(key) ? false : (seen.add(key), true));
   const inProject = { task: { projectId } };
   const sets = new Map<string, { fields: TaskField[]; withLabels: boolean; slots: { id: string; slot: UndoOp[] }[] }>();
-  const removes: { id: string; slot: UndoOp[] }[] = [];
+  const removes: { id: string; slot: UndoOp[]; next?: true }[] = [];
   // Etiquetas: las que vuelven (label.restore) se aplican antes que nada (van al final: se aplica de la última a la
   // primera) y las que se quitan (label.remove), después de todo (van al principio), cuando ya no las usa ninguna tarea.
   const labelsFirst: UndoOp[] = [];
@@ -577,11 +579,11 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         if (once(`task:${op.id}`)) {
           const slot: UndoOp[] = [];
           out.push(slot);
-          removes.push({ id: op.id, slot });
+          removes.push({ id: op.id, slot, ...(op.next ? { next: true } : {}) });
         }
         break;
       case "task.restore":
-        if (once(`task:${op.snap.task.id}`)) push({ t: "task.remove", id: op.snap.task.id });
+        if (once(`task:${op.snap.task.id}`)) push({ t: "task.remove", id: op.snap.task.id, ...(op.next ? { next: true } : {}) });
         break;
       case "subtask.set": {
         if (!once(`subtask.set:${op.id}`)) break;
@@ -709,7 +711,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
     }
     for (const x of removes) {
       const op = snaps.get(x.id);
-      if (op) x.slot.push(...(links.get(x.id) ?? []), op);
+      if (op) x.slot.push(...(links.get(x.id) ?? []), x.next && op.t === "task.restore" ? { ...op, next: true } : op);
     }
   }
   return [...labelsFirst, ...out.flat(), ...labelsLast];
@@ -982,8 +984,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         }
         case "task.remove": {
           // La siguiente aparición de una repetida que ya se terminó (tiene a su vez la suya) se queda: quitarla borraba una
-          // tarea terminada y, al volver a terminar la de origen, la serie salía duplicada.
-          if (await db.task.count({ where: { id: op.id, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } } })) { miss++; break; }
+          // tarea terminada y, al volver a terminar la de origen, la serie salía duplicada. Solo la que nació así: rehacer un
+          // borrado (o deshacer una importación) sí la quita.
+          if (op.next && await db.task.count({ where: { id: op.id, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } } })) { miss++; break; }
           const atts = await db.taskAttachment.findMany({ where: { taskId: op.id }, select: { id: true } });
           const { count } = await db.$transaction(async (tx) => {
             await lockTaskRowsForDelete(tx, [op.id]);
@@ -1320,7 +1323,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   const removeTasks = async (run: TaskRemoveOp[]): Promise<number> => {
     try {
       // Las apariciones de una repetida que ya se terminaron se quedan (ver applyOne).
-      const kept = new Set((await db.task.findMany({ where: { id: { in: run.map((op) => op.id) }, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } }, select: { id: true } })).map((t) => t.id));
+      const kept = new Set((await db.task.findMany({ where: { id: { in: run.flatMap((op) => (op.next ? [op.id] : [])) }, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } }, select: { id: true } })).map((t) => t.id));
       const ids = run.map((op) => op.id).filter((id) => !kept.has(id));
       const atts = await db.taskAttachment.findMany({ where: { taskId: { in: ids } }, select: { id: true, taskId: true } });
       const deleted = new Set(
