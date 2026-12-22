@@ -45,6 +45,8 @@ const deploySchema = z.object({
   attachments: z.array(z.object({ taskId: v.id, code: z.string().regex(RELEASE_CODE_RE) })).max(RELEASE_MAX_ATTACHMENT_TASKS, "Una release admite como mucho 200 tareas con adjuntos: quita alguna de la selección.").optional(),
   /** Número con el que se generaron los códigos (R32…): si otra persona desplegó antes, no coincide. */
   number: z.number().int().positive().optional(),
+  /** Código de cada tarea en el texto: si se ha renombrado o reordenado un tipo entretanto, ya no serían los mismos. */
+  codes: z.array(z.object({ taskId: v.id, code: z.string().regex(RELEASE_CODE_RE) })).max(RELEASE_MAX_TASKS, "Una release admite como mucho 500 tareas: quita alguna de la selección.").optional(),
   /**
    * Columna en la que estaba cada tarea al generar el texto (lo que vio quien despliega). Si otra persona ha movido
    * alguna entretanto (p. ej. de vuelta a «En progreso»), no se despliega: la sacaría a producción.
@@ -202,6 +204,9 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       // sea el mismo para todo el equipo; el diálogo usa `codeName`) y las tareas en el orden de taskIds. Nunca se
       // usa texto del cliente (los códigos que envía para el ZIP solo nombran ficheros).
       const codes = computeReleaseCodes(kinds, ordered, number);
+      if (data.codes?.some((c) => codes.has(c.taskId) && codes.get(c.taskId) !== c.code)) {
+        throw new AppError("Los tipos de tarea han cambiado mientras tanto y los códigos del texto ya no coinciden: vuelve a generar la release.", 409);
+      }
       const release = await tx.release.create({
         data: {
           projectId: data.projectId,

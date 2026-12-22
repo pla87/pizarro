@@ -81,6 +81,8 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   /** Cuándo le toca a una tarea fija respecto a la release que se genera: «ahora», «en la siguiente», «dentro de 2»… */
   const dueHint = (n: number) => (n === 0 ? t("ahora") : n === 1 ? t("en la siguiente") : t("dentro de {n}", { n }));
   const [generatedNumber, setGeneratedNumber] = useState<number | null>(null);
+  /** Código de cada tarea en el texto generado (el servidor comprueba que sean los que pondrá en las tarjetas). */
+  const [codesSent, setCodesSent] = useState<{ taskId: string; code: string }[]>([]);
   /**
    * Tareas del texto generado con la columna en la que estaban y su título: se despliegan esas (no la selección viva, de
    * la que desaparece una tarea que otra persona archiva o borra) y el servidor rechaza el despliegue si alguna ha
@@ -146,11 +148,23 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     if (releaseNumber == null) return;
     // Descripción y adjuntos no viajan con el tablero: se piden al generar.
     setLoadingDetails(true);
-    const res = await getReleaseTaskDetails({ projectId: board.project.id, taskIds: selectedTasks.map((t) => t.id) }).catch((e: unknown) => (isNetworkError(e) ? (reportOffline(), null) : actionThrowResult(e, t)));
+    const failed = (e: unknown) => (isNetworkError(e) ? (reportOffline(), null) : actionThrowResult(e, t));
+    // El número se vuelve a pedir: si otra persona ha desplegado con el diálogo abierto, el de antes ya no vale (y volver a
+    // generar daba otra vez el mismo aviso hasta cerrar el diálogo).
+    const [res, count] = await Promise.all([
+      getReleaseTaskDetails({ projectId: board.project.id, taskIds: selectedTasks.map((t) => t.id) }).catch(failed),
+      countReleasesOn({ projectId: board.project.id, dayIso: board.today }).catch(failed),
+    ]);
     setLoadingDetails(false);
     // Sin red: el aviso fijo de «Sin conexión» lo explica; «Generar» sigue disponible para volver a probar.
-    if (!res) return;
+    if (!res || !count) return;
     if (!res.ok) return toast(res.error, "error");
+    if (!count.ok) return toast(count.error, "error");
+    const number = count.data.nextNumber;
+    if (number !== releaseNumber) {
+      setReleaseNumber(number);
+      if (!titleEdited.current) setTitle(defaultReleaseTitle(board.today, board.project.name, count.data.today, intlLocale));
+    }
     const details = new Map(res.data.map((d) => [d.id, d]));
     const releaseTasks = selectedTasks.map((t) => ({
       id: t.id,
@@ -161,7 +175,8 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       attachments: details.get(t.id)?.attachments ?? [],
     }));
     setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId })));
-    const codes = computeReleaseCodes(board.kinds, releaseTasks, releaseNumber);
+    const codes = computeReleaseCodes(board.kinds, releaseTasks, number);
+    setCodesSent([...codes].map(([taskId, code]) => ({ taskId, code })));
     setZipItems(
       releaseTasks.filter((t) => t.attachments.length).map((t) => ({ taskId: t.id, code: codes.get(t.id)!, count: t.attachments.length })),
     );
@@ -171,11 +186,11 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       footer: templateText(allTemplates("footer"), footerId),
       kinds: board.kinds,
       tasks: releaseTasks,
-      releaseNumber,
+      releaseNumber: number,
     }, t);
     loadText(md);
     setGenerated(md);
-    setGeneratedNumber(releaseNumber);
+    setGeneratedNumber(number);
     setTab("edit");
     setStep("edit");
   };
@@ -269,6 +284,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
         destination,
         attachments: zipItems.map(({ taskId, code }) => ({ taskId, code })),
         number: generatedNumber,
+        codes: codesSent,
       }),
     ).catch((e) => actionThrowResult(e, t));
     setBusy(false);
