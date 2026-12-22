@@ -6,6 +6,7 @@
  * lleva su nombre guardado en `codeName`.
  */
 import type { Locale } from "@/i18n/core";
+import type { Label } from "./undo-label";
 
 interface SeedKind {
   name: string;
@@ -72,6 +73,11 @@ export function generalKindNames(kind: { id: string; name: string; codeName?: st
   const seed = SEEDS[kind.id];
   if (!seed || (kind.codeName ?? kind.name) !== seed.es.name) return [];
   return [seed.es.name, seed.en.name];
+}
+
+/** Nombre de un tipo para el historial y los Logs: uno de serie sin renombrar se traduce al leerlo; el resto, tal cual. */
+export function kindNameParam(kind: { id: string; name: string }): string | Label {
+  return SEEDS[kind.id]?.es.name === kind.name ? { k: kind.name } : kind.name;
 }
 
 export function localizeGeneralKinds<K extends { id: string; name: string }>(kinds: K[], locale: Locale): K[] {

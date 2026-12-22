@@ -40,7 +40,7 @@ import { assignedBatchExcerpt } from "@/lib/notification-text";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
 import { isFollowing } from "@/lib/followers";
 import { loadTaskHistory } from "@/lib/task-events";
-import { localizeGeneralKinds } from "@/lib/kinds-localize";
+import { kindNameParam, localizeGeneralKinds } from "@/lib/kinds-localize";
 import { normalizeTaskFields } from "@/lib/task-fields";
 import { assertFieldsEnabled, assertStartBeforeDue, enabledTaskFields, fieldData, fieldKeyOf, onlyChangedFields, patchedFieldKeys, pickTaskFields, taskFieldSchema, taskFieldShape } from "@/lib/task-field-input";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
@@ -559,8 +559,11 @@ async function recordUpdateEvents(
   if (data.description !== undefined && data.description !== prev.description) add({ k: "Editó la descripción" });
   if (data.kindId !== undefined && data.kindId !== prev.kindId) {
     const kinds = await db.taskKind.findMany({ where: { id: { in: [prev.kindId, data.kindId] } }, select: { id: true, name: true } });
-    const name = (id: string) => kinds.find((k) => k.id === id)?.name;
-    add({ k: "Cambió el tipo de «{from}» a «{to}»", p: { from: name(prev.kindId) ?? "?", to: name(data.kindId) ?? "?" } });
+    const name = (id: string) => {
+      const kind = kinds.find((k) => k.id === id);
+      return kind ? kindNameParam(kind) : "?";
+    };
+    add({ k: "Cambió el tipo de «{from}» a «{to}»", p: { from: name(prev.kindId), to: name(data.kindId) } });
   }
   if (data.assigneeId !== undefined && data.assigneeId !== prev.assigneeId) {
     const who = data.assigneeId ? (await db.user.findUnique({ where: { id: data.assigneeId }, select: { name: true } }))?.name ?? "?" : null;
@@ -657,7 +660,7 @@ export async function changeTaskKind(taskId: string, patch: z.input<typeof kindC
     const data = kindChangeSchema.parse(patch);
     let swap: { removed: SubtaskInfo[]; added: SubtaskInfo[]; subtasks: SubtaskInfo[] } | null = null;
     // Nombre del tipo nuevo si el tipo cambia de verdad (para el texto de la acción y del deshacer).
-    let kindName: string | null = null;
+    let kindName: ReturnType<typeof kindNameParam> | null = null;
     // Prefijos de título del tipo anterior y del nuevo: el texto de la acción nombra la tarea sin ellos.
     let kindPrefixes: { titleTemplate: string }[] = [];
     await applyTaskUpdate(user, taskId, data, since, async (tx, prev) => {
@@ -671,7 +674,7 @@ export async function changeTaskKind(taskId: string, patch: z.input<typeof kindC
       ]);
       const next = kinds.find((k) => k.id === data.kindId);
       if (!next) return;
-      kindName = next.name;
+      kindName = kindNameParam(next);
       kindPrefixes = kinds;
       const { remove, add } = switchKindSubtaskRows(kinds.find((k) => k.id === prev.kindId), next, subs, MAX_SUBTASKS);
       if (!remove.length && !add.length) return;

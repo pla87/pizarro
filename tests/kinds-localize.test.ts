@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { localizeGeneralKind, localizeGeneralKinds } from "../src/lib/kinds-localize";
+import { makeT } from "../src/i18n/core";
+import { renderLabel } from "../src/lib/undo-label";
+import { kindNameParam, localizeGeneralKind, localizeGeneralKinds } from "../src/lib/kinds-localize";
 
 const feature = { id: "kind_funcionalidad", name: "Funcionalidad", color: "#22c55e", titleTemplate: "", descriptionTemplate: "" };
 const bug = { id: "kind_correccion", name: "Corrección", color: "#f97316", titleTemplate: "", descriptionTemplate: "" };
@@ -36,4 +38,12 @@ test("no toca tipos que no son de serie", () => {
 test("reconoce también el texto de serie anterior a la errata («de mi») y lo traduce", () => {
   const old = { ...reply, descriptionTemplate: "Respondo a las preguntas y lo que necesitas de mi:" };
   assert.equal(localizeGeneralKind(old, "en").descriptionTemplate, "I answer the questions and what you need from me:");
+});
+
+test("historial y Logs: un tipo de serie se traduce al leerlo; uno renombrado o propio sale como está guardado", () => {
+  const label = { k: "Cambió el tipo de «{from}» a «{to}»", p: { from: kindNameParam({ id: "kind_funcionalidad", name: "Funcionalidad" }), to: kindNameParam({ id: "x", name: "Corrección" }) } };
+  assert.equal(renderLabel(label, makeT("en")), "Changed the type from “Feature” to “Corrección”");
+  assert.equal(renderLabel(label, makeT("es")), "Cambió el tipo de «Funcionalidad» a «Corrección»");
+  assert.equal(kindNameParam({ id: "kind_correccion", name: "Arreglo" }), "Arreglo");
+  for (const [es, en] of [["Funcionalidad", "Feature"], ["Corrección", "Bug fix"], ["Respuesta", "Reply"]]) assert.equal(makeT("en")(es!), en);
 });
