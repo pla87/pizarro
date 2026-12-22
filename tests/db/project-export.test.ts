@@ -20,7 +20,8 @@ import { LIMITS, projectDataSchema, type ExportManifest, type ExportOptions, typ
 import { attachmentPath, documentPath, safeDownloadMime, saveAttachmentFiles, saveDocumentFile, saveRawAttachmentFile, saveReleaseAttachmentFile } from "../../src/lib/uploads";
 import { streamZip, type StreamZipEntry } from "../../src/lib/zip-stream";
 import { GET as exportRoute, POST as exportPost } from "../../src/app/api/projects/[projectId]/export/route";
-import { exportFileOf, runNextTransferJob } from "../../src/lib/transfer-jobs";
+import { makeT } from "../../src/i18n/core";
+import { exportFileOf, runNextTransferJob, toView } from "../../src/lib/transfer-jobs";
 import { openProjectArchive } from "../../src/lib/project-export/read";
 import { nextReleaseNumber, releaseFloorFromImport } from "../../src/lib/release-number";
 import { POST as importRoute } from "../../src/app/api/projects/import/route";
@@ -1111,6 +1112,9 @@ describe("piezas del exportador", () => {
     const again = await buildProjectExport(f.project.id, { attachments: true, scope: "board" }, ADMIN_EXPORT);
     assert.equal(again.missingFiles, 1);
     assert.equal(again.manifest.counts.taskAttachments, 2);
+    // Y quien exporta lo ve al terminar.
+    const job = await db.projectTransferJob.create({ data: { kind: "EXPORT", status: "DONE", userId: admin.id, projectId: f.project.id, options: {}, result: { file: "x", size: 1, name: "x.zip", missingFiles: again.missingFiles, counts: {} } } });
+    assert.deepEqual((await toView(job as never, makeT("es"))).result, { name: "x.zip", size: 1, missingFiles: 1 });
   });
 
   test("la foto de la base se cierra antes de leer los ficheros: un ALTER TABLE \"Task\" no espera a la exportación", async () => {
@@ -1189,6 +1193,14 @@ describe("importar: endurecimiento (ronda 15)", () => {
     assert.equal(s.counts.releaseAttachments, 2);
     // Exactamente iguales sí se rechazan.
     await assert.rejects(importProjectFile(await craft(minimal([], { labels: [{ ref: "l1", name: "Bug", color: "#ff0000" }, { ref: "l2", name: "Bug", color: "#00ff00" }] })), asImporter(admin), { isPrivate: false }), /repite/);
+  });
+
+  test("dos etiquetas que quedan iguales al limpiar el nombre se importan como una (y la tarea la lleva una vez)", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const data = minimal([{ labelRefs: ["l1", "l2"] }], { labels: [{ ref: "l1", name: "Bug", color: "#ff0000" }, { ref: "l2", name: "Bug\u202e", color: "#00ff00" }] });
+    const s = await importProjectFile(await craft(data, []), asImporter(admin), { isPrivate: false });
+    const labels = await db.label.findMany({ where: { projectId: s.projectId }, include: { tasks: true } });
+    assert.deepEqual(labels.map((l) => [l.name, l.tasks.length]), [["Bug", 1]]);
   });
 
   test("la cuota usa el tamaño real de la entrada (no el declarado) y cuenta cada copia de un fichero repetido", async () => {
