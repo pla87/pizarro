@@ -7,6 +7,7 @@ import { makeT } from "../src/i18n/core";
 import { assertCsvHeader, detectDelimiter, MAX_CSV_FIELDS, mapHeaders, parseCsv, parseCsvBoard } from "../src/lib/foreign-import/csv";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign, sniffFormat } from "../src/lib/foreign-import/parse";
 import { cleanMarkdown, cleanName, cleanTitle, instantDay, isDoneName, parseDay, stripHtml } from "../src/lib/foreign-import/text";
+import { readForeignTasks } from "../src/lib/foreign-import/tasks";
 import { parseTrello } from "../src/lib/foreign-import/trello";
 import { assertFast } from "./timing";
 
@@ -170,6 +171,14 @@ describe("CSV: lectura RFC 4180", () => {
       const sep = seps[rnd(5)];
       assert.deepEqual(parseCsv(c, sep), charByChar(c, sep), JSON.stringify([c, sep]));
     }
+  });
+
+  test("comillas sin cerrar: error con la línea, en vez de meter el resto del archivo en un título", () => {
+    const t = makeT("es");
+    const csv = `title,status\nUno,todo\n"Dos sin cerrar,todo\n${Array.from({ length: 300 }, (_, i) => `Tarea ${i},todo`).join("\n")}`;
+    assert.throws(() => parseCsvBoard(csv, { t } as never), /comillas sin cerrar en la línea 3/);
+    const read = readForeignTasks(csv, { t } as never);
+    assert.deepEqual([read?.tasks.length, /línea 3/.test(read?.error ?? "")], [0, true]);
   });
 
   test("CSV grandes: un campo largo, una fila de millones de campos y 23 MB de notas no gastan memoria ni tiempo", () => {
