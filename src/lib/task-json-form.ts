@@ -10,7 +10,7 @@ import { normalizeSearch } from "./search-accents";
 import { buildTaskJson, TASK_JSON_FIELD_LABEL as FIELD_LABEL, type TaskJsonField, type TaskJsonInput } from "./task-json";
 import type { FieldsForm } from "./fields-form";
 import type { RecurrenceRule } from "./recurrence-date";
-import type { TaskFieldKey, TaskPriorityValue } from "./task-fields";
+import { plainDecimal, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import type { T } from "@/i18n/shared";
 
 /** Comparación de nombres sin mayúsculas, tildes ni espacios repetidos (la misma que el servidor). */
@@ -90,10 +90,10 @@ export function newTaskFormJson(f: NewTaskForm, p: FormProject): Record<string, 
     startDate: f.fields.startDate || null,
     priority: (f.fields.priority || null) as TaskPriorityValue | null,
     client: text(f.fields.client),
-    cost: text(f.fields.cost)?.replace(",", ".") ?? null,
+    cost: plainDecimal(text(f.fields.cost) ?? "") || null,
     costPaid: f.fields.costPaid,
-    estimatedHours: text(f.fields.estimatedHours)?.replace(",", ".") ?? null,
-    actualHours: text(f.fields.actualHours)?.replace(",", ".") ?? null,
+    estimatedHours: plainDecimal(text(f.fields.estimatedHours) ?? "") || null,
+    actualHours: plainDecimal(text(f.fields.actualHours) ?? "") || null,
   });
 }
 

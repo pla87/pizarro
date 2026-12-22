@@ -14,7 +14,9 @@ test("coste y horas: coma o punto, dos decimales, sin negativos ni exponentes", 
   assert.equal(taskCost.parse("  "), null);
   assert.equal(taskCost.parse(null), null);
   assert.equal(taskCost.parse("9999999999.99"), "9999999999.99");
-  for (const bad of ["-1", "1.234", "1e3", "abc", "10000000000"]) assert.equal(taskCost.safeParse(bad).success, false, bad);
+  // Miles con decimales, como lo escribe el propio aviso de error («9.999.999.999,99»).
+  assert.deepEqual(["1.234,56", "1,234.56", "12.345.678,9"].map((x) => taskCost.parse(x)), ["1234.56", "1234.56", "12345678.90"]);
+  for (const bad of ["-1", "1.23,45", "1.234.56", "1.234", "1e3", "abc", "10000000000"]) assert.equal(taskCost.safeParse(bad).success, false, bad);
   assert.equal(taskHours.parse("0,25"), "0.25");
   assert.equal(taskHours.safeParse("100000").success, false);
 });

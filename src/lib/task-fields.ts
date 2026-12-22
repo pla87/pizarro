@@ -55,6 +55,17 @@ export const FIELD_COLUMNS: Record<TaskFieldKey, (keyof TaskFieldValues)[]> = {
   startDate: ["startDate"],
 };
 
+/**
+ * Lo escrito en un importe u horas, con punto decimal: admite coma o punto y también separador de miles si hay decimales
+ * («1.234,56», «1,234.56»). «1.234» a secas se queda como está (no pasa la validación): puede ser mil doscientos o uno y pico.
+ */
+export function plainDecimal(raw: string): string {
+  const s = raw.trim();
+  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) return s.replaceAll(".", "").replace(",", ".");
+  if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(s)) return s.replaceAll(",", "");
+  return s.replace(",", ".");
+}
+
 /** Importe con símbolo del euro y formato del idioma: 1.234,50 €. */
 export function formatEuro(value: string | number | null | undefined, locale = "es-ES"): string {
   if (value === null || value === undefined || value === "") return "";
