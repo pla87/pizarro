@@ -9,12 +9,14 @@
 // que solo se adjunta no saca la línea de soltar en la descripción (la saca un texto o una imagen que se insertará) y un
 // clic a la derecha del final de una línea, hasta el borde, deja el cursor al final de esa línea; y el botón del pie
 // dice «Cerrar sin guardar» (o «Descartar» si no cabe) en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
-// tablero-e2e.mjs:
+// tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
+// como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
+// con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie,borrador,literal,pegado,ancho").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -600,6 +602,132 @@ if (only.includes("pie")) {
     await U.closeDialog(s.page);
   }
   L.assertNoErrors("PIE", [s]);
+  await s.ctx.close();
+}
+
+// --- El borrador no se pierde al entrar por el enlace de una tarea --------------------------------------------------------
+if (only.includes("borrador")) {
+  L.scenario("borrador: recargar en ?task= lo recupera; el enlace de otra tarea no lo borra");
+  const [a, b] = await L.seedTasks(COL.backlog, ["Borrador A", "Borrador B"]);
+  const s = await L.session();
+  const proj = await L.project();
+  const link = (id) => `${L.BASE}/p/${proj.id}?task=${id}`;
+  const stored = () => s.page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("pz-draft-edit")).map(([, v]) => v).join(""));
+  s.page.on("dialog", (x) => x.accept().catch(() => {}));
+  await s.page.goto(link(a));
+  let d = U.dialog(s.page);
+  await d.waitFor();
+  await openDesc(d);
+  await editor(d).click();
+  await s.page.keyboard.type("texto que no quiero perder");
+  await L.eqEventually("BORRADOR: se guarda en el navegador", async () => (await stored()).includes("no quiero perder"), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await s.page.goto(link(a));
+  d = U.dialog(s.page);
+  await editor(d).waitFor({ timeout: 10000 }).catch(() => {});
+  L.eq("BORRADOR: al volver por el mismo enlace, el editor se abre con lo escrito", (await editor(d).innerText().catch(() => "(cerrado)")).trim(), "texto que no quiero perder");
+  await s.page.goto("about:blank");
+  await s.page.goto(link(b));
+  await U.dialog(s.page).waitFor();
+  // Más de lo que tarda el autoguardado (5 s) y cerrar: los dos borraban el borrador de A.
+  await s.page.waitForTimeout(5600);
+  await U.closeDialog(s.page);
+  L.check("BORRADOR: abrir y cerrar otra tarea no lo borra", (await stored()).includes("no quiero perder"), await stored());
+  await s.page.goto(`${L.BASE}/p/${proj.id}`);
+  d = U.dialog(s.page);
+  await editor(d).waitFor({ timeout: 10000 }).catch(() => {});
+  L.eq("BORRADOR: al volver al tablero se reabre A con lo escrito", (await editor(d).innerText().catch(() => "(cerrado)")).trim(), "texto que no quiero perder");
+  await saveDesc(d).click();
+  await L.eqEventually("BORRADOR: y se puede guardar", async () => (await row(a)).description, "texto que no quiero perder");
+  L.assertNoErrors("BORRADOR", [s]);
+  await s.ctx.close();
+}
+
+// --- El editor con barra guarda tal cual lo que no entiende ---------------------------------------------------------------
+if (only.includes("literal")) {
+  L.scenario("literal: HTML escrito como texto y títulos, tras cambiar otra línea");
+  const s = await L.session();
+  const cases = {
+    "etiqueta dentro de una frase": "el campo <input type=text> falla",
+    "comentario": "antes <!-- TODO --> después",
+    "script": "<script>alert(1)</script>",
+    "details": "<details><summary>Ver</summary>\nERROR 500\n</details>",
+    "títulos 1 y 4": "# Plan\n\n#### Detalle",
+  };
+  for (const [name, md] of Object.entries(cases)) {
+    const [id] = await L.seedTasks(COL.backlog, [`Literal ${name}`]);
+    await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, `base\n\n${md}`]);
+    await L.reload(s.page);
+    await U.openTask(s.page, `Literal ${name}`);
+    const d = U.dialog(s.page);
+    await openDesc(d);
+    await editor(d).locator("p", { hasText: "base" }).first().click();
+    await s.page.keyboard.press("End");
+    await s.page.keyboard.type("X");
+    await saveDesc(d).click();
+    await L.eqEventually(`LITERAL ${name}: se conserva`, async () => (await row(id)).description.replaceAll("&lt;", "<"), `baseX\n\n${md}`);
+    await U.closeDialog(s.page);
+  }
+  L.assertNoErrors("LITERAL", [s]);
+  await s.ctx.close();
+}
+
+// --- Tabla y bloque de código pegados como texto --------------------------------------------------------------------------
+if (only.includes("pegado")) {
+  L.scenario("pegado: una tabla y un bloque de código en Markdown");
+  const s = await L.session();
+  for (const [name, md, tag] of [["tabla", "| a | b |\n|---|---|\n| 1 | 2 |", "table"], ["código", "```\nif (a < b) {\n    return;\n}\n```", "pre"]]) {
+    const [id] = await L.seedTasks(COL.backlog, [`Pegado ${name}`]);
+    await L.reload(s.page);
+    await U.openTask(s.page, `Pegado ${name}`);
+    const d = U.dialog(s.page);
+    await openDesc(d);
+    await editor(d).click();
+    await s.page.evaluate((text) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, md);
+    await saveDesc(d).click();
+    await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), md);
+    L.eq(`PEGADO ${name}: y se ve como ${tag}`, await d.locator(`.prose-md ${tag}`).count(), 1);
+    await U.closeDialog(s.page);
+  }
+
+  L.scenario("pegado: «Cerrar sin guardar» con el archivo aún subiendo");
+  const [id] = await L.seedTasks(COL.backlog, ["Subida a medias"]);
+  await L.reload(s.page);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await s.page.route(/\/api\/tasks\/[^/]+\/attachments/, async (r) => { await gate; await r.continue(); });
+  await U.openTask(s.page, "Subida a medias");
+  const d = U.dialog(s.page);
+  await d.locator("input[type=file]").last().setInputFiles([{ name: "doc.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(100, 1) }]);
+  await d.locator("[data-discard-all]:visible").first().click();
+  release();
+  await s.page.getByRole("button", { name: "Seguir editando" }).waitFor({ timeout: 10000 }).catch(() => {});
+  L.eq("SUBIDA: pregunta antes de cerrar", await s.page.getByRole("button", { name: "Seguir editando" }).count(), 1);
+  await s.page.locator("[role=dialog],[role=alertdialog]").last().getByRole("button", { name: "Cerrar sin guardar" }).click().catch(() => {});
+  await L.eqEventually("SUBIDA: el detalle se cierra", () => U.dialog(s.page).count(), 0);
+  await L.eqEventually("SUBIDA: … y el adjunto se quita", async () => (await attachments(id)).length, 0);
+  L.assertNoErrors("PEGADO", [s]);
+  await s.ctx.close();
+}
+
+// --- Contenido ancho a 375 px ---------------------------------------------------------------------------------------------
+if (only.includes("ancho")) {
+  L.scenario("ancho: una URL larga en una subtarea y una tabla de 12 columnas a 375 px");
+  const [id] = await L.seedTasks(COL.backlog, ["Contenido ancho"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, `| ${Array(12).fill("columna").join(" | ")} |\n|${"---|".repeat(12)}\n| ${Array(12).fill("v").join(" | ")} |`]);
+  await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ('qa_ancho',$1,$2,1024)`, [id, `Revisar https://example.com/${"informes-de-diciembre/".repeat(6)}`]);
+  const s = await L.session({ viewport: { width: 375, height: 740 } });
+  await s.page.goto(`${L.BASE}/p/${(await L.project()).id}?task=${id}`);
+  const d = U.dialog(s.page);
+  await d.getByText("Revisar https").waitFor();
+  const wide = await d.evaluate((el) => [el, ...el.querySelectorAll("*")].filter((x) => ["auto", "scroll"].includes(getComputedStyle(x).overflowX) && x.tagName !== "TABLE" && x.scrollWidth > x.clientWidth + 1).map((x) => `${x.tagName} ${x.scrollWidth}/${x.clientWidth}`));
+  L.eq("ANCHO: el detalle no se desplaza a los lados", wide, []);
+  L.check("ANCHO: la tabla se desplaza ella", await d.locator(".prose-md table").evaluate((x) => x.scrollWidth > x.clientWidth));
+  L.assertNoErrors("ANCHO", [s]);
   await s.ctx.close();
 }
 

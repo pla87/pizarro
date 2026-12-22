@@ -99,7 +99,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [title, setTitle] = useState(draft?.title ?? task.title);
   // Descripción en edición (la comunica el editor): para el botón Guardar y el borrador local.
-  const descDraft = useRef<string | null>(null);
+  // Con un borrador recuperado, desde el principio: si se sale antes de que el editor lo comunique, no se borra.
+  const descDraft = useRef<string | null>(draft?.description ?? null);
   // Texto vivo de la descripción abierta (sin el retardo del borrador): lo que Guardar debe enviar.
   const descLive = useRef<string | null>(null);
   // Las subtareas (nueva a medio escribir, renombrado en curso) se guardan con este callback al pulsar Guardar.
@@ -1351,6 +1352,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             // Imágenes pegadas o soltadas con el editor abierto: adjuntos de la tarea e insertadas en el texto.
             onFiles={async (files) => (await upload(files)).filter((a) => a.isImage).map((a) => ({ id: a.id, name: a.originalName }))}
             onDraftChange={(md) => {
+              // El editor de mientras se carga la tarea (sin texto) no dice nada del borrador recuperado.
+              if (!detail) return;
               descDraft.current = md;
               if (md !== null && !draftUsed) setDraftUsed(true);
             }}
