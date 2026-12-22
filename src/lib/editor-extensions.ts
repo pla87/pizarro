@@ -1,4 +1,4 @@
-import { Node, mergeAttributes } from "@tiptap/core";
+import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
@@ -262,6 +262,33 @@ const CommonMarkOrderedList = OrderedList.extend({
   },
 });
 
+/** Etiqueta, cierre o comentario de HTML dentro de un párrafo, como los reconoce CommonMark. */
+const INLINE_HTML = /^<(?:!--[\s\S]*?-->|\/[a-zA-Z][\w-]*\s*>|[a-zA-Z][\w-]*(?:\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>)/;
+
+/**
+ * El HTML de una descripción es texto: así lo enseña la descripción guardada. TipTap, en el navegador, lo interpretaba y
+ * al guardar desaparecía lo que no entendía («el campo <input type=text> falla» quedaba en «el campo  falla»; también los
+ * comentarios, `<script>` y `<details>`). `<em>` no: es lo que escribe el propio editor cuando una cursiva y una negrita se cruzan.
+ */
+const LiteralHtml = Extension.create({
+  name: "literalHtml",
+  markdownTokenName: "html",
+  parseMarkdown: (token, helpers) => {
+    const text = String(token.raw ?? token.text ?? "").replace(/\s+$/, "");
+    return text ? helpers.createNode("paragraph", undefined, [helpers.createTextNode(text)]) : [];
+  },
+  markdownTokenizer: {
+    name: "literalHtml",
+    level: "inline",
+    start: (src: string) => src.indexOf("<"),
+    tokenize: (src: string) => {
+      const raw = INLINE_HTML.exec(src)?.[0];
+      // «escape»: lo que TipTap deja tal cual, sin leer entidades ni formato.
+      return raw && !/^<\/?em>/.test(raw) ? { type: "escape", raw, text: raw } : undefined;
+    },
+  },
+});
+
 /**
  * Formato del editor con barra (TipTap), sin las menciones: StarterKit (títulos, listas, cita, código, regla, enlace,
  * subrayado…) más listas de tareas («- [ ] x»), y tablas e imágenes de Markdown conservadas tal cual. Vive aparte para
@@ -273,7 +300,8 @@ export function formatExtensions() {
   return [
     // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
-    StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, dropcursor: false }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, dropcursor: false }),
+    LiteralHtml,
     TrimmedCodeBlock,
     CommonMarkOrderedList,
     SafeParagraph,
