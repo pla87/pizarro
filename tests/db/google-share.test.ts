@@ -206,3 +206,24 @@ describe("createGoogleFile: tope de documentos por tarea", () => {
     assert.equal(await db.taskLink.count({ where: { taskId: task.id } }), MAX_TASK_DOCS);
   });
 });
+
+describe("Google caído", () => {
+  const down = /Google no responde ahora mismo/;
+  test("un corte, una espera agotada o un 5xx de Drive o al renovar el permiso lo dicen, y no se pierde la conexión", async () => {
+    const m = await makeUser();
+    const f = await makeProject({ members: [m] });
+    const task = await makeTask(f);
+    await connectGoogle(m.id);
+    await loginAs(m);
+    const create = () => createGoogleFile(task.id, "GOOGLE_DOC", "Doc");
+    for (const reply of [() => { throw new TypeError("fetch failed"); }, () => { throw new DOMException("timeout", "TimeoutError"); }, () => new Response("<h1>500</h1>", { status: 500 })]) {
+      globalThis.fetch = (async () => reply()) as typeof fetch;
+      expectFail(await create(), down);
+    }
+    await db.googleAccount.update({ where: { userId: m.id }, data: { accessTokenExpiry: new Date(0) } });
+    globalThis.fetch = (async () => new Response("{}", { status: 503 })) as typeof fetch;
+    expectFail(await create(), down);
+    assert.equal(await db.googleAccount.count({ where: { userId: m.id } }), 1);
+    assert.equal(await db.taskLink.count({ where: { taskId: task.id } }), 0);
+  });
+});

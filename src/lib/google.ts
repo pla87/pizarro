@@ -64,8 +64,20 @@ interface TokenResponse {
   id_token?: string;
 }
 
+const googleDown = () => new AppError("Google no responde ahora mismo. Inténtalo dentro de unos minutos.", 503);
+
+/** fetch a Google: un corte o una espera agotada se dicen como tales, no como «Error inesperado». */
+async function googleFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    console.error("[google] Sin respuesta", (err as Error)?.name, (err as Error)?.message);
+    throw googleDown();
+  }
+}
+
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await googleFetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -76,6 +88,7 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
     signal: AbortSignal.timeout(10_000),
   });
   const json = await res.json().catch(() => ({}));
+  if (res.status >= 500 || res.status === 429) throw googleDown();
   if (!res.ok) {
     const err = new AppError("Google ha rechazado la autorización. Vuelve a conectar tu cuenta.", 400);
     (err as AppError & { googleError?: string }).googleError = json.error;
@@ -181,7 +194,7 @@ interface ShareOutcome { status: ShareStatus; failed: number }
 /** Crea el archivo y lo comparte con `share` y el rol `role` (según el modo del proyecto, ver google-share.ts). */
 export async function createDriveFile(userId: string, kind: GoogleFileKind, name: string, share: DriveShareTarget | null = { type: "domain" }, role = "writer") {
   const token = await accessToken(userId);
-  const res = await fetch(`${DRIVE_FILES_URL}?fields=id,name,webViewLink&supportsAllDrives=true`, {
+  const res = await googleFetch(`${DRIVE_FILES_URL}?fields=id,name,webViewLink&supportsAllDrives=true`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ name, mimeType: GOOGLE_MIME[kind] }),
@@ -191,6 +204,7 @@ export async function createDriveFile(userId: string, kind: GoogleFileKind, name
   if (!res.ok) {
     console.error("[google] Error al crear archivo", res.status, json?.error?.message);
     logEvent({ level: "error", category: "google", action: "google.createFileFailed", label: { k: "Google Drive rechazó crear «{name}» (HTTP {status})", p: { name, status: res.status } }, userId, details: { kind, status: res.status, error: json?.error?.message } });
+    if (res.status >= 500 || res.status === 429) throw googleDown();
     throw new AppError(res.status === 403 ? "Google ha denegado la creación del archivo (revisa que la API de Drive esté activada)." : "No se pudo crear el archivo en Google Drive.");
   }
   const file = { id: String(json.id), name: String(json.name), url: String(json.webViewLink) };
