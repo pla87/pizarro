@@ -108,6 +108,9 @@ test("en el hueco entre dos tarjetas manda la más cercana (no la columna); por 
   assert.equal(at(120), "t0"); // sobre la tarjeta
   assert.equal(at(500), "col:a"); // bajo la última tarjeta
   assert.equal(at(50), "col:a"); // encima de la primera
+  // Arrastrando una de la propia columna, bajo la última cuenta la última: con la columna, soltarla ahí no la movía.
+  const own = { ...base, active: { ...base.active, data: { current: { sortable: { containerId: "col:a", index: 0 } } } } } as unknown as Args;
+  assert.equal(boardCollisionDetection({ ...own, pointerCoordinates: { x: 50, y: 500 } })[0]?.id, "t1");
 });
 
 test("cada medida se lee una vez por detección y solo las de la columna bajo el puntero", () => {
