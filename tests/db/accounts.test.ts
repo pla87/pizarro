@@ -22,10 +22,11 @@ import { LOGIN_ACCOUNT_LIMIT, LOGIN_ACCOUNT_LIMIT_TRUSTED, loginRateKeys, rateLi
 import { finishSetup, verifyLoginCode } from "../../src/actions/two-factor";
 import { hashAuthToken, hashDeviceId, newToken } from "../../src/lib/auth-token-core";
 import { deviceCookieName } from "../../src/lib/session-config";
-import { CHALLENGE_COOKIE, emailCodeStatus, readChallenge, sendEmailCode, startChallenge } from "../../src/lib/two-factor";
+import { encryptSecret } from "../../src/lib/crypto";
+import { generateTotpSecret } from "../../src/lib/two-factor-core";
+import { CHALLENGE_COOKIE, emailCodeStatus, readChallenge, replaceRecoveryCodes, sendEmailCode, startChallenge } from "../../src/lib/two-factor";
 import { flushLogs } from "../../src/lib/log";
 import { changePassword } from "../../src/actions/profile";
-import { encryptSecret } from "../../src/lib/crypto";
 import { hashFeedToken, newFeedToken } from "../../src/lib/calendar-feed-core";
 
 describe("miembros de proyectos privados", () => {
@@ -439,6 +440,28 @@ describe("accesos a medio completar (segundo paso pendiente) al cambiar la contr
     assert.equal(await db.session.count({ where: { userId } }), 0);
     logout();
   }
+
+  test("con otra ENCRYPTION_KEY, el código de la app da un mensaje que dice cómo entrar (era «Error inesperado») y el de recuperación entra", async () => {
+    const user = await makeUser();
+    const saved = process.env.ENCRYPTION_KEY;
+    await db.user.update({ where: { id: user.id }, data: { twoFactorMethod: "TOTP", totpSecretEnc: encryptSecret(generateTotpSecret()) } });
+    logout();
+    await startChallenge(user.id, "LOGIN");
+    const form = new FormData();
+    form.set("code", "123456");
+    try {
+      process.env.ENCRYPTION_KEY = "otra-clave-de-cifrado-de-mas-de-32-caracteres";
+      const res = await verifyLoginCode({}, form);
+      assert.match(res.error ?? "", /clave de cifrado del servidor.*código de recuperación/);
+      const [code] = await replaceRecoveryCodes(user.id);
+      form.set("code", code!);
+      assert.equal(await redirectTo(() => verifyLoginCode({}, form)), "/");
+    } finally {
+      if (saved === undefined) delete process.env.ENCRYPTION_KEY;
+      else process.env.ENCRYPTION_KEY = saved;
+      logout();
+    }
+  });
 
   test("forzar el cambio de contraseña anula los accesos a medio completar", async () => {
     const admin = await makeUser({ role: "ADMIN" });

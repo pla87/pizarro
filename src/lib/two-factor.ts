@@ -137,9 +137,19 @@ export async function verifyEmailCode(ch: Challenge, code: string): Promise<bool
   return count === 1;
 }
 
+/** Con ENCRYPTION_KEY cambiada (un servidor restaurado sin sus claves) ningún código vale: se dice cómo entrar. */
+function openTotpSecret(secretEnc: string): ReturnType<typeof decryptSecretInfo> {
+  try {
+    return decryptSecretInfo(secretEnc);
+  } catch (err) {
+    console.error("[2fa] no se puede descifrar el secreto de la app de autenticación:", err instanceof Error ? err.message : err);
+    throw new AppError("Ha cambiado la clave de cifrado del servidor y tu app de autenticación no se puede comprobar. Entra con un código de recuperación o pide a quien administra Pizarro que restablezca tu verificación en dos pasos.");
+  }
+}
+
 export async function verifyTotpFor(secretEnc: string | null, code: string, userId: string | null, lastStep: number | null): Promise<boolean> {
   if (!secretEnc) return false;
-  const { plain, stale } = decryptSecretInfo(secretEnc);
+  const { plain, stale } = openTotpSecret(secretEnc);
   const step = verifyTotp(plain, code, Date.now(), { lastStep });
   if (step === null) return false;
   if (userId === null) return true; // alta: el código aún no se «gasta»

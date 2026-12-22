@@ -49,7 +49,13 @@ export async function verifyLoginCode(_prev: VerifyState, formData: FormData): P
   if (!ch || ch.kind !== "LOGIN") redirect("/login?error=twofactor_expired");
   const ip = clientIp(await headers());
   if (!rateLimit(`2fa:ip:${rateIp(ip)}`, 60, 15 * 60_000)) return { error: t("Demasiados intentos. Espera unos minutos.") };
-  const result = await checkCode(ch, String(formData.get("code") ?? ""));
+  let result: Awaited<ReturnType<typeof checkCode>>;
+  try {
+    result = await checkCode(ch, String(formData.get("code") ?? ""));
+  } catch (err) {
+    if (err instanceof AppError) return { error: t(err.message) };
+    throw err;
+  }
   if (result === "locked") {
     logEvent({ level: "warn", category: "auth", action: "auth.secondStepLocked", label: { k: "{name}: demasiados códigos incorrectos, hay que volver a entrar", p: { name: ch.user.name } }, userId: ch.userId, userName: ch.user.name, path: "/login/verify", ip });
     // El desafío ya no existe: la página se volvería a pintar redirigiendo a /login, así que el aviso viaja allí.

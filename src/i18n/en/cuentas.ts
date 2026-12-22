@@ -134,6 +134,8 @@ export const cuentas: Record<string, string> = {
     "Password sign-in is disabled on this server. Sign in with Google.",
   "Demasiados intentos. Vuelve a introducir tu contraseña.":
     "Too many attempts. Enter your password again.",
+  "Ha cambiado la clave de cifrado del servidor y tu app de autenticación no se puede comprobar. Entra con un código de recuperación o pide a quien administra Pizarro que restablezca tu verificación en dos pasos.":
+    "The server's encryption key has changed, so your authenticator app can't be checked. Sign in with a recovery code, or ask whoever runs Pizarro to reset your two-step verification.",
   "Código incorrecto o caducado.":
     "Incorrect or expired code.",
   "Tiene activada la verificación en dos pasos":
