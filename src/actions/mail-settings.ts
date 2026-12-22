@@ -7,7 +7,7 @@ import { AppError } from "@/lib/errors";
 import { logEvent, logText } from "@/lib/log";
 import { loadMailConfig, saveMailSettings as persist } from "@/lib/mail-config";
 import { sendMail } from "@/lib/mail";
-import { envMailConfig, sanitizeSmtpError, validateMailSettings, type MailSettingsInput } from "@/lib/mail-settings-core";
+import { envMailConfig, sanitizeSmtpError, smtpErrorHint, validateMailSettings, type MailSettingsInput } from "@/lib/mail-settings-core";
 import { maskEmail, maskEmailsIn } from "@/lib/mask-email";
 import { rateLimit } from "@/lib/rate-limit";
 import { requireAdmin } from "@/lib/session";
@@ -65,7 +65,8 @@ export async function sendMailTest() {
       const message = sanitizeSmtpError(err, [config.pass, config.user]);
       logEvent({ level: "warn", category: "system", action: "settings.mailTestFailed", label: { k: "Falló el email de prueba: {error}", p: { error: logText(maskEmailsIn(message)) } }, userId: admin.id, userName: admin.name });
       // Los mensajes internos conocidos se traducen; los del servidor SMTP salen tal cual.
-      throw new AppError(`${t("No se pudo enviar el email de prueba.")} ${t(message)}`);
+      const hint = smtpErrorHint(message);
+      throw new AppError([t("No se pudo enviar el email de prueba."), hint && t(hint), hint ? `(${message})` : t(message)].filter(Boolean).join(" "));
     }
     describeAction("Envió un email de prueba a {to}", { to: maskEmail(admin.email) });
     return { to: admin.email };
