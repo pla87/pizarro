@@ -479,13 +479,23 @@ export async function syncBackup(
     await mapLimit(todo, dest.id === "s3" ? 4 : 1, async (entry) => {
       // Fichero borrado de UPLOAD_DIR después de la copia (y sin objeto ya cifrado en el almacén local): se salta
       // con aviso en lugar de hacer fallar toda la subida hasta la copia del día siguiente.
-      if (!src.store?.keys.has(objectKey(entry.o)) && !(await exists(path.join(src.uploadRoot, ...entry.p.split("/"))))) {
+      // Con otro fichero igual (una tarea duplicada) todavía en su sitio, el contenido se guarda desde ese.
+      let from: ManifestFile | undefined = entry;
+      if (!src.store?.keys.has(objectKey(entry.o))) {
+        from = undefined;
+        for (const f of manifest.files) {
+          if (f.o !== entry.o || !(await exists(path.join(src.uploadRoot, ...f.p.split("/"))))) continue;
+          from = f;
+          break;
+        }
+      }
+      if (!from) {
         result.missing = (result.missing ?? 0) + 1;
         gone.add(entry.o);
         log(`Fichero ya borrado, se omite: ${entry.p}`);
         return;
       }
-      const body = objectBody(entry, src);
+      const body = objectBody(from, src);
       await dest.put(objectKey(entry.o), body);
       result.uploaded++;
       result.bytes += Buffer.isBuffer(body) ? body.length : body.size;

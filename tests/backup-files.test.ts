@@ -227,6 +227,25 @@ test("destinos: subida incremental, reanudación, retención y restauración de 
   }
 });
 
+test("un fichero borrado durante la copia que tiene otro igual en disco: el contenido se guarda desde ese", async () => {
+  const root = await tmp();
+  const backups = path.join(root, "backups");
+  await mkdir(backups, { recursive: true });
+  for (const n of ["a.bin", "b.bin"]) await writeFile(path.join(root, n), "igual");
+  const b = await makeBackup(root, backups, new Date("2026-10-01T03:00:00Z"));
+  await rm(path.join(root, "a.bin"));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const r = await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+  assert.deepEqual([r.missing, r.uploaded], [undefined, 1]);
+  const target = await tmp();
+  const saved = await readManifest(dest, b.manifest.stem, key);
+  assert.deepEqual((await restoreFiles(dest, saved, target, key)).failed, []);
+  assert.equal(await readFile(path.join(target, "b.bin"), "utf8"), "igual");
+  // Un almacenamiento que no contesta para: no se da cada fichero por perdido (eran minutos de espera por cada uno).
+  const hung = Object.assign(Object.create(dest) as DirDestination, { get: () => { throw Object.assign(new Error("Sin respuesta de S3 en 60 s."), { code: "ETIMEDOUT" }); } });
+  await assert.rejects(restoreFiles(hung, saved, await tmp(), key), /Sin respuesta/);
+});
+
 test("un fichero borrado mientras se hace la copia no se promete en su manifiesto (restaurarla fallaba)", async () => {
   const root = await tmp();
   const backups = path.join(root, "backups");

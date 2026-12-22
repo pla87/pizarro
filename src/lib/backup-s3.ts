@@ -205,7 +205,7 @@ export class S3Client {
         },
         resolve,
       );
-      req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error(esText("Sin respuesta de S3 en {s} s.", { s: TIMEOUT_MS / 1000 }))));
+      req.setTimeout(TIMEOUT_MS, () => req.destroy(Object.assign(new Error(esText("Sin respuesta de S3 en {s} s.", { s: TIMEOUT_MS / 1000 })), { code: "ETIMEDOUT" })));
       req.on("error", reject);
       if (body === undefined) req.end();
       else if (Buffer.isBuffer(body)) req.end(body);
