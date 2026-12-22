@@ -16,6 +16,7 @@ import { mentionsToPlain } from "@/lib/mentions";
 import { actionThrowResult } from "@/lib/stale-action";
 import { mbNumber } from "@/lib/quota-message";
 import { isNetworkError, loadWhenOnline, reportOffline } from "@/lib/connection";
+import { useSafeRefresh } from "../useSafeRefresh";
 import { downloadAttachmentsZip } from "./attachments-zip";
 import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftText } from "./DraftText";
 
@@ -44,6 +45,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   const board = useBoard();
   const now = useMemo(() => new Date(), []);
   const toast = useToast();
+  const safeRefresh = useSafeRefresh();
   const confirm = useConfirm();
   const t = useT();
   const uiLocale = useLocale();
@@ -288,7 +290,11 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       }),
     ).catch((e) => actionThrowResult(e, t));
     setBusy(false);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) {
+      // «Vuelve a generar»: con los tipos y las tareas de ahora (un tipo general renombrado no llega solo a los demás tableros).
+      safeRefresh();
+      return toast(res.error, "error");
+    }
     toast(t("Release registrada como desplegada"));
     if (res.data.storageWarning) {
       toast(t("Con los adjuntos de esta release el proyecto supera su cuota de almacenamiento ({used} de {limit} MB). Libera espacio, por ejemplo borrando adjuntos de releases antiguas: {link}", { used: mbNumber(res.data.storageWarning.usedMb, uiLocale), limit: mbNumber(res.data.storageWarning.limitMb, uiLocale), link: `/p/${board.project.id}/settings?tab=adjuntos` }), "error");
