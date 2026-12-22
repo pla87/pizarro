@@ -250,6 +250,16 @@ test("get.sh: si falla la consulta de la última versión no construye main a es
   assert.equal(readFileSync(join(old, "deploy", ".env"), "utf8"), 'APP_URL="https://p.example.com"\n');
 });
 
+// Con la app parada o migrando, Caddy devolvía un 502 en blanco.
+test("Caddyfile: mientras la app no contesta sale un aviso en los dos idiomas que se recarga solo, y el código sigue siendo de error", () => {
+  const caddy = readFileSync("deploy/Caddyfile", "utf8");
+  const block = /\thandle_errors 502 503 504 \{\n([\s\S]*?)\n\t\}\n/.exec(caddy)?.[1] ?? "";
+  assert.match(block, /Pizarro está arrancando/);
+  assert.match(block, /Pizarro is starting/);
+  assert.match(block, /Refresh 5/);
+  assert.match(block, /HTML \{err\.status_code\}/);
+});
+
 test("cleanup", () => {
   rmSync(root, { recursive: true, force: true });
 });
