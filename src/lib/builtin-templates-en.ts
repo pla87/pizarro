@@ -1,7 +1,7 @@
 // Versión en inglés de las plantillas de serie (misma estructura que `builtin-templates.ts`, clave a clave).
 // Se muestra y se aplica a quien usa la interfaz en inglés cuando la plantilla guardada sigue sin modificar.
 // `hiddenGeneralKinds` conserva los nombres españoles: son los de los tipos generales de la base de datos.
-import { col, isBuiltinModified, kind } from "./builtin-templates";
+import { col, comparable, isBuiltinModified, kind } from "./builtin-templates";
 import { templateInputSchema, type TemplateData, type TemplateInput } from "./project-templates";
 
 /** Plantilla canónica en inglés (validada), o null si la clave no es de serie. */
@@ -18,6 +18,12 @@ export function localizeTemplate<T extends TemplateData>(template: T, builtinKey
   if (locale !== "en" || !builtinKey || isBuiltinModified(template, builtinKey)) return template;
   const en = canonicalTemplateEn(builtinKey);
   return en ? { ...template, ...en } : template;
+}
+
+/** ¿Es la versión inglesa de esa plantilla de serie, sin ningún cambio? */
+export function isUntouchedEnglish(template: TemplateData, builtinKey: string | null | undefined): boolean {
+  const en = builtinKey ? canonicalTemplateEn(builtinKey) : null;
+  return !!en && comparable(template) === comparable(en);
 }
 
 export const BUILTIN_TEMPLATES_EN: Record<string, TemplateInput> = {

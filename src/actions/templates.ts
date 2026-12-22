@@ -12,6 +12,8 @@ import { POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER } from "@/lib/task-positions";
 import { templateInputSchema, type TemplateInput } from "@/lib/project-templates";
 import { MAX_TEMPLATE_COLUMNS, MAX_TEMPLATES } from "@/lib/project-templates-core";
+import { canonicalTemplate } from "@/lib/builtin-templates";
+import { isUntouchedEnglish } from "@/lib/builtin-templates-en";
 import { lockTemplates, resetBuiltinTemplate, restoreBuiltinTemplates } from "@/lib/template-store";
 import { requireAdmin } from "@/lib/session";
 import { normalizeTaskFields } from "@/lib/task-fields";
@@ -26,7 +28,10 @@ import { cutText } from "@/lib/graphemes";
 export async function saveTemplate(input: TemplateInput, templateId?: string | null, since?: string) {
   return runAction({ name: "templates.saveTemplate", args: [input, templateId] }, async () => {
     await requireAdmin();
-    const data = templateInputSchema.parse(input);
+    const parsed = templateInputSchema.parse(input);
+    // En inglés, una de serie sin tocar se edita con sus textos en inglés: guardarla igual no la convierte en modificada.
+    const builtinKey = templateId ? (await db.projectTemplate.findUnique({ where: { id: v.id.parse(templateId) }, select: { builtinKey: true } }))?.builtinKey : null;
+    const data = isUntouchedEnglish(parsed, builtinKey) ? canonicalTemplate(builtinKey!)! : parsed;
     const row = { name: data.name, description: data.description, columns: data.columns, kinds: data.kinds, hiddenGeneralKinds: data.hiddenGeneralKinds, hideAllGeneralKinds: data.hideAllGeneralKinds, labels: data.labels, taskFields: data.taskFields, releaseTemplates: data.releaseTemplates };
     if (templateId) {
       const id = v.id.parse(templateId);
