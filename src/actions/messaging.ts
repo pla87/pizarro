@@ -36,6 +36,12 @@ async function apiFailure(prefix: string, err: unknown, secrets: string[]): Prom
   return new AppError(`${t(prefix)} ${scrubSecrets((err as Error)?.message ?? String(err), secrets)}`);
 }
 
+/** Fallo de getMe: solo 400, 401 o 404 dicen algo del token; una caída, un corte o el límite de peticiones, no. */
+function botFailure(prefix: string, err: unknown, token: string): Promise<AppError> {
+  const refused = err instanceof MessagingApiError && [400, 401, 404].includes(err.status ?? 0);
+  return apiFailure(refused ? prefix : "No se ha podido comprobar el token: Telegram no responde bien ahora. Inténtalo dentro de unos minutos.", err, [token]);
+}
+
 // --- Administración: Telegram ---
 
 /** Guarda (y activa) el bot: comprueba el token con Telegram, lo guarda cifrado y registra el webhook o el sondeo. */
@@ -49,7 +55,7 @@ export async function saveTelegramBot(input: { token: string }) {
     try {
       bot = await getBot(token);
     } catch (err) {
-      throw await apiFailure("Telegram no acepta este token.", err, [token]);
+      throw await botFailure("Telegram no acepta este token.", err, token);
     }
     const prev = await loadMessagingConfig({ fresh: true });
     const before = prev.telegramSettings;
@@ -111,7 +117,7 @@ export async function testTelegram() {
     try {
       bot = await getBot(cfg.telegram.token);
     } catch (err) {
-      throw await apiFailure("Telegram no acepta el token guardado.", err, [cfg.telegram.token]);
+      throw await botFailure("Telegram no acepta el token guardado.", err, cfg.telegram.token);
     }
     const mine = await db.userChannel.findUnique({ where: { userId_channel: { userId: admin.id, channel: "TELEGRAM" } }, select: { address: true } });
     let sentToYou = false;
