@@ -1596,6 +1596,13 @@ describe("importar y exportar: hilos de comentarios, disco, años y número de f
     ]);
   });
 
+  test("un carácter NUL en los textos del archivo se quita, en vez de fallar sin decir por qué", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const s = await importProjectFile(await craft(minimal([{ title: "Con\0nulo", description: "a\0b \\u0000 literal" }])), asImporter(admin), { isPrivate: false });
+    const row = await db.task.findFirstOrThrow({ where: { projectId: s.projectId } });
+    assert.deepEqual([row.title, row.description], ["Connulo", "ab \\u0000 literal"]);
+  });
+
   test("las fechas del año 0000 se rechazan al validar (PostgreSQL no las admite)", async () => {
     assert.equal(projectDataSchema.safeParse(minimal([{ dueDate: "0000-01-01" }])).success, false);
     assert.equal(projectDataSchema.safeParse(minimal([{ createdAt: "0000-06-01T00:00:00.000Z" }])).success, false);

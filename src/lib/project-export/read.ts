@@ -34,7 +34,9 @@ async function sha256Of(zip: ZipFile, entry: ZipEntryInfo): Promise<string> {
 
 function parseJson(buf: Buffer, what: string): unknown {
   try {
-    return JSON.parse(buf.toString("utf8"));
+    const text = buf.toString("utf8");
+    // PostgreSQL no guarda el carácter NUL: se quita, como al importar un CSV (la importación fallaba al final sin decir por qué).
+    return text.includes("\\u0000") ? JSON.parse(text, (_k, v: unknown) => (typeof v === "string" ? v.replaceAll("\0", "") : v)) : JSON.parse(text);
   } catch {
     throw new ArchiveError("El archivo contiene un JSON no válido.", what);
   }
