@@ -478,6 +478,8 @@ test("install.sh: el kit de recuperación lleva las cuatro claves y los pasos de
   assert.doesNotMatch(k, /clona el repositorio|deploy\/install\.sh/);
   assert.match(k, /docker compose up -d --wait postgres\n.*restore\.mjs s3:latest --files/);
   assert.ok(k.includes(`En ${dir}/.env, sustituye`));
+  // Una carpeta externa hay que montarla en el contenedor: sin decirlo, la restauración no encontraba ninguna copia.
+  assert.match(k, /BACKUP_EXTERNAL_DIR.*compose\.override\.yml/);
   // Modo red local: el servidor nuevo se prepara con --local.
   assert.match(kit("--local").kit, / --local --dir .* --no-start/);
 });

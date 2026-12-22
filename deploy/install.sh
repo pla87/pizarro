@@ -300,7 +300,7 @@ write_kit() {
     echo "       curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- $(kit_get_opts)"
     echo "  2. En $DIR/.env, sustituye SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY y BACKUP_KEY por las de arriba"
     echo "     (si alguna pone «no definida», borra su línea) y añade las variables BACKUP_S3_* de tu destino externo"
-    echo "     (o BACKUP_EXTERNAL_DIR, si es una carpeta montada)."
+    echo "     (o BACKUP_EXTERNAL_DIR, si es una carpeta: móntala también con compose.override.yml, docs/INSTALL.md, sección 4.2)."
     echo "  3. Restaura y arranca (docs/INSTALL.md, sección 6.3; con una carpeta, external:latest en vez de s3:latest):"
     echo "       cd $DIR"
     echo "       docker compose up -d --wait postgres"
