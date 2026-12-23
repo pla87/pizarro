@@ -83,6 +83,7 @@ if (only.includes("admin")) {
       await setState("google.clientId", "1234567890-e2e.apps.googleusercontent.com");
       await setState("google.clientSecretEnc", "no-descifrable");
       await setState("mail.host", "smtp.example.com");
+      await setState("mail.fromAddress", "a@example.com");
       await page.reload();
       const google = page.locator("section#acceso-google");
       await google.waitFor({ timeout: 20000 });
@@ -101,13 +102,22 @@ if (only.includes("admin")) {
       await L.eqEventually("INTEGRATIONS: «Desactivar el envío de emails» pregunta; al cancelar se cierra…", () => askMail.count(), 0);
       L.eq("INTEGRATIONS: …y el servidor sigue guardado", await stateOf("mail.host"), "smtp.example.com");
       // Con email configurado, al cambiar el de otra persona se dice que se avisará a la dirección antigua.
-      await page.goto(`${L.BASE}/admin/users`);
-      await page.getByRole("button", { name: "Editar Segunda Persona" }).click();
+      // Puesta aquí en la base (no con «Guardar»), el servidor tarda hasta 30 s en releerla: se abre otra vez hasta que la tiene.
       const edit = page.getByRole("dialog", { name: "Editar usuario" });
+      const openEdit = async () => {
+        await page.goto(`${L.BASE}/admin/users`);
+        await page.getByRole("button", { name: "Editar Segunda Persona" }).click();
+        await edit.locator("#u-email").waitFor({ timeout: 10000 });
+      };
+      await openEdit();
       const oldAddress = edit.getByText("Se avisará por email a la dirección antigua del cambio.");
-      await edit.locator("#u-email").waitFor({ timeout: 10000 });
       L.eq("USERS: sin cambiar el email, sin aviso", await oldAddress.count(), 0);
       await edit.locator("#u-email").fill("otra-direccion@example.com");
+      for (const end = Date.now() + 40000; !(await oldAddress.count()) && Date.now() < end; ) {
+        await L.sleep(3000);
+        await openEdit();
+        await edit.locator("#u-email").fill("otra-direccion@example.com");
+      }
       await L.eqEventually("USERS: al cambiar el email de otra persona se dice que se avisará a la antigua", () => oldAddress.count(), 1);
       await edit.getByRole("button", { name: "Cancelar" }).click();
       await page.goto(`${L.BASE}/admin/integrations`);

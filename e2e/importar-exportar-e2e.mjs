@@ -822,6 +822,8 @@ if (only.includes("retry")) {
 if (only.includes("progreso")) {
   L.scenario("progreso: exportar el proyecto sin conexión y con la sesión caducada");
   const s = await L.session();
+  // Exportar el proyecto es cosa de administradores (ya dentro: al entrar, su cuenta pediría el segundo factor).
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
   const { page } = s;
   // Todo simulado: ni se exporta de verdad ni se toca la sesión.
   let answer = "ok";
@@ -844,6 +846,7 @@ if (only.includes("progreso")) {
   answer = "401";
   await L.eqEventually("PROGRESO: con la sesión caducada lo dice", async () => (await note.allInnerTexts()).join().includes("Tu sesión ha caducado"), true, { timeout: 15000 });
   L.eq("PROGRESO: … y el aviso trae «Iniciar sesión»", await page.getByRole("button", { name: "Iniciar sesión" }).count(), 1);
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
   L.assertNoErrors("PROGRESO", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
   await s.ctx.close();
 }

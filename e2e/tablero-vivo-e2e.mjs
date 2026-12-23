@@ -391,6 +391,8 @@ if (only.includes("capas")) {
   const undoIdle = () => floating("Deshacer la última acción en la tarea").getAttribute("aria-disabled");
   await L.eqEventually("CAPAS escritorio: «Deshacer» vuelve a estar listo", undoIdle, null);
   for (const to of [COL.doing, COL.next]) {
+    // Cuando el desplegable ya enseña la columna de antes: elegir la que aún enseña no es un cambio.
+    await L.waitFor(async () => (await sel.locator("option:checked").innerText()) === (to === COL.doing ? COL.backlog : COL.doing), { timeout: 10000 });
     await sel.selectOption({ label: to });
     await L.eqEventually(`CAPAS escritorio: la tarea pasa a «${to}»`, async () => (await L.dbTask("Alfa r56")).columnName, to);
   }

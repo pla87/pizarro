@@ -78,7 +78,7 @@ if (only.includes("down")) try {
   // Renombrar en la tarjeta (F2) y en la lista de subtareas: si no se guarda, un solo aviso, con «Copiar tu texto».
   await L.q(`INSERT INTO "Subtask" (id, "taskId", title, position) SELECT 'subcaida1', id, 'Sub caída', 1024 FROM "Task" WHERE title='Caído 1'`);
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
-  await L.goto(page);
+  await L.reload(page);
   const copyTyped = page.locator("[data-toasts]").getByRole("button", { name: "Copiar tu texto" });
   const clip = () => page.evaluate(() => navigator.clipboard.readText());
   await L.cardLoc(page, "Caído 2").focus();
