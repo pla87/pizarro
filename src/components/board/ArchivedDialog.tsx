@@ -7,7 +7,7 @@ import { getArchivedTasks, restoreTask } from "@/actions/tasks";
 import { useIntlLocale, useT } from "@/i18n/client";
 import type { ArchivedTask } from "@/lib/types";
 import { Modal } from "../ui/Modal";
-import { useToast } from "../ui/Toast";
+import { isSessionExpiredMessage, useToast } from "../ui/Toast";
 import { TypeBadge } from "../ui/TypeBadge";
 import { useBoard } from "./context";
 import { formatDate } from "@/lib/format";
@@ -25,6 +25,9 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const locale = useIntlLocale();
   const dateFmt = (iso: string) => formatDate(iso, "date", locale);
   const [items, setItems] = useState<ArchivedTask[] | null>(null);
+  // La lista no se ha podido cargar (con su motivo): no es lo mismo que no haya ninguna.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [next, setNext] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
@@ -48,6 +51,12 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNext(null);
     setLoadingMore(false);
+    const fail = (error: string) => {
+      // El aviso de sesión caducada trae el botón para volver a entrar.
+      if (isSessionExpiredMessage(error, t)) toast(error, "error");
+      setFailed(error);
+      setItems([]);
+    };
     // Sin red, la búsqueda se repite sola al volver la conexión (antes se quedaba cargando para siempre).
     let stop: (() => void) | undefined;
     const timer = setTimeout(() => {
@@ -55,19 +64,14 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
         () => getArchivedTasks(board.project.id, { query: q }),
         (res) => {
           if (!alive || reqRef.current !== req) return;
-          if (!res.ok) {
-            toast(res.error, "error");
-            setItems([]);
-            setNext(null);
-          } else {
-            setItems(res.data.items);
-            setNext(res.data.nextCursor);
-          }
+          if (!res.ok) return fail(res.error);
+          setFailed(null);
+          setItems(res.data.items);
+          setNext(res.data.nextCursor);
         },
         (err) => {
           if (!alive || reqRef.current !== req) return;
-          toast(actionThrowMessage(err, t), "error");
-          setItems([]);
+          fail(actionThrowMessage(err, t));
         },
       );
     }, q ? 250 : 0);
@@ -77,7 +81,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
       stop?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board.project.id, q]);
+  }, [board.project.id, q, attempt]);
 
   const loadMore = async () => {
     if (!next) return;
@@ -158,8 +162,14 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
       </div>
       {items === null ? (
         <div className="flex justify-center py-10 text-slate-400"><Loader2 className="animate-spin" size={20} /></div>
+      ) : failed !== null ? (
+        <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-slate-500">
+          <p role="alert">{failed}</p>
+          <button type="button" className="btn-secondary" onClick={() => { setFailed(null); setItems(null); setAttempt((n) => n + 1); }}>{t("Reintentar")}</button>
+        </div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-500">{q ? t("Ninguna tarea coincide.") : t("No hay tareas archivadas.")}</p>
+        // Restauradas todas las cargadas y quedando más, «Cargar más» (abajo) lo dice todo.
+        next === null && <p className="py-6 text-center text-sm text-slate-500">{q ? t("Ninguna tarea coincide.") : t("No hay tareas archivadas.")}</p>
       ) : (
         <ul className="divide-y divide-slate-200 dark:divide-slate-800">
           {items.map((task) => (

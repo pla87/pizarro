@@ -477,6 +477,16 @@ if (only.includes("detail")) try {
   await ctx.setOffline(false);
   await L.waitFor(async () => (await U.dialog(page).getByText("Archivada sin red").count()) > 0, { timeout: 20000 });
   L.check("DETAIL: Archivadas abierta sin red carga su lista al volver", (await U.dialog(page).getByText("Archivada sin red").count()) > 0);
+  // El servidor responde con un error: se dice y se puede reintentar (no «Ninguna tarea coincide.» ni «No hay…»).
+  await page.route("**/p/**", (r) => (r.request().headers()["next-action"] ? r.fulfill({ status: 500, contentType: "text/plain", body: "fallo" }) : r.continue()));
+  const search = U.dialog(page).getByLabel("Buscar en las archivadas");
+  await search.fill("sin red");
+  const again = U.dialog(page).getByRole("button", { name: "Reintentar" });
+  L.check("DETAIL: Archivadas con un error del servidor: «Reintentar»", await again.waitFor({ timeout: 8000 }).then(() => true, () => false));
+  L.eq("DETAIL: … sin decir que no hay ninguna", await U.dialog(page).getByText(/Ninguna tarea coincide|No hay tareas archivadas/).count(), 0);
+  await page.unroute("**/p/**");
+  await again.click();
+  L.check("DETAIL: … y al reintentar sale la lista", await U.dialog(page).getByText("Archivada sin red").waitFor({ timeout: 8000 }).then(() => true, () => false));
   L.check("DETAIL: sigue en la app", inApp(page), page.url());
   L.assertNoErrors("DETAIL", [realErrors(s)]);
   await ctx.close();
