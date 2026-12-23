@@ -265,7 +265,7 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
         )}
         {column.role === "BUDGET" && <BudgetTotal columnId={column.id} />}
         {share && <ShareBadge info={column.share} />}
-        <div className="ml-auto flex items-center">
+        <div className="ml-auto flex items-center" data-tight-icons>
           <button
             className={HEADER_BTN}
             onClick={() => openNewTask(column.id)}

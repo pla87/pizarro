@@ -1,23 +1,24 @@
 // Ronda 92 (interfaz en el teléfono y con ayudas): la vista «Lista» se desplaza sola, sin que la página entera baje con
-// ella; los botones flotantes conservan el foco al cerrar el diálogo y un segundo toque seguido no abre otra tarea; deslizar
+// ella; un botón pegado a otro no se queda con parte de su zona de toque; los botones flotantes conservan el foco al cerrar el diálogo y un segundo toque seguido no abre otra tarea; deslizar
 // de lado no hace el «atrás» del navegador; con el teclado en pantalla el aviso sale por encima (iOS) y el pie de una nota
 // se recoge (Android); los campos miden 16 px también en horizontal; la letra al 150 % no aplasta el título ni saca el
 // detalle de la pantalla; un menú abierto se cierra al girar si su botón deja de verse, y el foco no se pierde; el aviso de
 // versión nueva se puede quitar; tras un acceso fallido el foco va a la contraseña, y «Recuperar contraseña» anuncia el
 // resultado; y en alto contraste (forced-colors) lo elegido y los colores se distinguen.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,teclado,letra,girar,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,teclado,letra,girar,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
 await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
 const project = await L.project();
 const focused = (p) => p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.id || document.activeElement?.tagName);
-const pageScroll = (p) => p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+/** Lo que se puede desplazar la página por fuera de la lista: el documento o su `main`, que es quien lleva el contenido. */
+const pageScroll = (p) => p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollHeight - e.clientHeight)));
 /** Toques reales (por CDP) a lo ancho de la pantalla, como un dedo. */
 async function swipe(p, x1, x2, y) {
   const c = await p.context().newCDPSession(p);
@@ -32,7 +33,7 @@ if (only.includes("lista")) {
   L.scenario("lista: solo se desplaza la lista");
   await L.cleanBoard();
   await L.seedTasks(COL.backlog, Array.from({ length: 40 }, (_, i) => `Fila ${i + 1}`));
-  await L.q(`UPDATE "Task" SET "dueDate" = CURRENT_DATE - 3`); // el texto oculto «(Vencida)» es el que alargaba la página
+  await L.q(`UPDATE "Task" SET "dueDate" = CURRENT_DATE - 3`); // el texto oculto «(Plazo vencido)» es el que alargaba la página
   for (const viewport of [PHONE, { width: 1280, height: 800 }]) {
     const s = await L.session({ viewport, mobile: viewport === PHONE });
     await L.goto(s.page, `${L.BASE}/p/${project.id}?vista=lista`);
@@ -40,6 +41,35 @@ if (only.includes("lista")) {
     L.eq(`lista a ${viewport.width} px: la página entera no se desplaza`, await pageScroll(s.page), 0);
     await s.ctx.close();
   }
+}
+
+// --- Zonas de toque ----------------------------------------------------------------------------------------------------
+if (only.includes("toque")) {
+  L.scenario("toque: un botón pegado a otro no se queda con parte de él");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  /** Botones con una franja que activa a otro: 9×9 puntos en cada uno. */
+  const stolen = (labels) => p.evaluate((labels) => {
+    const all = [...document.querySelectorAll("button, a")].filter((e) => e.getClientRects().length && labels.some((l) => (e.getAttribute("aria-label") || "").startsWith(l)));
+    const bad = [];
+    for (const e of all) {
+      const b = e.getBoundingClientRect();
+      if (b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight) continue;
+      for (let i = 0; i < 81; i++) {
+        const at = document.elementFromPoint(b.left + (b.width * ((i % 9) + 0.5)) / 9, b.top + (b.height * (Math.floor(i / 9) + 0.5)) / 9)?.closest("button, a");
+        if (at && at !== e) { bad.push(`${e.getAttribute("aria-label")} → ${at.getAttribute("aria-label")}`); break; }
+      }
+    }
+    return { n: all.length, bad };
+  }, labels);
+  const header = await stolen(["Añadir tarea en", "Opciones de columna"]);
+  L.check("toque: el «+» y el menú de la columna", header.n >= 2 && !header.bad.length, JSON.stringify(header));
+  await U.openTask(p, "Una");
+  const actions = await stolen(["Archivar", "Duplicar", "Borrar"]);
+  L.check("toque: Archivar, Duplicar y Borrar en el detalle", actions.n >= 3 && !actions.bad.length, JSON.stringify(actions));
+  await s.ctx.close();
 }
 
 // --- Botones flotantes, doble toque y deslizar ------------------------------------------------------------------------

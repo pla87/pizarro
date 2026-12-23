@@ -116,7 +116,7 @@ if (only.includes("keys")) {
   await L.cleanBoard();
   const s = await L.session();
   await s.page.keyboard.press("Alt+R");
-  await L.checkEventually("KEYS: Alt+R sin tarjetas dice qué falta, como el botón apagado", async () => (await s.page.locator("[role=status], [role=alert]").allInnerTexts()).join(" ").includes("Añade tarjetas a esta columna para generar la release"));
+  await L.checkEventually("KEYS: Alt+R sin tarjetas dice qué falta, como el botón apagado", async () => (await s.page.locator("[aria-live=polite]").allInnerTexts()).join(" ").includes("Añade tarjetas a esta columna para generar la release"));
   L.eq("KEYS: y no abre nada", await s.page.locator("[role=dialog]").count(), 0);
   L.assertNoErrors("KEYS", [s]);
   await s.ctx.close();
