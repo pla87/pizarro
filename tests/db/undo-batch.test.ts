@@ -159,6 +159,7 @@ describe("deshacer por lotes = una a una", () => {
       const back = (ops.find((op) => op.t === "task.restore" && op.snap.task.title === "S10") as Extract<UndoOp, { t: "task.restore" }>).snap.task;
       await db.task.create({ data: { id: back.id, projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: "S10", position: 1 } });
       const skipped = await applyUndo(f.project.id, ops, { batch, keepFiles: true });
+      assert.equal(skipped, 2, "la que ya existía y la que vuelve en otra columna porque la suya se borró");
       return { projectId: f.project.id, skipped };
     });
   });

@@ -1144,6 +1144,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
               linked = true;
             }
           });
+          if (!columnIds.has(t.columnId)) miss++; // vuelve en la primera columna: se cuenta, como en task.set
           placed.push(t.id);
           // La tarea de origen de una repetida, si vuelve después en esta misma entrada: se enlaza entonces.
           if (t.recurrenceFromId && !recurrenceFromId && returningIds.has(t.recurrenceFromId)) awaitingOrigin.set(t.recurrenceFromId, t.id);
@@ -1510,6 +1511,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         await restoreAround(tx, ok, existingIds);
         for (const x of ok) if (x.releaseTaskIds.length) await tx.releaseTask.updateMany({ where: { id: { in: x.releaseTaskIds } }, data: { taskId: x.task.id } });
       });
+      s += ok.filter((x) => !columnIds.has(x.task.columnId)).length; // como en applyOne
       placed.push(...ok.map((x) => x.task.id));
       if (awaitingBlocker.size) await linkAwaiting(ok.map((x) => x.task.id));
       if (awaitingOrigin.size) await linkOrigins(ok.map((x) => x.task.id));
