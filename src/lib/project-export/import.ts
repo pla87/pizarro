@@ -569,6 +569,11 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       warnings.push(t("El informe semanal se programó en la zona horaria {from} y aquí se usa {to}: revisa el día y la hora.", { from: tzFrom, to: appTimeZone() }));
     }
 
+    // El archivo no lleva el destinatario: pasa a ser quien importa, y se dice.
+    if (data.reportSchedule?.enabled) {
+      warnings.push(t("El informe semanal te llegará a ti: el archivo no guarda a quién iba. Si era para otra persona, cámbialo en Ajustes del proyecto → Informes."));
+    }
+
     const commentRows: ImportedComment[] = [];
     const noteRows: Prisma.TaskCommentCreateManyInput[] = [];
     const now = new Date();
