@@ -123,6 +123,8 @@ export const proyectos: Record<string, string> = {
   "Guardando en la base de datos…": "Saving to the database…",
   "Preparando…": "Preparing…",
   "Progreso": "Progress",
+  "Tu sesión ha caducado: inicia sesión para ver cómo va. El trabajo sigue en el servidor.": "Your session has expired: sign in to see how it is going. The job is still running on the server.",
+  "No hay conexión con el servidor. El trabajo sigue allí: el progreso volverá a verse solo.": "There is no connection to the server. The job is still running there: the progress will come back on its own.",
   "No hay espacio suficiente en el disco del servidor para esta operación.": "There is not enough free disk space on the server for this operation.",
   "Ya tienes dos exportaciones o importaciones en curso. Espera a que termine alguna.": "You already have two exports or imports in progress. Wait for one to finish.",
   "El proyecto ya no existe.": "The project no longer exists.",

@@ -9,11 +9,12 @@
 // «pegar» (R54C1): Ctrl+V de una tarea copiada en «Nueva tarea» con el foco en el título vacío y en cualquier otro sitio, y
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
 // «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias
+// «progreso»: la exportación del proyecto cuando no se puede consultar cómo va (sin conexión y con la sesión caducada).
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias").split(",");
+const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso").split(",");
 
 await L.prepareUsers();
 const p0 = await L.project();
@@ -814,6 +815,36 @@ if (only.includes("retry")) {
   await L.goto(page, `${L.BASE}/p/${p0.id}`);
   await L.eqEventually("RETRY: tras recargar, una sola tarjeta", () => page.locator("[data-task-card]").filter({ hasText: TITLE }).count(), 1);
   L.assertNoErrors("RETRY", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
+  await s.ctx.close();
+}
+
+// --- El progreso de una exportación cuando no se puede consultar ---------------------------------------------------------------
+if (only.includes("progreso")) {
+  L.scenario("progreso: exportar el proyecto sin conexión y con la sesión caducada");
+  const s = await L.session();
+  const { page } = s;
+  // Todo simulado: ni se exporta de verdad ni se toca la sesión.
+  let answer = "ok";
+  await page.route("**/api/transfer-jobs**", (route) => route.fulfill({ json: { jobs: [] } }));
+  await page.route("**/api/transfer-jobs/e2eprogreso", (route) =>
+    answer === "down" ? route.abort("connectionreset")
+    : answer === "401" ? route.fulfill({ status: 401, json: { error: "No autorizado" } })
+    : route.fulfill({ json: { id: "e2eprogreso", kind: "EXPORT", status: "RUNNING", projectId: p0.id, progress: { phase: "archivos", done: 1, total: 4 }, result: null, error: null, ahead: 0, notified: false, createdAt: new Date().toISOString(), finishedAt: null, expiresAt: null } }));
+  await page.route("**/export", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { jobId: "e2eprogreso" } }) : route.continue()));
+  await L.goto(page, `${L.BASE}/p/${p0.id}/settings`);
+  await page.getByRole("button", { name: "Exportar proyecto", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Exportar proyecto" });
+  await dlg.getByRole("button", { name: "Exportar", exact: true }).click();
+  const bar = dlg.getByTestId("transfer-progress"), note = dlg.getByTestId("transfer-trouble");
+  await L.eqEventually("PROGRESO: con conexión, la barra", async () => [await bar.count(), await note.count()], [1, 0]);
+  answer = "down";
+  await L.eqEventually("PROGRESO: sin conexión lo dice en vez de dejar la barra parada", async () => [await bar.count(), (await note.allInnerTexts()).join().includes("No hay conexión con el servidor")], [0, true], { timeout: 30000 });
+  answer = "ok";
+  await L.eqEventually("PROGRESO: al volver, la barra otra vez", async () => [await bar.count(), await note.count()], [1, 0], { timeout: 30000 });
+  answer = "401";
+  await L.eqEventually("PROGRESO: con la sesión caducada lo dice", async () => (await note.allInnerTexts()).join().includes("Tu sesión ha caducado"), true, { timeout: 15000 });
+  L.eq("PROGRESO: … y el aviso trae «Iniciar sesión»", await page.getByRole("button", { name: "Iniciar sesión" }).count(), 1);
+  L.assertNoErrors("PROGRESO", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
   await s.ctx.close();
 }
 

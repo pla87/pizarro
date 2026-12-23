@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useT } from "@/i18n/client";
 import { percent, type TransferJobView } from "./client";
+import type { TransferTrouble } from "./pollJob";
 
 /** Texto de la fase en la que va el trabajo (con «N de M» cuando se conoce). */
 function usePhaseLabel() {
@@ -20,6 +21,18 @@ function usePhaseLabel() {
       default: return t("Preparando…");
     }
   };
+}
+
+/** En lugar de la barra cuando no se puede consultar cómo va el trabajo (que sigue en el servidor). */
+export function TransferTroubleNote({ trouble }: { trouble: TransferTrouble }) {
+  const t = useT();
+  return (
+    <p role="alert" className="text-sm text-amber-700 dark:text-amber-300" data-testid="transfer-trouble">
+      {trouble === "session"
+        ? t("Tu sesión ha caducado: inicia sesión para ver cómo va. El trabajo sigue en el servidor.")
+        : t("No hay conexión con el servidor. El trabajo sigue allí: el progreso volverá a verse solo.")}
+    </p>
+  );
 }
 
 /** Barra y fase de un trabajo en cola o en marcha (role=progressbar; sin cifra si no se conoce el total). */

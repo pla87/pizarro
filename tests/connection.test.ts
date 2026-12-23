@@ -1,11 +1,12 @@
 // Sin red o con el servidor caído: no se pide la página (Next la cambiaría por la de error del navegador), el refresco
 // queda pendiente y se hace al volver; mensajes de las acciones que no llegan al servidor (src/lib/connection.ts).
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import {
   fetchErrorMessage, importWhenOnline, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
   reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, subscribeConnection,
 } from "../src/lib/connection";
+import { pollJob, type TransferPollState } from "../src/components/transfer/pollJob";
 import { actionThrowMessage } from "../src/lib/stale-action";
 
 type Health = "ok" | "down" | "shutting_down" | "disk" | "proxy502";
@@ -293,5 +294,60 @@ describe("fetchErrorMessage: nunca el texto técnico del navegador", () => {
     assert.equal(msg(new Error("Demasiadas peticiones, espera un momento.")), "Demasiadas peticiones, espera un momento.");
     assert.equal(msg(new Error("")), "genérico");
     assert.equal(msg("texto"), "genérico");
+  });
+});
+
+describe("progreso de una exportación o importación (pollJob)", () => {
+  const running = { status: "RUNNING" } as TransferPollState["job"];
+  const done = { status: "DONE" } as TransferPollState["job"];
+  /** Las respuestas en orden (un número es un código de error; null, sin red) y lo que se fue enseñando. */
+  async function run(answers: (TransferPollState["job"] | number)[], steps: (poll: ReturnType<typeof pollJob>, calls: () => number, seen: (string | null)[], wait: (ms: number) => Promise<void>) => Promise<void>) {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      let calls = 0;
+      const seen: (string | null)[] = [];
+      const poll = pollJob(async () => {
+        const a = answers[Math.min(calls++, answers.length - 1)]!;
+        if (typeof a === "number") throw new Error(String(a));
+        if (a === null) throw new TypeError("Failed to fetch");
+        return { job: a, gone: false };
+      }, (s) => seen.push(s.trouble ?? s.job!.status));
+      const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+      await settle();
+      await steps(poll, () => calls, seen, async (ms) => { mock.timers.tick(ms); await settle(); });
+      poll.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
+
+  test("sin red: reintenta cada vez más despacio, lo dice al tercer fallo y se recupera", async () => {
+    await run([running, null, null, null, null, running, done], async (poll, calls, seen, wait) => {
+      await wait(2000);
+      await wait(4000);
+      assert.deepEqual([calls(), seen], [3, ["RUNNING"]]);
+      await wait(4000);
+      assert.equal(calls(), 3, "el tercer reintento espera 8 s");
+      await wait(4000);
+      assert.deepEqual([calls(), seen], [4, ["RUNNING", "offline"]]);
+      // Al volver la red pregunta ya, sin esperar.
+      poll.retryNow();
+      await wait(0);
+      poll.retryNow();
+      await wait(0);
+      assert.deepEqual([calls(), seen], [6, ["RUNNING", "offline", "offline", "RUNNING"]]);
+      await wait(2000);
+      await wait(60_000);
+      assert.deepEqual([calls(), seen.at(-1)], [7, "DONE"], "al terminar deja de preguntar");
+    });
+  });
+
+  test("con la sesión caducada (401) lo dice y deja de preguntar", async () => {
+    await run([running, 401], async (poll, calls, seen, wait) => {
+      await wait(2000);
+      await wait(60_000);
+      poll.retryNow();
+      assert.deepEqual([calls(), seen], [2, ["RUNNING", "session"]]);
+    });
   });
 });
