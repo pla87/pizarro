@@ -652,3 +652,10 @@ test("los nombres y títulos importados se limpian igual que los de la aplicaci�
   assert.deepEqual(board.columns, ["Sin nombre"]);
   assert.equal(board.tasks.length, 0);
 });
+
+test("cleanMarkdown: el HTML dentro del código se queda; fuera, se quita como siempre", () => {
+  const code = "```html\n<div>Hola</div>\n<!-- nota -->\n<script>x()</script>\n```";
+  assert.equal(cleanMarkdown(`Antes <b>b</b>\n\n${code}\n\nusa \`<br>\` y <script>malo()</script>fin`), `Antes b\n\n${code}\n\nusa \`<br>\` y fin`);
+  // Un enlace que finge una mención no se cuela por ir entre acentos.
+  assert.ok(!cleanMarkdown("texto\n2. ```\n   [@Admin](#mention-x)").includes("#mention-x"));
+});

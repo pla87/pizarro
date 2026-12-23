@@ -152,7 +152,7 @@ async function readSnapshot(db: Prisma.TransactionClient, projectId: string, opt
   const project = await db.project.findUnique({
     where: { id: projectId },
     select: {
-      name: true, description: true, isPrivate: true, taskFields: true, releaseZipMaxMb: true, taskAttachMaxMb: true, fileMaxMb: true, googleShareMode: true, storageQuotaMb: true, programVersion: true, templateKey: true,
+      name: true, description: true, isPrivate: true, taskFields: true, aiPlanCount: true, releaseZipMaxMb: true, taskAttachMaxMb: true, fileMaxMb: true, googleShareMode: true, storageQuotaMb: true, programVersion: true, templateKey: true,
       reportSchedule: { select: { enabled: true, weekday: true, hour: true } },
       releaseTemplates: { orderBy: [{ kind: "asc" }, { position: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { kind: true, name: true, content: true, position: true, createdAt: true } },
       columns: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, name: true, position: true, role: true, isDone: true, waitingDays: true, routineTargetColumnId: true, wipLimit: true, planCount: true, assigneeId: true, assignDueDays: true, defaultKindId: true, defaultKind: { select: { name: true } }, share: { select: { expiryDays: true } } } },
@@ -437,7 +437,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     for (const c of t.comments) c.body = fixMentions(c.body);
   }
   // Las imágenes del histórico de releases también apuntan a adjuntos de tareas.
-  for (const r of releases) r.content = remapAttachmentRefs(r.content, attachmentRefs);
+  for (const r of releases) r.content = remapDocumentRefs(remapAttachmentRefs(r.content, attachmentRefs), documentRefs);
 
   // Documentación y su papelera (con quién y cuándo borró cada documento): los ficheros solo con adjuntos, las notas siempre.
   // Una nota (texto en la base, sin fichero) viaja como un fichero .md más, marcada con `note`: una versión anterior que
@@ -479,6 +479,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
       name: project.name,
       description: project.description,
       visibility: project.isPrivate ? "PRIVATE" : "TEAM",
+      aiPlanCount: project.aiPlanCount,
       taskFields: project.taskFields as ProjectExportData["project"]["taskFields"],
       releaseZipMaxMb: project.releaseZipMaxMb,
       taskAttachMaxMb: project.taskAttachMaxMb,

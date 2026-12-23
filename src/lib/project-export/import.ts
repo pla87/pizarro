@@ -602,7 +602,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     }
 
     const releaseRows: Prisma.ReleaseCreateManyInput[] = data.releases.map((r) => ({
-      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: remapAttachmentRefs(r.content, attachmentIds), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
+      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: remapDocumentRefs(remapAttachmentRefs(r.content, attachmentIds), documentIds), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
     }));
     const releaseTaskRows: Prisma.ReleaseTaskCreateManyInput[] = data.releases.flatMap((r) =>
       r.tasks.map((x) => ({ releaseId: releaseIds.get(r.ref)!, taskId: x.taskRef ? taskIds.get(x.taskRef)! : null, title: x.title, kindName: x.kindName })),
@@ -623,6 +623,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
             fileMaxMb,
             googleShareMode: shareMode,
             taskFields: fields,
+            aiPlanCount: data.project.aiPlanCount ?? 0,
             storageQuotaMb,
             // Los programas importados con la Documentación siguen su numeración (el siguiente no repite un «_vN»).
             programVersion: data.project.programVersion ?? 0,

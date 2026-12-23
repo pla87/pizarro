@@ -248,6 +248,8 @@ interface CsvOptions {
   fileName?: string;
   /** Cabeceras (ya con fold) que quien llama ya ha tenido en cuenta por su cuenta: no se avisa de ellas. */
   handled?: ReadonlySet<string>;
+  /** Fila de la tarea madre de cada fila de datos (Todoist, que lo dice con la sangría); sin ella se busca por el título. */
+  parentRows?: readonly (number | null)[];
 }
 
 const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
@@ -288,13 +290,28 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     data.push({ title, row, parent: cleanTitle(cell(row, "parent")), index });
   });
 
-  // Subtareas: una fila con «tarea madre» que coincide por título con otra fila de primer nivel.
-  const topByTitle = new Map<string, number>();
-  data.forEach((r, i) => { if (!r.parent && !topByTitle.has(fold(r.title))) topByTitle.set(fold(r.title), i); });
+  // Subtareas: una fila con «tarea madre» que coincide por título con otra fila de primer nivel. Si hay varias con ese
+  // título, la última de las anteriores (las herramientas exportan cada subtarea detrás de su tarea) y, si no, la primera.
+  const topByTitle = new Map<string, number[]>();
+  data.forEach((r, i) => {
+    if (r.parent) return;
+    const same = topByTitle.get(fold(r.title));
+    if (same) same.push(i); else topByTitle.set(fold(r.title), [i]);
+  });
+  const atRow = new Map(data.map((r, i) => [r.index, i]));
+  const parentOf = (r: Row, i: number): number | undefined => {
+    const row = opts.parentRows?.[r.index];
+    if (row != null) {
+      const at = atRow.get(row);
+      return at !== undefined && !data[at]!.parent ? at : undefined;
+    }
+    const same = topByTitle.get(fold(r.parent));
+    return same?.findLast((p) => p < i) ?? same?.[0];
+  };
   const subOf = new Map<number, number>();
   data.forEach((r, i) => {
     if (!r.parent) return;
-    const p = topByTitle.get(fold(r.parent));
+    const p = parentOf(r, i);
     if (p !== undefined && p !== i) subOf.set(i, p);
   });
 

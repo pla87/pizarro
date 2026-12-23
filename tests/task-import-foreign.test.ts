@@ -361,3 +361,13 @@ describe("CSV de una sola columna", () => {
     assert.deepEqual(titles('{"title":"Uno"}'), ["Uno"]);
   });
 });
+
+test("subtareas de dos tareas que se llaman igual: cada una con la suya (Todoist y CSV con «Parent task»)", () => {
+  const subs = (text: string) => read(text).tasks.map((x) => [x.task.title, (x.task.subtasks ?? []).map((s) => s.text)]);
+  const todoist = "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE\n" +
+    "section,Cliente A,,,,,,,,\ntask,Preparar reunión,,4,1,,,,es,\ntask,Reservar sala A,,4,2,,,,es,\n" +
+    "section,Cliente B,,,,,,,,\ntask,Preparar reunión,,4,1,,,,es,\ntask,Reservar sala B,,4,2,,,,es,\n";
+  const both = [["Preparar reunión", ["Reservar sala A"]], ["Preparar reunión", ["Reservar sala B"]]];
+  assert.deepEqual(subs(todoist), both);
+  assert.deepEqual(subs("Name,Parent task\nPreparar reunión,\nReservar sala A,Preparar reunión\nPreparar reunión,\nReservar sala B,Preparar reunión\n"), both);
+});

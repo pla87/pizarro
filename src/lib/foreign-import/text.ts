@@ -1,6 +1,7 @@
 // Utilidades de texto y fechas comunes a los lectores de otros Kanban. Sin dependencias de Node.
 import type { Locale, T } from "@/i18n/shared";
 import { MAX_DESCRIPTION, MAX_TITLE } from "../constants";
+import { fenceTracker } from "../form-sections";
 import { cleanName as storedName } from "../name-spaces";
 
 /** Quita lo que un texto importado nunca debe llevar: caracteres de control y NUL, y menciones @[x](user:id) falsas. */
@@ -99,6 +100,20 @@ export function stripHtml(s: string): string {
   return cur;
 }
 
+/**
+ * Como stripHtml, sin tocar los bloques de código ni el código en línea: el HTML que alguien pone de ejemplo es el contenido
+ * (una incidencia sobre HTML llegaba con el bloque vacío). Se ve como texto: Pizarro no interpreta el HTML de las descripciones.
+ */
+function stripHtmlOutsideCode(raw: string): string {
+  if (!raw.includes("<") || !/[`~]/.test(raw)) return stripHtml(raw);
+  const kept: string[] = [];
+  const keep = (code: string) => `\ue001${kept.push(code) - 1}\ue002`;
+  const tracker = fenceTracker();
+  const lines = raw.replace(/[\ue001\ue002]/g, "").replace(/\r\n?/g, "\n").split("\n").map((l) => (tracker.next(l) ? keep(l) : l));
+  const marked = lines.join("\n").replace(/(?<!`)(`+)(?!`)([^\n]{0,2000}?[^`\n])\1(?!`)/g, (m) => keep(m));
+  return stripHtml(marked).replace(/\ue001(\d+)\ue002/g, (_m, n: string) => kept[Number(n)] ?? "");
+}
+
 /** Destino de enlace que solo debe ser texto: un esquema que no sea http(s) o mailto (javascript:, data:…) y los destinos internos de las menciones (`#mention-…`) y del subrayado (`#u`). */
 const LINK_TAIL = /\(\s*<?(?:([a-z][a-z0-9+.-]*):|(#(?:mention-|u)))(?:[^()\n]|\([^()\n]*\))*\)/iy;
 /** Definición de referencia (`[x]: #mention-abc`) con un destino interno: la línea se descarta. */
@@ -169,7 +184,7 @@ export function cleanName(raw: string, max: number): string {
 /** Descripción Markdown: sin HTML en bruto, sin esquemas peligrosos, sin controles, y recortada al máximo. */
 export function cleanMarkdown(raw: string, max = MAX_DESCRIPTION, counter?: { n: number }): string {
   const rawMax = max * 2;
-  return countClip(raw, rawMax, neutralizeLinks(basic(stripHtml(bound(raw, rawMax)))).replace(/\n{4,}/g, "\n\n\n").trim(), max, counter);
+  return countClip(raw, rawMax, neutralizeLinks(basic(stripHtmlOutsideCode(bound(raw, rawMax)))).replace(/\n{4,}/g, "\n\n\n").trim(), max, counter);
 }
 
 /** URL http(s) sin espacios ni caracteres que rompan un enlace Markdown, o null. */

@@ -297,6 +297,14 @@ describe("exportar e importar un proyecto", () => {
     const rel2 = await db.release.findFirstOrThrow({ where: { projectId: s2.projectId } });
     assert.equal(rel2.content, `Nota ![captura](/api/attachments/${task2.attachments.find((a) => a.isImage)!.id})`);
 
+    // Y una imagen de la Documentación dentro de una release: apunta a la copia, no al proyecto original.
+    const doc = await db.projectDocument.findFirstOrThrow({ where: { projectId, deletedAt: null } });
+    await db.release.updateMany({ where: { projectId }, data: { content: `Mira ![x](/api/documents/${doc.id})` } });
+    const s3 = await importProjectFile(await writeExport(await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT)), asImporter(admin), { isPrivate: false });
+    const rel3 = await db.release.findFirstOrThrow({ where: { projectId: s3.projectId } });
+    const copy = await db.projectDocument.findFirstOrThrow({ where: { projectId: s3.projectId, name: doc.name } });
+    assert.equal(rel3.content, `Mira ![x](/api/documents/${copy.id})`);
+
     // Sin adjuntos en el archivo, el texto queda como estaba.
     const bare = projectJsonOf(await buildProjectExport(projectId, { attachments: false, scope: "board" }, ADMIN_EXPORT));
     assert.match(bare.tasks.find((x) => x.title === "Tarea completa")!.description, new RegExp(`/api/attachments/${img.id}\\)`));
@@ -362,9 +370,12 @@ describe("exportar e importar: papelera, cuota propia y enlaces de Drive", () =>
     assert.equal(await db.project.count(), before);
     // 100 activas y archivadas de más: se importa, con su versión del programa (el siguiente PDF no repite un _vN).
     const data = program(minimal(sessions(100, 5)));
-    const s = await importProjectFile(await craft({ ...data, project: { ...data.project, programVersion: 7 } }), asImporter(admin), { isPrivate: true });
+    const s = await importProjectFile(await craft({ ...data, project: { ...data.project, programVersion: 7, aiPlanCount: 4 } }), asImporter(admin), { isPrivate: true });
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: s.projectId } })).programVersion, 7);
     assert.equal(projectJsonOf(await buildProjectExport(s.projectId, { attachments: false, scope: "all" }, ADMIN_EXPORT)).project.programVersion, 7);
+    // Y los planes para IA guardados: el siguiente es el _v5 aunque el archivo no lleve la Documentación.
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: s.projectId } })).aiPlanCount, 4);
+    assert.equal(projectJsonOf(await buildProjectExport(s.projectId, { attachments: false, scope: "all" }, ADMIN_EXPORT)).project.aiPlanCount, 4);
     // Sin el dato (archivos anteriores), empieza en 0.
     const old = await importProjectFile(await craft(minimal()), asImporter(admin), { isPrivate: true });
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: old.projectId } })).programVersion, 0);
