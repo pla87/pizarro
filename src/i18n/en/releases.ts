@@ -59,4 +59,7 @@ export const releases: Record<string, string> = {
   // Release demasiado larga para el histórico: «Marcar como desplegado» apagado con el motivo (y el mismo aviso del servidor)
   "La release tiene {n} caracteres y en el histórico caben como mucho {max}: para desplegarla, recorta el texto o genera una con menos tareas. «Copiar todo» y las descargas .md y .txt siguen funcionando.":
     "The release has {n} characters and the history holds at most {max}: to deploy it, shorten the text or generate one with fewer tasks. “Copy all” and the .md and .txt downloads still work.",
+  "La release es demasiado larga": "The release is too long",
+  "Abrir para recortarla": "Open to shorten it",
+  "Elegir menos tareas": "Choose fewer tasks",
 };
