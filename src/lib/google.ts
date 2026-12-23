@@ -142,13 +142,17 @@ async function decryptOrReset(userId: string, value: string, field: "accessToken
     if (stale) await db.googleAccount.updateMany({ where: { userId, [field]: value }, data: { [field]: encryptSecret(plain) } }).catch(() => {});
     return plain;
   } catch {
-    await db.googleAccount.delete({ where: { userId } }).catch(() => {});
+    // Solo la que no se puede leer: si entretanto ha vuelto a conectar, la nueva se queda.
+    await db.googleAccount.deleteMany({ where: { userId, [field]: value } }).catch(() => {});
     throw reconnectError();
   }
 }
 
-/** `rejected`: el token que Google acaba de rechazar (401) aunque no había caducado; ese no se vuelve a usar. */
-async function accessToken(userId: string, rejected?: string): Promise<string> {
+/**
+ * `rejected`: el token que Google acaba de rechazar (401) aunque no había caducado; ese no se vuelve a usar. `again`: ya es
+ * la segunda vuelta, con la conexión que se hizo mientras se renovaba la de antes.
+ */
+async function accessToken(userId: string, rejected?: string, again = false): Promise<string> {
   const account = await db.googleAccount.findUnique({ where: { userId } });
   if (!account) throw new AppError("Conecta tu cuenta de Google en «Mi perfil» para crear documentos.", 412);
   if (account.accessTokenEnc && account.accessTokenExpiry && account.accessTokenExpiry > new Date()) {
@@ -162,7 +166,11 @@ async function accessToken(userId: string, rejected?: string): Promise<string> {
   } catch (err) {
     // Permiso revocado o caducado: se elimina la conexión para que el usuario reconecte.
     if ((err as { googleError?: string }).googleError === "invalid_grant") {
-      await db.googleAccount.delete({ where: { userId } }).catch(() => {});
+      // La conexión con ese permiso: si en otra pestaña se ha vuelto a conectar (y eso retiró el viejo), vale la nueva.
+      const now = await db.googleAccount.findUnique({ where: { userId }, select: { id: true, refreshTokenEnc: true } });
+      const same = !!now && decryptSecretInfo(now.refreshTokenEnc).plain === refreshToken;
+      if (now && !same && !again) return accessToken(userId, rejected, true);
+      if (now) await db.googleAccount.deleteMany({ where: { userId, refreshTokenEnc: now.refreshTokenEnc } }).catch(() => {});
       logEvent({ level: "warn", category: "google", action: "google.tokenRevoked", label: { k: "Permiso de Google revocado o caducado: conexión eliminada" }, userId });
       throw reconnectError();
     }
