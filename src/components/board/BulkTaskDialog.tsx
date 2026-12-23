@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createTasks, getProjectFormData } from "@/actions/tasks";
 import type { ProjectFormData } from "@/lib/types";
 import { MAX_BULK_TASKS, parseTaskLinesInfo } from "@/lib/bulk";
+import { retryKeys } from "@/lib/retry-key";
 import { parseTasksText } from "@/lib/task-json";
 import { useT } from "@/i18n/client";
 import { DictationButton, insertIntoField } from "../ui/DictationButton";
@@ -178,24 +179,25 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const clientOn = form.project.taskFields.includes("client");
   const extras = [assigneeId, dueDate, deliverableId, priorityOn && priority, clientOn && client.trim()].filter(Boolean).length + (labelIds.length ? 1 : 0);
 
+  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading || !lines.length || tooMany || missingKind || !columnId) return;
+    if (busy || loading || !lines.length || tooMany || missingKind || !columnId) return;
     setBusy(true);
-    const res = await board.track(
-      createTasks({
-        projectId,
-        columnId,
-        tasks: lines.map((title, i) => ({ title, kindId: kindOf(lineKeys[i]!) })),
-        assigneeId: assigneeId || null,
-        dueDate: dueDate || null,
-        deliverableId: deliverableId || null,
-        labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
-        applySubtaskTemplates: templated && withSubtasks,
-        ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
-        ...(clientOn && client.trim() ? { client: client.trim() } : {}),
-      }),
-    ).catch((e) => actionThrowResult(e, t));
+    const payload: Parameters<typeof createTasks>[0] = {
+      projectId,
+      columnId,
+      tasks: lines.map((title, i) => ({ title, kindId: kindOf(lineKeys[i]!) })),
+      assigneeId: assigneeId || null,
+      dueDate: dueDate || null,
+      deliverableId: deliverableId || null,
+      labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
+      applySubtaskTemplates: templated && withSubtasks,
+      ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
+      ...(clientOn && client.trim() ? { client: client.trim() } : {}),
+    };
+    // Si la conexión se cortó después de guardar, volver a pulsar no crea la lista otra vez.
+    const res = await board.track(createTasks(payload, retry.keyFor(payload))).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
       void refreshForm();

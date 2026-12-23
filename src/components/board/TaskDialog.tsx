@@ -2340,13 +2340,15 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     e.preventDefault();
     void addMany(lines);
   };
+  const [manyRetry] = useState(retryKeys);
   const addMany = async (titles: string[]) => {
     const room = MAX_SUBTASKS - list.length;
     if (room <= 0) return toast(t("Una tarea no puede tener más de 100 subtareas."), "error");
     // Se envían como mucho MAX_SUBTASKS; las que se quedan fuera cuentan en el aviso de las que no caben.
     const { send, dropped } = subtaskBatch(titles, MAX_SUBTASKS);
-    const res = await board.track(addSubtasks(taskId, send));
+    const res = await board.track(addSubtasks(taskId, send, manyRetry.keyFor([taskId, send])));
     if (!res.ok) return toast(res.error, "error");
+    manyRetry.done();
     const { created, undo } = res.data;
     const skipped = res.data.skipped + dropped;
     update((l) => [...l, ...created.filter((c) => !l.some((x) => x.id === c.id))]);

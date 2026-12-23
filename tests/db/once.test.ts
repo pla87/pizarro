@@ -8,12 +8,12 @@ import { createColumn } from "../../src/actions/columns";
 import { createNote } from "../../src/actions/documents";
 import { createReleaseTemplate } from "../../src/actions/profile";
 import { createDeliverable, createLabel, createProject } from "../../src/actions/projects";
-import { addSubtask, duplicateTask } from "../../src/actions/tasks";
+import { addSubtask, addSubtasks, createTasks, duplicateTask } from "../../src/actions/tasks";
 import { createUser } from "../../src/actions/users";
 import { once } from "../../src/lib/once";
 
 describe("altas repetidas con la misma clave", () => {
-  test("proyecto, columna, entregable, etiqueta, subtarea, copia, plantilla, nota y usuario: una sola", async () => {
+  test("proyecto, columna, entregable, etiqueta, subtarea, copia, plantilla, nota, usuario, varias tareas y varias subtareas: una sola vez", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     await loginAs(admin);
     const f = await makeProject({ members: [admin] });
@@ -30,6 +30,8 @@ describe("altas repetidas con la misma clave", () => {
       ["plantilla", (k) => createReleaseTemplate("HEADER", { name, content: "x" }, k), () => db.releaseTemplate.count({ where: { userId: admin.id } })],
       ["nota", (k) => createNote(pid, k), () => db.projectDocument.count({ where: { projectId: pid } })],
       ["usuario", (k) => createUser({ name, email: `${name.replace(" ", "")}@example.com`, role: "MEMBER", locale: "ES" }, k), () => db.user.count({ where: { name } })],
+      ["varias tareas", (k) => createTasks({ projectId: pid, columnId: f.columns.todo, tasks: [{ title: `${name} 1`, kindId: f.kindId }, { title: `${name} 2`, kindId: f.kindId }] }, k), () => db.task.count({ where: { projectId: pid, title: `${name} 2` } })],
+      ["varias subtareas", (k) => addSubtasks(task.id, [`${name} 1`, `${name} 2`], k), () => db.subtask.count({ where: { taskId: task.id, title: `${name} 2` } })],
     ];
     for (const [what, create, count] of cases) {
       const key = randomUUID();

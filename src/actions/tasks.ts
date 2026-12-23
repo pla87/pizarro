@@ -304,8 +304,8 @@ const createManySchema = z.object({
 });
 
 /** Crea varias tareas a la vez (una por línea pegada), al final de la columna y en el orden recibido. */
-export async function createTasks(input: z.input<typeof createManySchema>) {
-  return runAction({ name: "tasks.createTasks", args: [input] }, async () => {
+export async function createTasks(input: z.input<typeof createManySchema>, requestKey?: string) {
+  return runAction({ name: "tasks.createTasks", args: [input], once: requestKey }, async () => {
     const user = await requireUser();
     const data = createManySchema.parse(input);
     await assertProjectAccess(user, data.projectId);
@@ -1534,8 +1534,8 @@ export async function addSubtask(taskId: string, title: string, requestKey?: str
  * «Deshacer» las quita todas. Si no caben todas (máximo por tarea), se añaden las primeras y `skipped` dice cuántas no.
  * Cada título debe venir ya limpio (sin viñetas) y dentro del máximo de longitud (ver lib/subtask-lines.ts).
  */
-export async function addSubtasks(taskId: string, titles: string[]) {
-  return runAction({ name: "tasks.addSubtasks", args: [taskId, titles] }, async (): Promise<{ created: SubtaskInfo[]; skipped: number; undo: { id?: string } }> => {
+export async function addSubtasks(taskId: string, titles: string[], requestKey?: string) {
+  return runAction({ name: "tasks.addSubtasks", args: [taskId, titles], once: requestKey }, async (): Promise<{ created: SubtaskInfo[]; skipped: number; undo: { id?: string } }> => {
     const user = await requireUser();
     const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
     assertNotArchivedRow(task);
