@@ -21,14 +21,19 @@ export async function GET() {
   return Response.json({ status: "error", reason: result.reason }, { status: 503, headers });
 }
 
+const DB_HEALTH_TIMEOUT_MS = 5_000;
 const HEALTH_MEMO_KEY = "health:check";
 
 async function checkHealth() {
   const [dbOk, uploads] = await Promise.all([
-    db.$queryRaw`SELECT 1`.then(
-      () => true,
-      () => false,
-    ),
+    // Con tope propio: una base que acepta la conexión y no contesta dejaba esta comprobación (y a quien la hace) esperando.
+    Promise.race([
+      db.$queryRaw`SELECT 1`.then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => setTimeout(resolve, DB_HEALTH_TIMEOUT_MS, false).unref()),
+    ]),
     checkUploads(uploadDir()),
   ]);
   return evaluateHealth({ dbOk, uploads, minFreeBytes: minFreeBytes() });

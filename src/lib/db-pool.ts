@@ -1,3 +1,5 @@
+import type { Socket } from "node:net";
+import type { PoolClient } from "pg";
 // Configuración del pool de PostgreSQL de la app (lib/db.ts), sin dependencias: se prueba en tests/db-pool.test.ts.
 
 type Env = Record<string, string | undefined>;
@@ -21,6 +23,27 @@ const MAX_CONNECT_TIMEOUT_MS = 300_000;
  * Pizarro, sin tocar el servidor. Un `options` en DATABASE_URL tiene prioridad (pg lo aplica por encima de este).
  */
 export const DB_SESSION_OPTIONS = "-c random_page_cost=1.1";
+
+/**
+ * Conexión muda: la red se cortó sin avisar (ni FIN ni RST) y una consulta enviada espera para siempre. Con todas las del
+ * pool así, la app entera dejaba de responder hasta que el sistema las daba por muertas (minutos). Si pasa este tiempo sin
+ * un solo byte en ninguna dirección con una consulta en marcha, se cierra: la consulta falla y el pool abre otra. Una
+ * consulta normal no llega a tanto sin devolver nada (las copias y restauraciones usan su propia conexión).
+ */
+const SILENT_MS = 60_000;
+
+export function closeWhenSilent(client: PoolClient, silentMs = SILENT_MS): void {
+  const { connection, _getActiveQuery } = client as unknown as { connection?: { stream?: Socket }; _getActiveQuery?: () => unknown };
+  const stream = connection?.stream;
+  if (typeof stream?.setTimeout !== "function") return;
+  // Con «on»: el aviso que se pasa a setTimeout solo salta una vez, y la conexión que ya estuvo un rato sin uso quedaba sin vigilar.
+  stream.setTimeout(silentMs);
+  stream.on("timeout", () => {
+    if (_getActiveQuery?.call(client) == null) return;
+    console.error(`[db] PostgreSQL lleva ${Math.round(silentMs / 1000)} s sin contestar por una conexión: se cierra y se abre otra`);
+    stream.destroy(new Error("PostgreSQL no contesta: conexión cerrada"));
+  });
+}
 
 /** Entero en [min, max] o null (vacío, decimales, texto, fuera de rango). */
 function intIn(raw: string | undefined, min: number, max: number): number | null {
