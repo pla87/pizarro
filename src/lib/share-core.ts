@@ -1,6 +1,8 @@
 // «Compartir → Pizarro» (share_target del manifiesto): reglas puras, sin servidor ni zod, para la ruta que recibe lo
 // compartido (api/share), la página que lo convierte en «Nueva tarea» (/share) y sus pruebas.
 
+import { originMatches } from "./origin-match";
+
 /** Ruta que recibe lo compartido (POST multipart del propio navegador): la que declara el manifiesto. */
 export const SHARE_ACTION = "/api/share";
 /** Nombres de los campos del formulario que manda el navegador (los del manifiesto). */
@@ -57,21 +59,7 @@ export function shareRequestAllowed(h: { origin: string | null; secFetchSite: st
   const site = h.secFetchSite?.toLowerCase() ?? null;
   if (site !== null && site !== "none" && site !== "same-origin") return false;
   const origin = h.origin && h.origin !== "null" ? h.origin : null;
-  if (origin) {
-    let originHost: string;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      return false;
-    }
-    let appHost: string | null = null;
-    try {
-      appHost = appUrl ? new URL(appUrl).host : null;
-    } catch {
-      appHost = null;
-    }
-    return originHost === h.host || (appHost !== null && originHost === appHost);
-  }
+  if (origin) return originMatches(origin, h.host, appUrl);
   return site !== null;
 }
 

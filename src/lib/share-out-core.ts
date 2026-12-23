@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { labelledHmac, labelledHmacCandidates } from "./keyring";
+import { originMatches } from "./origin-match";
 import { isShareColumn } from "./share-out-board";
 
 // «Compartir fuera» (columna cuyas tareas se publican en /x/<token>, una página sin cuenta): la parte pura, sin base de
@@ -78,19 +79,7 @@ export function shareFormAllowed(h: { secFetchSite: string | null; origin: strin
   if (site) return site === "same-origin";
   const origin = h.origin;
   if (!origin || origin === "null") return true;
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host;
-  } catch {
-    return false;
-  }
-  let appHost: string | null = null;
-  try {
-    appHost = appUrl ? new URL(appUrl).host : null;
-  } catch {
-    appHost = null;
-  }
-  return originHost === h.host || (appHost !== null && originHost === appHost);
+  return originMatches(origin, h.host, appUrl);
 }
 
 /** Fecha de un formulario: «AAAA-MM-DD» válida (de 2000 a 2100), «» para quitarla, o undefined si no vale. */
