@@ -280,13 +280,13 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     // Si no había nada de la persona, lo que pone el tipo nuevo tampoco cuenta como escrito.
     templateState.current = pristine ? { kindId: id, ...switchKindText(prev, kind, { title, description, subtasks }, kinds) } : null;
   };
-  /** Ajusta las opciones al proyecto de `f`: conserva lo que siga existiendo en él y, si no, usa su primera columna / tipo. */
+  /** Ajusta las opciones al proyecto de `f`: conserva lo que siga existiendo en él y, si no, usa la columna de su última tarea allí (o la primera) y su primer tipo. */
   const applyForm = (f: ProjectFormData, keep: { kindId: string; prevKind?: ProjectFormData["kinds"][number]; columnId: string; assigneeId: string; deliverableId: string; labelNames?: string[]; restoring?: boolean }) => {
     // Etiquetas: al cambiar de proyecto se quedan las que también existen en el nuevo (por nombre); las demás se quitan.
     const names = keep.labelNames;
     if (names) setLabelIds(f.labels.filter((l) => names.some((n) => foldName(n) === foldName(l.name))).map((l) => l.id).slice(0, MAX_TASK_LABELS));
     else setLabelIds((ids) => ids.filter((id) => f.labels.some((l) => l.id === id)));
-    const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.columns[0]?.id ?? "");
+    const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.lastColumnId ?? f.columns[0]?.id ?? "");
     // Si el tipo no existe en el proyecto nuevo, el que lo sustituye trae su automatización (salvo al recuperar un borrador);
     // el prefijo del título solo si es el tipo por defecto de la columna.
     if (f.kinds.some((k) => k.id === keep.kindId)) setKindId(keep.kindId);

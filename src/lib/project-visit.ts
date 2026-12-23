@@ -47,12 +47,16 @@ export function projectVisitDue(userId: string, projectId: string, now: number, 
     const switched = !!last && last.projectId !== projectId && !recent(last, SWITCH_EVERY_MS);
     if (!switched) return false;
   }
-  for (const key of [userId, pairKey]) {
+  rememberVisit(userId, projectId, now, memory);
+  return true;
+}
+
+function rememberVisit(userId: string, projectId: string, now: number, memory: Map<string, LastVisit>): void {
+  for (const key of [userId, `${userId} ${projectId}`]) {
     memory.delete(key);
     memory.set(key, { projectId, at: now });
   }
   while (memory.size > VISIT_MEMORY_MAX) memory.delete(memory.keys().next().value!);
-  return true;
 }
 
 /**
@@ -70,4 +74,45 @@ export async function noteProjectVisit(userId: string, projectId: string, now: D
     lastVisits().delete(`${userId} ${projectId}`);
     if (lastVisits().get(userId)?.projectId === projectId) lastVisits().delete(userId);
   }
+}
+
+/**
+ * Anota que `userId` acaba de crear una tarea en `columnId`: cuenta como usar el proyecto y deja esa columna para la próxima
+ * que llegue sin columna elegida (lastTaskColumn). Nunca lanza: la tarea ya está creada.
+ */
+export async function noteTaskCreated(userId: string, projectId: string, columnId: string, now: Date = new Date()): Promise<void> {
+  try {
+    await db.projectVisit.upsert({
+      where: { userId_projectId: { userId, projectId } },
+      create: { userId, projectId, visitedAt: now, lastColumnId: columnId },
+      update: { visitedAt: now, lastColumnId: columnId },
+    });
+    rememberVisit(userId, projectId, now.getTime(), lastVisits());
+  } catch {
+    // Proyecto o usuario borrados mientras tanto: no hay nada que recordar.
+  }
+}
+
+/**
+ * Columna en la que `userId` creó su última tarea en el proyecto; null si no hay, ya no existe o es una de «Compartir
+ * fuera»: lo que entra ahí se publica sin cuenta, y eso se elige a propósito.
+ */
+export async function lastTaskColumn(userId: string, projectId: string): Promise<string | null> {
+  const visit = await db.projectVisit.findUnique({ where: { userId_projectId: { userId, projectId } }, select: { lastColumnId: true } });
+  if (!visit?.lastColumnId) return null;
+  return (await db.column.findFirst({ where: { id: visit.lastColumnId, projectId, share: null }, select: { id: true } }))?.id ?? null;
+}
+
+/**
+ * El último de `projectIds` que ha usado la persona en cualquier dispositivo. `device` es el último abierto en este
+ * navegador (cookie): pasar de un proyecto a otro se anota con hasta 30 s de margen (projectVisitDue), así que por debajo
+ * de eso gana él. Sin aperturas anotadas, también. null si no hay ninguno.
+ */
+export async function lastUsedProject(userId: string, projectIds: readonly string[], device: string | undefined): Promise<string | null> {
+  const visits = await db.projectVisit.findMany({ where: { userId, projectId: { in: [...projectIds] } }, orderBy: { visitedAt: "desc" }, select: { projectId: true, visitedAt: true } });
+  const here = device && projectIds.includes(device) ? device : null;
+  const latest = visits[0];
+  if (!latest) return here;
+  const own = visits.find((v) => v.projectId === here);
+  return own && latest.visitedAt.getTime() - own.visitedAt.getTime() < SWITCH_EVERY_MS ? here : latest.projectId;
 }

@@ -162,6 +162,8 @@ export interface ProjectFormData {
   labels: LabelOption[];
   /** Clientes ya usados en el proyecto (sugerencias del campo opcional «Cliente»). */
   clients: string[];
+  /** Columna en la que la persona creó su última tarea en este proyecto. No va en el tablero abierto, que ya tiene la suya. */
+  lastColumnId?: string | null;
 }
 
 export interface TaskLinkInfo {

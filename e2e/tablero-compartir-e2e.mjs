@@ -96,6 +96,21 @@ try {
   await page.waitForURL(new RegExp(`/p/${OTHER}`), { timeout: 15000, waitUntil: "commit" }).catch(() => {});
   L.check("OTRO: al cerrar va al tablero de ese proyecto", page.url().includes(`/p/${OTHER}`), page.url());
   await page.locator('[aria-label="Pendiente"]').first().waitFor({ timeout: 20000 });
+
+  // Otro dispositivo cuyo último proyecto abierto es el inicial: se propone el que se ha usado después en el primero, en la
+  // columna de su última tarea (no en la primera).
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ($1,$2,'Segunda',2000)`, [`${OTHER}_col2`, OTHER]);
+  await L.q(`UPDATE "ProjectVisit" SET "visitedAt"=NOW() - interval '1 hour' WHERE "userId"=$1 AND "projectId"<>$2`, [me.id, OTHER]);
+  await L.q(`UPDATE "ProjectVisit" SET "lastColumnId"=$3 WHERE "userId"=$1 AND "projectId"=$2`, [me.id, OTHER, `${OTHER}_col2`]);
+  await page.goto("about:blank");
+  await page.context().addCookies([{ name: "tablon_last_project", value: proj.id, url: L.BASE }]);
+  const res3 = await page.request.post(`${L.BASE}/api/share`, { headers: { "sec-fetch-site": "none" }, multipart: { title: "Desde el móvil r87" }, maxRedirects: 0 });
+  await page.goto(`${L.BASE}${res3.headers().location}`);
+  await dlg.waitFor({ timeout: 15000 });
+  await L.eqEventually("ÚLTIMO: el proyecto usado por última vez en otro dispositivo", () => dlg.getByLabel("Proyecto", { exact: true }).inputValue(), OTHER);
+  await dlg.getByRole("button", { name: "Crear tarea" }).click();
+  await L.eqEventually("ÚLTIMO: en la columna de su última tarea", async () => (await L.q(`SELECT "columnId" FROM "Task" WHERE title='Desde el móvil r87'`))[0]?.columnId ?? null, `${OTHER}_col2`, { timeout: 20000 });
+  await page.waitForURL(new RegExp(`/p/${OTHER}`), { timeout: 15000, waitUntil: "commit" }).catch(() => {});
 } finally {
   await page.goto(`${L.BASE}/p/${proj.id}`).catch(() => {});
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
