@@ -8,6 +8,7 @@ import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isPastTime } from "./backup-alert-core";
 import { backupStem, parseBackupFileName, selectBackupsToKeep } from "./backup-core";
 import { decodeManifest, encodeManifest, encryptFileObject, mapLimit, objectKey, objectSize, selectGarbage, uniqueObjects, FILES_PREFIX, type FullManifest, type ManifestFile } from "./backup-files";
 import { isDeleteRefused, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
@@ -254,11 +255,23 @@ export interface StemInfo {
   partial: boolean;
 }
 
+/** ¿Es del futuro la fecha del nombre? Copia hecha con el reloj del servidor adelantado: no se sabe de cuándo es. */
+export const isFutureCopy = (stem: string, now: number = Date.now()): boolean => !isPastTime(stemDate(stem)?.getTime() ?? 0, now);
+
 /**
- * Raíces de las copias de un destino (las que tienen volcado), la más reciente primero. Con `sizes: false`, sin mirar el
- * tamaño de cada fichero (dumpBytes 0): para saber cuál es la última o cuántas hay basta con los nombres.
+ * Orden de las copias por su raíz, de la más antigua a la más reciente. Las de fecha futura cuentan como las más
+ * antiguas: si no, tras corregir el reloj serían «la última» hasta que llegase esa fecha. Es el único sitio que decide
+ * cuál es la última copia (subir, restaurar «latest», descargar, probar y comparar).
  */
-export async function listStems(dest: BackupDestination, opts: { sizes?: boolean } = {}): Promise<StemInfo[]> {
+function byAge(now: number): (a: string, b: string) => number {
+  return (a, b) => Number(isFutureCopy(b, now)) - Number(isFutureCopy(a, now)) || a.localeCompare(b);
+}
+
+/**
+ * Raíces de las copias de un destino (las que tienen volcado), la más reciente primero (ver byAge). Con `sizes: false`,
+ * sin mirar el tamaño de cada fichero (dumpBytes 0): para saber cuál es la última o cuántas hay basta con los nombres.
+ */
+export async function listStems(dest: BackupDestination, opts: { sizes?: boolean; now?: number } = {}): Promise<StemInfo[]> {
   const byStem = new Map<string, { stem: string; hasManifest: boolean; dumpBytes: number; hasDump: boolean }>();
   for await (const { key, size } of dest.list("", opts)) {
     const stem = backupStem(key);
@@ -273,7 +286,10 @@ export async function listStems(dest: BackupDestination, opts: { sizes?: boolean
   }
   const rows = [...byStem.values()].filter((r) => r.hasDump).sort((a, b) => b.stem.localeCompare(a.stem));
   const oldestWithManifest = rows.filter((r) => r.hasManifest).at(-1)?.stem;
-  return rows.map(({ stem, hasManifest, dumpBytes }) => ({ stem, hasManifest, dumpBytes, partial: !hasManifest && oldestWithManifest !== undefined && stem > oldestWithManifest }));
+  const older = byAge(opts.now ?? Date.now());
+  return rows
+    .map(({ stem, hasManifest, dumpBytes }) => ({ stem, hasManifest, dumpBytes, partial: !hasManifest && oldestWithManifest !== undefined && stem > oldestWithManifest }))
+    .sort((a, b) => older(b.stem, a.stem));
 }
 
 /** Fecha de una copia por su raíz (pizarro-backup-AAAAMMDDTHHMMSSZ). */
@@ -429,8 +445,9 @@ export interface CopyShrink extends ShrinkProblem {
  * Tras perder la base de datos o el volumen, las copias nuevas (casi vacías) nunca son buenas, así que la buena sigue
  * siendo la de antes de la pérdida aunque la retención de 14 días ya la hubiera borrado.
  */
-export function lastGoodCopy(copies: CopySummary[], accepted?: string | null): { good: string | null; shrink: CopyShrink | null } {
-  const ordered = [...copies].filter((c) => !accepted || c.stem >= accepted).sort((a, b) => a.stem.localeCompare(b.stem));
+export function lastGoodCopy(copies: CopySummary[], accepted?: string | null, now: number = Date.now()): { good: string | null; shrink: CopyShrink | null } {
+  const older = byAge(now);
+  const ordered = [...copies].filter((c) => !accepted || older(c.stem, accepted) >= 0).sort((a, b) => older(a.stem, b.stem));
   let good: CopySummary | null = null;
   let shrink: CopyShrink | null = null;
   for (const c of ordered) {
@@ -584,6 +601,8 @@ class TolerantDeleter {
  * cortadas (volcado sin manifiesto, ver StemInfo) no cuentan para la retención y se borran pasadas 24 h. En una
  * carpeta, además, borra los temporales de escrituras interrumpidas de más de 24 h.
  *
+ * Las copias de fecha futura (reloj adelantado) se cuentan aparte: si no, ocuparían el sitio de las de ahora.
+ *
  * `protect`: raíces que se conservan aunque la retención las borraría (la última copia buena del destino local).
  *
  * En un destino que ya no guarda ficheros (el local al configurar un destino externo, sin BACKUP_LOCAL_FILES=1), solo
@@ -598,7 +617,8 @@ export async function pruneDestination(dest: BackupDestination, key: Buffer, opt
 
 async function pruneBackups(dest: BackupDestination, key: Buffer, opts: { daily?: number; monthly?: number; recent?: number; extraKeys?: (stem: string) => string[]; now: number; protect?: string[] }): Promise<PruneResult> {
   const stems = await listStems(dest);
-  const keep = selectBackupsToKeep(stems.filter((s) => !s.partial).map((s) => dumpKey(s.stem)), opts.daily, opts.monthly, opts.recent);
+  const whole = stems.filter((s) => !s.partial).map((s) => s.stem);
+  const keep = new Set([true, false].flatMap((future) => [...selectBackupsToKeep(whole.filter((s) => isFutureCopy(s, opts.now) === future).map(dumpKey), opts.daily, opts.monthly, opts.recent)]));
   // Copias que se conservan siempre (la última buena, ver lastGoodCopy), con sus ficheros.
   for (const stem of opts.protect ?? []) if (stems.some((s) => s.stem === stem && !s.partial)) keep.add(dumpKey(stem));
   let removedBackups = 0;

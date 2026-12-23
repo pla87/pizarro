@@ -447,6 +447,52 @@ test("copia cortada entre el volcado y el manifiesto: no es la última, no cuent
   assert.deepEqual((await listStems(dest)).map((s) => s.stem), [good[1], good[0]]);
 });
 
+test("copia hecha con el reloj adelantado: no es «la última» si hay otras, y no se borra ni quita sitio a las demás", async () => {
+  const DAY = 24 * 3600 * 1000;
+  const root = await tmp();
+  for (let i = 0; i < 24; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(50));
+  const backups = path.join(root, "backups");
+  const dest = new DirDestination("dir", await tmp(), true);
+  const add = async (ms: number) => {
+    const b = await makeBackup(root, backups, new Date(ms));
+    await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+    return b.manifest.stem;
+  };
+  const latest = async () => (await resolveStem({ dest, stem: "latest" })).stem;
+  const now = Date.now();
+  // Solo copias futuras: se usan, la más reciente primero.
+  const far = await add(now + 91 * DAY);
+  const future = await add(now + 90 * DAY);
+  assert.equal(await latest(), far);
+  // Con copias normales, detrás de todas.
+  const old = await add(now - 2 * DAY);
+  const last = await add(now - DAY);
+  assert.deepEqual((await listStems(dest)).map((s) => s.stem), [last, old, far, future]);
+  assert.equal(await latest(), last);
+  assert.equal((await resolveStem({ dest, stem: future })).stem, future, "por su nombre se puede pedir igual");
+  // Una hora de diferencia entre relojes no es «del futuro».
+  assert.equal((await listStems(dest, { now: now - DAY - 30 * 60_000 }))[0]!.stem, last);
+  // checkShrink compara con la última de verdad, no con la futura.
+  const empty = await tmp();
+  const lost = await makeBackup(empty, path.join(empty, "backups"), new Date(now));
+  assert.equal((await checkShrink(dest, lost.manifest, key)).problem?.stem, last);
+  // La retención: las futuras no ocupan el sitio de las de ahora (con 1 diaria se queda la última de cada grupo).
+  assert.equal((await pruneDestination(dest, key)).removedBackups, 0);
+  await pruneDestination(dest, key, { daily: 1, monthly: 0, recent: 0 });
+  assert.deepEqual((await listStems(dest)).map((s) => s.stem), [last, far]);
+});
+
+test("última copia buena con una de fecha futura: la pérdida de datos se sigue avisando y confirmarla vale", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const c = (stem: string, core: number) => ({ stem: `pizarro-backup-${stem}T031500Z`, rows: 1000, fileCount: 0, core });
+  const [future, good, lost, next] = [c("20270320", 110), c("20261221", 112), c("20261222", 3), c("20261223", 4)];
+  const r = lastGoodCopy([future, good, lost], null, now);
+  assert.deepEqual([r.good, r.shrink?.stem, r.shrink?.goodStem], [good.stem, lost.stem, good.stem]);
+  assert.deepEqual(lastGoodCopy([future, good, lost, next], lost.stem, now), { good: next.stem, shrink: null });
+  // Confirmada sobre la futura: las normales, que son posteriores, se comparan con ella.
+  assert.deepEqual(lastGoodCopy([future, good], future.stem, now), { good: good.stem, shrink: null });
+});
+
 test("BACKUP_EXTERNAL_DIR que no existe: no se crea sola y el error lo dice", async () => {
   const { externalDestinations } = await import("../src/lib/backup-dest");
   const root = await tmp();

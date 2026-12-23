@@ -14,7 +14,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBackupKey } from "@/lib/backup-core";
-import { listStems } from "@/lib/backup-dest";
+import { isFutureCopy, listStems } from "@/lib/backup-dest";
 import { connectPg } from "@/lib/backup-pg";
 import { assertSourceFolder, findMigrationsDir, parseSource, restoreBackup } from "@/lib/backup-restore";
 import { decryptSecretInfo } from "@/lib/keyring";
@@ -58,7 +58,7 @@ async function main() {
     await assertSourceFolder(source.dest);
     const stems = await listStems(source.dest);
     if (!stems.length) log(`No hay copias en ${source.dest.label}.`);
-    for (const s of stems) console.log(`${s.stem}  ${Math.round(s.dumpBytes / 1024)} KB  ${s.hasManifest ? "base de datos + ficheros" : s.partial ? "incompleta (se cortó antes del manifiesto)" : "solo base de datos"}`);
+    for (const s of stems) console.log(`${s.stem}  ${Math.round(s.dumpBytes / 1024)} KB  ${s.hasManifest ? "base de datos + ficheros" : s.partial ? "incompleta (se cortó antes del manifiesto)" : "solo base de datos"}${isFutureCopy(s.stem) ? "  (fecha futura: el reloj del servidor iba adelantado; no cuenta como la última)" : ""}`);
     return;
   }
 
