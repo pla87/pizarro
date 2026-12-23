@@ -3,6 +3,7 @@ import { logEvent } from "./log";
 import { db } from "./db";
 import { googleConfig, googleWorkspaceDomain } from "./google-config";
 import { idTokenKeyId, validateIdTokenClaims, verifyIdTokenSignature, type ClaimsFailure, type Jwk } from "./google-id-token";
+import { sameEmail, sameText } from "./same-text";
 
 // «Iniciar sesión con Google»: parte con red y base de datos. La lógica pura (URL, firma, claims) está en google-id-token.ts.
 
@@ -74,8 +75,10 @@ const userSelect = { id: true, name: true, email: true, locale: true, role: true
 export async function findUserForGoogle(identity: GoogleIdentity) {
   const bySub = await db.user.findUnique({ where: { googleSub: identity.sub }, select: userSelect });
   if (bySub) return bySub.active ? bySub : null;
-  const byEmail = await db.user.findFirst({ where: { email: { equals: identity.email, mode: "insensitive" } }, select: { ...userSelect, googleRelinkBlocked: true } });
-  if (!byEmail || !byEmail.active || byEmail.googleSub) return null;
+  const byEmail = await db.user.findFirst({ where: { email: sameText(identity.email) }, select: { ...userSelect, googleRelinkBlocked: true } });
+  // Enlazar una cuenta es para siempre: el email que devuelve la base se comprueba otra vez aquí.
+  if (!byEmail || !sameEmail(byEmail.email, identity.email)) return null;
+  if (!byEmail.active || byEmail.googleSub) return null;
   // Un admin la desvinculó: no se vuelve a enlazar sola hasta que entre con su contraseña o un admin lo permita.
   if (byEmail.googleRelinkBlocked) return "relink_blocked" as const;
   // Primer acceso con Google: queda enlazada. La condición evita pisar un enlace hecho en paralelo.

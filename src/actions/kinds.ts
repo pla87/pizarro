@@ -16,6 +16,7 @@ import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
 import { onlySent } from "@/lib/changed-fields";
 import { lockKindScope } from "@/lib/kind-lock";
+import { sameText } from "@/lib/same-text";
 
 const kindSchema = z.object({
   name: v.name.max(40, "Máximo 40 caracteres."),
@@ -62,7 +63,7 @@ async function loadKind(kindId: string) {
  * proyectos que no ve y ya tienen un tipo con ese nombre: allí el general queda oculto (`hideClashingGeneral`).
  */
 async function assertUniqueName(name: string, projectId: string | null, exceptId: string | undefined, client: Prisma.TransactionClient | typeof db, user: CurrentUser): Promise<string[]> {
-  const same = { name: { equals: name, mode: "insensitive" as const }, ...(exceptId ? { id: { not: exceptId } } : {}) };
+  const same = { name: sameText(name), ...(exceptId ? { id: { not: exceptId } } : {}) };
   const dup = await client.taskKind.findFirst({
     where: {
       ...same,

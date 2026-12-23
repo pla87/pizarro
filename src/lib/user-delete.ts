@@ -14,6 +14,7 @@ import { discardUndo } from "./undo";
 import { deletionBlockFor, deletionBlockMessage, type DeletionBlockInfo } from "./user-delete-core";
 import { HAS_ENTERED } from "./user-entered";
 import { getT } from "@/i18n/server";
+import { sameText } from "./same-text";
 
 // Borrado de una cuenta, el mismo para «Administración → Usuarios» y para «Mi perfil → Borrar mi cuenta».
 //
@@ -118,7 +119,7 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
     // Informes semanales que iban a su dirección: se desactivan. Sin la cuenta, esa dirección ya no es de nadie y
     // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador).
-    const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: { equals: user.email, mode: "insensitive" } }, select: { projectId: true } });
+    const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: sameText(user.email) }, select: { projectId: true } });
     if (reportsOff.length) await tx.reportSchedule.updateMany({ where: { projectId: { in: reportsOff.map((r) => r.projectId) } }, data: { enabled: false } });
     // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
     // miembros): se decide con quien queda de verdad.

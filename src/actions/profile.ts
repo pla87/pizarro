@@ -30,6 +30,7 @@ import { deletionBlock, deletionBlockError, eraseUser } from "@/lib/user-delete"
 import { deleteAlternatives } from "@/lib/user-delete-core";
 import { passwordLoginAllowed } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
+import { sameText } from "@/lib/same-text";
 
 export async function updateProfileName(name: string) {
   return runAction({ name: "profile.updateProfileName", args: [name] }, async () => {
@@ -263,7 +264,7 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
     // Cada petición envía correos: con solo el tope de 15 minutos, una cuenta podía gastar en un día el cupo del que dependen
     // «olvidé la contraseña» y los códigos de acceso.
     if (!rateLimit(`${rateKey}:day`, 5, 24 * 60 * 60_000)) throw new AppError("Has pedido demasiados cambios de email hoy. Vuelve a intentarlo mañana.");
-    const taken = (await db.user.count({ where: { email: { equals: email, mode: "insensitive" } } })) > 0;
+    const taken = (await db.user.count({ where: { email: sameText(email) } })) > 0;
     if (!taken) {
       const token = await issueAuthToken(user.id, "EMAIL_CHANGE", { newEmail: email }, row.passwordHash);
       if (!token) throw new AppError(PASSWORD_CHANGED_MEANWHILE, 409);

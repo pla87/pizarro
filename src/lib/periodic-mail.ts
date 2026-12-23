@@ -20,6 +20,7 @@ import { PDF_OUT_OF_MEMORY_MESSAGE } from "./report-render";
 import { digestDue, isFutureDate, reportDue } from "./schedule";
 import type { CurrentUser } from "./session";
 import { isShuttingDown, onShutdown, trackInFlight } from "./shutdown";
+import { sameText } from "./same-text";
 
 // Envíos periódicos por email (resumen diario e informe semanal). Los lanza el mantenimiento cada hora;
 // ver schedule.ts para cuándo toca cada uno. Se «reserva» el envío antes de hacerlo (compare-and-set de la
@@ -468,7 +469,7 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
   const url = `${appUrl()}/p/${s.projectId}`;
   let sending = false;
   try {
-    const person = await db.user.findFirst({ where: { email: { equals: s.recipient, mode: "insensitive" }, active: true }, select: { locale: true } });
+    const person = await db.user.findFirst({ where: { email: sameText(s.recipient), active: true }, select: { locale: true } });
     const locale = toLocale(person ? person.locale : creator.locale);
     // Corto aunque el proyecto sea enorme: como mucho WEEKLY_REPORT_LIST_LIMIT tareas por listado, con «… y N más» y un
     // enlace al tablero (la descarga desde la app sigue con todas).
@@ -560,7 +561,7 @@ async function notifyReportRejected(s: Schedule, creator: Creator, url: string, 
     if (recent) return;
     const [project, person] = await Promise.all([
       db.project.findUnique({ where: { id: s.projectId }, select: { name: true } }),
-      db.user.findFirst({ where: { email: { equals: s.recipient, mode: "insensitive" } }, select: { name: true } }),
+      db.user.findFirst({ where: { email: sameText(s.recipient) }, select: { name: true } }),
     ]);
     if (!project) return;
     const t = makeT(toLocale(creator.locale));
