@@ -11,7 +11,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { MAX_USERS } from "@/lib/limits";
 import { randomBytes } from "node:crypto";
 import { sendEmailChangedMail, sendGoogleUnlinkedMail, sendInviteMail, sendPasswordResetMail, sendProjectInviteMail, sendTwoFactorChangedMail } from "@/lib/auth-mail";
-import { findManageableProject } from "@/lib/access";
+import { findManageableProject, visibleProjectsWhere } from "@/lib/access";
 import { lockTasksAssigned } from "@/lib/task-positions";
 import { inviteProjectId, nameFromEmail } from "@/lib/project-invite";
 import { issueAuthToken } from "@/lib/auth-token";
@@ -24,7 +24,7 @@ import { eraseUser } from "@/lib/user-delete";
 import { HAS_ENTERED, invitePendingFrom } from "@/lib/user-entered";
 import { disconnectGoogleAccount } from "@/lib/google";
 import { ADMINS_LOCK_NAME } from "@/lib/advisory-locks";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin, type CurrentUser } from "@/lib/session";
 import { clearTwoFactor } from "@/lib/two-factor";
 import * as v from "@/lib/validation";
 import { isReservedName } from "@/lib/reserved-names";
@@ -167,19 +167,21 @@ async function invitePending(userId: string): Promise<boolean> {
  * Proyecto al que lleva una invitación reenviada: `here` (el proyecto desde cuyos ajustes se reenvía, si la persona es
  * miembro: al aceptar entra en ese tablero), si no el de la última invitación (si la persona aún está en él) o, si ya no
  * queda ninguna (caducó y el mantenimiento la borró), su único proyecto. Con varios, o sin ninguno, la invitación genérica.
+ * Un privado que no ve quien la reenvía no cuenta: el enlace que recibe lleva dentro el proyecto.
  */
-async function inviteProject(userId: string, here?: string): Promise<{ id: string; name: string } | null> {
+async function inviteProject(admin: CurrentUser, userId: string, here?: string): Promise<{ id: string; name: string } | null> {
+  const project = visibleProjectsWhere(admin);
   if (here) {
-    const member = await db.projectMember.findFirst({ where: { projectId: here, userId }, select: { project: { select: { id: true, name: true } } } });
+    const member = await db.projectMember.findFirst({ where: { projectId: here, userId, project }, select: { project: { select: { id: true, name: true } } } });
     if (member) return member.project;
   }
   const pending = await db.authToken.findFirst({ where: { userId, purpose: "INVITE" }, orderBy: { createdAt: "desc" }, select: { data: true } });
   if (pending) {
     const projectId = inviteProjectId(pending.data);
-    const member = projectId && (await db.projectMember.findFirst({ where: { projectId, userId }, select: { project: { select: { id: true, name: true } } } }));
+    const member = projectId && (await db.projectMember.findFirst({ where: { projectId, userId, project }, select: { project: { select: { id: true, name: true } } } }));
     return member ? member.project : null;
   }
-  const members = await db.projectMember.findMany({ where: { userId }, select: { project: { select: { id: true, name: true } } }, take: 2 });
+  const members = await db.projectMember.findMany({ where: { userId, project }, select: { project: { select: { id: true, name: true } } }, take: 2 });
   return members.length === 1 ? members[0]!.project : null;
 }
 
@@ -197,7 +199,7 @@ export async function resendInvite(userId: string, projectId?: string) {
     if (!user) throw notFound();
     if (!user.active) throw new AppError("La cuenta está desactivada: actívala antes de reenviar la invitación.");
     if (!(await invitePending(user.id))) throw new AppError("Esta persona ya ha entrado alguna vez: usa «Forzar cambio de contraseña».");
-    const project = await inviteProject(user.id, projectId === undefined ? undefined : v.id.parse(projectId));
+    const project = await inviteProject(admin, user.id, projectId === undefined ? undefined : v.id.parse(projectId));
     // issueAuthToken borra antes la invitación pendiente: solo vale el enlace nuevo.
     const token = await issueAuthToken(user.id, "INVITE", project ? { projectId: project.id } : undefined);
     const link = `${appUrl()}/reset/${token}`;
@@ -232,7 +234,7 @@ export async function generateInviteLink(userId: string, projectId?: string) {
     if (!user) throw notFound();
     if (!user.active) throw new AppError("La cuenta está desactivada: actívala antes de generar otro enlace de invitación.");
     if (!(await invitePending(user.id))) throw new AppError("Esta persona ya ha entrado alguna vez: usa «Forzar cambio de contraseña».");
-    const project = await inviteProject(user.id, projectId === undefined ? undefined : v.id.parse(projectId));
+    const project = await inviteProject(admin, user.id, projectId === undefined ? undefined : v.id.parse(projectId));
     // issueAuthToken borra antes la invitación pendiente: solo vale el enlace nuevo.
     const token = await issueAuthToken(user.id, "INVITE", project ? { projectId: project.id } : undefined);
     describeAction("Generó un enlace de invitación nuevo para «{name}» (sin enviarlo; el anterior deja de valer)", { name: user.name });
