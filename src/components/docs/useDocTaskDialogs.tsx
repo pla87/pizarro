@@ -29,7 +29,7 @@ interface Opts {
 }
 
 /** El documento del visor desde el que se abre el diálogo. */
-export interface DocForTask {
+interface DocForTask {
   id: string;
   name: string;
   kind?: DocumentKindName;

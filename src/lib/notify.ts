@@ -506,7 +506,7 @@ export async function notifyMentions(opts: {
  * `commentId` se localizan por él; los anteriores a esa columna, por la heurística de antes: del mismo autor, creados
  * en el primer minuto del comentario y con el extracto de su texto actual (`body`).
  */
-export function commentNoticesWhere(c: { id: string; taskId: string; authorId: string | null; createdAt: Date; body: string }): Prisma.NotificationWhereInput {
+function commentNoticesWhere(c: { id: string; taskId: string; authorId: string | null; createdAt: Date; body: string }): Prisma.NotificationWhereInput {
   const legacy: Prisma.NotificationWhereInput[] = c.authorId
     ? [{
         commentId: null, taskId: c.taskId, actorId: c.authorId, type: { in: ["COMMENT", "REPLY", "MENTION"] }, excerpt: makeExcerpt(c.body),

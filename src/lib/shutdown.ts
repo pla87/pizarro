@@ -99,7 +99,7 @@ export function resetShutdownForTests(): void {
 }
 
 /** Lo que devuelve stopListening: cuántos puertos se cerraron y la espera a las peticiones que siguen en curso. */
-export interface Listening {
+interface Listening {
   closed: number;
   /** Espera como mucho `ms` a que terminen las peticiones en curso; devuelve cuántas conexiones siguen abiertas. */
   drained: (ms: number) => Promise<number>;

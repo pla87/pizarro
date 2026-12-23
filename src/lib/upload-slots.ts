@@ -182,7 +182,7 @@ export function clientGone(req: Request, err: unknown): boolean {
 }
 
 /** El flujo del cuerpo se cortó mientras se leía (AbortError, ECONNRESET, «aborted»): el cliente se fue. */
-export class BodyCutError extends Error {
+class BodyCutError extends Error {
   constructor(cause: unknown) {
     super("aborted", { cause });
     this.name = "BodyCutError";

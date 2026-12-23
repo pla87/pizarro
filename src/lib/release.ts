@@ -423,7 +423,7 @@ function formatReleaseDescription(description: string | null | undefined): strin
   }
   while (lines.at(-1) === "") lines.pop();
   // Un bloque de código sin cerrar se tragaría la línea de adjuntos y las tareas siguientes: se cierra con su misma marca.
-  // Mismo criterio que el plan para IA (FENCE_OPEN/FENCE_CLOSE): «```js» no cierra; el cierre lleva la sangría de la
+  // Mismo criterio que el plan para IA (fenceTracker): «```js» no cierra; el cierre lleva la sangría de la
   // apertura (dentro de una lista, sin ella abriría otro bloque).
   const code = fenceTracker();
   lines.forEach((l, i) => {

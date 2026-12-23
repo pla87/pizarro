@@ -78,7 +78,7 @@ type LinkRow = { id: string; taskId: string; kind: string; title: string; url: s
 /** Etiqueta del proyecto (para devolverla al rehacer lo que la creó). */
 type LabelRow = { id: string; projectId: string; name: string; color: string };
 /** Una release tal como estaba al deshacerla (texto, número y fecha incluidos), con sus tareas y sus copias de adjuntos. */
-export type ReleaseRow = {
+type ReleaseRow = {
   id: string; number: number; title: string; content: string; createdById: string | null; deployedAt: string;
   tasks: { id: string; taskId: string | null; title: string; kindName: string }[];
   attachments: { id: string; fileName: string; size: number; isImage: boolean; position: number; createdAt: string }[];
@@ -89,7 +89,7 @@ type ColumnRow = { id: string; projectId: string; name: string; position: number
  * Desde cuándo está la tarea en su columna y si ya se avisó de que espera («Esperando · N días»). Un disparador lo pone a
  * cero al cambiar de columna: al deshacer el cambio vuelve con ella (restoreEntered). Va aparte de `data`: no entra en la huella.
  */
-export type ColumnEntered = { at: string; notified: string | null };
+type ColumnEntered = { at: string; notified: string | null };
 
 /** Todo lo necesario para recrear una tarea borrada con sus hijos. */
 interface TaskSnapshot {
@@ -463,7 +463,7 @@ export function touchEverything(
 }
 
 /** Cómo quedó la columna tras la acción (solo lo que la acción tocó): si al deshacer está de otra forma, la cambió otra persona. */
-export type ColumnLeft = Partial<Record<(typeof COLUMN_LEFT_KEYS)[number], string | number | boolean | null>>;
+type ColumnLeft = Partial<Record<(typeof COLUMN_LEFT_KEYS)[number], string | number | boolean | null>>;
 /** Sin la posición: la recolocan también otras acciones (crear, borrar o mover otra columna). */
 export const COLUMN_LEFT_KEYS = ["name", "role", "isDone", "waitingDays", "routineTargetColumnId", "wipLimit", "assigneeId", "assignDueDays", "defaultKindId"] as const;
 
