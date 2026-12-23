@@ -10,33 +10,26 @@ import { addUndo } from "./undo";
 import { noteTasks } from "./action-context";
 import { MAX_ACTIVE_TASKS_PER_PROJECT } from "./constants";
 import { columnRoomProblem } from "./column-capacity";
+import { lockAssignable } from "./access";
 import { columnAssignment, notifyAssigned, type ColumnAssignment } from "./column-assign";
 import { logError, logEvent } from "./log";
+import { splitReleaseCode } from "./release";
 import { copyAttachmentsBatch } from "./attachment-copy";
 import { attachmentRefIds, remapAttachmentRefs } from "./attachment-refs";
 import type { BoardTask } from "./types";
 
 /**
- * Responsables que pueden pasar a la siguiente aparición en cada proyecto (activos y con acceso), leídos de una vez
- * para todo el lote: `(projectId, userId) → userId | null`.
+ * Título sin los códigos que le antepusieron las releases en las que ha salido (uno por release): si la columna «En
+ * producción» no cuenta como terminada, la siguiente nace más tarde, al terminarla, y con el código daba «R2T1: R1T1: …».
  */
-async function assignableResolver(pairs: { projectId: string; assigneeId: string | null }[]): Promise<(projectId: string, userId: string | null) => string | null> {
-  const userIds = [...new Set(pairs.map((p) => p.assigneeId).filter((id): id is string => !!id))];
-  if (!userIds.length) return () => null;
-  const projectIds = [...new Set(pairs.map((p) => p.projectId))];
-  const [users, projects] = await Promise.all([
-    db.user.findMany({ where: { id: { in: userIds }, active: true }, select: { id: true, role: true, memberships: { where: { projectId: { in: projectIds } }, select: { projectId: true } } } }),
-    db.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, isPrivate: true } }),
-  ]);
-  const userById = new Map(users.map((u) => [u.id, u]));
-  const privateById = new Map(projects.map((p) => [p.id, p.isPrivate]));
-  return (projectId, userId) => {
-    if (!userId) return null;
-    const user = userById.get(userId);
-    const isPrivate = privateById.get(projectId);
-    if (!user || isPrivate === undefined) return null;
-    return user.memberships.some((m) => m.projectId === projectId) || (!isPrivate && user.role === "ADMIN") ? userId : null;
-  };
+function withoutReleaseCodes(title: string, releases: number): string {
+  let rest = title;
+  for (let i = 0; i < releases; i++) {
+    const code = splitReleaseCode(rest);
+    if (!code) break;
+    rest = code.rest.replace(/^: /, "");
+  }
+  return rest || title;
 }
 
 /** Apariciones por transacción al crear muchas a la vez (cada transacción, muy por debajo de su tope de 5 s). */
@@ -151,6 +144,7 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       deliverable: { select: { dueDate: true } },
       column: { select: { isDone: true, role: true } },
       labels: { select: { labelId: true } },
+      _count: { select: { releases: true } },
       subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { title: true, position: true } },
     },
   });
@@ -158,9 +152,8 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
   const today = todayIso(appTimeZone());
   const created: string[] = [];
   const projectIds = [...new Set(sources.map((s) => s.projectId))];
-  const [routineOf, assignable, openCols, activeCounts] = await Promise.all([
+  const [routineOf, openCols, activeCounts] = await Promise.all([
     routineColumnsOf(sources),
-    assignableResolver(sources),
     // Primera columna no terminada de cada proyecto (la primera por posición de cada uno).
     db.column.findMany({ where: { projectId: { in: projectIds }, isDone: false }, orderBy: [{ projectId: "asc" }, { position: "asc" }], distinct: ["projectId"], select: { id: true, projectId: true } }),
     // Tareas activas por proyecto: se cuentan una vez y se suman las que van naciendo (antes, un COUNT por tarea).
@@ -184,19 +177,51 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
   const programCols = new Set(targetCols.filter((c) => c.role === "PROGRAM").map((c) => c.id));
 
   // Columnas «Asignación a persona» de destino: la aparición nace de su persona (fecha no hace falta: siempre lleva la de
-  // la regla de repetición). Con la misma lectura, fuera de las transacciones, como programCols (en columnas normales,
-  // ninguna consulta más): un cambio de persona en ese mismo instante deja la aparición con la persona anterior, como si
-  // hubiera nacido justo antes del cambio.
+  // la regla de repetición). Se lee en la transacción que la crea (`fresh`), solo en las que asignan: en columnas normales,
+  // ninguna consulta más.
+  const assignCols = new Set(targetCols.filter((c) => c.assigneeId).map((c) => c.id));
   const assignRules = new Map<string, ColumnAssignment | null>();
-  for (const c of targetCols) assignRules.set(c.id, await columnAssignment(db, c));
 
   /** Centinela de createMany: una columna del lote es ya «Programa del curso» (se repite una a una). */
   const PROGRAM_SINCE_READ = new Error("program-column");
 
   type Item = (typeof plan)[number] & { data: Omit<Prisma.TaskCreateManyInput, "position"> };
 
+  /**
+   * Lo que pudo cambiar desde que se leyó la tarea, ya dentro de la transacción: quién puede seguir siendo responsable (o la
+   * persona de la columna), las etiquetas que siguen existiendo, el tipo y el entregable. Con lo leído fuera, borrar a la vez
+   * una etiqueta o un tipo hacía fallar el alta cuando la tarjeta ya estaba en «Hecho», y la serie se cortaba.
+   */
+  const fresh = async (tx: Prisma.TransactionClient, items: Item[]): Promise<Item[]> => {
+    for (const c of new Set(items.map((i) => i.columnId))) if (assignCols.has(c)) assignRules.set(c, await columnAssignment(tx, c));
+    const can = new Map<string, Set<string>>();
+    for (const p of new Set(items.map((i) => i.src.projectId))) can.set(p, await lockAssignable(tx, p, items.filter((i) => i.src.projectId === p).map((i) => i.src.assigneeId)));
+    // KEY SHARE: quien borra una de estas filas termina antes (y ya no sale aquí) o espera a que nazca la aparición.
+    const alive = async (table: "Label" | "TaskKind" | "Deliverable", ids: (string | null | undefined)[]) => {
+      const wanted = [...new Set(ids.filter((id): id is string => !!id))].sort();
+      return new Set(wanted.length ? (await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM ${Prisma.raw(`"${table}"`)} WHERE "id" = ANY(${wanted}::text[]) ORDER BY "id" FOR KEY SHARE`).map((x) => x.id) : []);
+    };
+    const labels = await alive("Label", items.flatMap((i) => i.src.labels.map((l) => l.labelId)));
+    const kinds = await alive("TaskKind", items.map((i) => i.data.kindId));
+    const deliverables = await alive("Deliverable", items.map((i) => i.data.deliverableId));
+    // Al borrar un tipo, sus tareas pasan a otro: el que tenga ahora la que se ha terminado.
+    const lost = items.filter((i) => !kinds.has(i.data.kindId)).map((i) => i.src.id);
+    const kindNow = new Map(lost.length ? (await tx.task.findMany({ where: { id: { in: lost } }, select: { id: true, kindId: true } })).map((x) => [x.id, x.kindId]) : []);
+    return items.map((i) => ({
+      ...i,
+      src: { ...i.src, labels: i.src.labels.filter((l) => labels.has(l.labelId)) },
+      data: {
+        ...i.data,
+        kindId: kindNow.get(i.src.id) ?? i.data.kindId,
+        deliverableId: i.data.deliverableId && deliverables.has(i.data.deliverableId) ? i.data.deliverableId : null,
+        assigneeId: assignRules.get(i.columnId)?.assigneeId ?? (i.src.assigneeId && can.get(i.src.projectId)!.has(i.src.assigneeId) ? i.src.assigneeId : null),
+      },
+    }));
+  };
+
   /** Una aparición en su propia transacción (columnas «Programa del curso», que tienen tope, y reintentos). */
-  const createOne = async ({ src, columnId, data }: Item): Promise<string | null> => {
+  const createOne = async (item: Item): Promise<string | null> => {
+    const { src, columnId } = item;
     try {
       // Al final de la columna, con la columna bloqueada (sin compartir posición con otra tarea).
       const next = await db.$transaction(async (tx) => {
@@ -205,11 +230,12 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
         // lee aquí, con la columna bloqueada (no vale programCols, leído antes y fuera de la transacción).
         if (await columnRoomProblem(tx, columnId, 1)) return null;
         const last = await lastPositionIn(tx, columnId);
+        const [now] = await fresh(tx, [item]);
         return tx.task.create({
           data: {
-            ...data,
+            ...now!.data,
             position: (last ?? 0) + POSITION_STEP,
-            labels: { create: src.labels.map((l) => ({ labelId: l.labelId })) },
+            labels: { create: now!.src.labels.map((l) => ({ labelId: l.labelId })) },
             subtasks: { create: src.subtasks.map((s) => ({ title: s.title, position: s.position })) },
           },
           select: { id: true },
@@ -238,9 +264,10 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
    * repite una a una, que salta solo esa. Igual si alguna columna ha pasado a «Programa del curso» desde que se leyó
    * programCols: una a una, cada una con su comprobación del tope.
    */
-  const createMany = async (items: Item[]): Promise<(string | null)[]> => {
+  const createMany = async (batch: Item[]): Promise<(string | null)[]> => {
     try {
       return await db.$transaction(async (tx) => {
+        const items = await fresh(tx, batch);
         const cols = [...new Set(items.map((i) => i.columnId))];
         await lockColumns(tx, cols);
         if (await tx.column.count({ where: { id: { in: cols }, role: "PROGRAM" } })) throw PROGRAM_SINCE_READ;
@@ -264,7 +291,7 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
     } catch (err) {
       if (err !== PROGRAM_SINCE_READ && !(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
       const out: (string | null)[] = [];
-      for (const item of items) out.push(await createOne(item));
+      for (const item of batch) out.push(await createOne(item));
       return out;
     }
   };
@@ -319,12 +346,12 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       data: {
         projectId: src.projectId,
         columnId,
-        title: titles?.get(src.id) ?? src.title,
+        title: titles?.get(src.id) ?? withoutReleaseCodes(src.title, src._count.releases),
         description: src.description,
         kindId: src.kindId,
         color: src.color,
         linkUrl: src.linkUrl,
-        assigneeId: assignRules.get(columnId)?.assigneeId ?? assignable(src.projectId, src.assigneeId),
+        assigneeId: src.assigneeId,
         deliverableId,
         dueDate,
         startDate,

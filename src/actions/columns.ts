@@ -8,7 +8,7 @@ import { lockProject } from "@/lib/caps";
 import { assertFitsProgramRole } from "@/lib/column-capacity";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
-import { assertAssignable, assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
+import { assertAssignable, assertProjectAccess, lockAssignable, visibleProjectsWhere } from "@/lib/access";
 import { assignOnEnter, finishAssignOnEnter } from "@/lib/column-assign";
 import { endColumnShare } from "@/lib/share-out";
 import { isShareColumn } from "@/lib/share-out-board";
@@ -19,7 +19,7 @@ import { logText } from "@/lib/log";
 import { cleanName } from "@/lib/name-spaces";
 import { COLUMN_ROLE_LABEL, DEFAULT_WAITING_DAYS, EVERGREEN_COLUMN_ROLES, hasEvergreenTasks, isUniqueColumnRole, MAX_WAITING_DAYS, type ColumnRoleValue } from "@/lib/constants";
 import { POSITION_STEP } from "@/lib/positions";
-import { COLUMN_ORDER, lastPositionIn, lockColumns, lockColumnTaskRows, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
+import { COLUMN_ORDER, lastPositionIn, lockColumns, lockColumnTaskRows, lockTaskRows, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
 import { requireUser } from "@/lib/session";
 import { isValidWipLimit, WIP_MAX, WIP_MIN } from "@/lib/wip";
 import { normalizeTaskFields } from "@/lib/task-fields";
@@ -94,7 +94,8 @@ export async function createPersonColumns(projectId: string) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${columnsLockName(id)}))`;
       const columns = await tx.column.findMany({ where: { projectId: id }, orderBy: COLUMN_ORDER, select: { id: true, assigneeId: true, position: true, isDone: true } });
       const taken = new Set(columns.flatMap((c) => (c.assigneeId ? [c.assigneeId] : [])));
-      const missing = people.filter((p) => !taken.has(p.id));
+      const can = await lockAssignable(tx, id, people.map((p) => p.id));
+      const missing = people.filter((p) => !taken.has(p.id) && can.has(p.id));
       if (!missing.length) return { created: [], moved: [] };
       if (columns.length + missing.length > 30) throw new AppError("Máximo 30 columnas por proyecto.");
       const slots = personColumnSlots(columns, missing.length);
@@ -215,16 +216,35 @@ export async function setColumnShareOut(columnId: string) {
     const from = isAssignColumn(column) ? "Asignación a persona" : COLUMN_ROLE_LABEL[column.role as ColumnRoleValue];
     describeAction("Cambió el rol de la columna «{name}» de «{from}» a «{to}»", { name: column.name, from: logText(from), to: logText("Compartir fuera") });
     const share = async (tx: Prisma.TransactionClient) => {
+      // Con el proyecto bloqueado: si acaban de apagarlo, no nace un enlace.
+      if (!(await tx.project.count({ where: { id: column.projectId, shareOutEnabled: true } }))) throw new AppError("«Compartir fuera» no está activado en este proyecto.");
       await endColumnShare(tx, column.id);
       await tx.columnShare.create({ data: { projectId: column.projectId, columnId: column.id }, select: { id: true } });
     };
     // Ya era una columna sin rol: solo la fila (no hay nada que deshacer en la columna).
-    if (column.role === "NONE" && !isAssignColumn(column)) await db.$transaction(share);
+    if (column.role === "NONE" && !isAssignColumn(column)) await db.$transaction(async (tx) => {
+      await lockColumnAsRead(tx, column);
+      await share(tx);
+    });
     else await changeColumnRole(column, "NONE", null, share);
   });
 }
 
 type FoundColumn = Awaited<ReturnType<typeof findColumn>>;
+
+/**
+ * Lo primero de toda transacción que cambia el papel de una columna (rol, persona, «Compartir fuera», terminada): el proyecto
+ * (los cambios van de uno en uno) y las columnas bloqueadas, y esta sigue como se leyó. Si no, dos cambios a la vez dejaban
+ * mezclas que no existen («Esperando» con persona o con enlace) o quitaban fijas en columnas que ya no las tenían.
+ */
+async function lockColumnAsRead(tx: Prisma.TransactionClient, column: FoundColumn, others: string[] = []): Promise<void> {
+  await lockProject(tx, column.projectId);
+  await lockColumns(tx, [column.id, ...others]);
+  const now = await tx.column.findUnique({ where: { id: column.id }, select: { ...columnSelect, share: { select: { id: true } } } });
+  if (!now) throw notFound();
+  const same = (["role", "isDone", "assigneeId", "assignDueDays", "waitingDays", "routineTargetColumnId"] as const).every((k) => now[k] === column[k]) && !!now.share === !!column.share;
+  if (!same) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+}
 
 /**
  * El cambio de rol de una columna, también hacia «Asignación a persona» (`assign`: rol NONE con persona y plazo). Cualquier
@@ -284,12 +304,15 @@ async function changeColumnRole<R = undefined>(
     ...(await captureTasks(fixed.map((t) => t.id), ["evergreen", "evergreenEvery"])),
   );
   const result = await db.$transaction(async (tx) => {
+    await lockColumnAsRead(tx, column, holders.map((c) => c.id));
+    // Las tarjetas que va a tocar (la espera, las fijas), en orden de id: archivarlas o moverlas en bloque a la vez no se cruza (40P01).
+    if (value === "WAITING" && column.role !== "WAITING") await lockColumnTaskRows(tx, columnId);
+    else await lockTaskRows(tx, fixed.map((t) => t.id));
     // «Programa del curso»: como mucho PROGRAM_MAX_SESSIONS sesiones; con más tareas no se le da el rol (con la
     // columna bloqueada, para que nadie meta tareas a la vez: column-capacity.ts).
     if (value === "PROGRAM" && column.role !== "PROGRAM") await assertFitsProgramRole(tx, column);
     // Con el proyecto bloqueado y leído otra vez: quien desactiva el coste a la vez (setTaskFields) espera o ya cuenta.
     if (project) {
-      await lockProject(tx, column.projectId);
       const { taskFields } = await tx.project.findUniqueOrThrow({ where: { id: column.projectId }, select: { taskFields: true } });
       if (!taskFields.includes("cost")) await tx.project.update({ where: { id: column.projectId }, data: { taskFields: normalizeTaskFields([...taskFields, "cost"]) } });
     }
@@ -362,6 +385,8 @@ export async function setColumnAssignee(columnId: string, input: { assigneeId: s
       { col: column.name, name },
     );
     const { inside: reassigned } = await changeColumnRole(column, "NONE", { assigneeId: data.assigneeId, dueDays: data.dueDays }, async (tx) => {
+      // Sigue pudiendo tener tareas del proyecto (a la vez se le pudo quitar el acceso).
+      await assertAssignable(column.projectId, data.assigneeId, tx);
       // «Compartir fuera» y «Asignación a persona» son exclusivas: el enlace deja de funcionar.
       if (column.share) await endColumnShare(tx, columnId);
       // Con la columna bloqueada: nadie mete ni saca tarjetas mientras se reasignan.
@@ -388,7 +413,10 @@ export async function setColumnWaitingDays(columnId: string, days: number | null
     const current = await db.column.findUniqueOrThrow({ where: { id: columnId }, select: { waitingDays: true } });
     addUndo({ t: "column.set", id: column.id, data: { waitingDays: current.waitingDays } });
     describeAction("Cambió el plazo de espera de la columna «{name}» a {days} d", { name: column.name, days: value ?? DEFAULT_WAITING_DAYS });
-    await db.column.update({ where: { id: columnId }, data: { waitingDays: value } });
+    await db.$transaction(async (tx) => {
+      await lockColumnAsRead(tx, column);
+      await tx.column.update({ where: { id: columnId }, data: { waitingDays: value } });
+    });
   });
 }
 
@@ -427,7 +455,11 @@ export async function setColumnRoutineTarget(columnId: string, targetId: string 
     }
     addUndo({ t: "column.set", id: column.id, data: { routineTargetColumnId: column.routineTargetColumnId } });
     describeAction("Cambió el destino de la siguiente aparición de la columna «{name}»", { name: column.name });
-    await db.column.update({ where: { id: columnId }, data: { routineTargetColumnId: value } });
+    await db.$transaction(async (tx) => {
+      await lockColumnAsRead(tx, column);
+      if (value && !(await tx.column.count({ where: { id: value, projectId: column.projectId, isDone: false, role: { not: "ROUTINES" } } }))) throw new AppError("El destino no puede ser una columna terminada ni otra columna de rutinas.");
+      await tx.column.update({ where: { id: columnId }, data: { routineTargetColumnId: value } });
+    });
   });
 }
 
@@ -468,6 +500,7 @@ export async function setColumnDone(columnId: string, isDone: boolean) {
     addUndo({ t: "column.set", id: column.id, data: { isDone: column.isDone } }, ...pointing.map((id) => ({ t: "column.set" as const, id, data: { routineTargetColumnId: column.id } })));
     describeAction(isDone ? "Marcó la columna «{name}» como terminada" : "Desmarcó la columna «{name}» como terminada", { name: column.name });
     await db.$transaction(async (tx) => {
+      await lockColumnAsRead(tx, column);
       await tx.column.update({ where: { id: columnId }, data: { isDone: value } });
       if (pointing.length) await tx.column.updateMany({ where: { id: { in: pointing }, routineTargetColumnId: columnId }, data: { routineTargetColumnId: null } });
     });

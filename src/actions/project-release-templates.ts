@@ -77,20 +77,22 @@ export async function moveProjectReleaseTemplate(templateId: string, direction: 
   return runAction({ name: "projectReleaseTemplates.move", args: [templateId, direction] }, async () => {
     const dir = z.union([z.literal(-1), z.literal(1)]).parse(direction);
     const t = await accessibleTemplate(templateId);
-    const list = await db.projectReleaseTemplate.findMany({
-      where: { projectId: t.projectId, kind: t.kind },
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      select: { id: true },
+    // Con el proyecto bloqueado: dos movimientos a la vez no se pisan ni se cruzan (40P01).
+    const target = await db.$transaction(async (tx) => {
+      await lockProject(tx, t.projectId);
+      const list = await tx.projectReleaseTemplate.findMany({ where: { projectId: t.projectId, kind: t.kind }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
+      const idx = list.findIndex((x) => x.id === t.id);
+      const to = idx + dir;
+      if (idx < 0 || to < 0 || to >= list.length) return null;
+      [list[idx], list[to]] = [list[to]!, list[idx]!];
+      // Se renumera la lista entera: el orden queda fijo aunque hubiera posiciones repetidas.
+      for (const [i, x] of list.entries()) await tx.projectReleaseTemplate.update({ where: { id: x.id }, data: { position: (i + 1) * POSITION_STEP } });
+      return to;
     });
-    const idx = list.findIndex((x) => x.id === t.id);
-    const target = idx + dir;
-    if (idx < 0 || target < 0 || target >= list.length) {
+    if (target === null) {
       describeAction(dir < 0 ? "La plantilla «{name}» del proyecto ya era la primera de la lista" : "La plantilla «{name}» del proyecto ya era la última de la lista", { name: t.name });
       return;
     }
-    [list[idx], list[target]] = [list[target]!, list[idx]!];
-    // Se renumera la lista entera: el orden queda fijo aunque hubiera posiciones repetidas.
-    await db.$transaction(list.map((x, i) => db.projectReleaseTemplate.update({ where: { id: x.id }, data: { position: (i + 1) * POSITION_STEP } })));
     describeAction("Movió la plantilla «{name}» del proyecto a la posición {n}", { name: t.name, n: target + 1 });
     revalidatePath(`/p/${t.projectId}`, "layout");
   });

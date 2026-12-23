@@ -6,7 +6,7 @@ import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { db } from "@/lib/db";
 import { forgetAttachments, forgetTaskAttachments } from "@/lib/attachment-cache";
 import { runAction } from "@/lib/action";
-import { assertAssignable, assertNotArchived, assertNotArchivedRow, assertProjectAccess, assertTaskAccess, loadTaskWithAccess, visibleProjectsWhere } from "@/lib/access";
+import { assertAssignable, lockAssignable, assertNotArchived, assertNotArchivedRow, assertProjectAccess, assertTaskAccess, loadTaskWithAccess, visibleProjectsWhere } from "@/lib/access";
 import { appTimeZone, attachmentTotals, listKinds, loadBoardTask, loadBoardTasksByIds, projectClients, projectUsers } from "@/lib/board";
 import { MAX_BULK_TASKS } from "@/lib/bulk";
 import { EVERGREEN_COLUMN_ROLES, MAX_SELECTION_ACTION, MAX_SUBTASKS, MAX_TASK_LABELS, MAX_TITLE, MAX_TITLE_UNITS } from "@/lib/constants";
@@ -210,6 +210,8 @@ export async function createTask(input: z.input<typeof createSchema>) {
         assigneeId: data.assigneeId, dueDate: data.dueDate ? isoToDate(data.dueDate) : null, startDate: optional.startDate ? isoToDate(optional.startDate) : null,
       });
       const position = positionBetween(await lastPositionIn(tx, data.columnId), null);
+      // El rol, otra vez con la columna bloqueada: si acaba de cambiar, la tarea no nace fija donde no puede.
+      const fixed = evergreen && (await hasEvergreenRole(tx, data.columnId));
       const task = await tx.task.create({
         data: {
           projectId: data.projectId,
@@ -222,7 +224,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
           linkUrl: data.linkUrl,
           dueDate: assigned.dueDate,
           deliverableId: data.deliverableId,
-          evergreen,
+          evergreen: fixed,
           ...repeat,
           ...fieldData(optional),
           position,
@@ -462,7 +464,9 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
           : await placeInColumn(tx, columnId, taskId, null);
       // Columna «Asignación a persona» (también la propia: la original pudo cambiar de responsable después de entrar).
       const rule = await columnAssignment(tx, room);
-      const assigned = newTaskAssignment(rule, { assigneeId: src.assigneeId, dueDate: src.dueDate, startDate: src.startDate });
+      // La original puede ser de alguien a quien acaban de quitar del proyecto: la copia nace sin asignar.
+      const ownerId = (await lockAssignable(tx, projectId, [src.assigneeId])).has(src.assigneeId ?? "") ? src.assigneeId : null;
+      const assigned = newTaskAssignment(rule, { assigneeId: ownerId, dueDate: src.dueDate, startDate: src.startDate });
       const row = await tx.task.create({
         data: {
           projectId,
@@ -793,10 +797,13 @@ async function applyTaskUpdate(
     for (const c of checks) if (c.status === "rejected") throw c.reason;
     // Campos opcionales: solo los que cambian de verdad y solo los que el proyecto tiene activados.
     const optional = onlyChangedFields(task, optionalIn);
+    // Los campos activados, si se guarda alguna de las dos fechas (se vuelven a comprobar juntas al escribir).
+    let startOrDue: Awaited<ReturnType<typeof enabledTaskFields>> | null = null;
     if (patchedFieldKeys(optional).length || optionalIn.startDate !== undefined || data.dueDate !== undefined) {
       const enabled = await enabledTaskFields(projectId);
       await assertFieldsEnabled(enabled, optional);
       if (optionalIn.startDate !== undefined || data.dueDate !== undefined) {
+        if (enabled.includes("startDate")) startOrDue = enabled;
         assertStartBeforeDue(enabled, optionalIn.startDate !== undefined ? optionalIn.startDate : dateToIso(task.startDate), data.dueDate !== undefined ? data.dueDate : dateToIso(task.dueDate));
       }
     }
@@ -834,12 +841,17 @@ async function applyTaskUpdate(
     if (!labelDelta) addUndo(taskSetOp(task as typeof loaded, changed, labels));
     const prev = task;
     const newMentions = await db.$transaction(async (tx) => {
-      if (data.assigneeId) await assertAssignable(projectId, data.assigneeId, tx);
+      // Fija: con su columna bloqueada (changeColumnRole también la bloquea), para que no deje de tener tareas fijas a la vez.
+      if (data.evergreen) await lockColumns(tx, [task.columnId]);
       // Bloqueo: la comprobación de antes vale para el mensaje rápido, pero la definitiva va aquí, con el candado del
       // proyecto, junto a la escritura (dos bloqueos A → B y B → A a la vez no pueden cerrar un ciclo).
       if (data.blockedById) {
         await lockBlocking(tx, projectId);
         await assertCanBlock(id, data.blockedById, projectId, tx);
+      }
+      if (data.assigneeId) {
+        await lockTaskRow(tx, taskId);
+        await assertAssignable(projectId, data.assigneeId, tx);
       }
       // Menciones nuevas en la descripción (las que ya estaban no vuelven a avisar).
       // Se lee la versión anterior con bloqueo de fila para que dos ediciones simultáneas no avisen dos veces.
@@ -873,6 +885,11 @@ async function applyTaskUpdate(
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (como en moveTask).
       const { count: updated } = await tx.task.updateMany({ where: { id: taskId, archivedAt: null }, data: fields });
       if (!updated) throw await inactiveTaskError(tx, taskId);
+      // Las dos fechas juntas, ya con la fila escrita: otra persona pudo cambiar a la vez la que no viene en este guardado.
+      if (startOrDue) {
+        const dates = await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { startDate: true, dueDate: true } });
+        assertStartBeforeDue(startOrDue, dateToIso(dates.startDate), dateToIso(dates.dueDate));
+      }
       if (labelIds) {
         await tx.taskLabel.deleteMany({ where: { taskId } });
         await tx.taskLabel.createMany({ data: [...new Set(labelIds)].map((labelId) => ({ taskId, labelId })) });
@@ -1106,6 +1123,7 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
       });
       if (!column) throw new AppError(target ? EVERGREEN_ONLY : "El proyecto no tiene columna de release.");
       await lockColumns(tx, [column.id]);
+      if (!(await hasEvergreenRole(tx, column.id))) throw new AppError(target ? EVERGREEN_ONLY : "El proyecto no tiene columna de release.");
       const position = positionBetween(await lastPositionIn(tx, column.id, taskId), null);
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (quedaría
       // archivada y marcada como fija), como en applyTaskMove.
@@ -1453,8 +1471,20 @@ export async function getTaskHistory(taskId: string) {
  * comentarios) no pueden pasarse del tope juntas. FOR NO KEY UPDATE serializa esas altas entre sí sin frenar las
  * demás inserciones que solo referencian la tarea (adjuntos, historial), que toman FOR KEY SHARE.
  */
+const hasEvergreenRole = async (tx: Prisma.TransactionClient, columnId: string): Promise<boolean> => (await tx.column.count({ where: { id: columnId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } })) > 0;
+
 async function lockTaskRow(tx: Prisma.TransactionClient, taskId: string): Promise<void> {
   await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`;
+}
+
+/**
+ * Como lockTaskRow, y sigue activa: otra persona puede haberla archivado (o borrado) después de la comprobación de antes de la
+ * transacción, y una archivada es de solo lectura. Lo primero en lo que cambia algo dentro de una tarea.
+ */
+async function lockActiveTask(tx: Prisma.TransactionClient, taskId: string): Promise<void> {
+  const [row] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`SELECT "archivedAt" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`;
+  if (!row) throw notFound();
+  assertNotArchivedRow(row);
 }
 
 async function assertSubtaskAccess(subtaskId: string) {
@@ -1479,7 +1509,7 @@ export async function addSubtask(taskId: string, title: string) {
     if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
     // Recuento, última posición y alta con la tarea bloqueada: dos altas a la vez no pasan del tope ni comparten posición.
     const sub = await db.$transaction(async (tx) => {
-      await lockTaskRow(tx, taskId);
+      await lockActiveTask(tx, taskId);
       if ((await tx.subtask.count({ where: { taskId } })) >= MAX_SUBTASKS) throw new AppError("Una tarea no puede tener más de 100 subtareas.");
       const last = await tx.subtask.findFirst({ where: { taskId }, orderBy: { position: "desc" }, select: { position: true } });
       return tx.subtask.create({
@@ -1505,7 +1535,7 @@ export async function addSubtasks(taskId: string, titles: string[]) {
     const names = z.array(v.title).min(1).max(MAX_SUBTASKS).parse(titles);
     if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
     const { created, skipped } = await db.$transaction(async (tx) => {
-      await lockTaskRow(tx, taskId);
+      await lockActiveTask(tx, taskId);
       const room = MAX_SUBTASKS - (await tx.subtask.count({ where: { taskId } }));
       if (room <= 0) throw new AppError("Una tarea no puede tener más de 100 subtareas.");
       const last = await tx.subtask.findFirst({ where: { taskId }, orderBy: { position: "desc" }, select: { position: true } });
@@ -1535,7 +1565,10 @@ export async function updateSubtask(subtaskId: string, patch: { title?: string; 
       { subtask: sub.title, to: data.title ?? "" },
       { subtaskId: sub.id },
     );
-    await db.subtask.update({ where: { id: subtaskId }, data });
+    await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, sub.taskId);
+      await tx.subtask.update({ where: { id: subtaskId }, data });
+    });
   });
 }
 
@@ -1547,7 +1580,7 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
     // Vecinas, cálculo y escritura con la tarea bloqueada (como addSubtask): dos reordenaciones a la vez no comparten hueco.
     let renumbered = false;
     const position = await db.$transaction(async (tx) => {
-      await lockTaskRow(tx, sub.taskId);
+      await lockActiveTask(tx, sub.taskId);
       const neighbour = async (id: string | null) => {
         if (!id) return null;
         const n = await tx.subtask.findFirst({ where: { id: v.id.parse(id), taskId: sub.taskId }, select: { position: true } });
@@ -1585,7 +1618,10 @@ export async function deleteSubtask(subtaskId: string) {
     const sub = await assertSubtaskAccess(subtaskId);
     addUndo({ t: "subtask.restore", row: sub });
     describeAction("Borró la subtarea «{subtask}»", { subtask: sub.title }, { subtaskId: sub.id });
-    await db.subtask.delete({ where: { id: subtaskId } });
+    await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, sub.taskId);
+      await tx.subtask.delete({ where: { id: subtaskId } });
+    });
   });
 }
 
@@ -1607,7 +1643,10 @@ export async function deleteAttachment(attachmentId: string) {
     describeAction("Borró el adjunto «{name}» de «{task}»", { name: att.originalName, task: (await taskLabel(att.taskId)).title }, { attachmentId: att.id });
     // El fichero se conserva mientras se pueda deshacer (ver undo.ts).
     addUndo({ t: "attachment.restore", row: { ...att, createdAt: att.createdAt.toISOString() } });
-    await db.taskAttachment.delete({ where: { id: att.id } });
+    await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, att.taskId);
+      await tx.taskAttachment.delete({ where: { id: att.id } });
+    });
     forgetAttachments([att.id]);
     // Id de la entrada de deshacer, para que el aviso «Deshacer» deshaga justo este borrado; y los contadores reales de la tarea.
     return { undo: trackUndoEntry(), totals: await attachmentTotals(att.taskId) };
@@ -1876,14 +1915,18 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Etiquetas que creó un pegado en JSON en el rato y que, con las etiquetas devueltas, ya no usa ninguna tarea: se borran.
     const createdHere = labelsChanged ? [...mine.labelsCreated].filter((l) => !wantedLabels.includes(l)) : [];
     const removedLabels = await db.$transaction(async (tx) => {
+      if (fields.evergreen) await lockColumns(tx, [finalColumn]);
       if (typeof fields.blockedById === "string") {
         // Misma regla que updateTask: comprobación y escritura bajo el candado de bloqueos del proyecto.
         // Si entretanto otra petición lo hizo imposible, ese campo se deja como está (como hace la comprobación previa).
         await lockBlocking(tx, projectId);
         if (await blockProblem(id, fields.blockedById, projectId, tx)) delete fields.blockedById;
       }
-      // Etiquetas: borrar y volver a crear con la fila bloqueada, como updateTask.
-      if (labelsChanged) await lockTaskRow(tx, id);
+      await lockActiveTask(tx, id);
+      // La columna acaba de dejar de tener tareas fijas: la tarea vuelve sin la marca.
+      if (fields.evergreen && !(await hasEvergreenRole(tx, finalColumn))) delete fields.evergreen;
+      // Como el bloqueo: si entretanto le han quitado el acceso, la tarea se queda con el responsable que tiene.
+      if (typeof fields.assigneeId === "string" && !(await lockAssignable(tx, projectId, [fields.assigneeId])).size) delete fields.assigneeId;
       if (Object.keys(fields).length) await tx.task.update({ where: { id }, data: fields, select: { id: true } });
       if (labelsChanged) {
         await tx.taskLabel.deleteMany({ where: { taskId: id } });
@@ -2054,7 +2097,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
     let comment;
     try {
       comment = await db.$transaction(async (tx) => {
-      await lockTaskRow(tx, taskId);
+      await lockActiveTask(tx, taskId);
       if ((await tx.taskComment.count({ where: { taskId, deletedAt: null } })) >= maxComments) {
         const t = await getT();
         throw new AppError(maxComments === 1 ? t("Esta tarea ya tiene el máximo de 1 comentario.") : t("Esta tarea ya tiene el máximo de {n} comentarios.", { n: maxComments }));
@@ -2109,6 +2152,7 @@ export async function editComment(commentId: string, body: string) {
     if (!rateLimit(`comment:${user.id}`, 30, 60_000)) throw new AppError("Demasiados comentarios seguidos. Espera un momento.");
     // Con la fila bloqueada: dos ediciones a la vez (dos pestañas) no calculan las menciones nuevas sobre el mismo texto.
     const { before, updated } = await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, taskId);
       const [row] = await tx.$queryRaw<{ body: string; editedAt: Date | null; deletedAt: Date | null }[]>`SELECT "body", "editedAt", "deletedAt" FROM "TaskComment" WHERE "id" = ${found.id} FOR UPDATE`;
       if (!row || row.deletedAt) throw notFound();
       if (row.body === text) return { before: row, updated: null };
@@ -2159,6 +2203,7 @@ export async function deleteComment(commentId: string) {
     // Se relee con la fila bloqueada: si se editó entre la comprobación y el borrado, el deshacer guarda el texto vigente
     // (y se vacían los avisos que lo muestran).
     const { ops, soft } = await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, comment.taskId);
       const [locked] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "TaskComment" WHERE "id" = ${comment.id} FOR UPDATE`;
       if (!locked || locked.deletedAt) throw notFound();
       const row = await tx.taskComment.findUniqueOrThrow({ where: { id: comment.id } });
@@ -2242,7 +2287,10 @@ export async function deleteTaskLink(linkId: string) {
     const { task: _task, ...row } = link;
     addUndo({ t: "link.restore", row: { ...row, createdAt: row.createdAt.toISOString() } });
     describeAction("Quitó el enlace «{title}»", { title: row.title }, { taskId: row.taskId });
-    await db.taskLink.delete({ where: { id: link.id } });
+    await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, link.taskId);
+      await tx.taskLink.delete({ where: { id: link.id } });
+    });
   });
 }
 
