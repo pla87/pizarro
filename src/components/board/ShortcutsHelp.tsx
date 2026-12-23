@@ -19,7 +19,8 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
       { keys: "Ctrl+Z", label: "Deshacer (en una tarea abierta, solo sus cambios)" },
       { keys: "Alt+Shift+Z", label: "Rehacer en el tablero (también con una tarea abierta)" },
       { keys: "Ctrl+Shift+Z", label: "Rehacer (en una tarea abierta, solo sus cambios; también Ctrl+Y)" },
-      { keys: "Ctrl+V", label: "Pegar una captura como nueva tarea" },
+      { keys: "Ctrl+V", label: "Pegar una captura como nueva tarea, o tareas en JSON para importarlas" },
+      { keys: "Alt+← →", label: "Mover la columna (con el foco en su nombre)" },
       { keys: "?", label: "Ver los atajos" },
     ],
   },
@@ -61,6 +62,14 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
       { keys: "Esc", label: "Cancelar la edición del comentario" },
       { keys: "← →", label: "Imagen anterior o siguiente (a pantalla completa)" },
       { keys: "Esc", label: "Cerrar" },
+    ],
+  },
+  {
+    title: "Calendario",
+    items: [
+      { keys: "Alt+← → ↑ ↓", label: "Mover la tarea con el foco un día o una semana" },
+      { keys: "Alt+Shift+← →", label: "En una tarea de varios días: cambiar solo su fecha límite" },
+      { keys: "Ctrl+Z", label: "Deshacer el último cambio de fecha" },
     ],
   },
 ];

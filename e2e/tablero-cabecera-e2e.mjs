@@ -110,6 +110,18 @@ if (only.includes("keys")) {
   await s.ctx.close();
 }
 
+// --- Alt+R sin tarjetas en «Próxima release» --------------------------------------------------------------------------
+if (only.includes("keys")) {
+  L.scenario("keys: Alt+R con la columna de la próxima release vacía");
+  await L.cleanBoard();
+  const s = await L.session();
+  await s.page.keyboard.press("Alt+R");
+  await L.checkEventually("KEYS: Alt+R sin tarjetas dice qué falta, como el botón apagado", async () => (await s.page.locator("[role=status], [role=alert]").allInnerTexts()).join(" ").includes("Añade tarjetas a esta columna para generar la release"));
+  L.eq("KEYS: y no abre nada", await s.page.locator("[role=dialog]").count(), 0);
+  L.assertNoErrors("KEYS", [s]);
+  await s.ctx.close();
+}
+
 // --- Alt+N pulsado antes de que la página hidrate ------------------------------------------------------------------
 if (only.includes("early")) {
   L.scenario("early: Alt+N recién cargado el tablero");
@@ -190,7 +202,7 @@ if (only.includes("help")) {
   const help = U.dialog(s.page);
   await help.waitFor();
   const text = await help.innerText();
-  for (const label of ["Abrir la tarjeta", "Negrita (editor con barra)", "Elegir persona o comando en la lista de «@»", "Guardar el comentario que editas", "Cancelar la edición del comentario", "Imagen anterior o siguiente", "Editar la subtarea con el foco", "Adjuntar la imagen o los archivos del portapapeles"]) {
+  for (const label of ["Abrir la tarjeta", "Negrita (editor con barra)", "Elegir persona o comando en la lista de «@»", "Guardar el comentario que editas", "Cancelar la edición del comentario", "Imagen anterior o siguiente", "Editar la subtarea con el foco", "Adjuntar la imagen o los archivos del portapapeles", "Mover la columna (con el foco en su nombre)", "o tareas en JSON para importarlas", "Mover la tarea con el foco un día o una semana"]) {
     L.check(`HELP: «${label}»`, text.includes(label));
   }
   await s.ctx.close();

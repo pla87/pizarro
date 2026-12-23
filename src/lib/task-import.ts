@@ -197,7 +197,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     if (!items.length) {
       throw new AppError(failed.length ? t("No se ha podido leer ninguna tarea: {reason}.", { reason: failed[0]!.text }) : read.warnings.length ? t("No hay ninguna tarea que importar: {reason}", { reason: read.warnings.join(" ") }) : t("No hay ninguna tarea que importar."));
     }
-    if (!rateLimit(`import-tasks-n:${user.id}`, TASKS_JSON_MAX * 4, 10 * 60_000, items.length)) throw new AppError("Demasiadas tareas importadas seguidas. Espera unos minutos.");
+    if (!rateLimit(`import-tasks-n:${user.id}`, TASKS_JSON_MAX * 4, 10 * 60_000, items.length)) throw new AppError(t("Demasiadas tareas importadas seguidas (como mucho {n} cada 10 minutos). Espera unos minutos.", { n: TASKS_JSON_MAX * 4 }));
 
     // Dependencias: primero dentro del lote (por el id de origen o por el título), después en el proyecto.
     const byInfoId = new Map<string, number>();

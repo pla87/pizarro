@@ -1983,7 +1983,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     },
     help: () => setHelpOpen(true),
     release: () => {
-      if (nextReleaseColumn && (baseItems[nextReleaseColumn.id]?.length || evergreenByColumn[nextReleaseColumn.id]?.length)) api.openRelease(nextReleaseColumn.id);
+      if (!nextReleaseColumn) return;
+      // Sin tarjetas, lo mismo que dice el botón apagado: si no, el atajo parecía roto.
+      if (!baseItems[nextReleaseColumn.id]?.length && !evergreenByColumn[nextReleaseColumn.id]?.length) return toast(t("Añade tarjetas a esta columna para generar la release"), "info");
+      api.openRelease(nextReleaseColumn.id);
     },
   });
 

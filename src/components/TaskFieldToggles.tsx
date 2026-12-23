@@ -5,7 +5,7 @@ import { TASK_FIELDS, TASK_FIELD_LABEL, type TaskFieldKey } from "@/lib/task-fie
 
 const HINT: Record<TaskFieldKey, string> = {
   cost: "Importe en € de la tarea y si está pagado.",
-  hours: "Horas estimadas y horas reales (de 0,25 en 0,25).",
+  hours: "Horas estimadas y horas reales (con hasta dos decimales).",
   priority: "Baja, media, alta o urgente, con insignia en la tarjeta.",
   client: "Texto corto (hasta 120 caracteres) con sugerencias de los clientes ya usados.",
   startDate: "Debe ser anterior o igual a la fecha límite.",

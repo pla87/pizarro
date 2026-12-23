@@ -4,6 +4,7 @@ import { Check, Copy, Eraser } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useIntlLocale, useT } from "@/i18n/client";
 import type { T } from "@/i18n/core";
+import { charCount, isTooLong } from "@/lib/char-count";
 import { MAX_DESCRIPTION } from "@/lib/constants";
 import { blankEmptyParagraphs } from "@/lib/markdown-entities";
 import { cn } from "./cn";
@@ -51,12 +52,12 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const has = value.trim().length > 0;
-  const over = max !== undefined && value.length > max;
+  const over = max !== undefined && isTooLong(value, max);
   return (
     <span className={cn("flex items-center gap-0.5", className)}>
       {over && (
         <span role="alert" data-testid="desc-count" className="mr-1 text-xs font-semibold whitespace-nowrap text-brand-700 dark:text-brand-300" title={t("La descripción supera el límite de {max} caracteres.", { max: max!.toLocaleString(locale) })}>
-          {value.length.toLocaleString(locale)} / {max!.toLocaleString(locale)}
+          {charCount(value).toLocaleString(locale)} / {max!.toLocaleString(locale)}
         </span>
       )}
       <span role="status" aria-live="polite" className="text-xs text-slate-400">{copied ? t("Copiado") : ""}</span>
@@ -90,10 +91,10 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
 /** Aviso con el recuento cuando un texto (una plantilla) pasa del límite, para no recortarlo en silencio; si cabe, nada. */
 export function TooLongNotice({ value, max, text }: { value: string; max: number; text: string }) {
   const locale = useIntlLocale();
-  if (value.length <= max) return null;
+  if (!isTooLong(value, max)) return null;
   return (
     <p role="alert" data-testid="too-long" className="text-xs font-semibold text-brand-700 dark:text-brand-300">
-      {text} {value.length.toLocaleString(locale)} / {max.toLocaleString(locale)}
+      {text} {charCount(value).toLocaleString(locale)} / {max.toLocaleString(locale)}
     </p>
   );
 }

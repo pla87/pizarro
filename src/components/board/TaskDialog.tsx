@@ -25,6 +25,7 @@ import { cn } from "../ui/cn";
 import { DescriptionField } from "../ui/DescriptionField";
 import { DescriptionTools, descriptionTooLong } from "../ui/DescriptionTools";
 import { GoogleFileIcon } from "../ui/googleFiles";
+import { isTooLong } from "@/lib/char-count";
 import { MAX_DESCRIPTION } from "@/lib/constants";
 import { Markdown } from "../ui/Markdown";
 import type { MentionCommand } from "../ui/MentionTextarea";
@@ -524,7 +525,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     const patch: { title?: string; description?: string; linkUrl?: string } = {};
     if (value && value !== task.title) patch.title = value;
     const desc = typedDesc ?? descLive.current;
-    if (desc !== null && desc.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
+    if (desc !== null && isTooLong(desc, MAX_DESCRIPTION)) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     if (desc !== null && desc !== (detail?.description ?? "")) patch.description = desc;
     const linkValue = normalizeLinkUrl(link);
     if (linkValue !== link) setLink(linkValue);
@@ -2135,7 +2136,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
 
   const saveText = (text: string) => {
     // Pasarse del límite no se guarda: se queda editando con el aviso del recuento.
-    if (text.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
+    if (isTooLong(text, MAX_DESCRIPTION)) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     closeEditor();
     // Si falla y el editor sigue montado (no se recargó la tarea), se reabre con lo escrito para no perderlo.
     if (text !== initial) void onSave(text).then((ok) => !ok && setEditing(true));

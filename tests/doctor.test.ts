@@ -70,6 +70,9 @@ describe("presencia de variables", () => {
       const missing = [...new Set(names)].filter((n) => !listed.has(n) && !notApp.has(n));
       assert.deepEqual(missing, [], `${source} documenta variables que faltan en DOCUMENTED_ENV_VARS (src/lib/doctor-core.ts)`);
     }
+    // Y al revés: las que se pueden poner a mano según .env.example están en la tabla del README.
+    const readme = readFileSync("README.md", "utf8");
+    assert.deepEqual([...new Set(fromEnvFile(".env.example"))].filter((n) => !readme.includes(n)), [], "faltan en la tabla del README");
   });
 
   test("flags de configuración", () => {
