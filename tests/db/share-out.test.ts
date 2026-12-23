@@ -167,6 +167,30 @@ describe("compartir fuera: activar y generar", () => {
     expectFail(await setShareExpiry(f.columns.todo, 12), /Caducidad no válida/);
   });
 
+  test("cambiar la caducidad mientras otra persona genera un enlace nuevo: el nuevo no nace revocado", async () => {
+    const { f } = await setup();
+    await generate(f.columns.todo);
+    for (let i = 0; i < 6; i++) {
+      // El enlace, caducado: cambiar los días lo deja terminado; a la vez se genera otro.
+      await db.columnShare.updateMany({ where: { columnId: f.columns.todo }, data: { revokedAt: null, expiryDays: 7, lastUsedAt: new Date(Date.now() - 9 * DAY) } });
+      const both = [() => setShareExpiry(f.columns.todo, 30), () => generateShareWeb(f.columns.todo)];
+      const res = await Promise.all((i % 2 ? both.reverse() : both).map((x) => x()));
+      const made = res.find((r) => r.ok && "url" in (r.data as object));
+      assert.ok(made?.ok, `vuelta ${i}`);
+      const row = await db.columnShare.findUniqueOrThrow({ where: { columnId: f.columns.todo } });
+      assert.equal(row.revokedAt, null, `vuelta ${i}`);
+      assert.equal((await page(tokenOf((made.data as { url: string }).url))).status, 200, `vuelta ${i}`);
+    }
+  });
+
+  test("un comentario de 2.000 caracteres se guarda en cualquier alfabeto", async () => {
+    const { f, t1 } = await setup();
+    const token = tokenOf((await generate(f.columns.todo)).url);
+    const body = "汉".repeat(2000);
+    const res = await post(token, t1.id, { op: "comment", body });
+    assert.equal(new URL(res.headers.get("location")!, "http://localhost").searchParams.get("m"), "comment");
+  });
+
   test("ronda 69: sin tareas no se genera, la página dice quién la comparte", async () => {
     const { me, f, t1, t2 } = await setup();
     await db.task.updateMany({ where: { id: { in: [t1.id, t2.id] } }, data: { archivedAt: new Date() } });

@@ -14,8 +14,8 @@ export const dynamic = "force-dynamic";
 // Comprueba que el formulario viene de la página (shareFormAllowed), los topes por IP y por enlace, que la tarea es de
 // las publicadas y sigue viva, y el tamaño del cuerpo.
 
-/** Un comentario de 2.000 caracteres (hasta 4 bytes cada uno) y los campos del formulario, con margen. */
-const MAX_BODY = 16 * 1024;
+/** Un comentario de 2.000 caracteres (en un formulario, hasta 9 bytes cada uno: «汉» viaja como «%E6%B1%89») y los demás campos, con margen. */
+const MAX_BODY = 32 * 1024;
 
 const back = (token: string, query = "", hash = "") =>
   new Response(null, { status: 303, headers: { ...shareResponseHeaders(), Location: `/x/${encodeURIComponent(token)}${query}${hash}` } });
