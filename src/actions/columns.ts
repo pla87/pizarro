@@ -412,8 +412,7 @@ export async function setColumnWaitingDays(columnId: string, days: number | null
     const column = await findColumn(columnId);
     if (column.role !== "WAITING") throw new AppError("Solo las columnas con el rol «Esperando» tienen plazo de espera.");
     const value = days === null ? null : z.number().int("Indica un número entero de días.").min(1, "Mínimo 1 día.").max(MAX_WAITING_DAYS, `Máximo ${MAX_WAITING_DAYS} días.`).parse(days);
-    const current = await db.column.findUniqueOrThrow({ where: { id: columnId }, select: { waitingDays: true } });
-    addUndo({ t: "column.set", id: column.id, data: { waitingDays: current.waitingDays } });
+    addUndo({ t: "column.set", id: column.id, data: { waitingDays: column.waitingDays } });
     describeAction("Cambió el plazo de espera de la columna «{name}» a {days} d", { name: column.name, days: value ?? DEFAULT_WAITING_DAYS });
     await db.$transaction(async (tx) => {
       await lockColumnAsRead(tx, column);
