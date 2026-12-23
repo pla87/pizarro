@@ -379,15 +379,23 @@ async function migrationRows(url, names = null) {
 }
 
 /**
- * Las migraciones de la carpeta del migrador, como las lee Prisma (cada subcarpeta de prisma/migrations, en orden), con
- * el sha256 en hexadecimal de su migration.sql tal cual (el `checksum` que Prisma guarda en _prisma_migrations). null si
- * no se puede leer la carpeta o alguna no tiene migration.sql.
+ * Las migraciones de la carpeta del migrador, como las lee Prisma (cada subcarpeta de prisma/migrations, en orden), con su
+ * SQL y el sha256 en hexadecimal de su migration.sql tal cual (el `checksum` que Prisma guarda en _prisma_migrations).
+ * Lanza si no se puede leer la carpeta o alguna no tiene migration.sql.
  */
-function localMigrations(migratorDir) {
+function readLocalMigrations(migratorDir) {
   const dir = path.join(migratorDir, "prisma", "migrations");
+  const names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  return names.map((name) => {
+    const buf = readFileSync(path.join(dir, name, "migration.sql"));
+    return { name, checksum: createHash("sha256").update(buf).digest("hex"), sql: buf.toString("utf8") };
+  });
+}
+
+/** Lo mismo para solo comprobar si la base está al día: null si no se puede leer. */
+function localMigrations(migratorDir) {
   try {
-    const names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-    return names.map((name) => ({ name, checksum: createHash("sha256").update(readFileSync(path.join(dir, name, "migration.sql"))).digest("hex") }));
+    return readLocalMigrations(migratorDir);
   } catch {
     return null;
   }
@@ -475,16 +483,6 @@ export function withFinishedMark(sql, id) {
   const commit = lines.findLastIndex((l) => /^COMMIT;$/i.test(l.trim()));
   lines.splice(commit, 0, mark);
   return lines.join("\n");
-}
-
-/** Migraciones de la carpeta con su SQL y su checksum (como localMigrations, pero leyendo el texto). Lanza si no se puede. */
-function readLocalMigrations(migratorDir) {
-  const dir = path.join(migratorDir, "prisma", "migrations");
-  const names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-  return names.map((name) => {
-    const buf = readFileSync(path.join(dir, name, "migration.sql"));
-    return { name, checksum: createHash("sha256").update(buf).digest("hex"), sql: buf.toString("utf8") };
-  });
 }
 
 /**
