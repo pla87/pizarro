@@ -3,6 +3,7 @@ import { visibleProjectsWhere } from "./access";
 import { db } from "./db";
 import type { PersonDuties } from "./person-duties-text";
 import type { CurrentUser } from "./session";
+import { soloPrivateWhere } from "./user-delete";
 
 /**
  * Columnas «Asignación a persona» e informes semanales activos que dependen de `userId` (de un proyecto o de todos). Los
@@ -22,7 +23,7 @@ export async function personDuties(viewer: CurrentUser, userId: string, projectI
       orderBy: byProject, select: { projectId: true, recipient: true, project: { select: { name: true } } },
     }),
     db.project.findMany({ where: visibleProjectsWhere(viewer), select: { id: true } }),
-    projectId ? 0 : db.project.count({ where: { isPrivate: true, members: { some: { userId }, none: { userId: { not: userId }, user: { active: true } } } } }),
+    projectId ? 0 : db.project.count({ where: soloPrivateWhere(userId) }),
   ]);
   const seen = new Set(visible.map((p) => p.id));
   const mine = (s: { recipient: string }) => s.recipient.toLowerCase() === person.email.toLowerCase();
