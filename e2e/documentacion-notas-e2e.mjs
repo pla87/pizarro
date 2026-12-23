@@ -314,8 +314,24 @@ if (only.includes("buscar") && noteId) {
   await L.checkEventually("BUSCAR: «CANCION» encuentra la nota que dice «Canción»", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1 && (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 0);
   await search.fill("palabra que no está");
   await L.checkEventually("BUSCAR: otra palabra no la encuentra", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 0);
+  // Mientras llega la búsqueda en las notas, y si falla, no se dice que no hay nada.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const cut = async (route) => {
+    if (route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.fallback();
+    await gate;
+    await route.abort("connectionreset").catch(() => {});
+  };
+  await page.route("**/docs**", cut);
+  await search.fill("cancion");
+  await L.checkEventually("BUSCAR: mientras busca en las notas, lo dice", async () => (await page.getByText("Buscando en las notas…").count()) === 1 && (await page.getByText("Ningún documento coincide").count()) === 0);
+  release();
+  await L.checkEventually("BUSCAR: si falla, dice que no se ha buscado en las notas", async () => (await page.getByTestId("docs-notes-not-searched").count()) === 1 && (await page.getByText("Ningún documento coincide").count()) === 0);
+  await page.unroute("**/docs**", cut);
   await search.fill("otra");
   await L.checkEventually("BUSCAR: por el nombre, como siempre", async () => (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 1);
+  // Los de la búsqueda cortada a propósito.
+  s.errors.splice(0, s.errors.length, ...s.errors.filter((e) => !/Failed to fetch|ERR_CONNECTION_RESET|net::/i.test(e)));
   L.assertNoErrors("BUSCAR", [s]);
 }
 

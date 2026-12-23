@@ -114,8 +114,8 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     () => (created && !listedCreated && !trashed.some((d) => d.id === created.id) ? [created, ...listed] : listed),
     [created, listedCreated, listed, trashed],
   );
-  // Notas cuyo texto contiene lo buscado (lo pide al servidor; el nombre se filtra aquí).
-  const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> } | null>(null);
+  // Notas cuyo texto contiene lo buscado (lo pide al servidor; el nombre se filtra aquí). `ids` null: no se ha podido buscar.
+  const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> | null } | null>(null);
   // Cola de subida en serie: cada archivo es una petición y el servidor aplica sus límites a cada una.
   const queue = useRef<Promise<void>>(Promise.resolve());
   // Los que no han salido por falta de red: se reintentan solos una vez al volver, y mientras tanto salir de la página avisa.
@@ -316,14 +316,22 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   useEffect(() => {
     const q = query.trim();
     if (q.length < NOTE_SEARCH_MIN_CHARS || !hasNotes) return;
+    let current = true;
     const timer = setTimeout(() => {
       void searchNotes(projectId, q).catch(() => null).then((res) => {
-        if (res?.ok) setNoteHits({ q, ids: new Set(res.data) });
+        // Una respuesta que llega tarde no quita la de lo último escrito.
+        if (current) setNoteHits({ q, ids: res?.ok ? new Set(res.data) : null });
       });
     }, NOTE_SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query, projectId, hasNotes]);
-  const textHits = noteHits && noteHits.q === query.trim() ? noteHits.ids : null;
+  const textSearch = noteHits && noteHits.q === query.trim() ? noteHits : null;
+  const textHits = textSearch?.ids ?? null;
+  const searchingNotes = hasNotes && query.trim().length >= NOTE_SEARCH_MIN_CHARS && !textSearch;
+  const notesNotSearched = hasNotes && textSearch !== null && textSearch.ids === null;
   const shown = needle ? documents.filter((d) => normalizeSearch(d.name).includes(needle) || (d.note && !!textHits?.has(d.id))) : documents;
   // Fijados arriba («Notas generales»), en el orden en que se fijaron; el resto, como siempre.
   const pinned = shown.filter((d) => d.pinnedAt).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!));
@@ -610,8 +618,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+          {notesNotSearched && (
+            <p className="-mt-2 mb-4 text-xs text-red-600 dark:text-red-400" role="status" data-testid="docs-notes-not-searched">{t("No se ha podido buscar en el texto de las notas.")}</p>
+          )}
           {shown.length === 0 ? (
-            <p className="card p-6 text-center text-sm text-slate-500">{t("Ningún documento coincide con «{query}».", { query })}</p>
+            <p className="card p-6 text-center text-sm text-slate-500">
+              {searchingNotes ? t("Buscando en las notas…") : notesNotSearched ? t("Ningún nombre coincide con «{query}».", { query }) : t("Ningún documento coincide con «{query}».", { query })}
+            </p>
           ) : (
             <>
               {pinned.length > 0 && (
