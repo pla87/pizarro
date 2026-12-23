@@ -1,7 +1,7 @@
 "use client";
 
 import { takePrefetchedTaskDetail } from "./taskDetailPrefetch";
-import { Archive, ArrowLeft, Camera, Check, ChevronDown, Copy, Download, ExternalLink, File as FileIcon, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, GripVertical, ImagePlus, Loader2, Pencil, Plus, Presentation, Trash2, TriangleAlert, X } from "lucide-react";
+import { Archive, ArrowLeft, Check, ChevronDown, Copy, Download, ExternalLink, File as FileIcon, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, GripVertical, Loader2, Pencil, Plus, Presentation, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -58,8 +58,9 @@ import { createAndOpenGoogleFile, shareWarning } from "./google";
 import { AttachLimitHint } from "./AttachLimitHint";
 import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
+import { FileButtons } from "./FileButtons";
 import { FileDropOverlay } from "./FileDropOverlay";
-import { batchErrorMessage, createProgressAggregator, filesFrom, formatBytes, isImageFile, monotonicTotals, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
+import { batchErrorMessage, createProgressAggregator, formatBytes, isImageFile, monotonicTotals, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
 import { discardHeldUploads, hasHeldUploads, holdUpload, openUploader, type HeldUpload } from "./heldUploads";
 import { planUploads } from "@/lib/upload-queue";
 import { appTimeZone, formatDate } from "@/lib/format";
@@ -1400,14 +1401,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                 {detail?.attachments.length ? t("Capturas y adjuntos ({n})", { n: detail.attachments.length }) : t("Capturas y adjuntos")}
               </h3>
               <div className="flex items-center gap-1">
-                <label className="btn-secondary cursor-pointer py-1 text-xs has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus sm:hidden">
-                  <Camera size={15} /> {t("Cámara")}
-                  <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void upload(filesFrom(e.target.files)); e.target.value = ""; }} />
-                </label>
-                <label className="btn-secondary cursor-pointer py-1 text-xs has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus">
-                  <ImagePlus size={15} /> {t("Añadir")}
-                  <input type="file" multiple className="sr-only" onChange={(e) => { void upload(filesFrom(e.target.files)); e.target.value = ""; }} />
-                </label>
+                <FileButtons className="btn-secondary py-1 text-xs" iconSize={15} onFiles={(files) => void upload(files)} />
               </div>
             </div>
             <AttachLimitHint

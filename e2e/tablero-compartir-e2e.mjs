@@ -103,6 +103,31 @@ try {
 
 L.assertNoErrors("compartir", [s]);
 
+L.scenario("adjuntos en el móvil: los mismos botones y «Archivo» directo a los archivos (Android)");
+{
+  const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+  const m = await L.session({ viewport: { width: 390, height: 844 }, mobile: true, init: `Object.defineProperty(navigator, "userAgent", { get: () => ${JSON.stringify(ANDROID)} })` });
+  const buttons = () => U.dialog(m.page).locator("label:has(input[type=file]):visible").allInnerTexts().then((l) => l.map((x) => x.trim()));
+  // Lo que recibe el navegador al abrir el selector desde cada botón.
+  const accept = async (name) => {
+    const label = U.dialog(m.page).locator("label:has(input[type=file])", { hasText: name });
+    const [chooser] = await Promise.all([m.page.waitForEvent("filechooser"), label.tap()]);
+    return chooser.element().evaluate((el) => el.accept);
+  };
+  const [taskId] = await L.seedTasks(L.COL.backlog, ["Adjuntos r87"]);
+  await m.page.goto(`${L.BASE}/p/${proj.id}?task=${taskId}`);
+  await U.dialog(m.page).waitFor({ timeout: 15000 });
+  await L.eqEventually("DETALLE: «Archivo» y después «Cámara»", buttons, ["Archivo", "Cámara"]);
+  L.eq("DETALLE: «Archivo» abre los archivos y «Cámara» la cámara", [await accept("Archivo"), await accept("Cámara")], ["application/octet-stream", "image/*"]);
+  const res4 = await m.page.request.post(`${L.BASE}/api/share`, { headers: { "sec-fetch-site": "none" }, multipart: { title: "Botones r87" }, maxRedirects: 0 });
+  await m.page.goto(`${L.BASE}${res4.headers().location}`);
+  await U.dialog(m.page).waitFor({ timeout: 15000 });
+  await L.eqEventually("NUEVA: el mismo orden y los mismos nombres", buttons, ["Archivo", "Cámara"]);
+  L.eq("NUEVA: «Archivo» abre los archivos", await accept("Archivo"), "application/octet-stream");
+  L.assertNoErrors("adjuntos en el móvil", [m]);
+  await m.ctx.close();
+}
+
 L.scenario("otra web: un formulario cross-site no guarda nada");
 await page.route("https://evil.example.com/**", (route) => route.fulfill({
   contentType: "text/html",

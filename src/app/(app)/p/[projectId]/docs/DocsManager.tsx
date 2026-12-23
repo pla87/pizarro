@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createNote, deleteDocument, deleteDocumentForever, renameDocument, restoreDocument, searchNotes, setDocumentPinned } from "@/actions/documents";
 import { filesFrom, formatBytes, useFileDrop } from "@/components/board/upload";
+import { openFilesDirectly } from "@/lib/file-picker";
 import { uploadDocument, documentUploadName } from "@/components/docs/uploadDocuments";
 import { useDocTaskDialogs } from "@/components/docs/useDocTaskDialogs";
 import { lazyDialog } from "@/components/lazyDialog";
@@ -411,6 +412,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           data-testid="docs-file-input"
           aria-label={t("Subir archivos")}
           tabIndex={-1}
+          onClick={openFilesDirectly}
           onChange={(e) => {
             uploadFiles(filesFrom(e.target.files));
             e.target.value = "";
