@@ -36,7 +36,7 @@ import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
 import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
-import { dropPendingDueChanges, queueDueChange } from "@/lib/due-notices";
+import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
 import { assignedBatchExcerpt } from "@/lib/notification-text";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
 import { isFollowing } from "@/lib/followers";
@@ -1917,6 +1917,7 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     }
     forgetAttachments([...attDelete, ...spawnedAtts]);
     if (fields.columnId !== undefined) await resolvePositionTies([id]);
+    if (fields.dueDate !== undefined) await noticeUndoneDue(new Map([[id, { due: dateToIso(task.dueDate), assigneeId: task.assigneeId }]]), user.id, openedAt);
     describeAction("Canceló los cambios en «{title}»", { title: mentionsToPlain(task.title) }, { taskId: id });
     // `removed`: tareas que han desaparecido del tablero (la siguiente aparición retirada), para quitarlas sin esperar al refresco.
     // `undo`: la entrada que devuelve lo descartado (el «Deshacer» de «Cambios descartados» deshace eso y nada más).

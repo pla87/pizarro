@@ -5,6 +5,7 @@ import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
+import { dueStateOf, noticeUndoneDue } from "@/lib/due-notices";
 import { AppError } from "@/lib/errors";
 import { externalUndoWhere } from "@/lib/share-out-core";
 import { releaseNumberFree } from "@/lib/release-number";
@@ -167,7 +168,9 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   try {
     // Antes de aplicar, el estado actual de lo que se va a tocar: es lo que hace la entrada contraria.
     counter = await mirrorOps(pid, ops);
+    const due = await dueStateOf(ops.flatMap((op) => (op.t === "task.set" && op.data.dueDate !== undefined ? [op.id] : [])));
     skipped = await applyUndo(pid, ops, { keepFiles: true });
+    await noticeUndoneDue(due, user.id, entry.createdAt);
   } catch (err) {
     await restore();
     throw err;
