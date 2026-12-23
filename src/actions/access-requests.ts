@@ -32,18 +32,19 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
     noteProject(project.id, project.isPrivate);
     noteOutsider();
     const task = typeof taskId === "string" && isRowId(taskId) ? taskId : null;
-    const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true, rejectedAt: true } });
     const recent = (d: Date | null | undefined) => !!d && Date.now() - d.getTime() < ACCESS_REQUEST_RENEW_MS;
-    const silent = recent(previous?.createdAt) || recent(previous?.rejectedAt);
-    await db.$transaction(async (tx) => {
-      // Si justo entonces la añaden, no queda una petición pendiente de quien ya ha entrado.
-      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${project.id} FOR SHARE`;
+    const silent = await db.$transaction(async (tx) => {
+      // Si justo entonces la añaden, no queda una petición pendiente de quien ya ha entrado; y dos peticiones a la vez (doble
+      // clic, dos pestañas) van en fila: la segunda ya ve la primera y no repite los avisos.
+      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${project.id} FOR NO KEY UPDATE`;
       if (await tx.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
+      const previous = await tx.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true, rejectedAt: true } });
       await tx.projectAccessRequest.upsert({
         where: { projectId_userId: { projectId: project.id, userId: user.id } },
         create: { projectId: project.id, userId: user.id, taskId: task },
         update: { taskId: task, createdAt: new Date(), rejectedAt: null },
       });
+      return recent(previous?.createdAt) || recent(previous?.rejectedAt);
     });
     // Sin repetir: los avisos de una petición anterior de esta persona se retiran antes de crear los nuevos. Un fallo al
     // avisar no deshace la petición (ya guardada) ni la da por fallida.
