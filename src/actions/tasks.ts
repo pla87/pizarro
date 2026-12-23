@@ -53,7 +53,7 @@ import { intlLocale } from "@/i18n/core";
 import { copyTaskAttachments, type AttachmentCopyResult } from "@/lib/attachment-copy";
 import { remapAttachmentRefs } from "@/lib/attachment-refs";
 import { mbNumber, quotaError } from "@/lib/quota-message";
-import { parseTasksText, stringifyTaskJson, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
+import { parseTasksText, severalTasksText, stringifyTaskJson, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { checkPastedTask, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, taskJsonObjects } from "@/lib/task-json-resolve";
 
 async function assertColumnInProject(columnId: string, projectId: string) {
@@ -2383,7 +2383,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
     const [t, locale] = await Promise.all([getT(), getLocale()]);
     const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
     if (read.error) throw new AppError(read.error);
-    if (read.tasks.length > 1 || read.tooMany) throw new AppError(t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }));
+    if (read.tasks.length > 1 || read.tooMany) throw new AppError(severalTasksText(read, t));
     const one = read.tasks[0];
     if (!one) throw new AppError("El JSON de la tarea no es válido.");
     const checked = checkPastedTask(one.task, t);

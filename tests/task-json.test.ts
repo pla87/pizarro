@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, readOneTask, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
-  TASKS_TEXT_MAX_CHARS, tasksExportFileName, type TaskJsonSource, actionTextFits,
+  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, readOneTask, severalTasksText, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
+  TASKS_TEXT_MAX_CHARS, tasksExportFileName, tooManyTasksText, type TaskJsonSource, actionTextFits,
 } from "../src/lib/task-json";
 import { importPreview } from "../src/lib/task-json-form";
 import { decideDayOrder, parseDay } from "../src/lib/foreign-import/text";
@@ -269,6 +269,12 @@ test("varias tareas: topes de cantidad y de tamaño", () => {
   const many = JSON.stringify(Array.from({ length: TASKS_JSON_MAX + 20 }, (_, i) => ({ title: `T${i}` })));
   const r = parseTasksText(many);
   assert.deepEqual([r.total, r.tooMany, r.tasks.length], [TASKS_JSON_MAX + 20, true, TASKS_JSON_MAX]);
+  assert.equal(tooManyTasksText(r, esT), "Hay 520 tareas y se importan como mucho 500 de una vez.");
+  // Sueltas, una por línea: se deja de contar al pasar del tope, y el mensaje no da una cifra que no es.
+  const loose = parseTasksText(Array.from({ length: 900 }, (_, i) => JSON.stringify({ title: `T${i}` })).join("\n"));
+  assert.deepEqual([loose.tooMany, loose.tasks.length], [true, TASKS_JSON_MAX]);
+  assert.equal(tooManyTasksText(loose, esT), "Hay más de 500 tareas y se importan como mucho 500 de una vez.");
+  assert.equal(severalTasksText(loose, esT), "Hay más de 500 tareas. Para importar varias, usa «Importar» en el tablero.");
   assert.equal(parseTasksText("x".repeat(TASKS_TEXT_MAX_CHARS + 1)).tooLong, true);
 });
 

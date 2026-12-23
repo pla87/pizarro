@@ -635,6 +635,8 @@ interface TasksTextParse {
   /** Objetos encontrados en total. Con más de TASKS_JSON_MAX solo se leen los primeros (`tooMany`). */
   total: number;
   tooMany: boolean;
+  /** Con objetos sueltos se deja de contar al pasar del tope: hay `total` o más. */
+  uncounted?: true;
   /** El texto pasa de TASKS_TEXT_MAX_CHARS: no se ha leído. */
   tooLong: boolean;
   /** Proyecto del envoltorio «pizarro.tasks», si lo hay. */
@@ -648,6 +650,18 @@ interface TasksTextParse {
   /** Hay fechas con barras en los dos órdenes (día/mes y mes/día): el aviso, ya traducido (va también en `warnings`). */
   dateWarning?: string;
 }
+
+/** Error de un texto con más tareas de las que se importan de una vez (`tooMany`). */
+export const tooManyTasksText = (read: Pick<TasksTextParse, "total" | "uncounted">, t: T): string =>
+  read.uncounted
+    ? t("Hay más de {max} tareas y se importan como mucho {max} de una vez.", { max: TASKS_JSON_MAX })
+    : t("Hay {n} tareas y se importan como mucho {max} de una vez.", { n: read.total, max: TASKS_JSON_MAX });
+
+/** Error de un texto con varias tareas donde solo cabe una. */
+export const severalTasksText = (read: Pick<TasksTextParse, "total" | "uncounted">, t: T): string =>
+  read.uncounted
+    ? t("Hay más de {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: TASKS_JSON_MAX })
+    : t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total });
 
 /** Intentos de buscar el cierre de un `{` o `[` que no se cierra: cada uno recorre el resto del texto. */
 const UNBALANCED_RETRIES = 16;
@@ -790,6 +804,7 @@ export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; lo
     } else items.push({ value: v });
   }
   out.total = items.length;
+  if (values.length > TASKS_JSON_MAX) out.uncounted = true;
   out.tooMany = out.total > TASKS_JSON_MAX;
   const read = items.slice(0, TASKS_JSON_MAX);
   // Un solo orden día/mes para todas las fechas del texto (ver decideDayOrder).
@@ -809,7 +824,7 @@ export function readOneTask(raw: string, opts: { t: T; timeZone?: string; locale
   const { t } = opts;
   const read = parseTasksText(raw, opts);
   if (read.error) return { error: read.error };
-  if (read.tasks.length > 1 || read.tooMany) return { error: t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }) };
+  if (read.tasks.length > 1 || read.tooMany) return { error: severalTasksText(read, t) };
   const task = read.tasks[0];
   if (!task) return { error: read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON.") };
   return { task, dateWarning: read.dateWarning };
