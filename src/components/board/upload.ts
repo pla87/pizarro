@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { esT, type T } from "@/i18n/shared";
 import type { UploadedAttachment } from "@/lib/types";
-import { CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
+import { captureName, CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
 import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, withRetry, type SkippedFile } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
 import { isUntypedImage } from "@/lib/document-kind";
@@ -49,8 +49,8 @@ class UploadError extends Error {
 /** `onCreate`: adjunto de una tarea recién creada (deshacer la creación se lo lleva, no cuenta aparte). Reintenta con calma ante 429/503. */
 async function uploadFile(taskId: string, file: File, onCreate = false, t: T = esT, signal?: AbortSignal, requestKey?: string): Promise<UploadedAttachment> {
   const isImage = isImageFile(file);
-  const fallback = isImage ? `${t("captura")}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png` : t("archivo");
-  const name = file.name && !(isImage && file.name === "image.png") ? file.name : fallback;
+  const fallback = isImage ? captureName(t) : t("archivo");
+  const name = file.name && !(isImage && file.name === CLIPBOARD_IMAGE_NAME) ? file.name : fallback;
   const blob = isImage ? await shrinkImage(file, { checkPixels: true }) : file;
   // Cada envío (también los reintentos) pasa por la puerta con el tope por persona que indica el servidor.
   return withRetry(() => uploadGate.run(async () => {

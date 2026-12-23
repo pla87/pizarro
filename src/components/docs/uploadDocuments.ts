@@ -1,4 +1,5 @@
 import type { T } from "@/i18n/core";
+import { captureName, CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
 import { uploadCap, uploadGate, withRetry } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
 import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
@@ -6,7 +7,7 @@ import { holdPage } from "@/lib/leave-guard";
 
 /** Nombre con el que se sube un archivo: las capturas pegadas llegan como «image.png» y se les da uno con fecha. */
 export function documentUploadName(file: File, t: T): string {
-  return file.name && file.name !== "image.png" ? file.name : `${t("captura")}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+  return file.name && file.name !== CLIPBOARD_IMAGE_NAME ? file.name : captureName(t);
 }
 
 /** Lo que devuelve el servidor del documento subido (lo que usa el editor de notas para enlazar una imagen pegada). */
