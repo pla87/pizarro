@@ -145,6 +145,7 @@ export function useCardActions(deps: Deps) {
         }
         if (latest) patchTask(id, { position: res.data.position });
         res.data.spawned.forEach(upsertTask);
+        if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
         for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
         if (!ref.current.assignedNotice(res.data.assigned, res.data.undo.id)) toast(t("Movida a «{name}»", { name: target.name }));
       },

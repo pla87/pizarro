@@ -617,6 +617,12 @@ export const admin: Record<string, string> = {
     "The next occurrence of “{title}” has no copy of an attachment in its description: it still points to the previous occurrence's",
   "La siguiente aparición de «{title}» no lleva copia de {n} adjuntos de su descripción: sigue apuntando a los de la anterior":
     "The next occurrence of “{title}” has no copy of {n} attachments in its description: they still point to the previous occurrence's",
+  "No se ha podido crear la siguiente aparición de «{title}». Devuelve la tarea a su columna y termínala otra vez para crearla.":
+    "The next occurrence of “{title}” could not be created. Move the task back to its column and finish it again to create it.",
+  "No se ha podido crear la siguiente aparición de {n} tareas. Devuélvelas a su columna y termínalas otra vez para crearla.":
+    "The next occurrence of {n} tasks could not be created. Move them back to their column and finish them again to create it.",
+  "No se pudo crear la siguiente aparición de «{title}»: {error}": "Could not create the next occurrence of “{title}”: {error}",
+  "No se pudo crear la siguiente aparición de {n} tareas que se repiten: {error}": "Could not create the next occurrence of {n} repeating tasks: {error}",
   "No se creó la siguiente aparición de «{title}»: su columna tiene el máximo de sesiones":
     "The next occurrence of “{title}” was not created: its column has the maximum number of sessions",
   "No se creó la siguiente aparición de «{title}»: el proyecto tiene el máximo de tareas activas":

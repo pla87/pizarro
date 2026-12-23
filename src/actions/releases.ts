@@ -11,7 +11,7 @@ import { appTimeZone, listKinds } from "@/lib/board";
 import { lockProject } from "@/lib/caps";
 import { AppError } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
-import { spawnRecurrences } from "@/lib/recurrence";
+import { spawnNext } from "@/lib/recurrence";
 import { lastPositionIn, lockColumns, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
 import { computeReleaseCodes, RELEASE_CODE_RE, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseTooLong, titleWithReleaseCode, zonedDayRange } from "@/lib/release";
 import { runReleaseAttachmentsJob, type PendingJob } from "@/lib/release-attachments";
@@ -262,7 +262,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     // La que otra persona ha fijado (o soltado) justo entonces: deshacer no toca esa marca.
     addUndo(...undo.map((op) => (op.t === "task.set" && refixed.has(op.id) ? { ...op, data: { ...op.data, evergreen: undefined } } : op)), { t: "release.remove", id: result.releaseId });
     // Recurrentes que salen terminadas (columna terminada de destino o archivo): nace su siguiente aparición.
-    const spawned = !target || target.isDone ? await spawnRecurrences(tasks.filter((t) => !t.evergreen).map((t) => t.id), user.id, new Map(tasks.map((t) => [t.id, t.title])), { asDone: !target }) : [];
+    const next = !target || target.isDone ? await spawnNext(tasks.filter((t) => !t.evergreen).map((t) => t.id), user.id, { titles: new Map(tasks.map((t) => [t.id, t.title])), asDone: !target }) : { spawned: [] };
     const fixed = tasks.filter((t) => t.evergreen).length;
     describeAction(
       "Desplegó la release «{title}» con {count}{archived}{fixed}",
@@ -287,7 +287,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     // Las copias del histórico se guardan sin comprobar la cuota (un despliegue no debe fallar por ella) pero sí cuentan:
     // si con ellas el proyecto se pasa, se avisa para que libere espacio.
     const storageWarning = await releaseStorageWarning(data.projectId, job);
-    return { ...result, spawned, ...(storageWarning ? { storageWarning } : {}) } as typeof result & { spawned: typeof spawned; storageWarning?: { usedMb: number; limitMb: number } };
+    return { ...result, ...next, ...(storageWarning ? { storageWarning } : {}) } as typeof result & Awaited<ReturnType<typeof spawnNext>> & { storageWarning?: { usedMb: number; limitMb: number } };
   });
 }
 

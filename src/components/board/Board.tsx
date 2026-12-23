@@ -1322,6 +1322,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const skipped = mine([...before].filter(([id]) => !moved.has(id)));
     if (skipped.size) restoreTasks(skipped);
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     // Columna «Asignación a persona»: responsable y fecha que les ha puesto el servidor.
     for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
     if (assignedNotice(res.data.assigned, res.data.undo.id, res.data.moved.length)) return;
@@ -1512,6 +1513,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const skipped = new Map([...before].filter(([id]) => !server.has(id)));
     if (skipped.size) restoreTasks(skipped);
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
     if (assignedNotice(res.data.assigned, res.data.undo.id, res.data.moved.length)) return;
     const name = sortedColumns.find((c) => c.id === columnId)?.name;
@@ -1531,6 +1533,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       return toast(res.error, "error");
     }
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     toast(res.data.archived === 1 ? t("1 tarea archivada") : t("{n} tareas archivadas", { n: res.data.archived }));
   };
 
@@ -1938,6 +1941,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     }
     if (res.ok) {
       res.data.spawned.forEach(upsertTask);
+      if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
       for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
       assignedNotice(res.data.assigned, res.data.undo.id);
     }

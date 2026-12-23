@@ -30,7 +30,7 @@ import { requireUser, type CurrentUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 import { dateToIso, isoToDate, todayIso } from "@/lib/dates";
 import { normalizeRecurrence, RECURRENCES } from "@/lib/recurrence-date";
-import { spawnRecurrences } from "@/lib/recurrence";
+import { spawnNext } from "@/lib/recurrence";
 import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
@@ -952,7 +952,7 @@ export async function moveTask(taskId: string, columnId: string, prevId: string 
 }
 
 /** El cuerpo de moveTask, para usarlo también desde pasteTaskJson dentro de su misma acción. */
-async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string, prevId: string | null, nextId: string | null): Promise<{ position: number; spawned: BoardTask[]; assigned: AssignedPatch[] }> {
+async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string, prevId: string | null, nextId: string | null): Promise<{ position: number; spawned: BoardTask[]; spawnNotice?: string; assigned: AssignedPatch[] }> {
   {
     const id = v.id.parse(taskId);
     // Es la acción más frecuente del tablero: la tarea (con el permiso) y la columna destino se leen
@@ -999,7 +999,7 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
     const assignUndo = assignUndoOps(assigned)[0]?.data ?? {};
     addUndo({ t: "task.set", id: taskId, entered: enteredOf(task), data: { columnId: fromColumnId, position: undoPosition, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } });
     // Recurrente que llega a una columna terminada: nace la siguiente aparición.
-    const spawned = target.isDone && !from.isDone ? await spawnRecurrences([taskId], user.id) : [];
+    const next = target.isDone && !from.isDone ? await spawnNext([taskId], user.id) : { spawned: [] };
     const to = target.name;
     describeAction(
       before.column === to ? "Reordenó «{title}» en «{to}»" : "Movió «{title}» de «{from}» a «{to}»",
@@ -1011,7 +1011,7 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
     else recordTaskEvent(taskId, target.isDone ? "done" : "move", { k: "Movió la tarea de «{from}» a «{to}»", p: { from: before.column, to } });
     await finishAssignOnEnter(assigned, user.id, { undo: false });
     // `assigned`: responsable y fecha nuevos de la tarjeta (columna «Asignación a persona»), para la pestaña que mueve.
-    return { position, spawned, assigned: assignedPatches(assigned) };
+    return { position, ...next, assigned: assignedPatches(assigned) };
   }
 }
 
@@ -1090,8 +1090,7 @@ export async function moveTasks(taskIds: string[], columnId: string, at?: { prev
     // Un solo paso de deshacer: también vuelven el responsable y la fecha límite que tenían.
     addUndo(...undo, ...assignUndoOps(assigned));
     // Las recurrentes que no estaban en una columna terminada y llegan a una: nace la siguiente aparición.
-    let spawned: BoardTask[] = [];
-    if (column.isDone) spawned = await spawnRecurrences(toMove.filter((t) => !t.column.isDone).map((t) => t.id), user.id);
+    const next = column.isDone ? await spawnNext(toMove.filter((t) => !t.column.isDone).map((t) => t.id), user.id) : { spawned: [] };
     const colName = column.name;
     describeAction("Movió {count} a «{col}»", { count: tasksN(moved.length), col: colName }, { taskIds: moved.map((m) => m.id) });
     const code = column.isDone ? "done" : "move";
@@ -1100,7 +1099,7 @@ export async function moveTasks(taskIds: string[], columnId: string, at?: { prev
     for (const t of toMove) if (t.columnId !== column.id) recordTaskEvent(t.id, code, { k: "Movió la tarea a «{to}»", p: { to: colName } });
     // Un solo aviso a la persona de la columna por todo el lote (como al crear varias asignadas).
     await finishAssignOnEnter(assigned, user.id, { undo: false });
-    return { columnId: column.id, moved, spawned, assigned: assignedPatches(assigned), undo: trackUndoEntry() };
+    return { columnId: column.id, moved, ...next, assigned: assignedPatches(assigned), undo: trackUndoEntry() };
   });
 }
 
@@ -1148,7 +1147,7 @@ export async function archiveTask(taskId: string) {
     const now = new Date();
     const archived = await db.$executeRaw`UPDATE "Task" SET "archivedAt" = ${now}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1, "updatedAt" = ${now} WHERE "id" = ${taskId} AND "archivedAt" IS NULL`;
     if (!archived) throw await inactiveTaskError(db, taskId);
-    return { spawned: await spawnRecurrences(await notInDoneColumn([taskId]), user.id) };
+    return spawnNext([taskId], user.id, { pick: notInDoneColumn });
   });
 }
 
@@ -1174,7 +1173,7 @@ export async function archiveTasks(taskIds: string[]) {
     const tasks = await db.task.findMany({ where: { id: { in: requested }, project: visibleProjectsWhere(user) }, select: { id: true, projectId: true } });
     if (!tasks.length) {
       describeAction("No archivó nada: las tareas ya no existían");
-      return { archived: 0, spawned: await spawnRecurrences([], user.id) };
+      return { archived: 0, spawned: [] as BoardTask[] };
     }
     const ids = tasks.map((t) => t.id);
     // Como en el borrado múltiple: el deshacer se guarda por proyecto, así que todas deben ser del mismo.
@@ -1185,7 +1184,7 @@ export async function archiveTasks(taskIds: string[]) {
     // Las que ya estaban archivadas (otra pestaña) no cuentan ni se registran: sin ninguna activa no se toca nada.
     if (!active.length) {
       describeAction("No archivó nada: las tareas ya estaban archivadas");
-      return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
+      return { archived: 0, spawned: [] as BoardTask[] };
     }
     const before = await captureTasks(active, ARCHIVE_FIELDS);
     // Filas bloqueadas antes, en orden de id: el UPDATE solo las bloquearía en el orden en que las recorre (40P01).
@@ -1199,15 +1198,15 @@ export async function archiveTasks(taskIds: string[]) {
     active = activeRows.map((t) => t.id);
     if (!active.length) {
       describeAction("No archivó nada: las tareas ya estaban archivadas");
-      return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
+      return { archived: 0, spawned: [] as BoardTask[] };
     }
     noteTasks(active);
     addUndo(...before.filter((op) => "id" in op && mine.has(op.id)));
-    const spawned = await spawnRecurrences(await notInDoneColumn(active), user.id);
+    const next = await spawnNext(active, user.id, { pick: notInDoneColumn });
     // Con los títulos, como al borrar: «Deshecho: Archivó 2 tareas: «A», «B»» dice cuáles vuelven.
     describeAction("Archivó {count}: {titles}", { count: tasksN(active.length), titles: cutText(activeRows.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: active });
     for (const id of active) recordTaskEvent(id, "archive", { k: "Archivó la tarea" });
-    return { archived: active.length, spawned };
+    return { archived: active.length, ...next };
   });
 }
 
@@ -2367,7 +2366,7 @@ function dropUnchanged(patch: PastePatch, task: Prisma.TaskGetPayload<{ select: 
  */
 export async function pasteTaskJson(taskId: string, text: string, since?: string | null | TextSince) {
   // El texto no va al registro (puede ser largo y lo que cambia ya queda en el historial de la tarea).
-  return runAction({ name: "tasks.pasteTaskJson", args: [taskId] }, async (): Promise<{ task: BoardTask; skipped: string[]; spawned: BoardTask[]; changed: boolean }> => {
+  return runAction({ name: "tasks.pasteTaskJson", args: [taskId] }, async (): Promise<{ task: BoardTask; skipped: string[]; spawned: BoardTask[]; spawnNotice?: string; changed: boolean }> => {
     const user = await requireUser();
     const id = v.id.parse(taskId);
     const raw = z.string().max(TASK_JSON_MAX_CHARS, "El JSON de la tarea es demasiado largo.").parse(text);
@@ -2437,13 +2436,14 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
         }
       }
     };
-    let spawned: BoardTask[] = [];
+    let next: { spawned: BoardTask[]; spawnNotice?: string } = { spawned: [] };
     if (json.column !== undefined) {
       const column = await r.columnId(json.column, task.columnId);
       if (!column) skip(t("columna «{name}» (no existe)", { name: quoteName(json.column) }));
       else if (column !== task.columnId) {
         await soft(t("columna"), async () => {
-          spawned = (await applyTaskMove(user, id, column, null, null)).spawned;
+          const moved = await applyTaskMove(user, id, column, null, null);
+          next = { spawned: moved.spawned, ...(moved.spawnNotice ? { spawnNotice: moved.spawnNotice } : {}) };
           changed = true;
         });
       }
@@ -2495,6 +2495,6 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
     if (changed) recordTaskEvent(id, "update", { k: "Pegó el contenido de una tarea en JSON" }, true);
     else skipTaskEvents();
     describeAction("Pegó una tarea en JSON sobre «{title}»", { title: mentionsToPlain(task.title) }, { taskId: id, fields: Object.keys(json), skipped: skipped.length, changed });
-    return { task: await loadBoardTask(id), skipped, spawned, changed };
+    return { task: await loadBoardTask(id), skipped, ...next, changed };
   });
 }

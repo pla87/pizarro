@@ -735,6 +735,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     }
     if (latest) board.patchTask(task.id, { position: res.data.position });
     res.data.spawned.forEach(board.upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     // Columna «Asignación a persona»: responsable y fecha que le ha puesto el servidor, con el mismo aviso que al arrastrar
     // («Asignada a X · vence el …», con «Deshacer», que también recarga este detalle).
     for (const a of res.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
@@ -896,6 +897,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     res.data.spawned.forEach(board.upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     discardDraft();
     toast(t("Tarea archivada"));
   };
@@ -1085,6 +1087,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       textVersion.current = ownTextVersion.current = res.data.task.textVersion;
       board.upsertTask(res.data.task);
       res.data.spawned.forEach(board.upsertTask);
+      if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
       // Descripción, subtareas y documentos se vuelven a leer (y las etiquetas nuevas del proyecto, con el tablero). Lo
       // escrito en la descripción ya se aceptó descartarlo (arriba).
       await reload(true);

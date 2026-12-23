@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, type Fixture } from "./helpers";
-import { createTask, deleteTask, moveTask } from "../../src/actions/tasks";
+import { archiveTask, archiveTasks, createTask, deleteTask, moveTask, moveTasks } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 import pg from "pg";
 import { spawnRecurrences } from "../../src/lib/recurrence";
@@ -346,5 +346,68 @@ describe("deshacer el borrado de una tarea recurrente", () => {
     const back = await db.task.findUniqueOrThrow({ where: { id: first } });
     assert.equal(back.recurrenceFromId, null);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: second } })).recurrenceFromId, source.id);
+  });
+});
+
+/** Mientras dura `fn`, crear la siguiente aparición de una tarea falla con un interbloqueo: las `times` primeras veces o siempre. */
+async function failingSpawn<T>(times: number, fn: () => Promise<T>): Promise<T> {
+  // La secuencia no se deshace con la transacción: así cuenta los intentos.
+  await db.$executeRawUnsafe(`CREATE SEQUENCE pz_test_spawn`);
+  await db.$executeRawUnsafe(`CREATE FUNCTION pz_test_spawn_fail() RETURNS trigger AS $$ BEGIN
+    IF NEW."recurrenceFromId" IS NOT NULL AND nextval('pz_test_spawn') <= ${times} THEN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END IF;
+    RETURN NEW; END; $$ LANGUAGE plpgsql`);
+  await db.$executeRawUnsafe(`CREATE TRIGGER pz_test_spawn BEFORE INSERT ON "Task" FOR EACH ROW EXECUTE FUNCTION pz_test_spawn_fail()`);
+  try {
+    return await fn();
+  } finally {
+    await db.$executeRawUnsafe(`DROP TRIGGER pz_test_spawn ON "Task"`);
+    await db.$executeRawUnsafe(`DROP FUNCTION pz_test_spawn_fail()`);
+    await db.$executeRawUnsafe(`DROP SEQUENCE pz_test_spawn`);
+  }
+}
+
+describe("la siguiente aparición falla con el movimiento ya guardado", () => {
+  test("un choque pasajero se repite solo: nace una y no hay aviso", async () => {
+    const { a, f } = await twoPeople();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY" });
+    await loginAs(a);
+    const res = expectOk(await failingSpawn(1, () => moveTask(t.id, f.columns.done, null, null)));
+    assert.equal(res.spawned.length, 1);
+    assert.equal(res.spawnNotice, undefined);
+    assert.equal(await db.task.count({ where: { recurrenceFromId: t.id } }), 1);
+  });
+
+  test("si vuelve a fallar, el movimiento sale bien con aviso, historial y «Deshacer», y queda en Logs", async () => {
+    const { a, f } = await twoPeople();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY" });
+    await loginAs(a);
+    const res = expectOk(await failingSpawn(1000, () => moveTask(t.id, f.columns.done, null, null)));
+    assert.deepEqual(res.spawned, []);
+    assert.match(res.spawnNotice ?? "", /No se ha podido crear la siguiente aparición de «Diaria»/);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).columnId, f.columns.done);
+    assert.equal(await db.taskEvent.count({ where: { taskId: t.id, code: "done" } }), 1);
+    await flushLogs();
+    const log = await db.appLog.findFirst({ where: { action: "recurrence.failed", projectId: f.project.id } });
+    assert.match(log?.message ?? "", /No se pudo crear la siguiente aparición de «Diaria»/);
+    // Lo que dice el aviso: devolverla a su columna y terminarla otra vez la crea.
+    expectOk(await undoLast(f.project.id));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).columnId, f.columns.todo);
+    assert.equal(expectOk(await moveTask(t.id, f.columns.done, null, null)).spawned.length, 1);
+  });
+
+  test("igual al mover varias y al archivar una o varias", async () => {
+    const { a, f } = await twoPeople();
+    const make = (title: string) => makeTask(f, { title, recurrence: "DAILY" });
+    const [m1, m2, one, x1, x2] = [await make("M1"), await make("M2"), await make("Una"), await make("X1"), await make("X2")];
+    await loginAs(a);
+    const [moved, archivedOne, archived] = await failingSpawn(1000, async () => [
+      expectOk(await moveTasks([m1.id, m2.id], f.columns.done)), expectOk(await archiveTask(one.id)), expectOk(await archiveTasks([x1.id, x2.id])),
+    ] as const);
+    assert.equal(moved.moved.length, 2);
+    assert.match(moved.spawnNotice ?? "", /siguiente aparición de 2 tareas/);
+    assert.match(archivedOne.spawnNotice ?? "", /«Una»/);
+    assert.equal(archived.archived, 2);
+    assert.match(archived.spawnNotice ?? "", /siguiente aparición de 2 tareas/);
+    assert.equal(await db.task.count({ where: { id: { in: [one.id, x1.id, x2.id] }, archivedAt: { not: null } } }), 3);
   });
 });

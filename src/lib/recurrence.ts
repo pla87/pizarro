@@ -7,12 +7,14 @@ import { nextOccurrenceDue } from "./recurrence-date";
 import { POSITION_STEP } from "./positions";
 import { lastPositionIn, lockColumns } from "./task-positions";
 import { addUndo } from "./undo";
-import { noteTasks } from "./action-context";
+import { needOwnRefresh, noteTasks } from "./action-context";
+import { getT } from "@/i18n/server";
 import { MAX_ACTIVE_TASKS_PER_PROJECT } from "./constants";
 import { columnRoomProblem } from "./column-capacity";
 import { lockAssignable } from "./access";
 import { columnAssignment, notifyAssigned, type ColumnAssignment } from "./column-assign";
 import { logError, logEvent } from "./log";
+import { mentionsToPlain } from "./mentions";
 import { splitReleaseCode } from "./release";
 import { copyAttachmentsBatch } from "./attachment-copy";
 import { attachmentRefIds, remapAttachmentRefs } from "./attachment-refs";
@@ -111,6 +113,12 @@ async function copyDescriptionAttachments(spawned: { src: { id: string; projectI
   if (ids.length) await db.$executeRaw`UPDATE "Task" AS t SET "description" = d.a FROM unnest(${ids}::text[], ${before}::text[], ${after}::text[]) AS d(id, b, a) WHERE t."id" = d.id AND t."description" = d.b`;
 }
 
+interface SpawnOptions {
+  asDone?: boolean;
+  /** Se rellena con las tareas cuya siguiente aparición no se ha podido crear. */
+  missed?: { id: string; title: string }[];
+}
+
 /**
  * Crea la siguiente aparición de las tareas recurrentes que se acaban de terminar (movidas a una columna
  * «terminada») o archivar. Es idempotente: `recurrenceFromId` es único, así que de cada tarea solo sale una
@@ -131,8 +139,9 @@ async function copyDescriptionAttachments(spawned: { src: { id: string; projectI
  * responsables) se lee una vez para todo el lote; cada tarea conserva su transacción corta (columna bloqueada, tope de
  * sesiones de un «Programa del curso», idempotencia por `recurrenceFromId`). `actorId` null: sin nadie de la app que la
  * cree (lo hecho desde «Compartir fuera» sin responsable ni autor de la web activos): la siguiente nace sin autor.
+ * Un grupo que no se puede crear ni al segundo intento se anota en Logs y en `missed`, sin parar a los demás.
  */
-export async function spawnRecurrences(taskIds: string[], actorId: string | null, titles?: Map<string, string>, opts: { asDone?: boolean } = {}): Promise<BoardTask[]> {
+export async function spawnRecurrences(taskIds: string[], actorId: string | null, titles?: Map<string, string>, opts: SpawnOptions = {}): Promise<BoardTask[]> {
   if (!taskIds.length) return [];
   const sources = await db.task.findMany({
     where: { id: { in: taskIds }, recurrence: { not: "NONE" }, recurrenceNext: null },
@@ -311,11 +320,32 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       }
     });
   };
+  /**
+   * El movimiento ya está guardado: un fallo aquí no puede darlo por fallido. Un choque pasajero (interbloqueo, base ocupada)
+   * se arregla repitiendo, que no duplica nada (`recurrenceFromId` es único); si no, se anota y la serie se avisa.
+   */
+  const settleSafely = async (items: Item[], create: () => Promise<(string | null)[]>) => {
+    let ids: (string | null)[];
+    try {
+      ids = await create();
+    } catch {
+      needOwnRefresh();
+      try {
+        ids = await create();
+      } catch (err) {
+        const titled = items.map((i) => ({ id: i.src.id, title: i.src.title }));
+        opts.missed?.push(...titled);
+        logMissed(titled, items[0]!.src.projectId, err);
+        ids = items.map(() => null);
+      }
+    }
+    settle(items, ids);
+  };
   const flush = async () => {
     if (!pending.length) return;
     const items = pending;
     pending = [];
-    settle(items, await createMany(items));
+    await settleSafely(items, () => createMany(items));
   };
 
   for (const entry of plan) {
@@ -371,7 +401,7 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
     if (programCols.has(columnId)) {
       // Con tope de sesiones, de una en una y en orden (lo pendiente antes).
       await flush();
-      settle([item], [await createOne(item)]);
+      await settleSafely([item], async () => [await createOne(item)]);
     } else {
       pending.push(item);
       if (pending.length >= SPAWN_BATCH) await flush();
@@ -385,7 +415,9 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
     const rule = assignRules.get(columnOf.get(src.id)!);
     if (rule && rule.assigneeId !== src.assigneeId) (handedOver.get(rule) ?? handedOver.set(rule, []).get(rule)!).push({ id, title: src.title });
   }
-  for (const [rule, rows] of handedOver) await notifyAssigned(rule, rows.map((r) => r.id), actorId, rows);
+  for (const [rule, rows] of handedOver) {
+    await notifyAssigned(rule, rows.map((r) => r.id), actorId, rows).catch((err) => console.error("[recurrence] aviso de asignación", err));
+  }
   // Las demás pestañas piden también las apariciones nuevas (canal en vivo; fuera de una acción no hace nada).
   noteTasks(created);
   // Las apariciones ya están guardadas: si copiar los adjuntos de la descripción falla, se anota y el movimiento sigue
@@ -397,4 +429,49 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
   if (created.length <= 1) return Promise.all(created.map((id) => loadBoardTask(id)));
   const byId = new Map((await loadBoardTasksByIds(created)).map((t) => [t.id, t]));
   return created.map((id) => byId.get(id)).filter((t): t is BoardTask => !!t);
+}
+
+function logMissed(tasks: { id: string; title: string }[], projectId: string, err: unknown): void {
+  logEvent({
+    level: "error", category: "system", action: "recurrence.failed",
+    label: tasks.length === 1
+      ? { k: "No se pudo crear la siguiente aparición de «{title}»: {error}", p: { title: tasks[0]!.title, error: logError(err) } }
+      : { k: "No se pudo crear la siguiente aparición de {n} tareas que se repiten: {error}", p: { n: tasks.length, error: logError(err) } },
+    projectId,
+    details: { taskIds: tasks.map((x) => x.id) },
+  });
+}
+
+/**
+ * `spawnRecurrences` para una acción que ya ha guardado su cambio (terminar o archivar): nunca la da por fallida. Lo que no
+ * se haya podido crear llega en `spawnNotice`, el aviso para quien la hizo. `pick`: filtro que también lee de la base.
+ */
+export async function spawnNext(
+  taskIds: string[], actorId: string | null, opts: { titles?: Map<string, string>; asDone?: boolean; pick?: (ids: string[]) => Promise<string[]> } = {},
+): Promise<{ spawned: BoardTask[]; spawnNotice?: string }> {
+  let missed: { id: string; title: string }[] = [];
+  const run = async () => spawnRecurrences(opts.pick ? await opts.pick(taskIds) : taskIds, actorId, opts.titles, { asDone: opts.asDone, missed });
+  let spawned: BoardTask[] = [];
+  try {
+    spawned = await run();
+  } catch {
+    // Falló una lectura de antes o de después de crearlas: la segunda vez solo se crean las que falten.
+    needOwnRefresh();
+    missed = [];
+    try {
+      spawned = await run();
+    } catch (err) {
+      const left = await db.task.findMany({ where: { id: { in: opts.pick ? await opts.pick(taskIds) : taskIds }, recurrence: { not: "NONE" }, recurrenceNext: null }, select: { id: true, title: true, projectId: true } });
+      if (left.length) logMissed(left, left[0]!.projectId, err);
+      missed = left;
+    }
+  }
+  if (!missed.length) return { spawned };
+  const t = await getT();
+  return {
+    spawned,
+    spawnNotice: missed.length === 1
+      ? t("No se ha podido crear la siguiente aparición de «{title}». Devuelve la tarea a su columna y termínala otra vez para crearla.", { title: mentionsToPlain(opts.titles?.get(missed[0]!.id) ?? missed[0]!.title) })
+      : t("No se ha podido crear la siguiente aparición de {n} tareas. Devuélvelas a su columna y termínalas otra vez para crearla.", { n: missed.length }),
+  };
 }

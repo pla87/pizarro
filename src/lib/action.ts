@@ -146,6 +146,7 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       // serialización (40001): otra persona cambió los datos a la vez.
       level = "warn";
       result = { ok: false, error: "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo." };
+      await announceMaybeSaved(meta, ctx);
     } else if (invalidDataMessage(err)) {
       level = "warn";
       result = { ok: false, error: invalidDataMessage(err)! };
@@ -153,16 +154,7 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
       level = "error";
       console.error("[action]", err);
       result = { ok: false, error: "Error inesperado. Inténtalo de nuevo." };
-      // Puede haber fallado DESPUÉS de confirmar la transacción (avisos, siguiente aparición…): el cambio está guardado y las
-      // demás pestañas no se enterarían. Sin saber qué se escribió, se avisa de que recarguen todo (cuesta poco).
-      if (meta && ctx.projectId && !ctx.noPublish && !READ_ACTIONS.includes(meta.name) && !UNPUBLISHED_ACTIONS.has(meta.name)) {
-        try {
-          const user = await getCurrentUser().catch(() => null);
-          publishChange({ projectId: ctx.projectId, userId: user?.id ?? null, action: meta.name, taskId: ctx.taskId ?? null, full: true });
-        } catch (pubErr) {
-          console.error("[action] no se pudo avisar del cambio", pubErr);
-        }
-      }
+      await announceMaybeSaved(meta, ctx);
       if (meta) {
         await logAction(meta, ctx, start, level, result.error, { error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
         return { ok: false, error: await translateError(result.error) };
@@ -175,6 +167,20 @@ export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () =>
   // El registro queda en español; al usuario, el error en su idioma.
   if (!result.ok) result = { ...result, error: await translateError(result.error) };
   return result;
+}
+
+/**
+ * Un fallo imprevisto o un choque puede llegar DESPUÉS de confirmar la transacción (avisos, historial…): el cambio está
+ * guardado y las demás pestañas no se enterarían. Sin saber qué se escribió, se avisa de que recarguen todo (cuesta poco).
+ */
+async function announceMaybeSaved(meta: ActionMeta | null, ctx: ActionContext): Promise<void> {
+  if (!meta || !ctx.projectId || ctx.noPublish || READ_ACTIONS.includes(meta.name) || UNPUBLISHED_ACTIONS.has(meta.name)) return;
+  try {
+    const user = await getCurrentUser().catch(() => null);
+    publishChange({ projectId: ctx.projectId, userId: user?.id ?? null, action: meta.name, taskId: ctx.taskId ?? null, full: true });
+  } catch (err) {
+    console.error("[action] no se pudo avisar del cambio", err);
+  }
 }
 
 /** Guarda lo necesario para deshacer la acción; si falla, la acción ya está hecha y solo se registra. */

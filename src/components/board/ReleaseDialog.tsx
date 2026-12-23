@@ -302,6 +302,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       return toast(res.error, "error");
     }
     toast(t("Release registrada como desplegada"));
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     if (res.data.storageWarning) {
       toast(t("Con los adjuntos de esta release el proyecto supera su cuota de almacenamiento ({used} de {limit} MB). Libera espacio, por ejemplo borrando adjuntos de releases antiguas: {link}", { used: mbNumber(res.data.storageWarning.usedMb, uiLocale), limit: mbNumber(res.data.storageWarning.limitMb, uiLocale), link: `/p/${board.project.id}/settings?tab=adjuntos` }), "error");
     }
