@@ -125,16 +125,18 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
-Estado tras las rondas 85 y 86 (sesión en la nube, sin Claude in Chrome, 23 de diciembre):
+Estado tras las rondas 85 a 87 (sesión en la nube, sin Claude in Chrome, 23 de diciembre):
 
 - **Para la próxima sesión local**, en este orden:
   1. Con lo publicado en `stable`: que la instalación de prueba despliega la v1.84.0 y `docs/PRUEBAS.md` §35 (más lo que quede
      de §32-§34).
-  2. La ronda 86, que **no está publicada**: sobre la instalación local con el código de la rama o de `main`
-     (`docs/handoff/LOCAL.md`), `docs/PRUEBAS.md` §36 entero. Al publicarla, repetir en la de prueba los pasos 1, 4 y 6.
+  2. La dirección de contacto: prompt 5 de este fichero, con el propietario delante.
+  3. Las rondas 86 y 87, que **no están publicadas**: sobre la instalación local con el código de `main`
+     (`docs/handoff/LOCAL.md`), `docs/PRUEBAS.md` §36, pasos 1 a 12. Al publicarlas, repetir en la de prueba los pasos 1, 4 y 6 y
+     pasar los 13 a 15, que necesitan https y un Android con la app instalada.
 - **Con Claude in Chrome** (§36): 1, 2, 3, 5, 7, 8, 9, 10, 11 y 12.
 - **A mano, el propietario** (Claude in Chrome no pega imágenes del portapapeles, no abre once ventanas a la vista ni corta la
-  red del equipo): 4 (once ventanas) y 6 (captura pegada con la red cortada). Mayús+clic y Alt+flechas también merecen una
+  red del equipo): 4 (once ventanas), 6 (captura pegada con la red cortada) y 13 a 15 (teléfono Android). Mayús+clic y Alt+flechas también merecen una
   pasada con ratón y teclado reales: Playwright los pasa, pero no enseña si el navegador marca texto de la página.
 
 Estado tras la ronda 84 (sesión en la nube, sin Claude in Chrome, 10 de diciembre; ronda «R75» del propietario):
@@ -287,3 +289,22 @@ Quiero dejar funcionando los avisos de Pizarro por WhatsApp en mi instalación R
 
 Informe en español: para cada paso, «hecho», «falló» o «pendiente», con los textos exactos de Meta y de Pizarro (sin token ni teléfono), el estado de las dos plantillas y lo que te haya parecido confuso o distinto de la guía (para corregirla). No borres nada.
 ```
+
+## 5. Dirección de contacto hello@getpizarro.com (contigo delante)
+
+El correo de getpizarro.com lo recibe Cloudflare Email Routing, que ya reenvía `feedback@getpizarro.com`. Un alias en Google Workspace
+solo recibiría correo si el dominio estuviera dado de alta allí y sus registros MX apuntaran a Google: cambiarlos rompería
+`feedback@`. Por eso se mira antes de crear nada. El buzón de destino no se escribe en el repositorio.
+
+```text
+Quiero que hello@getpizarro.com llegue a mi buzón de trabajo. Trabaja en una pestaña nueva. No cambies los registros MX ni SPF, no borres reglas y no pagues nada; si algo no coincide, para y pregúntame.
+
+1. Cloudflare → getpizarro.com → Email → Email Routing: comprueba que está activo y apunta las direcciones que ya existen y a qué buzón van (dímelo a mí, no lo escribas en ningún fichero). En DNS → Records, mira si los MX son de Cloudflare o de Google.
+2. admin.google.com → Cuenta → Dominios → Gestionar dominios: mira si getpizarro.com figura como dominio o alias de dominio. En Directorio → Usuarios → mi usuario → Alias de correo, mira si ya hay algún alias de getpizarro.com.
+3. Si ya existe una dirección general que sirva para clientes (info@, contacto@, hola@…), dímelo y pregúntame si usamos esa. feedback@ no sirve: recibe los informes de error.
+4. Si no la hay y los MX son de Cloudflare: Email Routing → Routing rules → Create address: hello → Send to an email → el mismo buzón que feedback@. Si los MX son de Google y el dominio está en Workspace: añade hello@getpizarro.com como alias de mi usuario.
+5. Pídeme que envíe un correo a hello@getpizarro.com desde una cuenta que no sea ese buzón. Comprueba que llega y que feedback@ sigue funcionando.
+6. Para contestar con esa dirección como remitente hace falta algo más (en Gmail, «Enviar como», con un servidor de salida): dime qué opciones hay, sin configurarlo.
+```
+
+Después, en Claude Code: `SALES_EMAIL = "hello@getpizarro.com"` en `src/lib/product.ts`, comprobar la web generada y fusionar.

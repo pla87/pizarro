@@ -3,13 +3,14 @@
 import { Loader2, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getProjectFormData } from "@/actions/tasks";
 import { useT } from "@/i18n/client";
 import { shareTaskDescription, shareTaskTitle, SHARE_MAX_FILES, type SharedText, type ShareError } from "@/lib/share-core";
 import { actionThrowMessage } from "@/lib/stale-action";
 import type { EditorModeValue, ProjectFormData } from "@/lib/types";
 import { lazyDialog } from "../lazyDialog";
+import { ProjectsContext } from "../ProjectMenu";
 import { useToast } from "../ui/Toast";
 import { afterModalHistory } from "../ui/useBackToClose";
 import { BoardContext } from "./context";
@@ -20,6 +21,8 @@ const NewTaskDialog = lazyDialog(() => import("./NewTaskDialog"), (m) => m.NewTa
 interface Props {
   /** Último proyecto usado (o el primero); null sin proyectos. */
   projectId: string | null;
+  /** `projectId`, si es de un administrador y no está en su lista: se añade al selector. */
+  outside: { id: string; name: string } | null;
   currentUserId: string;
   editorMode: EditorModeValue;
   /** Lo guardado por api/share (sus archivos se piden a api/share/<id>/<n>). */
@@ -43,7 +46,7 @@ function dropShare(id: string): void {
  * «Compartir → Pizarro»: «Nueva tarea» (el diálogo de siempre, con selector de proyecto) con lo compartido. Los archivos
  * se suben a la tarea al crearla, por la ruta de siempre (límites del proyecto, cuota, deshacer con la creación).
  */
-export function ShareTarget({ projectId, currentUserId, editorMode, share, text, expired, error, lostFiles, skippedFiles }: Props) {
+export function ShareTarget({ projectId, outside, currentUserId, editorMode, share, text, expired, error, lostFiles, skippedFiles }: Props) {
   const t = useT();
   const toast = useToast();
   const router = useRouter();
@@ -51,6 +54,8 @@ export function ShareTarget({ projectId, currentUserId, editorMode, share, text,
   const [files, setFiles] = useState<File[] | null>(share ? null : []);
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
+  const shell = useContext(ProjectsContext);
+  const choices = useMemo(() => (outside ? { ...shell, projects: [outside, ...shell.projects] } : shell), [outside, shell]);
   const nothing = !share && !text.title && !text.text && !text.url;
 
   const messages: Record<ShareError, string> = {
@@ -144,9 +149,11 @@ export function ShareTarget({ projectId, currentUserId, editorMode, share, text,
     <>
       {panel(<p>{t("Elige el proyecto y crea la tarea con lo que has compartido.")}</p>)}
       {open && (
-        <BoardContext.Provider value={api}>
-          <NewTaskDialog pickProject initialFiles={files} initialTitle={initialTitle} initialDescription={initialDescription} onClose={close} />
-        </BoardContext.Provider>
+        <ProjectsContext.Provider value={choices}>
+          <BoardContext.Provider value={api}>
+            <NewTaskDialog pickProject initialColumnId={form?.lastColumnId ?? undefined} initialFiles={files} initialTitle={initialTitle} initialDescription={initialDescription} onClose={close} />
+          </BoardContext.Provider>
+        </ProjectsContext.Provider>
       )}
     </>
   );

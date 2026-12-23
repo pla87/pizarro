@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, File as FileIcon, ImagePlus, Loader2, Paperclip, Plus, X } from "lucide-react";
+import { File as FileIcon, Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createTask, getProjectFormData } from "@/actions/tasks";
@@ -40,8 +40,9 @@ import { isHttpUrl, normalizeLinkUrl } from "@/lib/link-url";
 import type { T } from "@/i18n/core";
 import { AttachLimitHint } from "./AttachLimitHint";
 import { UploadProgress } from "./UploadProgress";
+import { FileButtons } from "./FileButtons";
 import { FileDropOverlay } from "./FileDropOverlay";
-import { batchErrorMessage, filesFrom, formatBytes, isImageFile, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
+import { batchErrorMessage, formatBytes, isImageFile, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
 import { planUploads } from "@/lib/upload-queue";
 import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
@@ -279,13 +280,13 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     // Si no había nada de la persona, lo que pone el tipo nuevo tampoco cuenta como escrito.
     templateState.current = pristine ? { kindId: id, ...switchKindText(prev, kind, { title, description, subtasks }, kinds) } : null;
   };
-  /** Ajusta las opciones al proyecto de `f`: conserva lo que siga existiendo en él y, si no, usa su primera columna / tipo. */
+  /** Ajusta las opciones al proyecto de `f`: conserva lo que siga existiendo en él y, si no, usa la columna de su última tarea allí (o la primera) y su primer tipo. */
   const applyForm = (f: ProjectFormData, keep: { kindId: string; prevKind?: ProjectFormData["kinds"][number]; columnId: string; assigneeId: string; deliverableId: string; labelNames?: string[]; restoring?: boolean }) => {
     // Etiquetas: al cambiar de proyecto se quedan las que también existen en el nuevo (por nombre); las demás se quitan.
     const names = keep.labelNames;
     if (names) setLabelIds(f.labels.filter((l) => names.some((n) => foldName(n) === foldName(l.name))).map((l) => l.id).slice(0, MAX_TASK_LABELS));
     else setLabelIds((ids) => ids.filter((id) => f.labels.some((l) => l.id === id)));
-    const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.columns[0]?.id ?? "");
+    const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.lastColumnId ?? f.columns[0]?.id ?? "");
     // Si el tipo no existe en el proyecto nuevo, el que lo sustituye trae su automatización (salvo al recuperar un borrador);
     // el prefijo del título solo si es el tipo por defecto de la columna.
     if (f.kinds.some((k) => k.id === keep.kindId)) setKindId(keep.kindId);
@@ -860,14 +861,10 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
                 </button>
               </div>
             ))}
-            <label className="flex h-14 w-20 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-slate-300 text-xs text-slate-500 hover:border-brand-500 has-[:focus-visible]:border-focus has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus dark:border-slate-700">
-              <ImagePlus size={16} /> {t("Archivo")}
-              <input type="file" multiple className="sr-only" onChange={(e) => { addFiles(filesFrom(e.target.files)); e.target.value = ""; }} />
-            </label>
-            <label className="flex h-14 w-20 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-slate-300 text-xs text-slate-500 hover:border-brand-500 has-[:focus-visible]:border-focus has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus sm:hidden dark:border-slate-700">
-              <Camera size={16} /> {t("Cámara")}
-              <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { addFiles(filesFrom(e.target.files)); e.target.value = ""; }} />
-            </label>
+            <FileButtons
+              className="flex h-14 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-slate-300 text-xs text-slate-500 hover:border-brand-500 has-[:focus-visible]:border-focus dark:border-slate-700"
+              iconSize={16} onFiles={addFiles}
+            />
             {attachDocument && (
               <button
                 type="button"

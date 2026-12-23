@@ -20,6 +20,7 @@ import { andList, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-l
 import { AppError, notFound } from "@/lib/errors";
 import { needsRebalance, positionBetween, POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER, lastPositionIn, lockColumns, lockTaskRows, lockTaskRowsForDelete, placeBlockInColumn, placeInColumn, resolvePositionTies, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
+import { lastTaskColumn, noteTaskCreated } from "@/lib/project-visit";
 import { rateLimit } from "@/lib/rate-limit";
 import { assertTaskCapacity, assertTaskCreateRate } from "@/lib/caps";
 import { assertColumnRoom } from "@/lib/column-capacity";
@@ -245,6 +246,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const { task, assigneeId } = created;
     noteTask(task.id);
     addUndo({ t: "task.remove", id: task.id });
+    await noteTaskCreated(user.id, data.projectId, data.columnId);
     describeAction(
       data.subtasks.length ? "Creó la tarea «{title}» en «{col}» con {subs}" : "Creó la tarea «{title}» en «{col}»",
       { title: mentionsToPlain(data.title), col: await columnName(data.columnId), subs: subtasksN(data.subtasks.length) },
@@ -268,7 +270,7 @@ export async function getProjectFormData(projectId: string) {
     const id = v.id.parse(projectId);
     await assertProjectAccess(user, id);
     const project = await db.project.findUniqueOrThrow({ where: { id }, select: { id: true, name: true, isPrivate: true, taskAttachMaxMb: true, fileMaxMb: true, taskFields: true } });
-    const [columns, users, deliverables, kinds, locale, labels, clients] = await Promise.all([
+    const [columns, users, deliverables, kinds, locale, labels, clients, lastColumnId] = await Promise.all([
       db.column.findMany({ where: { projectId: id }, orderBy: COLUMN_ORDER, select: { id: true, name: true, position: true, role: true, isDone: true, waitingDays: true, routineTargetColumnId: true, wipLimit: true, assigneeId: true, assignDueDays: true, defaultKindId: true } }),
       projectUsers(id, project),
       db.deliverable.findMany({ where: { projectId: id }, orderBy: [{ position: "asc" }], select: { id: true, name: true, dueDate: true } }),
@@ -276,6 +278,7 @@ export async function getProjectFormData(projectId: string) {
       getLocale(),
       db.label.findMany({ where: { projectId: id }, orderBy: { name: "asc" }, select: { id: true, name: true, color: true } }),
       project.taskFields.includes("client") ? projectClients(id) : [],
+      lastTaskColumn(user.id, id),
     ]);
     return {
       project: { id: project.id, name: project.name, attachMaxMb: project.taskAttachMaxMb, fileMaxMb: effectiveFileMaxMb(project.fileMaxMb), taskFields: normalizeTaskFields(project.taskFields) },
@@ -285,6 +288,7 @@ export async function getProjectFormData(projectId: string) {
       deliverables: deliverables.map((d) => ({ id: d.id, name: d.name, dueDate: dateToIso(d.dueDate) })),
       labels,
       clients,
+      lastColumnId,
     };
   });
 }
@@ -380,6 +384,7 @@ export async function createTasks(input: z.input<typeof createManySchema>) {
       return { ids: created.map((t) => t.id), assigneeId: assigned.assigneeId };
     });
     addUndo(...ids.map((id) => ({ t: "task.remove" as const, id })));
+    await noteTaskCreated(user.id, data.projectId, data.columnId);
     describeAction("Creó {count} en «{col}»: {titles}", { count: tasksN(ids.length), col: await columnName(data.columnId), titles: cutText(data.tasks.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: ids });
     // Un solo aviso para todo el lote (enlaza a la primera tarea), como createTask pero sin inundar al responsable.
     if (assigneeId && ids[0]) {

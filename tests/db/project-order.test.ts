@@ -6,7 +6,7 @@ import { db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helper
 import { updateProjectOrder } from "../../src/actions/profile";
 import { listVisibleProjects } from "../../src/lib/access";
 import { overdueMyTasksCount } from "../../src/lib/my-tasks-server";
-import { noteProjectVisit, projectVisitDue } from "../../src/lib/project-visit";
+import { lastUsedProject, noteProjectVisit, noteTaskCreated, projectVisitDue } from "../../src/lib/project-visit";
 import { getCurrentUser, type CurrentUser } from "../../src/lib/session";
 
 const MIN = 60_000;
@@ -73,6 +73,34 @@ describe("aperturas de proyecto (ProjectVisit)", () => {
     assert.equal(await db.projectVisit.count({ where: { projectId: a.project.id } }), 0);
     await noteProjectVisit(user.id, "c000000000000000000000000");
     assert.equal(await db.projectVisit.count({ where: { userId: user.id } }), 0);
+  });
+});
+
+describe("último proyecto usado (lastUsedProject, «Compartir → Pizarro»)", () => {
+  test("el de la última apertura en cualquier dispositivo; el de este navegador solo desempata", async () => {
+    const user = await makeUser();
+    const [a, b, c] = [await makeProject({ members: [user] }), await makeProject({ members: [user] }), await makeProject({ members: [user] })].map((p) => p.project.id) as [string, string, string];
+    const all = [a, b, c];
+    assert.equal(await lastUsedProject(user.id, all, undefined), null);
+    assert.equal(await lastUsedProject(user.id, all, b), b, "sin aperturas anotadas, el del navegador");
+    assert.equal(await lastUsedProject(user.id, all, "otro"), null);
+    const t0 = new Date("2026-12-23T10:00:00.000Z");
+    const at = (sec: number) => new Date(t0.getTime() + sec * 1000);
+    await noteProjectVisit(user.id, a, t0);
+    await noteProjectVisit(user.id, b, at(3600));
+    assert.equal(await lastUsedProject(user.id, all, a), b, "en el móvil, el que se usó después en el ordenador");
+    assert.equal(await lastUsedProject(user.id, [a, c], a), a, "solo entre los que puede usar");
+    // De B a C y vuelta a B en menos de 30 s: la vuelta no se anota y manda el navegador.
+    await noteProjectVisit(user.id, c, at(3610));
+    await noteProjectVisit(user.id, b, at(3620));
+    assert.equal(await lastUsedProject(user.id, all, b), b);
+    // Crear una tarea cuenta como usar el proyecto, y abrir después otro se sigue anotando.
+    await noteTaskCreated(user.id, a, "columna", at(3700));
+    assert.equal(await lastUsedProject(user.id, all, c), a);
+    await noteProjectVisit(user.id, c, at(3760));
+    assert.equal(await lastUsedProject(user.id, all, a), c);
+    // Un proyecto borrado: no falla ni deja nada.
+    await noteTaskCreated(user.id, "c000000000000000000000000", "columna");
   });
 });
 

@@ -361,6 +361,8 @@ model ProjectVisit {
   userId    String
   projectId String
   visitedAt DateTime
+  /// Columna en la que creó su última tarea (noteTaskCreated). Puede haberse borrado: se comprueba al leerla.
+  lastColumnId String?
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

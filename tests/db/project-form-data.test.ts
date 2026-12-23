@@ -75,4 +75,25 @@ describe("getProjectFormData", () => {
     const data = expectOk(await asUser(member, () => getProjectFormData(f.project.id)));
     assert.deepEqual(data.labels.map((l) => l.id), [label.id]);
   });
+
+  test("lastColumnId: la columna de la última tarea que creó esa persona en ese proyecto, si sigue valiendo", async () => {
+    const member = await makeUser();
+    const other = await makeUser();
+    const f = await makeProject({ members: [member, other] });
+    const last = async (u = member) => expectOk(await asUser(u, () => getProjectFormData(f.project.id))).lastColumnId;
+    assert.equal(await last(), null, "sin tareas creadas");
+    expectOk(await asUser(member, () => createTask({ projectId: f.project.id, columnId: f.columns.doing, title: "Una", kindId: f.kindId })));
+    assert.equal(await last(), f.columns.doing);
+    assert.equal(await last(other), null, "es de cada persona");
+    expectOk(await asUser(member, () => createTasks({ projectId: f.project.id, columnId: f.columns.done, tasks: [{ title: "Dos", kindId: f.kindId }] })));
+    assert.equal(await last(), f.columns.done, "también al crear varias");
+    // «Compartir fuera» publica lo que entra en la columna: no se propone sola.
+    const share = await db.columnShare.create({ data: { projectId: f.project.id, columnId: f.columns.done } });
+    assert.equal(await last(), null);
+    await db.columnShare.delete({ where: { id: share.id } });
+    assert.equal(await last(), f.columns.done);
+    await db.task.deleteMany({ where: { projectId: f.project.id } });
+    await db.column.delete({ where: { id: f.columns.done } });
+    assert.equal(await last(), null, "columna borrada");
+  });
 });

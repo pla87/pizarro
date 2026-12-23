@@ -77,7 +77,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
 
   /** Ajusta las opciones al proyecto de `f`: la columna, el tipo, etc. del proyecto anterior no valen. */
   const applyForm = (f: ProjectFormData) => {
-    const col = f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.columns[0]?.id ?? "");
+    const col = f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.lastColumnId ?? f.columns[0]?.id ?? "");
     setColumnId(col);
     kindPicked.current = false;
     setKindId(startKind(f, col));

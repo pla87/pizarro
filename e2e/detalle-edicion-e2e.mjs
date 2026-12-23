@@ -833,7 +833,7 @@ if (only.includes("pegado")) {
   await s.page.route(/\/api\/tasks\/[^/]+\/attachments/, async (r) => { await gate; await r.continue(); });
   await U.openTask(s.page, "Subida a medias");
   const d = U.dialog(s.page);
-  await d.locator("input[type=file]").last().setInputFiles([{ name: "doc.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(100, 1) }]);
+  await d.locator("input[type=file][multiple]").setInputFiles([{ name: "doc.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(100, 1) }]);
   await d.locator("[data-discard-all]:visible").first().click();
   release();
   await s.page.getByRole("button", { name: "Seguir editando" }).waitFor({ timeout: 10000 }).catch(() => {});
