@@ -104,6 +104,13 @@ export const common: Record<string, string> = {
   "Cursiva (Ctrl+I)": "Italic (Ctrl+I)",
   "Subrayado (Ctrl+U)": "Underline (Ctrl+U)",
   "Tachado": "Strikethrough",
+  // Texto de relleno que escribe la barra del editor de símbolos cuando no hay nada seleccionado
+  "negrita": "bold",
+  "cursiva": "italic",
+  "subrayado": "underline",
+  "tachado": "strikethrough",
+  "código": "code",
+  "texto": "text",
   "Subtítulo": "Subheading",
   "Texto normal": "Normal text",
   "Lista": "List",

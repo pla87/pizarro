@@ -247,11 +247,11 @@ export function insertRule(value: string, start: number, end: number): EditResul
   return { value: head + insert + rest, start: at + insert.length, end: at + insert.length };
 }
 
-/** Enlace [texto](https://): la selección pasa a ser el texto y queda seleccionada la dirección para pegarla. */
-export function insertLink(value: string, start: number, end: number): EditResult {
+/** Enlace [texto](https://): la selección pasa a ser el texto (sin ella, `placeholder`, ya traducido) y queda seleccionada la dirección para pegarla. */
+export function insertLink(value: string, start: number, end: number, placeholder: string): EditResult {
   const selected = value.slice(start, end);
   const isUrl = /^https?:\/\/\S+$/i.test(selected);
-  const text = isUrl ? "texto" : selected || "texto";
+  const text = isUrl ? placeholder : selected || placeholder;
   const url = isUrl ? selected : "https://";
   const next = value.slice(0, start) + `[${text}](${url})` + value.slice(end);
   const urlStart = start + text.length + 3;

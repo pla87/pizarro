@@ -83,11 +83,12 @@ test("toggleCodeBlock: pone y quita las vallas", () => {
 test("insertRule e insertLink", () => {
   assert.equal(insertRule("hola", 4, 4).value, "hola\n\n---\n\n");
   assert.equal(insertRule("", 0, 0).value, "---\n\n");
-  const link = insertLink("ver docs", 4, 8);
+  const link = insertLink("ver docs", 4, 8, "texto");
   assert.equal(link.value, "ver [docs](https://)");
   assert.equal(link.value.slice(link.start, link.end), "https://");
-  const url = insertLink("https://example.com", 0, 19);
+  const url = insertLink("https://example.com", 0, 19, "texto");
   assert.equal(url.value, "[texto](https://example.com)");
+  assert.equal(insertLink("", 0, 0, "text").value, "[text](https://)");
 });
 
 test("toggleWrap: cursiva sobre negrita no rompe los asteriscos de la negrita", () => {

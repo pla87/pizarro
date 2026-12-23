@@ -665,8 +665,26 @@ if (only.includes("captura")) {
   await L.checkEventually("CAPTURA MD: aviso con «Reintentar»", async () => (await toastWith(m.page, "Sin conexión: no se ha subido «markdown.png»").getByRole("button", { name: "Reintentar" }).count()) === 1, { timeout: 10000 });
   await m.ctx.setOffline(false);
   await L.eqEventually("CAPTURA MD: se sube sola y entra en el texto", async () => (await area.inputValue()).includes(`(/api/attachments/${(await attachments(mid))[0]?.id})`), true, { timeout: 20000 });
-  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
   await m.ctx.close();
+
+  L.scenario("editor de símbolos en inglés: el texto de relleno de la barra sale en inglés");
+  await L.q(`UPDATE "User" SET locale='EN' WHERE email=$1`, [L.ADMIN]);
+  await L.seedTasks(COL.backlog, ["Relleno en inglés"]);
+  const e = await L.session();
+  await U.openTask(e.page, "Relleno en inglés");
+  const de = U.dialog(e.page);
+  await de.getByRole("button", { name: "Add a description…" }).click();
+  const field = de.getByPlaceholder("Markdown · @person · @docs / @sheets / @slides");
+  await field.click();
+  await de.getByRole("toolbar").first().getByRole("button", { name: "Bold", exact: true }).click();
+  await L.eqEventually("RELLENO: «Bold» sin selección escribe «**bold**»", () => field.inputValue(), "**bold**");
+  await field.fill("");
+  await field.press("ControlOrMeta+k");
+  await L.eqEventually("RELLENO: Ctrl+K escribe «[text](https://)»", () => field.inputValue(), "[text](https://)");
+  await field.fill("");
+  L.assertNoErrors("RELLENO", [e]);
+  await e.ctx.close();
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG', locale='ES'`);
 }
 
 // --- (Ronda 68) El botón del pie dice «Cerrar sin guardar» si cabe --------------------------------------------------------
