@@ -270,44 +270,24 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   línea, anillo de foco de las fijas y tres vueltas de caza de fallos (reintentos sin duplicar con
   `ProjectDocument.clientRequestId`, títulos escapados, release o plan demasiado largos, plantillas, Logs). 3890 e2e.
 
-- **Ronda 85 (sin publicar, sesión en la nube):** caza de fallos y mejoras de 689 comprobaciones; el registro, con riesgos,
-  resultado y estado de cada una, en `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`.
-  No lleva migraciones. Falta el permiso del propietario para fusionar; al publicarla: versión, `changelog.json` y sección
-  nueva en `docs/PRUEBAS.md`. Lo pendiente, en `docs/FUTURO.md` («Funcionalidad» e «Instalación y operación»).
+- **Ronda 85 (en `main`, sin publicar; PR #127):** caza de fallos y mejoras de 689 comprobaciones; el registro, en
+  `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`. Sin migraciones.
+- **Ronda 86 (en su rama, sin fusionar ni publicar):** lo aprobado de la ronda 84 (1 a 8; la 9, no) y las mejoras 1 a 10 de
+  `BUGS-300.md`. Lleva dos migraciones (`20261223100000_indice_busqueda_logs` y `20261223110000_clave_reintento_adjuntos`), que solo
+  añaden. Al publicar las dos rondas: versión, `changelog.json` y pasar el título de `docs/PRUEBAS.md` §36 a «Novedades de la v…».
 
-**Decisiones pendientes de la ronda 85:** (1) enlace de pago (`BUY_URL`) y email de contacto en la web: hoy no se puede comprar ni
-preguntar, y la licencia (§10) remite a un email que no sale; (2) avisar antes de quitar o desactivar a alguien que es la persona
-de una columna «Asignación a persona» o recibe el informe semanal (Sí); (3) un borrador por tarea en vez de uno por proyecto
-(Sí); (4) Mayús+clic para seleccionar un tramo (Sí); (5) reintentar una vez los emails con fallo pasajero (Sí).
+**Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y una dirección de contacto que no sea personal
+(`SALES_EMAIL`), los dos en `src/lib/product.ts`. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
+comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
 
-**Siguiente sesión:** la que marque el propietario, con el método de siempre (§2-§5). En la próxima local con Claude in
-Chrome: comprobar que la instalación de prueba despliega la v1.84.0 y pasar `docs/PRUEBAS.md` §35 (más lo que quede de §32
-a §34; ver `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 84»). Dependabot abrirá PR nuevos: se revisan como dice
-`docs/handoff/PUBLICAR.md` y **con la build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de
-GitHub no lo veían). El entorno de la nube bloquea `npx knip@5` (clasificador de permisos): pasarlo en local.
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 85 y 86»: qué pasar, dónde y
+qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
+build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
+`npx knip@5` (clasificador de permisos): pasarlo en local.
 
-**Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al
-propietario por las **decisiones pendientes de la ronda 84** (abajo) si no las ha contestado en su mensaje; con sus
-respuestas («1 sí, 2 no…»), haz lo aprobado como una ronda normal (§2-§5). Si trae una ronda nueva, esa manda y las
-decisiones se le recuerdan al final.
-
-**Decisiones pendientes de la ronda 84 (v1.84.0; contesta «sí/no» por número; entre paréntesis, la recomendación):**
-1. Tope diario a «Cambiar mi email» (hoy solo 5 cada 15 min: unos 480 emails al día por cuenta, que gastan el cupo del que
-   dependen «olvidé la contraseña» y los códigos 2FA); propuesta, 5 al día por persona (`src/actions/profile.ts`). (Sí)
-2. Alt+↑/↓ con un filtro activo cruza la tarjeta con una oculta y en pantalla no pasa nada (`cardActions.ts`): moverla
-   entre las visibles. (Sí)
-3. La búsqueda de Archivadas encuentra el marcado interno de las menciones («user», «](») y no encuentra a alguien por
-   su nombre nuevo (`archivedMatchIds`, `src/actions/tasks.ts`); hay que cambiar a la vez el índice trigram
-   `Task_title_fold_idx`. (Sí, en una ronda tranquila)
-4. Un enlace con esquema prohibido (`javascript:`) en la descripción se pinta con `href=""` y abre el tablero en otra
-   pestaña (sin riesgo): mostrarlo como texto. (Sí)
-5. Índice trigram para la búsqueda de texto de Logs (con 200.000 filas, ~0,2 s y crece con el volumen). (Sí)
-6. La pestaña 11.ª (tope de 10 canales en vivo por persona) reintenta cada 5 s sin avisar de que va sin cambios en vivo:
-   avisarlo y respetar un `Retry-After` en el 429. (Sí)
-7. Retirar `summarizeTemplate` (`src/lib/project-templates.ts`, solo la usa su prueba). (Sí)
-8. Release con cientos de tareas largas: comprobar la longitud antes de montar el editor (ahorra ~4 s con 400 tareas).
-   (Sí, opcional)
-9. Subir el tope de 200.000 caracteres por release. (No: el aviso nuevo basta)
+**Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
+qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16), y en `docs/FUTURO.md`.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al

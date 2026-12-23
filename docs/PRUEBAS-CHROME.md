@@ -125,6 +125,18 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras las rondas 85 y 86 (sesión en la nube, sin Claude in Chrome, 23 de diciembre):
+
+- **Para la próxima sesión local**, en este orden:
+  1. Con lo publicado en `stable`: que la instalación de prueba despliega la v1.84.0 y `docs/PRUEBAS.md` §35 (más lo que quede
+     de §32-§34).
+  2. La ronda 86, que **no está publicada**: sobre la instalación local con el código de la rama o de `main`
+     (`docs/handoff/LOCAL.md`), `docs/PRUEBAS.md` §36 entero. Al publicarla, repetir en la de prueba los pasos 1, 4 y 6.
+- **Con Claude in Chrome** (§36): 1, 2, 3, 5, 7, 8, 9, 10, 11 y 12.
+- **A mano, el propietario** (Claude in Chrome no pega imágenes del portapapeles, no abre once ventanas a la vista ni corta la
+  red del equipo): 4 (once ventanas) y 6 (captura pegada con la red cortada). Mayús+clic y Alt+flechas también merecen una
+  pasada con ratón y teclado reales: Playwright los pasa, pero no enseña si el navegador marca texto de la página.
+
 Estado tras la ronda 84 (sesión en la nube, sin Claude in Chrome, 10 de diciembre; ronda «R75» del propietario):
 
 - No se pasó ningún prompt. En la próxima sesión local: comprobar que la instalación de prueba despliega la v1.84.0 desde

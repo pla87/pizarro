@@ -14,6 +14,18 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 86 (sin publicar; sesión en la nube):** respuestas del propietario a la ronda 84 («Del 1 al 8 sí, 9 no») y las 10
+mejoras primeras de la ronda 85. De la 84: 5 cambios de email al día por persona; Alt+↑/↓ entre las tarjetas que se ven; en
+Archivadas, las menciones se buscan como se leen y por el nombre actual (sin cambiar el índice: el que había también las
+encuentra); un enlace no permitido sale como texto; índice trigram en Logs (con 200.000 registros realistas, de 150 ms a 2 ms por
+consulta; a cambio, 0,07 ms más por registro y 61 MB por cada 105 de tabla); aviso al pasar de 10 tableros en vivo, por el propio
+canal y no con un 429 y `Retry-After`, que el navegador no deja leer; `summarizeTemplate` retirada; una release demasiado larga
+pregunta antes de abrir el editor en vez de no abrirlo, para que se pueda recortar. De la 85: aviso al quitar, desactivar o borrar
+a alguien del que dependen columnas o informes; un borrador por tarea; un reintento de los emails con fallo pasajero; copias que
+necesitan la clave anterior, marcadas; destinatario del informe al importar; Mayús+clic; S3 que no contesta sin frenar la copia
+local; reintento de la captura pegada sin red; y asistente en el idioma del navegador. El enlace de pago y la dirección de
+contacto (`BUY_URL` y `SALES_EMAIL`, `src/lib/product.ts`) esperan los datos del propietario.
+
 **Ronda 85 (aplicada en su rama, sin publicar; sesión en la nube):** caza de fallos con 689 comprobaciones ejecutadas,
 cada una con su resultado en `docs/BUGS-300.md` (riesgos ordenados por daño, tabla y estado). Un arreglo por commit, con su
 prueba. Lo que podía costar datos o servicio: el migrador se recupera de un corte o un disco lleno a mitad de una migración;

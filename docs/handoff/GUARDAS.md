@@ -120,6 +120,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) Toda escritura masiva de posiciones de una columna (`rebalanceColumn`, `deleteColumn`, deshacer `column.remove`) toma antes `lockColumnTaskRows` (filas por id, `FOR NO KEY UPDATE`): el `UPDATE … ROW_NUMBER` bloquea en el orden del plan y se cruzaba con `lockTaskRows` (40P01). Subtareas: lecturas con `orderBy [position, id]` y `reorderSubtask` con `lockTaskRow`.
 - (Ronda 80) Las posiciones de las archivadas no cuentan: `rebalanceColumn` renumera solo las activas (y bloquea solo sus filas), los huecos de `placeInColumn`/`placeBlockInColumn` y los empates de `resolvePositionTies` miran solo activas. Una archivada puede compartir posición con una activa; al recuperarla va al final. No vuelvas a meter las archivadas en esas consultas (con miles, renumerar era lento) sin cambiar las tres a la vez.
 - (Ronda 80) `#task=` escrito a mano en la barra: se detecta por el `popstate` con `state` null (las entradas de Next y de los diálogos siempre llevan estado) seguido de `hashchange`; la tarea se lee de `e.newURL` porque el diálogo abierto se cierra (lo toma por un «Atrás») y quita el fragmento antes.
+- (Ronda 86) Alt+↑/↓ busca la vecina entre `visibleIds` (el filtro) y envía las vecinas reales de la lista completa (`stepWithin`,
+  `keyboardBlock`). `selectionRange` (Board.tsx) es el mismo para Mayús+flechas, Mayús+clic (`rangeTo`) y la casilla, que pone el
+  ancla: quien marque tarjetas por otra vía no la mueve.
 
 ## Navegador e interfaz
 
@@ -188,8 +191,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   pasa `keepEntry` (ref a true antes de cerrar) para que el cierre no haga el «atrás» silencioso, que llegaba antes que el
   router y anulaba la navegación (lo detectaron `accesibilidad-releases-e2e` e `interfaz-auditoria-e2e`). Cualquier
   panel nuevo con `useBackToClose` que se cierre al pulsar un enlace necesita lo mismo.
-- (Ronda 85) El borrador de una tarea tiene un solo sitio por proyecto: `useDraftAutosave` recibe `owns` y no borra el de otra. El
-  editor de mientras se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
+- (Ronda 86) Los borradores de tareas en edición van uno por tarea (`editDraftKey`, `draft-storage.ts`); al montar el tablero solo
+  se reabre el último (`latestEditDraft`), y `adoptOldEditDraft` pasa el único de antes al sitio de su tarea. El editor de mientras
+  se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
 
 ## Logs
 
@@ -276,6 +280,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   sesión); pasa `${new Date()}` o usa `CURRENT_TIMESTAMP AT TIME ZONE 'UTC'` (`tests/db/db-timezone.test.ts`).
 - (Ronda 70) `@default(now())` de Prisma lo pone la app, no la base: para comparar con `createdAt` usa `Date.now()`, nunca
   `now()` de SQL (la ventana de 30 s del comentario repetido de «Compartir fuera» va con el reloj de la app).
+- (Ronda 86) `AppLog_search_idx` cubre todas las columnas del texto buscado en Logs: es un OR, y si `logWhere` mira otra que no esté
+  en el índice, PostgreSQL deja de usarlo (lo comprueba `tests/db/log-filters.test.ts`).
+- (Ronda 86) Búsqueda en Archivadas: los títulos con menciones se comparan en JavaScript (`mentionTitleMatches`), con el nombre
+  guardado y con el actual; las consultas los apartan con `NOT LIKE '%](user:%'`, que también aprovecha `Task_title_fold_idx`.
 
 ## PDF y descargas
 
@@ -430,6 +438,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 70) El canal en vivo (`/api/projects/[projectId]/events`) comprueba el acceso SIN la caché de acceso (decisión):
   una vía que no la vaciase dejaría ver cambios hasta 5 min. Es una consulta barata y solo al abrir el canal.
 - (Ronda 79) `runAction`: 40P01/40001 → «Los datos han cambiado…», clase 22 de PostgreSQL → aviso claro (no «Error inesperado»), leídos con `pgErrorCodes` (`log-clean.ts`). Tras un error inesperado con proyecto, publica `full` para que las demás pestañas se pongan al día. `validTimeZone` exige nombre (no «+01:00»: PostgreSQL lo lee al revés que Intl); toda zona de `timeZoneOptions` debe existir en `pg_timezone_names` (prueba en `db-timezone`).
+- (Ronda 86) El tope de canales en vivo responde 200 con el evento `busy` y `retry: 60000`, no un 429: `EventSource` no deja ver el
+  código ni las cabeceras de un error.
 
 ## Seguridad y límites
 

@@ -1168,3 +1168,31 @@ correo ni Google configurados).
     se desplaza de lado.
 13. En *Administración → Logs*, tras editar un usuario (por ejemplo, su rol), la línea dice qué cambió sin mostrar su email.
 
+
+## 36. Ronda 86 (sin publicar)
+
+1. En una columna con cinco tarjetas, marca la casilla de la segunda y haz **Mayús+clic** en la cuarta: quedan marcadas las tres,
+   sin abrirse la tarea ni marcarse texto de la página. Mayús+clic en la tercera: se desmarca la cuarta. Mayús+clic en una de
+   otra columna: se suma solo esa.
+2. Escribe algo en el buscador que deje dos tarjetas de una columna con otras ocultas entre medias. Con el foco en la segunda,
+   Alt+↑ la pone encima de la primera a la primera pulsación. Quita el filtro: las demás siguen en su orden.
+3. Borradores: abre la tarea A, escribe en la descripción y, a los 6 segundos, cierra la pestaña. Haz lo mismo con la B. Vuelve al
+   tablero: se reabre B con lo tuyo. Guárdala y abre A: también está lo que escribiste.
+4. Abre el mismo tablero en once ventanas a la vista (o entre varios dispositivos): la última avisa «Tienes demasiados tableros
+   abiertos a la vez…». Cierra una y espera un minuto: los cambios vuelven a verse al momento.
+5. Archiva una tarea con una mención en el título y busca en *Archivadas*: por el nombre de la persona sale; por «user» o «](», no.
+   Cambia el nombre de la persona en *Usuarios* y busca por el nuevo: sale.
+6. Con una tarea abierta y la red cortada, pega una captura en la descripción (Ctrl+V): avisa y, al volver la red, se puede
+   reintentar sin volver a pegarla.
+7. En *Ajustes del proyecto → Miembros*, quita a quien sea la persona de una columna «Asignación a persona» o reciba el informe
+   semanal: antes de quitarla dice qué columnas e informes dejarán de funcionar. Igual en *Administración → Usuarios* al
+   desactivarla o borrarla. *Cancelar* no cambia nada.
+8. Importa un proyecto exportado que tenga informe semanal: el resumen dice que ahora lo recibes tú.
+9. Genera una release con tareas cuyo texto pase de 200.000 caracteres: pregunta antes de abrir el editor. *Elegir menos tareas* te
+   deja en la lista; *Abrir para recortarla*, en el editor.
+10. Asistente de instalación (base de datos vacía) con el navegador en inglés: sale en inglés desde el primer paso, y el selector de
+    idioma sigue ahí. Con el navegador en español, en español.
+11. *Administración → Copias de seguridad*, después de cambiar `BACKUP_KEY`: las copias anteriores salen marcadas como que
+    necesitan la clave de antes.
+12. *Mi perfil → Email*: pide el cambio seis veces en el mismo día (esperando 15 minutos tras la quinta): la sexta dice que lo
+    intentes mañana. En la descripción de una tarea, `[prueba](javascript:alert(1))` se lee como texto y no se puede pulsar.

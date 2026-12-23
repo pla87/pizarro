@@ -59,16 +59,16 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 
 | # | Mejora | A quién ayuda | Coste | Recomendación |
 |---|---|---|---|---|
-| 1 | Enlace de pago y un email de contacto en la web: hoy no se puede comprar ni preguntar | Dueño y clientes | S | Sí, lo primero (decisión del dueño) |
-| 2 | Avisar al quitar o desactivar a alguien que es la persona de una columna «Asignación a persona» o recibe el informe semanal | Administradores | S | Sí |
-| 3 | Un borrador por tarea, en vez de uno por proyecto | Todos | M | Sí |
-| 4 | Reintentar una vez los emails con un fallo pasajero del servidor | Todos | M | Sí |
-| 5 | Marcar las copias que necesitan una `BACKUP_KEY` anterior | Quien instala | S | Sí |
-| 6 | Importar un proyecto: decir que el informe semanal pasa a quien importa | Administradores | S | Sí |
-| 7 | Mayús+clic para seleccionar un tramo de tarjetas | Todos | M | Sí |
-| 8 | Que un almacenamiento S3 que no contesta no retrase la copia local | Quien instala | M | Sí |
-| 9 | Reintentar la captura pegada sin red | Todos | M | Sí |
-| 10 | Asistente de instalación en el idioma del navegador desde el primer paso | Clientes en inglés | S | Sí |
+| 1 | Enlace de pago y un email de contacto en la web: hoy no se puede comprar ni preguntar | Dueño y clientes | S | Preparada (ronda 86); faltan los dos datos del dueño |
+| 2 | Avisar al quitar o desactivar a alguien que es la persona de una columna «Asignación a persona» o recibe el informe semanal | Administradores | S | Hecha (ronda 86) |
+| 3 | Un borrador por tarea, en vez de uno por proyecto | Todos | M | Hecha (ronda 86) |
+| 4 | Reintentar una vez los emails con un fallo pasajero del servidor | Todos | M | Hecha (ronda 86) |
+| 5 | Marcar las copias que necesitan una `BACKUP_KEY` anterior | Quien instala | S | Hecha (ronda 86) |
+| 6 | Importar un proyecto: decir que el informe semanal pasa a quien importa | Administradores | S | Hecha (ronda 86) |
+| 7 | Mayús+clic para seleccionar un tramo de tarjetas | Todos | M | Hecha (ronda 86) |
+| 8 | Que un almacenamiento S3 que no contesta no retrase la copia local | Quien instala | M | Hecha (ronda 86) |
+| 9 | Reintentar la captura pegada sin red | Todos | M | Hecha (ronda 86) |
+| 10 | Asistente de instalación en el idioma del navegador desde el primer paso | Clientes en inglés | S | Hecha (ronda 86) |
 | 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Sí |
 | 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Sí |
 | 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Sí |
@@ -162,7 +162,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 80 | Copias | tarea de copia | primera copia con disco casi lleno (tmpfs 4 MB) | bien | falla «No hay espacio suficiente en el disco…», sin .pzbak ni temporales | — | — |
 | 81 | Copias | tarea de copia | reintento tras esa copia fallida | bien | no escribe nada: «se estiman 256 KB… 288 KB libres… DISK_MIN_FREE_MB; no se ha escrito nada» | — | — |
 | 82 | Copias | admin · Administración → Copias | BACKUP_KEY no válida (texto de 15 caracteres) con copias anteriores | bien | «copias desactivadas: la clave no es válida. Avisa a quien instaló Pizarro»; «Crear copia ahora» desactivado; lista y descarga de las antiguas siguen | — | — |
-| 83 | Copias | admin · Administración → Copias | BACKUP_KEY cambiada por otra válida; quedan 2 copias cifradas con la anterior | mejora | copia nueva «Correcta» y prueba ok, pero las antiguas se siguen listando como «Copias guardadas» sin decir que necesitan la clave anterior (v3.mjs) | baja | pendiente |
+| 83 | Copias | admin · Administración → Copias | BACKUP_KEY cambiada por otra válida; quedan 2 copias cifradas con la anterior | mejora | copia nueva «Correcta» y prueba ok, pero las antiguas se siguen listando como «Copias guardadas» sin decir que necesitan la clave anterior (v3.mjs) | baja | arreglado (ronda 86) |
 | 84 | Copias | tarea de copia + destino externo | BACKUP_KEY cambiada con carpeta externa que tiene copia con la clave vieja | mejora | sube y poda igual; solo aviso «No se pudo comparar…» y «No se limpió el almacén»: la protección contra copia casi vacía queda desactivada mientras no se pueda leer la última | baja | pendiente |
 | 85 | Copias | admin · Descargar copia | contraseña mala y luego la buena (con ñ€) | bien | «La contraseña no es correcta.»; descarga 218.487 bytes idéntica al .pzbak (cmp) | — | — |
 | 86 | Copias | admin · enlace de descarga | reutilizar el mismo enlace ?token= ya usado; sin token; sin sesión | bien | 403, 403, 401 | — | — |
@@ -178,7 +178,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 96 | Copias | tarea de subida | bucket con bloqueo de retención y «Copiar ahora» repetido | bien | OK, no reescribe lo que ya está | — | — |
 | 97 | Copias | tarea de subida | falla al subir el volcado (bucket lleno) | bien | FAIL claro, ningún manifiesto nuevo fuera (2 antes y 2 después) | — | — |
 | 98 | Copias | prueba de restauración | objeto borrado en S3 fuera de Pizarro, y «Copiar ahora» después | bien | «Faltan 1 de 9 ficheros en S3…»; la subida forzada lo repone | — | — |
-| 99 | Copias | tarea de subida + tarea diaria | S3 que acepta la conexión y no contesta (183 s) mientras toca la copia local | mejora | la copia local queda bloqueada («Ya hay una copia en curso») hasta que S3 expira; la tarea diaria no lo marca como omitida (hang.mts) | baja | pendiente |
+| 99 | Copias | tarea de subida + tarea diaria | S3 que acepta la conexión y no contesta (183 s) mientras toca la copia local | mejora | la copia local queda bloqueada («Ya hay una copia en curso») hasta que S3 expira; la tarea diaria no lo marca como omitida (hang.mts) | baja | arreglado (ronda 86) |
 | 100 | Copias | operador · restore.mjs latest --files (destino externo configurado: copia local sin ficheros) | volumen nuevo o adjuntos borrados, ejecutando el ejemplo «local:… --files» de INSTALL 6.3 | fallo | restaura la base y falla con «ENOENT: … backups/files/29/…» en vez de decir que la copia local no lleva ficheros y que use external:/s3:; el mensaje previsto en el código no llega a salir | media | arreglado |
 | 101 | Copias | tarea de subida | BACKUP_EXTERNAL_DIR inexistente (disco sin montar) | bien | no la crea; «La carpeta del destino externo no existe… Créala o monta el disco»; la copia local sigue haciéndose | — | — |
 | 102 | Copias | tarea de subida | BACKUP_EXTERNAL_DIR que es un fichero, y ruta relativa | bien | mensajes claros; job con error | — | — |
@@ -304,7 +304,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 222 | Tablero | miembro / tablero sin red | 45: Alt+→ sin red | bien | vuelve a su columna, BD sin cambios | — | — |
 | 223 | Tablero | 2 miembros / tablero en vivo | 46: B archiva desde el detalle la tarjeta que A tiene cogida con el ratón; A suelta | bien | BD archivada, A ve «La tarea está archivada», no aparece en destino | — | — |
 | 224 | Tablero | 2 miembros / tablero en vivo | 47: B borra la columna de destino mientras A arrastra; A suelta | bien | «La columna no existe», la tarjeta sigue en Backlog (pintado=BD) | — | — |
-| 225 | Tablero | miembro / tablero ratón | 48: Mayús+clic en una tarjeta para seleccionar rango | mejora | abre el detalle; no selecciona rango (solo Mayús+flechas); u2.mjs | baja | pendiente |
+| 225 | Tablero | miembro / tablero ratón | 48: Mayús+clic en una tarjeta para seleccionar rango | mejora | abre el detalle; no selecciona rango (solo Mayús+flechas); u2.mjs | baja | arreglado (ronda 86) |
 | 226 | Tablero | miembro / tablero ratón | 49: Ctrl al soltar (misma columna y otra columna) | bien | «+ Duplicar» visible; copias «A1 (copia)» justo detrás y «A2 (copia)» en destino, original intacto; u3.mjs | — | — |
 | 227 | Tablero | miembro / tablero ratón | 55: con 2 seleccionadas, Ctrl+arrastrar una | bien | solo se copia la cogida (A3 (copia)); las demás quietas | — | — |
 | 228 | Tablero | miembro / deshacer teclado | 50: 3 movimientos y 5 Ctrl+Z seguidos | bien | vuelven las 3 en orden exacto; «No hay nada que deshacer» después; u2.mjs | — | — |
@@ -367,7 +367,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 285 | Tarjetas | Miembro · descripción, editor con barra | Ida y vuelta: '1. [ ] x', '- [] x', C++ y ++subrayado++ | bien | rt.ts: texto conservado (casillas escapadas) | — | — |
 | 286 | Tarjetas | Miembro · descripción, editor con barra | Ida y vuelta: '&copy; &eacute;' escritos como entidad | mejora | rt.ts: pasan a '&amp;copy;' y se ven literales | baja | pendiente |
 | 287 | Tarjetas | Miembro · descripción, editor con barra | Pegar 1 y luego 3 capturas seguidas con el cursor en una lista | bien | s7: imágenes dentro del elemento, lista conservada, adjuntos creados (idénticas en un mismo pegado se deduplican) | — | — |
-| 288 | Tarjetas | Miembro · detalle de tarjeta | Pegar captura sin red | mejora | s7: toast 'Sin conexión: no se ha guardado'; la captura se pierde, sin reintento | baja | pendiente |
+| 288 | Tarjetas | Miembro · detalle de tarjeta | Pegar captura sin red | mejora | s7: toast 'Sin conexión: no se ha guardado'; la captura se pierde, sin reintento | baja | arreglado (ronda 86) |
 | 289 | Tarjetas | Miembro · detalle de tarjeta | Pegar captura con la sesión caducada | bien | s7: toast con 'Iniciar sesión', 0 adjuntos | — | — |
 | 290 | Tarjetas | Miembro · descripción, editor con barra | Borrar un adjunto citado en la descripción | mejora | s7: borra sin avisar y la descripción queda con la imagen rota | baja | pendiente |
 | 291 | Tarjetas | Miembro · descripción, editor con barra | Deshacer (Alt+Z) el borrado del adjunto citado | bien | s7: mismo id de vuelta, imagen carga (naturalWidth 40) | — | — |
@@ -529,7 +529,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 447 | Exportar | admin | ida y vuelta: etiquetas «urgente 🔥» y «Urgente 🔥», subtareas, tipos propios con plantillas, tipo general oculto, plantillas de cabecera con {fecha} {{x}} $1, caducidad de Compartir fuera | bien | zz_rt.test.ts (dump SQL normalizado antes/después): labels/subtasks/ownKinds/hidden/templates/shares idénticos | — | — |
 | 448 | Exportar | admin | ida y vuelta: nota con mención, fijada, y documento en papelera | bien | zz_rt.test.ts (dump SQL normalizado antes/después): contenido y pinnedAt/deletedAt iguales (noteVersion vuelve a 0) | — | — |
 | 449 | Exportar | admin | número retirado (R9 borrada, sin códigos en títulos) tras importar | bien | zz_rt.test.ts (dump SQL normalizado antes/después): suelo 9→4: documentado, el archivo no lleva el número retirado | — | — |
-| 450 | Exportar | admin | informe semanal programado a jefe@example.com | mejora | zz_rt.test.ts (dump SQL normalizado antes/después): al importar el destinatario pasa a ser quien importa (import.ts:616) sin aviso en «Advertencias» ni en MANUAL; el informe empieza a llegar a otra persona | baja | pendiente |
+| 450 | Exportar | admin | informe semanal programado a jefe@example.com | mejora | zz_rt.test.ts (dump SQL normalizado antes/después): al importar el destinatario pasa a ser quien importa (import.ts:616) sin aviso en «Advertencias» ni en MANUAL; el informe empieza a llegar a otra persona | baja | arreglado (ronda 86) |
 | 451 | Exportar | admin | importar dos veces el mismo archivo | bien | zz_rt.test.ts (dump SQL normalizado antes/después): segundo proyecto «(importado) 2», contenido igual | — | — |
 | 452 | Exportar | admin | exportar lo importado y volver a importar (3ª generación) | bien | zz_rt.test.ts (dump SQL normalizado antes/después): sin nuevas diferencias salvo nombre/posición | — | — |
 | 453 | Exportar | admin | persona del archivo ahora inactiva (autor de comentario, adjunto, doc, seguidor, menciones) | bien | zz_rt.test.ts (dump SQL normalizado antes/después): unmapped 1; comentario con authorName «Se Irá», mención «@Se Irá», nota en tarea archivada, no queda de miembro | — | — |
@@ -594,7 +594,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 512 | Avisos | admin · Integraciones→email | Servidor acepta y contesta 250 a los 20 s (>socketTimeout 15 s) | bien | 1 sola copia en el mock, UI 'Timeout' a los 15,1 s; sin reenvío automático | — | — |
 | 513 | Avisos | miembro · detalle de tarea | Comentar con mención y SMTP sano | bien | comentario guardado en 110 ms; Notification.emailSentAt a los 190 ms | — | — |
 | 514 | Avisos | miembro · detalle de tarea | Comentar con mención y SMTP que no contesta | bien | guardado en 141 ms; deliveryError 'email: Greeting never received' a los 10,5 s; 1 intento; aviso en la campana | — | — |
-| 515 | Avisos | miembro · detalle de tarea | Comentar con mención y 451 transitorio | mejora | guardado 142 ms; deliveryError 451; no se reintenta nunca (el email se pierde; en la campana queda) | baja | pendiente |
+| 515 | Avisos | miembro · detalle de tarea | Comentar con mención y 451 transitorio | mejora | guardado 142 ms; deliveryError 451; no se reintenta nunca (el email se pierde; en la campana queda) | baja | arreglado (ronda 86) |
 | 516 | Avisos | miembro · detalle de tarea | Comentar con mención y servidor que cierra tras aceptar DATA | bien | guardado 211 ms; 'Connection closed unexpectedly', sin reenvío duplicado | — | — |
 | 517 | Avisos | planificador · resumen/informe | Cambio de hora de primavera (Europe/Madrid, 29-3-2026), resumen e informe a las 2 (hora inexistente) | bien | pasadas simuladas con msUntilMailPass: sale una vez el 29 a las 3h; horas 0,1,3,23 una vez al día (zz-avisos.test.ts) | — | — |
 | 518 | Avisos | planificador · resumen/informe | Cambio de hora de otoño (25-10-2026), hora 2 repetida | bien | resumen e informe salen una sola vez el 25 a las 2h | — | — |
@@ -636,7 +636,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 554 | Avisos | admin · salida del servidor y Logs | Buscar client secret, refresh token y access token de Google tras los fallos | bien | 0 coincidencias en server.log | — | — |
 | 555 | Idiomas | admin EN · Integraciones→email | Prueba fallida con la interfaz en inglés | bien | 'The test email could not be sent. Greeting never received' (prefijo traducido) | — | — |
 | 556 | Idiomas | Bob (EN) · Mi perfil→Avisos WhatsApp | Número sin prefijo, código erróneo y código con espacio | bien | 'Use the international format…', '…You have 4 attempts left.', 'Connected: +34600112233.' todo en inglés | — | — |
-| 557 | Idiomas | instalación (navegador en-US) · /setup paso 1 | Código erróneo antes de elegir idioma | mejora | Paso 1 y su error salen en español; el selector solo aparece en el paso 2 (el manual lo dice) (setup.mjs, 375 px) | baja | pendiente |
+| 557 | Idiomas | instalación (navegador en-US) · /setup paso 1 | Código erróneo antes de elegir idioma | mejora | Paso 1 y su error salen en español; el selector solo aparece en el paso 2 (el manual lo dice) (setup.mjs, 375 px) | baja | arreglado (ronda 86) |
 | 558 | Idiomas | instalación · /setup pasos 2-5 en inglés, 375 px | Texto visible y <html lang>/meta description tras elegir English; contraseña corta | mejora | Sin español visible y Continue desactivado con contraseña corta; pero <html lang=es> y meta 'Kanban ligero y generador de release notes.' siguen en español durante el asistente (setup.mjs) | baja | pendiente |
 | 559 | Idiomas | instalación en inglés · datos de ejemplo | Proyecto, columnas y tareas sembradas | bien | 'Example project', Backlog/In progress/Next release/In production/Closed y tareas en inglés | — | — |
 | 560 | Idiomas | admin EN · ~45 rutas a 375 px | Detector de español en texto y aria-label/title/placeholder/alt/meta, desbordes (incluye 404, proyecto inexistente, tokens malos, legales) | bien | Limpias salvo plantillas (fila aparte), opciones de dictado 'Español (…)' y texto de plantilla WhatsApp para copiar en Meta (ambos intencionados); sin scroll horizontal ni pageerror (sweep.mjs) | — | — |
@@ -681,7 +681,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 599 | Revisión independiente | Usuario · tablero, selección múltiple | Rehacer un borrado en bloque con una repetida intermedia | fallo | BD: se borra la otra, la repetida queda; skipped=1 | alta | arreglado |
 | 600 | Revisión independiente | Usuario · detalle de tarea | Borrador recuperado, salir antes de que cargue el detalle, volver y guardar tras cambio ajeno | fallo | Navegador: se pierde la descripción de la otra persona sin aviso; el borrador se reescribe sin base | alta | arreglado |
 | 601 | Revisión independiente | Usuario · detalle de tarea | Control: borrador recuperado y guardar tras cambio ajeno (sin salida temprana) | bien | Navegador: aviso de conflicto y se conserva el texto ajeno |  | — |
-| 602 | Revisión independiente | Usuario · detalle de tarea | Borrador de A y luego escribir en B (un solo hueco por proyecto) | mejora | Navegador: el de B sustituye al de A (ya pasaba antes) | media | pendiente |
+| 602 | Revisión independiente | Usuario · detalle de tarea | Borrador de A y luego escribir en B (un solo hueco por proyecto) | mejora | Navegador: el de B sustituye al de A (ya pasaba antes) | media | arreglado (ronda 86) |
 | 603 | Revisión independiente | Administración · copias | Dos adjuntos idénticos y se borra el primero durante la copia | fallo | syncBackup: el manifiesto queda sin ninguno, aunque el segundo sigue en disco | alta | arreglado |
 | 604 | Revisión independiente | Administración · restaurar | El almacén deja de contestar con un error sin code (tiempo de espera de S3) | fallo | restoreFiles con destino simulado: no para; marca cada fichero como fallido | baja | arreglado |
 | 605 | Revisión independiente | Administración · restaurar | Tests existentes de restauración y copias | bien | 10/10 BD y unitarias de backup-files |  | — |
