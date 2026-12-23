@@ -2256,10 +2256,11 @@ export async function createGoogleFile(taskId: string, kind: GoogleFileKind, tit
     const fileKind = z.enum(GOOGLE_FILE_KINDS).parse(kind);
     const name = v.title.parse(title);
     // El mismo tope de documentos por tarea que al pegar o importar; se mira antes de crear el archivo en Google Drive.
-    if ((await db.taskLink.count({ where: { taskId } })) >= MAX_TASK_DOCS) {
-      const t = await getT();
-      throw new AppError(t("Esta tarea ya tiene el máximo de {max} documentos de Google.", { max: MAX_TASK_DOCS }));
-    }
+    const t = await getT();
+    const assertRoom = async (client: Prisma.TransactionClient) => {
+      if ((await client.taskLink.count({ where: { taskId } })) >= MAX_TASK_DOCS) throw new AppError(t("Esta tarea ya tiene el máximo de {max} documentos de Google.", { max: MAX_TASK_DOCS }));
+    };
+    await assertRoom(db);
     // Con quién se comparte lo decide el proyecto (googleShareMode); en uno privado nunca es con el dominio.
     const project = await db.project.findUnique({
       where: { id: projectId },
@@ -2269,13 +2270,22 @@ export async function createGoogleFile(taskId: string, kind: GoogleFileKind, tit
     const share = rule.scope === "domain" ? ({ type: "domain" } as const) : rule.scope === "members" ? ({ type: "users", emails: project!.members.map((m) => m.user.email) } as const) : null;
     const file = await createDriveFile(user.id, fileKind, name, share, rule.role);
     if (!/^https:\/\/(docs|drive)\.google\.com\//.test(file.url)) throw new AppError("Google devolvió un enlace inesperado.");
-    const link = await db.taskLink.create({
-      data: { taskId, kind: fileKind, title: file.name, url: file.url, externalId: file.id, createdById: user.id, shareStatus: file.share.status, shareFailed: file.share.failed },
-      select: linkSelect,
+    // Crear el archivo puede tardar segundos: entretanto pueden haber archivado o borrado la tarea, o llenado su tope. El
+    // archivo ya está en Google Drive, y quien lo ha creado tiene que saberlo.
+    const link = await db.$transaction(async (tx) => {
+      await lockActiveTask(tx, taskId);
+      await assertRoom(tx);
+      return tx.taskLink.create({
+        data: { taskId, kind: fileKind, title: file.name, url: file.url, externalId: file.id, createdById: user.id, shareStatus: file.share.status, shareFailed: file.share.failed },
+        select: linkSelect,
+      });
+    }).catch((err: unknown) => {
+      if (!(err instanceof AppError)) throw err;
+      throw new AppError(t("«{name}» se ha creado en tu Google Drive, pero no se ha enlazado a la tarea. {why}", { name: file.name, why: t(err.message) }), err.status, err.code);
     });
     // Deshacer quita el enlace; el archivo sigue en Google Drive.
     addUndo({ t: "link.remove", id: link.id });
-    describeAction("Creó el documento de Google «{title}» en «{task}»", { title: link.title, task: task.title }, { taskId, kind: fileKind });
+    describeAction("Creó el documento de Google «{title}» en «{task}»", { title: link.title, task: mentionsToPlain(task.title) }, { taskId, kind: fileKind });
     return link;
   });
 }
