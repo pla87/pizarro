@@ -107,7 +107,7 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
       const next = items.slice();
       [next[index], next[target]] = [next[target]!, next[index]!];
       setItems(next);
-      const res = await actions.move(id, dir);
+      const res = await actions.move(id, dir).catch((e) => actionThrowResult(e, t));
       if (!res.ok) {
         setItems(previous);
         toast(res.error, "error");

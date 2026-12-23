@@ -76,6 +76,20 @@ if (only.includes("profile")) {
   L.eq("PROFILE: lo escrito sigue ahí", await name.inputValue(), "Nombre sin red");
   L.eq("PROFILE: el nombre no ha cambiado", (await L.q(`SELECT name FROM "User" WHERE email=$1`, [L.ADMIN]))[0].name, before.name);
   await ctx.setOffline(false);
+  // Reordenar plantillas sin red: la lista vuelve al orden guardado (se quedaba en el nuevo, que no se había guardado).
+  await L.q(`DELETE FROM "ReleaseTemplate" WHERE id LIKE 'r91-%'`);
+  for (const [i, n] of ["r91-a", "r91-b"].entries())
+    await L.q(`INSERT INTO "ReleaseTemplate"(id,"userId",kind,name,content,position) SELECT $1,id,'HEADER',$1,'',$2 FROM "User" WHERE email=$3`, [n, 1e9 + i, L.ADMIN]);
+  await page.goto(`${L.BASE}/settings?tab=plantillas`);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  const order = () => page.locator('[aria-label^="Editar r91-"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  await page.getByRole("button", { name: "Bajar r91-a" }).waitFor({ timeout: 20000 });
+  await ctx.setOffline(true);
+  await page.getByRole("button", { name: "Bajar r91-a" }).click();
+  await L.eqEventually("PROFILE: reordenar plantillas sin red avisa", async () => (await bodyText(page)).includes(OFFLINE), true, { timeout: 10000 });
+  await L.eqEventually("PROFILE: …y la lista vuelve al orden guardado", order, ["Editar r91-a", "Editar r91-b"]);
+  await ctx.setOffline(false);
+  await L.q(`DELETE FROM "ReleaseTemplate" WHERE id LIKE 'r91-%'`);
   await ctx.close();
 }
 

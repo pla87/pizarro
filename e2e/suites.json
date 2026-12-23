@@ -585,6 +585,7 @@
     ],
     "red-formularios-e2e": [
       "src/components/ConnectionNotice.tsx",
+      "src/components/ReleaseTemplateList.tsx",
       "src/components/auth/**",
       "src/lib/connection.ts",
       "src/lib/request.ts",
