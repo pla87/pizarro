@@ -208,14 +208,19 @@ export function loadWhenOnline<T>(load: () => Promise<T>, onResult: (value: T) =
  * Código que se carga aparte (`import()` de un diálogo). Sin red, o con el servidor caído, no se rechaza: espera y se
  * vuelve a pedir al volver la conexión. Antes el fallo (ChunkLoadError) llegaba a la pantalla de error, que lo tomaba por
  * una versión nueva y recargaba la página sin red: la página de error del navegador. Además, `React.lazy` (next/dynamic)
- * guarda el fallo para siempre. Si el servidor responde y aun así no llega, sí es una versión nueva: se rechaza (la
- * pantalla de error recarga la página).
+ * guarda el fallo para siempre. Si el servidor responde, se prueba otra vez (un corte de un instante) y, si tampoco
+ * llega, sí es una versión nueva: se rechaza (la pantalla de error recarga la página).
  */
 export function importWhenOnline<T>(load: () => Promise<T>): Promise<T> {
+  let retried = false;
   return new Promise<T>((resolve, reject) => {
     const attempt = () => {
       load().then(resolve, async (err: unknown) => {
-        if (await probeServer()) return reject(err);
+        if (await probeServer()) {
+          if (retried) return reject(err);
+          retried = true;
+          return attempt();
+        }
         reportOffline();
         refreshWhenOnline(attempt);
       });

@@ -234,11 +234,25 @@ describe("lecturas y código que llegan al volver la red (loadWhenOnline, import
     assert.equal(n, 2);
   });
 
+  test("un corte de un instante (el servidor ya responde): el fragmento se pide otra vez y se carga", async () => {
+    let n = 0;
+    const loaded = await importWhenOnline(async () => {
+      if (++n === 1) throw new Error("Loading chunk 3384 failed.");
+      return { Dialog: "ok" };
+    });
+    assert.deepEqual(loaded, { Dialog: "ok" });
+    assert.equal(n, 2);
+    assert.equal(isOffline(), false);
+  });
+
   test("con el servidor respondiendo, el fragmento que no llega es de otra versión: se rechaza", async () => {
     const chunkError = new Error("Loading chunk 3384 failed.");
+    let n = 0;
     await assert.rejects(importWhenOnline(async () => {
+      n++;
       throw chunkError;
     }), chunkError);
+    assert.equal(n, 2, "un solo segundo intento");
     assert.equal(isOffline(), false);
   });
 });
