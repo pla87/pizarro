@@ -207,7 +207,8 @@ export function foreignPriority(raw: string): TaskPriorityValue | null {
 }
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
-const isTruthy = (v: string) => { const s = v.trim(); return s !== "" && !/^(false|no|n|0|falso)$/i.test(s); };
+/** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
+const NOT_DONE_RE = /^(false|no|n|0|falso|unresolved|sin resolver|sin resolucion|no resuelta)$/;
 
 /** Carácter que nunca va en un email: espacios, «@» y de control (un NUL rompe la consulta a la base de datos). */
 const NOT_MAIL = "\\s@\\u0000-\\u001f\\u007f";
@@ -341,7 +342,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const doneCell = cell(row, "completed");
     if (subOf.has(i)) {
       const list = subtasks.get(subOf.get(i)!) ?? [];
-      list.push({ title: r.title, done: isTruthy(doneCell) });
+      // Sin valor en la columna de completada, lo dice el estado de la fila.
+      list.push({ title: r.title, done: doneCell.trim() ? !NOT_DONE_RE.test(fold(doneCell)) : isDoneName(cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
       return;
     }

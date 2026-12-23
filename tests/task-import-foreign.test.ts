@@ -254,6 +254,14 @@ describe("CSV", () => {
     assert.equal(decodeText(new Uint8Array([0x50, 0x65, 0x70, 0x61, 0xc3])), "Pepa");
   });
 
+  test("subtareas de un CSV sin columna de completada: las hechas se saben por el estado; con ella, manda ella", () => {
+    const subs = (text: string) => tasks(text).map((x) => x.subtasks);
+    assert.deepEqual(subs("Title,Status,Parent task\nA,En curso,\nB,Hecho,A\nC,Por hacer,A\nD,,A\n"), [[{ text: "B", done: true }, { text: "C", done: false }, { text: "D", done: false }]]);
+    assert.deepEqual(subs("Title,Status,Completed,Parent task\nA,En curso,,\nB,Hecho,no,A\nC,Por hacer,yes,A\nD,Hecho,,A\n"), [[{ text: "B", done: false }, { text: "C", done: true }, { text: "D", done: true }]]);
+    // En el CSV de Jira en español, «Resolución: Sin resolver» no es una subtarea hecha.
+    assert.deepEqual(subs("Resumen,Clave de incidencia,Estado,Resolución,Parent task\nA,WEB-1,En curso,Sin resolver,\nB,WEB-2,Por hacer,Sin resolver,A\nC,WEB-3,Cerrada,Corregida,A\n"), [[{ text: "B", done: false }, { text: "C", done: true }]]);
+  });
+
   test("foreignPriority: las del prototipo («constructor», «toString») no son prioridades", () => {
     assert.deepEqual(["constructor", "toString", "__proto__", "High", "p0"].map(foreignPriority), [null, null, null, "ALTA", "URGENTE"]);
   });
