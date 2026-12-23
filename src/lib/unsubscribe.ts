@@ -35,10 +35,11 @@ export async function resolveUnsubscribe(token: string): Promise<UnsubscribeTarg
     if (!s || !unsubscribeSignatureOk(parsed, s.recipient)) return null;
     return { kind: "report", id: parsed.id, projectName: s.project.name, receiving: s.enabled, email: s.recipient, userName: null, locale: null };
   }
-  const u = await db.user.findUnique({ where: { id: parsed.id }, select: { name: true, locale: true, email: true, notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true, notifyAdminEmail: true, dailyDigest: true, emailNotices: true } });
+  const u = await db.user.findUnique({ where: { id: parsed.id }, select: { name: true, locale: true, email: true, notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true, notifyAdminEmail: true } });
   if (!u || !unsubscribeSignatureOk(parsed, u.email)) return null;
-  // El resumen trae lo que está marcado en «Emails sobre proyectos»: lo recibe mientras alguna casilla lo esté.
-  const receiving = parsed.kind === "digest" ? u.dailyDigest && PROJECT_EMAIL_FIELDS.some((f) => u[f]) : u[EMAIL_PREF_FIELD[parsed.kind]];
+  // El resumen trae lo que está marcado en «Emails sobre proyectos», que es lo que apaga su baja: si ahora llegan al
+  // momento, también cuentan (la página decía «ya no recibirás…» y seguían llegando).
+  const receiving = parsed.kind === "digest" ? PROJECT_EMAIL_FIELDS.some((f) => u[f]) : u[EMAIL_PREF_FIELD[parsed.kind]];
   return { kind: parsed.kind, id: parsed.id, projectName: null, receiving, email: u.email, userName: u.name, locale: u.locale };
 }
 

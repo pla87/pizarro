@@ -130,6 +130,16 @@ describe("baja en un clic", () => {
     assert.deepEqual(row, { dailyDigest: true, notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false, notifyAdminEmail: true });
   });
 
+  test("enlace de un resumen antiguo con los emails ya «Al momento»: la página no dice «ya no recibirás…» mientras lleguen", async () => {
+    const u = await makeUser();
+    const { email } = await db.user.update({ where: { id: u.id }, data: { dailyDigest: false, notifyEmail: true }, select: { email: true } });
+    const token = unsubscribeToken("digest", u.id, email);
+    assert.equal((await resolveUnsubscribe(token))?.receiving, true);
+    assert.equal((await call("POST", token, "confirm=1")).status, 303);
+    assert.equal((await resolveUnsubscribe(token))?.receiving, false);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: u.id } })).notifyEmail, false);
+  });
+
   test("informe semanal: la baja la hace su destinatario (sin cuenta) y deja de valer si cambia la dirección", async () => {
     const creator = await makeUser({ role: "ADMIN" });
     const f = await makeProject({ members: [creator] });
