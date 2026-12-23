@@ -8,7 +8,7 @@ import { useEffect, useState, useRef } from "react";
 import { keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
-import { sameName } from "@/lib/name-spaces";
+import { cleanName, sameName } from "@/lib/name-spaces";
 import { useDraft, useServerState, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
 import {
@@ -161,7 +161,10 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              run(async () => updateProject(project.id, { ...(name.changed ? { name: name.value } : {}), ...(description.changed ? { description: description.value } : {}) }), t("Proyecto actualizado"));
+              // Como lo guarda el servidor (sin espacios de más): si no, el campo seguía contando como cambiado después de guardar.
+              const clean = cleanName(name.value) || name.value;
+              name.set(clean);
+              run(async () => updateProject(project.id, { ...(name.changed && clean !== project.name ? { name: clean } : {}), ...(description.changed ? { description: description.value } : {}) }), t("Proyecto actualizado"));
             }}
           >
             <div>
@@ -394,6 +397,8 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
                 toast(t("El paquete ZIP de una release no puede ser menor que el tamaño máximo de un adjunto."), "error");
                 return;
               }
+              // «025» se guarda como 25: así el campo no sigue contando como cambiado.
+              for (const [field, n] of [[fileMb, file], [taskMb, task], [zipMb, zip]] as const) field.set(String(n));
               run(async () => setAttachmentLimits(project.id, fileMb.changed ? file : null, taskMb.changed ? task : null, zipMb.changed ? zip : null), t("Proyecto actualizado"));
             }}
           >
