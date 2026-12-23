@@ -161,7 +161,6 @@ function finalOrExplain(decipher: DecipherGCM): Buffer {
   }
 }
 
-/** Descifra un fichero .pzbak. Lanza al terminar si la etiqueta GCM no cuadra (clave incorrecta o fichero alterado). */
 /** Principio de lo cifrado en una copia: siempre es gzip (método deflate, sin opciones). */
 const GZIP_START = Buffer.from([0x1f, 0x8b, 0x08, 0x00]);
 
@@ -187,6 +186,7 @@ export async function encryptedWithOtherKey(file: string, key: Buffer): Promise<
   return !decipher.update(start.subarray(HEADER_LEN)).equals(GZIP_START);
 }
 
+/** Descifra un fichero .pzbak. Lanza al terminar si la etiqueta GCM no cuadra (clave incorrecta o fichero alterado). */
 async function* decryptFile(file: string, key: Buffer): AsyncGenerator<Buffer> {
   const handle = await open(file, "r");
   let size: number;
