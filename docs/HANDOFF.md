@@ -280,7 +280,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   tareas en JSON. Sin migraciones. 4009 e2e. Prueba en real: `docs/PRUEBAS.md` §38.
 - **Ronda 90 (sin publicar):** mejoras 17 a 25 y 28 del registro, y 345 comprobaciones más (`docs/BUGS-300.md`, 951 a 1295) con sus
   fallos arreglados: dos personas a la vez, altas repetidas al perder la respuesta, lo escrito que se perdía sin preguntar, correo y
-  copias con cortes o con el reloj adelantado, conexión muda con la base, importar, informe PDF y deshacer. Sin migraciones. @@N@@ e2e.
+  copias con cortes o con el reloj adelantado, conexión muda con la base, importar, informe PDF y deshacer. Sin migraciones. 4045 e2e.
   Prueba en real: `docs/PRUEBAS.md` §39. Mejoras 26, 27 y 29 a 47 del registro, por decidir.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
