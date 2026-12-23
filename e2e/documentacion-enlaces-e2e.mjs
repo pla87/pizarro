@@ -18,7 +18,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "enlaces,codificacion,propio,binario,indice").split(",");
+const only = (process.env.PART || "enlaces,codificacion,propio,binario,indice,tareas").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "documentacion-enlaces-"));
 
 await L.prepareUsers();
@@ -388,6 +388,37 @@ if (only.includes("indice")) {
   L.check("ANCHOR: el enlace interno de un SVG también se desplaza dentro del documento", svg.url.startsWith("about:srcdoc") && svg.y > 0, JSON.stringify(svg));
   L.check("ANCHOR: el visor sigue abierto", await frameEl.isVisible());
   L.assertNoErrors("ANCHOR", [s]);
+  await s.ctx.close();
+}
+
+// --- Tareas creadas junto al visor: en la columna de la última tarea de la persona en el proyecto (ronda 88) -------------------
+if (only.includes("tareas")) {
+  L.scenario("tareas: «Nueva tarea» y «Varias tareas» proponen la última columna usada");
+  const s = await L.session();
+  const { page } = s;
+  await L.q(`UPDATE "ProjectVisit" SET "lastColumnId"=NULL WHERE "userId"=$1`, [admin.id]);
+  await upload(page, p.id, "tareas-r88.html", `${page_("Tareas")}<h1>Tareas</h1></body></html>`);
+  await openDoc(page, p.id, "tareas-r88.html");
+  const column = () => page.locator('[role=dialog] select[id$="-column"]');
+  const chosen = () => column().evaluate((el) => el.selectedOptions[0]?.textContent);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("Abrir otra tarea nueva al lado").click();
+  await L.eqEventually("DOC: sin tareas creadas, la primera columna", chosen, L.COL.backlog);
+  await column().selectOption({ label: L.COL.doing });
+  await page.locator('[role=dialog] input[id$="-title"]').fill("Desde el documento r88");
+  await button("Crear tarea").click();
+  await L.eqEventually("DOC: la tarea queda en la columna elegida", () => L.dbOrder(L.COL.doing), ["Desde el documento r88"]);
+  await column().waitFor({ state: "detached" });
+  // Sin recargar: la apertura siguiente ya propone la columna que se acaba de usar.
+  await button("Abrir otra tarea nueva al lado").click();
+  await L.eqEventually("DOC: la siguiente «Nueva tarea», en esa columna", chosen, L.COL.doing);
+  await button("Cancelar").click();
+  const discard = button("Descartar");
+  if (await discard.waitFor({ timeout: 2000 }).then(() => true, () => false)) await discard.click();
+  await column().waitFor({ state: "detached" });
+  await button("Abrir «Varias tareas» al lado").click();
+  await L.eqEventually("DOC: «Varias tareas», también", chosen, L.COL.doing);
+  L.assertNoErrors("DOC tareas", [s]);
   await s.ctx.close();
 }
 

@@ -14,6 +14,9 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 88 (sin publicar; sesión en la nube):** la última columna usada, también en las tareas creadas desde Documentación (el
+propietario: «Sí, también ahí»). El Calendario no crea tareas: queda por decidir si se le añade.
+
 **Ronda 87 (ya aplicada, v1.85.0; «R76» del propietario, sesión en la nube):** al compartir con Pizarro se propone el último proyecto usado
 en cualquier dispositivo y la columna de la última tarea de esa persona en él (antes, el último abierto en ese teléfono y siempre la
 primera columna); una columna de «Compartir fuera» no se propone sola, porque publicaría la tarea. Adjuntos: «Archivo» y «Cámara»

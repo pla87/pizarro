@@ -41,22 +41,26 @@ export function useDocTaskDialogs({ projectId, currentUserId, editorMode, doc, v
 
   async function open(kind: "new" | "bulk") {
     if (loading) return;
-    if (form) return setSecond(kind);
     // El código del diálogo llega mientras se piden las opciones (sin red espera; el fallo de la petición ya avisa).
     (kind === "new" ? loadNewTaskDialog : loadBulkTaskDialog)().catch(() => {});
     setLoading(true);
     try {
       const res = await getProjectFormData(projectId);
       if (!res.ok) return toast(res.error, "error");
+      // Se piden en cada apertura: la columna de la última tarea cambia al crear una.
       setForm(res.data);
       setSecond(kind);
     } catch (e) {
-      toast(actionThrowMessage(e, t), "error");
+      // Sin red, con las opciones de la apertura anterior aún se puede ir escribiendo.
+      if (form) setSecond(kind);
+      else toast(actionThrowMessage(e, t), "error");
     } finally {
       setLoading(false);
     }
   }
 
+  // La columna en la que esta persona creó su última tarea en el proyecto; sin ella, la primera.
+  const columnId = form?.lastColumnId ?? form?.columns[0]?.id;
   const api = useMemo(() => (form ? stubBoard(form, currentUserId, editorMode) : null), [form, currentUserId, editorMode]);
   // Enlace al documento para la descripción de la tarea nueva (se abre en la documentación del proyecto).
   const link = typeof window === "undefined" ? "" : `[${doc.name.replace(/[[\]]/g, "")}](${window.location.origin}/p/${projectId}/docs?doc=${doc.id})`;
@@ -65,9 +69,9 @@ export function useDocTaskDialogs({ projectId, currentUserId, editorMode, doc, v
     <BoardContext.Provider value={api}>
     <PairLeftWidthContext.Provider value={viewerWidth}>
       {second === "new" ? (
-        <NewTaskDialog side="right" pickProject initialColumnId={api.columns[0]?.id} initialDescription={link} attachDocument={doc} onClose={() => setSecond(null)} />
+        <NewTaskDialog side="right" pickProject initialColumnId={columnId} initialDescription={link} attachDocument={doc} onClose={() => setSecond(null)} />
       ) : (
-        <BulkTaskDialog side="right" pickProject onClose={() => setSecond(null)} />
+        <BulkTaskDialog side="right" pickProject initialColumnId={columnId} onClose={() => setSecond(null)} />
       )}
     </PairLeftWidthContext.Provider>
     </BoardContext.Provider>

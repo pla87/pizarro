@@ -1206,3 +1206,9 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 15. Pulsa **Archivo** en los dos sitios y *Documentación → Subir archivos*: se abren los archivos del teléfono, sin la pregunta
     «Selecciona una acción». Comprueba que se pueden elegir una foto, un PDF y varios a la vez. **Cámara** abre la cámara. Si algún
     archivo sale en gris, apunta la versión de Chrome (*chrome://version*).
+
+## 37. Ronda 88 (sin publicar)
+
+1. En *Documentación*, abre un documento y pulsa el «+» de abajo a la derecha: *Nueva tarea* sale en la columna en la que creaste tu
+   última tarea de ese proyecto. Elige otra columna y crea la tarea. Vuelve a pulsar «+», sin recargar: propone la que acabas de usar.
+   Lo mismo con *Varias tareas*.

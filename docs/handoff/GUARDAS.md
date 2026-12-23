@@ -318,7 +318,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `lastColumnId`, `src/lib/project-visit.ts`), no de la cookie `tablon_last_project`, que es de cada navegador y solo desempata
   por debajo de 30 s. Toda acción nueva que cree tareas a mano llama a `noteTaskCreated`. `lastColumnId` no tiene clave ajena:
   `lastTaskColumn` comprueba que siga en el proyecto y descarta las de «Compartir fuera». Los administradores pueden venir de un
-  proyecto fuera de su lista (`outside` en `ShareTarget`).
+  proyecto fuera de su lista (`outside` en `ShareTarget`). (Ronda 88) También en Documentación, junto al visor
+  (`useDocTaskDialogs`), que pide las opciones en cada apertura: guardadas, la columna se quedaba vieja al crear una tarea.
 - (Ronda 87) «Archivo» y «Cámara» salen siempre de `FileButtons`. Todo `<input type="file">` sin límite de tipos lleva
   `onClick={openFilesDirectly}` (`src/lib/file-picker.ts`): sin `accept`, Chrome de Android pregunta antes con qué app, cámara
   incluida. El tipo genérico solo desde la 131: antes restringía lo que se podía elegir.
