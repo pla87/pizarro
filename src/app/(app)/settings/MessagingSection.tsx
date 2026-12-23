@@ -8,6 +8,7 @@ import {
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
+import { changedFields } from "@/lib/changed-fields";
 import type { ChannelPrefs } from "@/lib/messaging-core";
 import { noticeLabels, type NoticeKind } from "./notice-labels";
 import type { MyChannelsView } from "@/lib/messaging";
@@ -293,9 +294,11 @@ function ChannelControls({ channel, prefs, canTest, mentionsOnly, refresh }: { c
 
   const save = () =>
     start(async () => {
-      const res = await saveChannelPrefs(channel, form).catch((e) => actionThrowResult(e, t));
+      const res = await saveChannelPrefs(channel, changedFields(form, prefs)).catch((e) => actionThrowResult(e, t));
       if (!res.ok) return toast(res.error, "error");
-      await refresh();
+      const view = await refresh();
+      const now = channel === "TELEGRAM" ? view?.telegram?.prefs : view?.whatsapp?.prefs;
+      if (now) setForm(now);
       toast(t("Preferencias guardadas"), "success");
     });
   const test = () =>

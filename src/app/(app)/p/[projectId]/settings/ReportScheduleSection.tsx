@@ -6,6 +6,7 @@ import { saveReportSchedule } from "@/actions/report-schedule";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useIntlLocale, useT } from "@/i18n/client";
+import { changedFields } from "@/lib/changed-fields";
 import { formatDate } from "@/lib/format";
 import { useActionTransition } from "@/components/useActionTransition";
 import type { ReportRecipientView, ReportUnsubscribedView } from "@/lib/report-recipient";
@@ -57,6 +58,9 @@ export function ReportScheduleSection({ projectId, initial, emailAvailable, time
     initial.recipient?.kind === "user" ? `user:${initial.recipient.userId}` : external !== null ? "keep" : `user:${people.some((p) => p.id === currentUserId) ? currentUserId : (people[0]?.id ?? "")}`,
   );
   const [otherEmail, setOtherEmail] = useState("");
+  // Lo guardado que se está viendo (null: aún no hay informe programado): solo se manda lo que cambia, para no volver a
+  // activarlo ni devolver el destinatario de antes si otra persona lo ha cambiado (o se ha dado de baja) entretanto.
+  const [saved, setSaved] = useState(() => (initial.recipient ? { enabled: initial.enabled, weekday: initial.weekday, hour: initial.hour, choice } : null));
 
   const recipient = choice === "keep" ? { keep: true as const } : choice === "other" ? { email: otherEmail } : { userId: choice.slice("user:".length) };
   // ¿Va hacia quien se dio de baja? Solo esa persona puede volver a activarlo (el servidor también lo comprueba).
@@ -72,7 +76,9 @@ export function ReportScheduleSection({ projectId, initial, emailAvailable, time
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const res = await saveReportSchedule(projectId, { enabled, recipient, weekday, hour });
+            const form = { enabled, weekday, hour };
+            const res = await saveReportSchedule(projectId, saved ? { ...changedFields(form, { enabled: saved.enabled, weekday: saved.weekday, hour: saved.hour }), ...(choice !== saved.choice || choice === "other" ? { recipient } : {}) } : { ...form, recipient });
+            if (res.ok) setSaved({ ...form, choice });
             toast(res.ok ? t("Informe semanal guardado") : res.error, res.ok ? "success" : "error");
             // Quien se dio de baja lo ha vuelto a activar para sí: la nota de la baja ya no vale.
             if (res.ok && unsubscribed?.self && enabled && toUnsubscribed) router.refresh();

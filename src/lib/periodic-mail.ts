@@ -428,6 +428,15 @@ export async function sendDueReports(now: Date = new Date(), opts: { generate?: 
 
 type Schedule = { projectId: string; recipient: string; lastSentAt: Date | null };
 
+/** El programa sigue activo hacia esa dirección, y quien lo configuró y el destinatario siguen teniendo acceso (como al empezar, sendDueReports). */
+async function reportStillStands(s: Schedule): Promise<boolean> {
+  const now = await db.reportSchedule.findUnique({ where: { projectId: s.projectId }, select: { enabled: true, recipient: true, createdById: true } });
+  if (!now?.enabled || now.recipient !== s.recipient || !now.createdById) return false;
+  const creator = await db.user.findFirst({ where: { id: now.createdById, active: true }, select: { id: true, role: true } });
+  if (!creator || !(await db.project.count({ where: { id: s.projectId, ...visibleProjectsWhere(creator as CurrentUser) } }))) return false;
+  return reportRecipientAllowed(s.projectId, s.recipient, creator.role);
+}
+
 /**
  * Informes reservados que aún no han empezado a enviarse (reuniendo datos o generando el PDF). Si llega un apagado y el
  * PDF tarda más que su plazo, el proceso saldría con la reserva puesta y el informe no saldría hasta la semana siguiente:
@@ -475,6 +484,11 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
     // Apagado en marcha: su reserva ya se ha devuelto (o se devuelve en el catch); lo envía el proceso nuevo.
     pendingReports.delete(s.projectId);
     if (isShuttingDown()) throw new Error("apagado en curso: se enviará al volver a arrancar");
+    // El PDF tarda: justo antes de enviar se vuelve a mirar que siga en pie. Si no, se devuelve la reserva y la próxima pasada decide.
+    if (!(await reportStillStands(s))) {
+      await db.reportSchedule.updateMany({ where: { projectId: s.projectId, lastSentAt: now }, data: { lastSentAt: s.lastSentAt } });
+      return false;
+    }
     sending = true;
     await sendMail({ to: s.recipient, ...mail, headers: unsub.headers, attachments: [{ filename: report.filename, content: Buffer.from(report.pdf), contentType: "application/pdf" }] });
     sending = false;

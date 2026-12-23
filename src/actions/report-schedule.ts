@@ -4,6 +4,8 @@ import { z } from "zod";
 import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
+import { lockProject } from "@/lib/caps";
+import { onlySent } from "@/lib/changed-fields";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { getT } from "@/i18n/server";
@@ -45,58 +47,66 @@ const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
  * y hora). Activarlo reinicia el «ya enviado»; cambiar el día o la hora no (lo ya enviado esta semana no se repite). Nadie escribe el email de otra persona: se
  * elige de la lista por nombre, así que la respuesta no dice si una dirección es de alguien.
  */
-export async function saveReportSchedule(projectId: string, input: z.input<typeof schema>) {
+export async function saveReportSchedule(projectId: string, input: Partial<z.input<typeof schema>>) {
   return runAction({ name: "projects.saveReportSchedule", args: [projectId, logged(input)] }, async () => {
     const user = await requireUser();
     const pid = v.id.parse(projectId);
-    const data = schema.parse(input);
+    const sent = onlySent(schema.partial().parse(input), input);
     await assertProjectAccess(user, pid);
     if (!rateLimit(`report-schedule:${user.id}`, 20, 60 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
-    const prev = await db.reportSchedule.findUnique({ where: { projectId: pid }, select: { enabled: true, recipient: true, unsubscribedEmail: true } });
-    let recipient: string;
-    if ("userId" in data.recipient) {
-      const person = (await reportRecipientPeople(pid)).find((p) => p.id === (data.recipient as { userId: string }).userId);
-      if (!person) throw new AppError(NOT_ALLOWED);
-      recipient = person.email;
-    } else if ("email" in data.recipient) {
-      // Una dirección escrita a mano solo la pone un administrador (ve los emails de todos en Administración → Usuarios).
-      if (user.role !== "ADMIN") throw new AppError("Elige a una persona del proyecto.");
-      recipient = data.recipient.email;
-    } else {
-      if (!prev) throw new AppError("Elige a una persona del proyecto.");
-      recipient = prev.recipient;
-    }
-    // El informe solo puede salir hacia alguien que ya ve el proyecto. Una dirección externa solo la
-    // puede poner un administrador, y nunca en un proyecto privado (también al conservar la que había).
-    if (data.enabled && !(await reportRecipientAllowed(pid, recipient, user.role))) {
-      if ("keep" in data.recipient) {
-        // Una dirección externa que puso un administrador: quien no lo es no puede conservarla (ni al cambiar solo el día o la hora).
-        const external = user.role !== "ADMIN" && !(await db.user.count({ where: { email: { equals: recipient, mode: "insensitive" } } }));
-        if (external) throw new AppError("Solo un administrador puede mantener una dirección externa: elige a una persona del proyecto.");
-        throw new AppError("El destinatario guardado ya no vale: elige a una persona del proyecto.");
+    // Todo con la fila bloqueada: una baja desde el enlace del email, u otra persona que guarda a la vez, espera o ya cuenta.
+    const { data, resubscribing } = await db.$transaction(async (tx) => {
+      await lockProject(tx, pid);
+      await tx.$queryRaw`SELECT "projectId" FROM "ReportSchedule" WHERE "projectId" = ${pid} FOR UPDATE`;
+      const prev = await tx.reportSchedule.findUnique({ where: { projectId: pid }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true } });
+      // Lo que no viene no se ha tocado: se queda como esté ahora (no como estaba al abrir la página).
+      const data = { enabled: sent.enabled ?? prev?.enabled ?? false, weekday: sent.weekday ?? prev?.weekday ?? 1, hour: sent.hour ?? prev?.hour ?? 8, recipient: sent.recipient ?? { keep: true as const } };
+      let recipient: string;
+      if ("userId" in data.recipient) {
+        const person = (await reportRecipientPeople(pid)).find((p) => p.id === (data.recipient as { userId: string }).userId);
+        if (!person) throw new AppError(NOT_ALLOWED);
+        recipient = person.email;
+      } else if ("email" in data.recipient) {
+        // Una dirección escrita a mano solo la pone un administrador (ve los emails de todos en Administración → Usuarios).
+        if (user.role !== "ADMIN") throw new AppError("Elige a una persona del proyecto.");
+        recipient = data.recipient.email;
+      } else {
+        if (!prev) throw new AppError("Elige a una persona del proyecto.");
+        recipient = prev.recipient;
       }
-      throw new AppError(NOT_ALLOWED);
-    }
-    // Su destinatario se dio de baja con el enlace del email: nadie más puede volver a activarlo hacia esa dirección, ni
-    // siquiera un administrador (no sabe si esa persona lo quiere; si lo quiere, lo activa ella con su sesión). Elegir a
-    // otra persona sí se puede. Al activarlo la propia persona, la baja se olvida.
-    const unsubscribed = prev?.unsubscribedEmail ?? null;
-    const resubscribing = data.enabled && unsubscribed !== null && sameEmail(unsubscribed, recipient);
-    if (resubscribing && !sameEmail(user.email, recipient)) {
-      const t = await getT();
-      const person = await db.user.findFirst({ where: { email: { equals: recipient, mode: "insensitive" } }, select: { name: true } });
-      throw new AppError(person
-        ? t("{name} se dio de baja de este informe: solo esa persona puede volver a activarlo para sí misma. Elige a otra.", { name: person.name })
-        : t("Esa dirección se dio de baja de este informe: no se le puede volver a enviar. Elige otra."));
-    }
-    // lastSentAt no se reinicia: cambiar el día o la hora, o desactivarlo y volver a activarlo, no lo repite si el último
-    // salió hace menos de 3 días (reportDue). Uno más antiguo (o ninguno) ya cuenta como pendiente.
-    const row = { enabled: data.enabled, recipient, weekday: data.weekday, hour: data.hour, ...(resubscribing ? { unsubscribedEmail: null, unsubscribedAt: null } : {}) };
-    await db.reportSchedule.upsert({
-      where: { projectId: pid },
-      create: { projectId: pid, ...row, createdById: user.id },
-      // Quien guarda pasa a ser quien «firma» el informe (su acceso al proyecto es el que se comprueba al enviar).
-      update: { ...row, createdById: user.id },
+      // El informe solo puede salir hacia alguien que ya ve el proyecto. Una dirección externa solo la
+      // puede poner un administrador, y nunca en un proyecto privado (también al conservar la que había).
+      if (data.enabled && !(await reportRecipientAllowed(pid, recipient, user.role))) {
+        if ("keep" in data.recipient) {
+          // Una dirección externa que puso un administrador: quien no lo es no puede conservarla (ni al cambiar solo el día o la hora).
+          const external = user.role !== "ADMIN" && !(await db.user.count({ where: { email: { equals: recipient, mode: "insensitive" } } }));
+          if (external) throw new AppError("Solo un administrador puede mantener una dirección externa: elige a una persona del proyecto.");
+          throw new AppError("El destinatario guardado ya no vale: elige a una persona del proyecto.");
+        }
+        throw new AppError(NOT_ALLOWED);
+      }
+      // Su destinatario se dio de baja con el enlace del email: nadie más puede volver a activarlo hacia esa dirección, ni
+      // siquiera un administrador (no sabe si esa persona lo quiere; si lo quiere, lo activa ella con su sesión). Elegir a
+      // otra persona sí se puede. Al activarlo la propia persona, la baja se olvida.
+      const unsubscribed = prev?.unsubscribedEmail ?? null;
+      const resubscribing = data.enabled && unsubscribed !== null && sameEmail(unsubscribed, recipient);
+      if (resubscribing && !sameEmail(user.email, recipient)) {
+        const t = await getT();
+        const person = await db.user.findFirst({ where: { email: { equals: recipient, mode: "insensitive" } }, select: { name: true } });
+        throw new AppError(person
+          ? t("{name} se dio de baja de este informe: solo esa persona puede volver a activarlo para sí misma. Elige a otra.", { name: person.name })
+          : t("Esa dirección se dio de baja de este informe: no se le puede volver a enviar. Elige otra."));
+      }
+      // lastSentAt no se reinicia: cambiar el día o la hora, o desactivarlo y volver a activarlo, no lo repite si el último
+      // salió hace menos de 3 días (reportDue). Uno más antiguo (o ninguno) ya cuenta como pendiente.
+      const row = { enabled: data.enabled, recipient, weekday: data.weekday, hour: data.hour, ...(resubscribing ? { unsubscribedEmail: null, unsubscribedAt: null } : {}) };
+      await tx.reportSchedule.upsert({
+        where: { projectId: pid },
+        create: { projectId: pid, ...row, createdById: user.id },
+        // Quien guarda pasa a ser quien «firma» el informe (su acceso al proyecto es el que se comprueba al enviar).
+        update: { ...row, createdById: user.id },
+      });
+      return { data, resubscribing };
     });
     describeAction(
       resubscribing ? "Volvió a activar para sí el informe semanal por email del que se había dado de baja" : data.enabled ? "Programó el informe semanal por email" : "Desactivó el informe semanal por email",

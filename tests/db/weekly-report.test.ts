@@ -102,6 +102,30 @@ describe("email del informe semanal", () => {
     invalidateInstance();
   });
 
+  test("si el programa cambia mientras se prepara el PDF, no se envía y la reserva se devuelve", async () => {
+    const creator = await makeUser({ role: "ADMIN" });
+    const reader = await makeUser();
+    const { email } = await db.user.findUniqueOrThrow({ where: { id: reader.id }, select: { email: true } });
+    const changes: ((projectId: string) => Promise<unknown>)[] = [
+      (projectId) => db.reportSchedule.update({ where: { projectId }, data: { enabled: false } }),
+      (projectId) => db.projectMember.deleteMany({ where: { projectId, userId: reader.id } }),
+      (projectId) => db.reportSchedule.update({ where: { projectId }, data: { recipient: "otra@example.com" } }),
+    ];
+    for (const change of changes) {
+      const f = await makeProject({ members: [creator, reader] });
+      await schedule(f, creator, email);
+      const pdf = fakePdf([]);
+      const generate = async (projectId: string, opts: { locale: string }) => {
+        await change(projectId);
+        return pdf(projectId, opts);
+      };
+      assert.equal(await sendDueReports(new Date(), { generate }), 0);
+      assert.equal((await db.reportSchedule.findUniqueOrThrow({ where: { projectId: f.project.id } })).lastSentAt, null);
+      await db.reportSchedule.update({ where: { projectId: f.project.id }, data: { enabled: false } });
+    }
+    assert.deepEqual(await mails(), []);
+  });
+
   test("a una dirección externa, en el idioma de quien lo configuró", async () => {
     const creator = await makeUser({ role: "ADMIN" });
     await db.user.update({ where: { id: creator.id }, data: { locale: "EN" } });

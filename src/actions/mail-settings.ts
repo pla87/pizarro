@@ -21,6 +21,8 @@ interface MailSettingsForm extends MailSettingsInput {
   password?: string;
   /** Borrar la contraseña guardada. */
   clearPassword?: boolean;
+  /** Versión de la configuración que se abrió (mailSettingsVersion). */
+  since?: string;
 }
 
 export async function saveMailSettings(form: MailSettingsForm) {
@@ -31,7 +33,7 @@ export async function saveMailSettings(form: MailSettingsForm) {
     if (!checked.ok) throw new AppError(checked.error);
     const password = typeof form.password === "string" ? form.password : "";
     if (password.length > 500 || /[\r\n]/.test(password)) throw new AppError("La contraseña no es válida.");
-    const { passwordChange, before, after } = await persist(checked.value, { password, clearPassword: Boolean(form.clearPassword) });
+    const { passwordChange, before, after } = await persist(checked.value, { password, clearPassword: Boolean(form.clearPassword), since: form.since });
     describeAction("Cambió la configuración del envío de emails", {
       host: after.host || null,
       port: after.port,
