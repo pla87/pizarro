@@ -479,11 +479,15 @@ select:not([multiple], [size]) {
     transform: translate(-50%, -50%);
   }
   /* Uno pegado a otro: a lo ancho solo hasta la mitad del hueco. Con los 40 px, el de la derecha se quedaba con una franja
-     del de la izquierda («Duplicar» abría «Borrar»). `data-tight-icons`, si no son hermanos (el «+» y el menú de una columna). */
-  [data-tight-icons] :is(.btn-icon, .touch-target)::after,
+     del de la izquierda («Duplicar» abría «Borrar»). Con
+     `data-tight-icons` en su contenedor, si no son hermanos (el «+» y el menú de una columna). */
   :is(.btn-icon, .touch-target):has(+ :is(.btn-icon, .touch-target))::after,
   :is(.btn-icon, .touch-target) + :is(.btn-icon, .touch-target)::after {
     width: calc(100% + 2px);
+  }
+  /* Sin hueco entre ellos. */
+  [data-tight-icons] :is(.btn-icon, .touch-target)::after {
+    width: 100%;
   }
 }
 
