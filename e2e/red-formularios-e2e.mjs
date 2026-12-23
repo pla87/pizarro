@@ -206,6 +206,42 @@ if (only.includes("reintento")) {
   L.eq("REINTENTO: al repetir, sigue habiendo un solo entregable", await count("Deliverable", "r90-entrega"), 1);
   L.eq("REINTENTO: y sale una vez en la lista", await page.getByRole("button", { name: "Editar r90-entrega" }).count(), 1);
   await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+
+  // «Varias tareas»: la lista entera, una sola vez.
+  const tasks = (like) => L.q(`SELECT title FROM "Task" WHERE "projectId"=$1 AND title LIKE $2 ORDER BY title`, [p.id, like]).then((x) => x.map((t) => t.title));
+  await L.goto(page, `${L.BASE}/p/${p.id}`);
+  await page.getByRole("button", { name: "Varias tareas" }).first().click();
+  await dialog.locator("#bt-text").fill("r91-uno\nr91-dos");
+  for (const line of ["r91-uno", "r91-dos"]) await dialog.getByLabel(`Tipo de «${line}»`).selectOption({ index: 1 });
+  await loseNext();
+  await dialog.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.eqEventually("REINTENTO: «Varias tareas» las guarda aunque se pierda la respuesta", () => tasks("r91-%"), ["r91-dos", "r91-uno"], { timeout: 10000 });
+  await L.checkEventually("REINTENTO: … y el diálogo sigue abierto para repetir", () => dialog.getByRole("button", { name: "Crear 2 tareas" }).isEnabled(), { timeout: 10000 });
+  await page.unroute("**/*");
+  await dialog.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("REINTENTO: al repetir no se duplican", await tasks("r91-%"), ["r91-dos", "r91-uno"]);
+
+  // Varias subtareas pegadas en el detalle.
+  await L.cardLoc(page, "r91-uno").click();
+  const newSub = dialog.getByPlaceholder("Añadir subtarea…");
+  await newSub.waitFor();
+  const pasteLines = () => newSub.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "paso 1\npaso 2");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const steps = () => L.q(`SELECT s.title FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='r91-uno' ORDER BY s.position`).then((x) => x.map((r) => r.title));
+  await L.waitFor(() => newSub.isEnabled(), { timeout: 10000 });
+  await loseNext();
+  await pasteLines();
+  await L.eqEventually("REINTENTO: las subtareas pegadas se guardan aunque se pierda la respuesta", steps, ["paso 1", "paso 2"], { timeout: 10000 });
+  await L.checkEventually("REINTENTO: … y avisa", async () => (await bodyText(page)).includes(OFFLINE), { timeout: 10000 });
+  await page.unroute("**/*");
+  await pasteLines();
+  await L.checkEventually("REINTENTO: volver a pegarlas responde como la primera vez", async () => (await bodyText(page)).includes("2 subtareas añadidas"), { timeout: 10000 });
+  L.eq("REINTENTO: … sin repetirlas", await steps(), ["paso 1", "paso 2"]);
+  await L.q(`DELETE FROM "Task" WHERE "projectId"=$1 AND title LIKE 'r91-%'`, [p.id]);
   await ctx.close();
 }
 
