@@ -180,6 +180,15 @@ if (only.includes("hash")) {
   await U.dialog(page).waitFor({ timeout: 20000 });
   L.eq("HASH: tras entrar, la tarea del fragmento está abierta", await dialogTitle(page), TITLE_A);
   L.eq("HASH: y la dirección la lleva", taskHash(page), `#task=${T_A}`);
+  // Con la sesión ya abierta (se entró en otra pestaña), recargar el acceso lleva a la página que tenía pendiente.
+  const target = `/p/${PROJ}?task=${T_B}`;
+  await page.goto(`${L.BASE}/login?next=${encodeURIComponent(target)}`);
+  await L.eqEventually("HASH: con sesión, /login?next=… abre esa página", async () => new URL(page.url()).pathname, `/p/${PROJ}`);
+  // Sesión cerrada desde otro sitio: la cookie sigue en el navegador y el acceso recuerda igualmente la página.
+  await L.q(`DELETE FROM "Session" WHERE "userId"=(SELECT id FROM "User" WHERE email=$1)`, [L.ADMIN]);
+  await page.goto(L.BASE + target);
+  await page.waitForURL(/\/login/, { timeout: 20000 });
+  L.eq("HASH: con la sesión cerrada desde otro sitio, el acceso recuerda la página", new URL(page.url()).searchParams.get("next"), target);
   await ctx.close();
   // Con sesión y sin acceso: «Pedir acceso» apunta la tarea del fragmento.
   const guest = await L.session({ email: L.USER2 });

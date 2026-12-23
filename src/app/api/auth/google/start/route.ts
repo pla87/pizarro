@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/log";
 import { appUrl } from "@/lib/mail";
 import { rateIp, rateLimit } from "@/lib/rate-limit";
 import { ACCOUNT_DELETE_PURPOSE, accountDeleteReturn } from "@/lib/google-reauth";
-import { safeNextPath } from "@/lib/redirect";
+import { loginUrl, safeNextPath } from "@/lib/redirect";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
 import { cookieSecure } from "@/lib/session-config";
@@ -29,12 +29,12 @@ export async function GET(req: Request) {
     if (!(await getCurrentUser())) redirect(`${appUrl()}/login`);
     if (!googleEnabled()) redirect(`${appUrl()}${accountDeleteReturn("google_failed")}`);
   }
-  if (!googleEnabled()) redirect(`${appUrl()}/login?error=google_disabled`);
-  if (!rateLimit(`glogin:start:${rateIp(ip)}`, 30, 15 * 60_000)) redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}/login?error=rate`);
+  const next = safeNextPath(params.get("next") ?? "");
+  if (!googleEnabled()) redirect(`${appUrl()}${loginUrl(next, "google_disabled")}`);
+  if (!rateLimit(`glogin:start:${rateIp(ip)}`, 30, 15 * 60_000)) redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}${loginUrl(next, "rate")}`);
   const state = randomToken();
   const nonce = randomToken();
   const pkce = newPkce();
-  const next = safeNextPath(params.get("next") ?? "");
   const parts = [state, nonce, pkce.verifier, Buffer.from(next).toString("base64url")];
   // Baja: «….<inicio en segundos>.account-delete» (la marca, siempre al final).
   if (reauth) parts.push(String(Math.floor(Date.now() / 1000)), ACCOUNT_DELETE_PURPOSE);

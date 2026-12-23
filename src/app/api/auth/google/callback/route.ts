@@ -11,7 +11,7 @@ import { logEvent, logText } from "@/lib/log";
 import { appUrl } from "@/lib/mail";
 import { rateIp, rateLimit } from "@/lib/rate-limit";
 import { ACCOUNT_DELETE_PURPOSE, accountDeleteReturn, reauthFreshness } from "@/lib/google-reauth";
-import { safeNextPath } from "@/lib/redirect";
+import { loginUrl, safeNextPath } from "@/lib/redirect";
 import { currentSessionId, getCurrentUser } from "@/lib/session";
 import { confirmAccountDeleteWithGoogle, secondStepFor, sendEmailCode, startChallenge } from "@/lib/two-factor";
 import { clientIp } from "@/lib/request";
@@ -34,13 +34,14 @@ export async function GET(req: Request) {
   // Un solo uso, pase lo que pase (con su misma ruta: un delete en «/» no la borraría).
   store.set(GOOGLE_LOGIN_COOKIE, "", { path: "/api/auth/google", maxAge: 0, httpOnly: true, secure: cookieSecure() });
   const [state, nonce, verifier, nextB64, ...rest] = raw.split(".");
+  const next = safeNextPath(Buffer.from(nextB64 ?? "", "base64url").toString("utf8"));
   // Volver a entrar con Google para borrar la cuenta («….<inicio>.account-delete»): los fallos regresan a «Borrar mi
   // cuenta», no al acceso.
   const reauth = rest.at(-1) === ACCOUNT_DELETE_PURPOSE;
   const reauthStartedAt = reauth && rest.length === 2 ? Number(rest[0]) : Number.NaN;
   const fail = (code: string, message: string | Label, extra: Record<string, unknown> = {}): never => {
     logEvent({ level: "warn", category: "auth", action: reauth ? "auth.googleReauthFailed" : "auth.googleLoginFailed", label: { k: reauth ? "Confirmación con Google para borrar la cuenta no completada: {why}" : "Acceso con Google no completado: {why}", p: { why: typeof message === "string" ? logText(message) : message } }, path: "/api/auth/google/callback", ip, details: { reason: code, ...extra } });
-    redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}/login?error=${code}`);
+    redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}${loginUrl(next, code)}`);
   };
 
   if (!googleEnabled()) return fail("google_disabled", "Google no está configurado");
@@ -95,7 +96,6 @@ export async function GET(req: Request) {
   // Sin cuenta: el email es de alguien que quizá no es usuario, enmascarado (como el acceso con contraseña).
   if (!user) return fail("google_noaccount", "sin cuenta asociada", { email: maskEmail(result.identity.email) });
 
-  const next = safeNextPath(Buffer.from(nextB64 ?? "", "base64url").toString("utf8"));
   // Tras Google, la verificación en dos pasos de Pizarro: obligatoria para los administradores (la de Google no basta para
   // administrar) y para quien la haya activado (si no, entrar con Google se la saltaba). Misma pantalla y mismo estado
   // pendiente que tras la contraseña; hasta superarla no hay sesión. Un dispositivo recordado la omite, como allí.

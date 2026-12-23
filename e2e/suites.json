@@ -428,6 +428,7 @@
       "src/lib/project-member-add.ts",
       "src/lib/task-link.ts",
       "src/lib/redirect.ts",
+      "src/lib/session.ts",
       "src/app/login/**",
       "src/components/project/**",
       "src/components/board/CopyTaskLink.tsx",
