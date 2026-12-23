@@ -213,7 +213,7 @@ describe("copias: una sola a la vez y copias cortadas", () => {
     const wait = externalWait.ms;
     externalWait.ms = 200;
     try {
-      await withBackupEnv({ BACKUP_S3_ENDPOINT: endpoint, BACKUP_S3_BUCKET: "copias", BACKUP_S3_ACCESS_KEY_ID: "AKIDTEST", BACKUP_S3_SECRET_ACCESS_KEY: "secreto-de-prueba" }, async () => {
+      await withBackupEnv({ BACKUP_S3_ENDPOINT: endpoint, BACKUP_S3_BUCKET: "copias", BACKUP_S3_ACCESS_KEY_ID: "AKIDTEST", BACKUP_S3_SECRET_ACCESS_KEY: "secreto-de-prueba", MAIL_OUTBOX_DIR: path.join(dir, "outbox") }, async () => {
         const first = await createBackup();
         assert.equal(first.ok, true, first.error);
         const upload = syncExternal({ force: true });
@@ -229,6 +229,13 @@ describe("copias: una sola a la vez y copias cortadas", () => {
         await writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), lastRestoreTest: { at: new Date().toISOString(), ok: true } }));
         await runMaintenance();
         assert.equal(externalCopyRunning(), true);
+        // Es la primera subida y no ha fallado ninguna: aún no se avisa de que no hay copia fuera.
+        const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+        await makeUser({ role: "ADMIN" });
+        const mailRow = () => db.appState.findUnique({ where: { key: "backupAlertMailAt" } });
+        await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+        assert.equal(await notifyBackupAlertIfDue(), 0);
+        assert.equal(await mailRow(), null, "sin turno de aviso gastado");
         // Al fin falla (conexión cerrada y reintentos rechazados): el error queda aparte, en el destino externo.
         const closed = new Promise<void>((r) => hung.close(() => r()));
         for (const s of sockets) s.destroy();
@@ -237,8 +244,14 @@ describe("copias: una sola a la vez y copias cortadas", () => {
         const status = await readStatus();
         assert.equal(status.external?.s3?.last?.ok, false);
         assert.equal(status.lastBackup?.ok, true);
+        // Ya ha fallado: ahora sí.
+        await notifyBackupAlertIfDue();
+        assert.ok(await mailRow(), "con la subida fallida se avisa");
       });
     } finally {
+      // La pasada anota las tareas del día: sin esto, otro fichero en la misma base las vería ya hechas.
+      await db.jobRun.deleteMany();
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
       externalWait.ms = wait;
       for (const s of sockets) s.destroy();
       if (hung.listening) await new Promise<void>((r) => hung.close(() => r()));

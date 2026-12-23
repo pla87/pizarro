@@ -47,6 +47,9 @@ de aquí y su decisión pasa a la historia.
 - **Imagen con enlace** (`[![x](a)](url)`): el editor con barra pierde el enlace al guardar.
 - **Soltar una tarjeta en la cabecera de su propia columna** no la pone la primera.
 - **Foco tras archivar con Alt+A** desde el detalle: hoy cae al principio de la página; llevarlo a la tarjeta vecina.
+- **Importar un proyecto con una columna «Asignación a persona» sin plazo**: si la persona no existe aquí, la columna pasa a normal
+  sin decirlo.
+- **Pasar a alguien de administrador a miembro**: avisar también de lo que depende de su acceso, como al desactivarlo.
 - **«zoe» no encuentra «Zoë» en Logs**: la búsqueda distingue las tildes (en Archivadas y Releases, no).
 - **Coste o zona horaria no válidos**: decir el formato esperado. **CSV de tareas**: leer coste y horas, o avisar de que no.
 
