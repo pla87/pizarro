@@ -3,10 +3,10 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
-import { describeAction, needOwnRefresh, recordTaskEvent, skipTaskEvents } from "@/lib/action-context";
+import { describeAction, needOwnRefresh, noteProject, recordTaskEvent, skipTaskEvents } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
-import { assertProjectAccess } from "@/lib/access";
+import { assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
 import { appTimeZone, listKinds } from "@/lib/board";
 import { lockProject } from "@/lib/caps";
 import { AppError } from "@/lib/errors";
@@ -324,11 +324,14 @@ export async function getReleaseTaskDetails(input: z.input<typeof detailsSchema>
 
 const releaseIdSchema = z.object({ releaseId: v.id });
 
+/** Lo mismo si no existe que si es de un proyecto que no se ve. */
+const NO_RELEASE = "La release no existe.";
+
 /** Carga la release y comprueba que el usuario ve su proyecto. */
 async function loadAccessibleRelease(user: Awaited<ReturnType<typeof requireUser>>, releaseId: string) {
-  const release = await db.release.findUnique({ where: { id: releaseId }, select: { id: true, projectId: true, title: true, number: true } });
-  if (!release) throw new AppError("La release no existe.");
-  await assertProjectAccess(user, release.projectId);
+  const release = await db.release.findFirst({ where: { id: releaseId, project: visibleProjectsWhere(user) }, select: { id: true, projectId: true, title: true, number: true } });
+  if (!release) throw new AppError(NO_RELEASE);
+  noteProject(release.projectId);
   return release;
 }
 
@@ -340,9 +343,9 @@ export async function getReleaseContent(releaseId: string) {
   return runAction({ name: "releases.getReleaseContent", args: [releaseId] }, async (): Promise<{ content: string }> => {
     const user = await requireUser();
     const { releaseId: id } = releaseIdSchema.parse({ releaseId });
-    const release = await db.release.findUnique({ where: { id }, select: { projectId: true, content: true } });
-    if (!release) throw new AppError("La release no existe.");
-    await assertProjectAccess(user, release.projectId);
+    const release = await db.release.findFirst({ where: { id, project: visibleProjectsWhere(user) }, select: { projectId: true, content: true } });
+    if (!release) throw new AppError(NO_RELEASE);
+    noteProject(release.projectId);
     return { content: release.content };
   });
 }
@@ -355,7 +358,7 @@ export async function deleteRelease(releaseId: string) {
     // Otra persona la acaba de borrar (dos a la vez, o una pestaña sin refrescar): ya está borrada, que es lo que se
     // pedía; la lista la quita igual. Un id que no existe no dice nada de ningún proyecto.
     const release = await loadAccessibleRelease(user, id).catch((err) => {
-      if (err instanceof AppError && err.message === "La release no existe.") return null;
+      if (err instanceof AppError && err.message === NO_RELEASE) return null;
       throw err;
     });
     if (!release) {

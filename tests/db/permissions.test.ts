@@ -181,11 +181,13 @@ describe("releases", () => {
     expectFail(await getReleaseContent("no-existe"), /^The release doesn't exist\.$|^La release no existe\.$/);
 
     await loginAs(w.otherAdmin);
-    expectFail(await getReleaseContent(release.id), NOT_FOUND);
-    expectFail(await deleteRelease(release.id), NOT_FOUND);
-    assert.equal(await db.release.count({ where: { id: release.id } }), 1);
+    // Lo mismo que con una release que no existe: no se distingue.
+    const gone = expectFail(await getReleaseContent("no-existe"));
+    assert.equal(expectFail(await getReleaseContent(release.id)), gone);
+    assert.deepEqual(expectOk(await deleteRelease(release.id)), { id: release.id });
+    assert.equal(await db.release.count({ where: { id: release.id } }), 1, "sigue ahí");
     await loginAs(w.outsider);
-    expectFail(await getReleaseContent(release.id), NOT_FOUND);
+    assert.equal(expectFail(await getReleaseContent(release.id)), gone);
     await loginAs(w.admin);
     expectOk(await deleteRelease(release.id));
   });
