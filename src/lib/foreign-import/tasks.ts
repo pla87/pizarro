@@ -20,7 +20,7 @@ import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
 import { labelKey } from "../name-spaces";
 import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows } from "./csv";
-import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
+import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
 
@@ -142,23 +142,59 @@ const isJiraIssue = (d: unknown): d is Obj => isObj(d) && isObj(d.fields) && typ
 /** Nodos de una descripción de Jira en formato ADF que se recorren como mucho (y profundidad máxima). */
 const ADF_MAX_NODES = 20_000;
 const ADF_MAX_DEPTH = 40;
+/** Texto de cada nodo que se conserva: de sobra para una descripción (MAX_DESCRIPTION), y la sangría de las listas no lo multiplica. */
+const ADF_MAX_CHARS = 100_000;
 
-/** Descripción de Jira: texto (API v2, se deja tal cual) o documento ADF (API v3), del que se saca el texto por párrafos. */
+/** Texto de un nodo ADF con su enlace, si lo lleva: los espacios de los lados quedan fuera de los corchetes. */
+function adfText(n: Obj): string {
+  const text = str(n.text);
+  const link = objs(n.marks).find((m) => m.type === "link");
+  const url = link && isObj(link.attrs) ? safeHttpUrl(link.attrs.href) : null;
+  if (!url || !text.trim()) return text;
+  const start = text.length - text.trimStart().length;
+  return `${text.slice(0, start)}${text.trim() === url ? url : mdLink(text, url)}${text.slice(text.trimEnd().length)}`;
+}
+
+/** Un elemento de lista en Markdown: lo que ocupe más de una línea, con la sangría de su marca. */
+const adfItem = (mark: string, body: string) => `${mark} ${body.trim().replace(/\n(?=[^\n])/g, `\n${" ".repeat(mark.length + 1)}`)}\n`;
+const ADF_LISTS = new Set(["bulletList", "orderedList", "taskList"]);
+
+/**
+ * Descripción de Jira: texto (API v2, se deja tal cual) o documento ADF (API v3), del que se saca el texto por párrafos,
+ * con sus títulos, enlaces, listas y casillas en Markdown.
+ */
 function jiraText(v: unknown): string {
   if (typeof v === "string") return v;
   if (!isObj(v)) return "";
   let budget = ADF_MAX_NODES;
   const walk = (n: unknown, depth: number): string => {
     if (!isObj(n) || budget-- <= 0 || depth > ADF_MAX_DEPTH) return "";
-    if (n.type === "text") return str(n.text);
+    if (n.type === "text") return adfText(n);
     if (n.type === "hardBreak") return "\n";
     if (n.type === "mention" || n.type === "emoji") return isObj(n.attrs) ? str(n.attrs.text) : "";
-    const inner = objs(n.content).map((c) => walk(c, depth + 1));
+    const attrs = isObj(n.attrs) ? n.attrs : {};
+    if (n.type === "inlineCard") return safeHttpUrl(attrs.url) ?? "";
+    if (n.type === "blockCard" || n.type === "embedCard") return `${safeHttpUrl(attrs.url) ?? ""}\n\n`;
+    const content = objs(n.content);
+    const inner = content.map((c) => walk(c, depth + 1).slice(0, ADF_MAX_CHARS));
     switch (n.type) {
-      case "paragraph": case "heading": case "blockquote": return `${inner.join("")}\n\n`;
+      case "paragraph": case "blockquote": return `${inner.join("")}\n\n`;
+      case "heading": {
+        const title = inner.join("").replace(/\s+/g, " ").trim();
+        const level = typeof attrs.level === "number" && attrs.level >= 1 && attrs.level <= 6 ? Math.floor(attrs.level) : 1;
+        return title ? `${"#".repeat(level)} ${title}\n\n` : "";
+      }
       case "codeBlock": return `\`\`\`\n${inner.join("")}\n\`\`\`\n\n`;
-      case "listItem": return `- ${inner.join("").trim()}\n`;
-      case "bulletList": case "orderedList": return `${inner.join("")}\n`;
+      // Una lista dentro de un elemento va pegada a su texto, sin línea en blanco (saldría como una lista separada).
+      case "listItem": return inner.map((s, i) => (ADF_LISTS.has(str(content[i + 1]?.type)) ? `${s.trimEnd()}\n` : s)).join("");
+      case "bulletList": return `${inner.map((s) => adfItem("-", s)).join("")}\n`;
+      case "orderedList": {
+        const first = Number.isInteger(attrs.order) && (attrs.order as number) >= 0 ? (attrs.order as number) : 1;
+        return `${inner.map((s, i) => adfItem(`${first + i}.`, s)).join("")}\n`;
+      }
+      // Una lista de casillas dentro de otra va como hermana de la casilla a la que sigue.
+      case "taskList": return `${inner.map((s, i) => (content[i]!.type === "taskList" ? `  ${s.trimEnd().replace(/\n(?=[^\n])/g, "\n  ")}\n` : s)).join("")}\n`;
+      case "taskItem": return inner.join("").trim() ? adfItem("-", `[${attrs.state === "DONE" ? "x" : " "}] ${inner.join("").trim()}`) : "";
       default: return inner.join("");
     }
   };
@@ -170,7 +206,10 @@ function jiraBrowseUrl(self: unknown, key: string): string | undefined {
   const url = safeHttpUrl(self);
   if (!url) return undefined;
   try {
-    return `${new URL(url).origin}/browse/${key}`;
+    const { origin, pathname } = new URL(url);
+    // Un Jira propio puede estar publicado bajo una ruta: lo que haya antes de «/rest/».
+    const rest = pathname.indexOf("/rest/");
+    return `${origin}${rest > 0 ? pathname.slice(0, rest) : ""}/browse/${key}`;
   } catch {
     return undefined;
   }

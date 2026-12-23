@@ -312,6 +312,31 @@ describe("Jira", () => {
     const search = read(JSON.stringify({ startAt: 0, total: 2, issues: [issue, { key: "WEB-10", fields: { summary: "Otra", description: "Texto *wiki* de la v2" } }] }));
     assert.deepEqual(search.tasks.map((x) => [x.task.title, x.task.description]), [["Migrar el servidor", one.tasks[0]!.task.description], ["Otra", "Texto *wiki* de la v2\n\n_Referencia original: WEB-10_"]]);
   });
+  test("descripción ADF: enlaces, tarjetas de enlace, casillas, títulos y listas numeradas o anidadas se conservan", () => {
+    const text = (s: string, href?: string) => ({ type: "text", text: s, ...(href ? { marks: [{ type: "link", attrs: { href } }] } : {}) });
+    const p = (...content: unknown[]) => ({ type: "paragraph", content });
+    const li = (...content: unknown[]) => ({ type: "listItem", content });
+    const describe_ = (...content: unknown[]) => tasks(JSON.stringify({ key: "X-1", fields: { summary: "S", description: { type: "doc", content } } }))[0]!.description!.replace(/\n\n_Referencia original: X-1_$/, "");
+    assert.equal(describe_(p(text("Ver "), text("la guía ", "https://example.com/guia_(v2)"), text("y "), { type: "inlineCard", attrs: { url: "https://example.com/doc" } }, text("."))), "Ver [la guía](https://example.com/guia_%28v2%29) y https://example.com/doc.");
+    assert.equal(describe_(p(text("https://example.com/a", "https://example.com/a"), text(" "), text("malo", "javascript:alert(1)"))), "https://example.com/a malo");
+    assert.equal(describe_({ type: "heading", attrs: { level: 2 }, content: [text("Pasos")] }, p(text("Texto")), { type: "blockCard", attrs: { url: "https://example.com/t" } }), "## Pasos\n\nTexto\n\nhttps://example.com/t");
+    assert.equal(
+      describe_({ type: "bulletList", content: [li(p(text("Uno")), { type: "bulletList", content: [li(p(text("hijo")))] }), li(p(text("Dos")), p(text("más de dos")))] }),
+      "- Uno\n  - hijo\n- Dos\n\n  más de dos",
+    );
+    assert.equal(describe_({ type: "orderedList", attrs: { order: 3 }, content: [li(p(text("Tres")), { type: "bulletList", content: [li(p(text("a")))] }), li(p(text("Cuatro")))] }), "3. Tres\n   - a\n4. Cuatro");
+    const item = (state: string, s: string) => ({ type: "taskItem", attrs: { state }, content: [text(s)] });
+    assert.equal(
+      describe_({ type: "taskList", content: [item("DONE", "Llamar"), { type: "taskList", content: [item("TODO", "Buscar el número")] }, item("TODO", "Enviar")] }, p(text("Fin"))),
+      "- [x] Llamar\n  - [ ] Buscar el número\n- [ ] Enviar\n\nFin",
+    );
+  });
+  test("enlace a la incidencia de un Jira propio publicado bajo una ruta", () => {
+    const link = (self: string) => tasks(JSON.stringify({ key: "AB-1", self, fields: { summary: "S" } }))[0]!.link;
+    assert.equal(link("https://jira.example.com/jira/rest/api/2/issue/10001"), "https://jira.example.com/jira/browse/AB-1");
+    assert.equal(link("https://example.atlassian.net/rest/api/3/issue/10001"), "https://example.atlassian.net/browse/AB-1");
+    assert.equal(link("https://jira.example.com/otra/cosa"), "https://jira.example.com/browse/AB-1");
+  });
   // Antes entraban como pendientes; ahora, como las cerradas de GitHub o las completadas de Asana, no se importan (con aviso).
   test("las incidencias resueltas (categoría de estado «done») no se importan, con aviso contado", () => {
     const done = (key: string) => ({ key, fields: { summary: `Hecha ${key}`, status: { name: "Done", statusCategory: { key: "done" } } } });
@@ -329,6 +354,11 @@ describe("Jira", () => {
     const text = `{"key":"X-1","fields":{"summary":"Profunda","description":{"type":"doc","content":[${node}]}}}`;
     const r = assertFast(500, () => read(text));
     assert.deepEqual([r.tasks[0]!.task.title, r.tasks[0]!.task.description], ["Profunda", "_Referencia original: X-1_"]);
+    // Listas dentro de listas con un texto enorme de muchas líneas: la sangría de cada nivel no lo multiplica.
+    let list: unknown = { type: "text", text: "a\n".repeat(1_000_000) };
+    for (let i = 0; i < 18; i++) list = { type: "orderedList", attrs: { order: 999_999_999 }, content: [{ type: "listItem", content: [list] }] };
+    const long = JSON.stringify({ key: "X-1", fields: { summary: "Larga", description: { type: "doc", content: [list] } } });
+    assert.equal(assertFast(1500, () => read(long)).tasks.length, 1);
   });
 });
 
