@@ -12,7 +12,7 @@ import { GET as boardTasksRoute } from "../../src/app/api/projects/[projectId]/b
 import { DELETE as viewersDelete, GET as viewersGet } from "../../src/app/api/tasks/[taskId]/viewers/route";
 import { duplicateTask, moveTask, moveTasks, updateTask } from "../../src/actions/tasks";
 import { LIVE_PATCH_MAX } from "../../src/components/board/livePatch";
-import { openStreamCount, subscribeProject } from "../../src/lib/realtime";
+import { MAX_STREAMS_PER_USER, openStreamCount, subscribeProject } from "../../src/lib/realtime";
 import { activeUsers, presenceSnapshot, taskViewersExcept } from "../../src/lib/presence";
 import { destroySession } from "../../src/lib/session";
 import { runAction } from "../../src/lib/action";
@@ -102,6 +102,31 @@ describe("tarea abierta: ?stream= sin ?open= (pestañas de antes de la v1.60) ya
     const res = await viewersGet(new Request(base), ctx);
     assert.equal((await res.json()).live, false);
     assert.deepEqual(taskViewersExcept(task.id, f.project.id, other.id).map((p) => p.id), [user.id]);
+  });
+});
+
+describe("canal en vivo: tope por persona", () => {
+  test("al pasar del máximo se dice por el canal (evento «busy», reintento al minuto) y no se ocupa otro; al cerrar uno, vuelve", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const open = Array.from({ length: MAX_STREAMS_PER_USER }, () => new AbortController());
+    for (const ac of open) await events(f.project.id, ac.signal);
+    const res = await events(f.project.id, new AbortController().signal);
+    // Con un código de error, EventSource no sabe por qué: volvía a probar cada 5 s sin poder decir nada.
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") ?? "", /^text\/event-stream/);
+    const text = await res.text();
+    assert.match(text, /^event: busy$/m);
+    assert.match(text, /^retry: 60000$/m);
+    assert.equal(openStreamCount(user.id), MAX_STREAMS_PER_USER);
+    open[0]!.abort();
+    const again = new AbortController();
+    const body = (await events(f.project.id, again.signal)).body!.getReader();
+    assert.doesNotMatch(new TextDecoder().decode((await body.read()).value), /busy/);
+    again.abort();
+    for (const ac of open) ac.abort();
+    assert.equal(openStreamCount(user.id), 0);
   });
 });
 

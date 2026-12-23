@@ -89,7 +89,8 @@ segundo más lentas (red lenta, `page.route`), Alt+→ y Alt+← seguidos la dej
 llega la respuesta del primero (antes esa respuesta le ponía la posición de la otra columna y el Alt+↑ siguiente la subía
 dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). También (R75) el panel de fijas:
 con el foco de teclado en la parte que abre la tarea, el anillo rodea la fila entera (chips incluidos) y no solo el
-título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Misma base y servidor:
+título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Con un
+filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas · QA_CPU_THROTTLE=4
@@ -107,7 +108,9 @@ por el canal en vivo; la columna de revisión pide confirmación; con el dedo (a
 (solo si la marcó el rango; lo que ya estaba seleccionado se respeta), en el borde de la columna no hace nada, no mueve
 tarjetas, se anuncia en `aria-keyshortcuts` y el recuento de la barra es una región en vivo. Con la tecla mantenida
 (pulsaciones seguidas sin pausa y la CPU 4× más lenta) no pierde pasos: 6 × Mayús+↓ marcan 7 tarjetas y 6 × Mayús+↑
-vuelven al ancla (antes el foco pasaba dos fotogramas después y las pulsaciones de en medio empezaban otro rango). Misma base y servidor:
+vuelven al ancla (antes el foco pasaba dos fotogramas después y las pulsaciones de en medio empezaban otro rango).
+Mayús+clic marca el tramo desde la última marcada, se acorta con otro Mayús+clic y no abre la tarea (ronda 86). Misma base y
+servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-seleccion-e2e.mjs   # PART=drag,cancel,single,copy,same,keys,range,live,review,touch,dark
@@ -174,9 +177,11 @@ tiene su copia encima del fondo, en el mismo sitio, y abre el informe sin cerrar
 como en `interfaz-auditoria-e2e.mjs`; si no, una nota); a 390 y 900 px no hay copia.
 Desde la ronda 72, «Varias tareas» también tiene su copia (en su sitio, con el mismo texto): abre «Varias tareas» al lado
 y, con la pareja abierta, lleva `aria-disabled` y el `title` «Ya hay dos tareas abiertas» y no abre nada.
+Desde la ronda 86 (`PART=tope`): con diez canales abiertos por la misma persona, el tablero avisa una vez de que hay
+demasiados y, al cerrar uno, vuelve a estar en vivo solo.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,filtros,vacio,lupa,movil,capas,cls,altp,rueda,axe,parche
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,filtros,vacio,lupa,movil,capas,cls,altp,rueda,axe,parche,tope
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -292,10 +297,11 @@ abierto o con doble clic en la vista de lectura), deja el cursor al final de esa
 seleccionando (ronda 83); con la subida retenida (`page.route`), «Guardar descripción» y
 cerrar con «Descartar cambios» no guarda nada al llegar la imagen, «Cancelar» y volver a abrir no hereda la subida ni la
 deja cerrar el editor nuevo, y el «Guardar» del pie espera a la imagen y la guarda en el texto; y el pie dice «Deshacer
-todo» a 1500 y 2100 px. Misma base y servidor:
+todo» a 1500 y 2100 px. Ronda 86: cada tarea conserva su borrador (`PART=borrador`) y una captura pegada sin red se
+reintenta sin duplicarse (`PART=captura`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie,borrador,literal,pegado,ancho
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho
 ```
 
 
@@ -418,7 +424,8 @@ zod en inglés, «Too big: expected array…»); con más de 200 tareas con adju
 descripciones de 18.600), «Marcar como desplegado» se desactiva y dice por qué con la cifra («La release tiene 223.825
 caracteres y en el histórico caben como mucho 200.000…», también al pasar el ratón), mientras «Copiar todo» y el .md
 siguen; con el editor con barra (el de serie), recortar el texto (Ctrl+A y escribir) vuelve a encenderlo y quita el aviso, y
-deshacerlo lo apaga otra vez; con 6 tareas vuelve a poderse (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
+deshacerlo lo apaga otra vez; con 6 tareas vuelve a poderse; antes de abrir ese editor pregunta si
+recortarla o elegir menos tareas (ronda 86) (R75; antes solo fallaba al desplegar con «El contenido es demasiado largo.»). En el móvil, con la columna «Programa del curso» a 100 sesiones el
 «+» flotante se ve desactivado, como el de la cabecera, y al tocarlo dice por qué sin abrir «Nueva tarea»; en otra columna
 o al bajar de 100 vuelve a abrirla. Y el «+» flotante y «Crear varias tareas» ya no tapan la barra «Siempre en la release»
 / «Siempre en el plan» ni las filas del panel abierto (a 390 y 360 px), mientras que una columna sin panel sigue llegando

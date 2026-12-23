@@ -3,13 +3,14 @@
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { addProjectMember, removeProjectMember, setAdminProjectPick } from "@/actions/projects";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
+import { personDutiesWarning } from "@/components/personDutiesWarning";
 
 interface AdminUser {
   id: string;
@@ -55,6 +56,8 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
   const [candidate, setCandidate] = useState("");
+  // Mientras se mira qué depende de la persona, otro clic no abre una segunda confirmación.
+  const asking = useRef(false);
   const memberSet = new Set(project.memberIds);
   const candidates = users.filter((u) => !memberSet.has(u.id));
   const members = project.memberIds.map((id) => byId.get(id)).filter((u): u is AdminUser => !!u);
@@ -97,7 +100,11 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
                 const message = u.role === "ADMIN"
                   ? t("¿Quitar a {name} de los miembros de «{project}»? Como es administrador, lo sigue viendo y conserva sus tarjetas.", { name: u.name, project: project.name })
                   : t("¿Quitar a {name} de «{project}»? Dejará de verlo y sus tarjetas quedarán sin asignar.", { name: u.name, project: project.name });
-                if (!(await confirm({ title: t("Quitar del proyecto"), message, confirmLabel: t("Quitar"), danger: true }))) return;
+                if (asking.current) return;
+                asking.current = true;
+                const warning = await personDutiesWarning(t, u.id, project.id);
+                asking.current = false;
+                if (!(await confirm({ title: t("Quitar del proyecto"), message: warning ? `${message}\n\n${warning}` : message, confirmLabel: t("Quitar"), danger: true }))) return;
                 run(() => removeProjectMember(project.id, u.id), t("Miembro quitado"));
               }}
             >

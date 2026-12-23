@@ -543,6 +543,8 @@ model TaskAttachment {
   size         Int
   createdById  String?
   createdAt    DateTime @default(now())
+  /// Clave que genera el navegador al subir (ver `Task.clientRequestId`). No se exporta ni se copia.
+  clientRequestId String? @unique
   task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   createdBy    User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
 

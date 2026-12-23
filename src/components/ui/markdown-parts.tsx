@@ -15,6 +15,9 @@ export function markdownComponents(t: T): Components {
         <u>{children}</u>
       ) : href?.startsWith("#mention-") ? (
         <span className="rounded bg-brand-50 px-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-100">{children}</span>
+      ) : !href ? (
+        // Esquema prohibido (`javascript:`) o sin destino: con `href=""` parecía un enlace y abría esta misma página en otra pestaña.
+        <>{children}</>
       ) : (
         <a {...props} href={href} target="_blank" rel="noopener noreferrer nofollow">
           {children}

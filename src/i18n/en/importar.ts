@@ -108,4 +108,8 @@ export const importar: Record<string, string> = {
   // v1.76: cerrar «Importar tareas» con un texto del que no se lee ninguna tarea
   "¿Descartar el texto?": "Discard the text?",
   "No se ha leído ninguna tarea de este texto. Si cierras, se pierde.": "No tasks could be read from this text. If you close, it will be lost.",
+
+  // Aviso de la importación: el informe semanal pasa a quien importa
+  "El informe semanal te llegará a ti: el archivo no guarda a quién iba. Si era para otra persona, cámbialo en Ajustes del proyecto → Informes.":
+    "The weekly report will come to you: the file doesn't say who it went to. If it was meant for someone else, change it in Project settings → Reports.",
 };

@@ -127,7 +127,7 @@ La web del producto es un sitio estático (sin cookies ni analítica, sin recurs
 - **La web:** abre https://getpizarro.com (mejor en una ventana privada, para no ver una copia antigua). Debe verse la presentación de Pizarro con el logo, las capturas de la app y el precio, no el texto del README. Comprueba también https://getpizarro.com/en/ (inglés), https://getpizarro.com/licencia/ (texto de la licencia) y que `http://` y `www.` llevan a `https://getpizarro.com`.
 - **Desde la terminal (opcional):** `curl -sI https://getpizarro.com` responde `HTTP/2 200` y `curl -s https://getpizarro.com | grep -c 'og.png'` da 1 o más; si la página contiene el texto del README, el origen sigue en «Deploy from a branch».
 
-La web no muestra ningún email de contacto. Cuando haya un enlace de pago (`BUY_URL`, sección 5), el botón «Comprar licencia» aparece solo tras el siguiente despliegue.
+La web no muestra ningún email de contacto mientras `SALES_EMAIL` (`src/lib/product.ts`, debajo de `BUY_URL`) esté vacía. Con una dirección del producto, no personal (por ejemplo, una de getpizarro.com con reenvío), sale bajo el precio: es la que nombra la licencia en su §10. Cuando haya un enlace de pago (`BUY_URL`, sección 5), el botón «Comprar licencia» aparece solo tras el siguiente despliegue.
 
 ## Comprobación final
 

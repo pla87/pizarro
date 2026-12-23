@@ -60,6 +60,7 @@ import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
 import { FileDropOverlay } from "./FileDropOverlay";
 import { batchErrorMessage, createProgressAggregator, filesFrom, formatBytes, isImageFile, monotonicTotals, skippedMessage, uploadBatch, useFileDrop, type BatchProgress } from "./upload";
+import { discardHeldUploads, hasHeldUploads, holdUpload, openUploader, type HeldUpload } from "./heldUploads";
 import { planUploads } from "@/lib/upload-queue";
 import { appTimeZone, formatDate } from "@/lib/format";
 import { normalizeLinkUrl } from "@/lib/link-url";
@@ -67,7 +68,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { draftKey, readCommentDraft, readDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
@@ -108,8 +109,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [draftUsed, setDraftUsed] = useState(false);
   // Borrador local cada 5 s: al volver tras cerrar la página, la tarea se reabre con lo escrito.
   // Solo hay borrador si queda algo sin guardar; si no, se borra (no se reabre una tarea ya cerrada).
-  const ownsDraft = () => (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId ?? task.id) === task.id;
-  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null | undefined => {
+  const discardDraft = useDraftAutosave(editDraftKey(board.currentUserId, board.project.id, task.id), (): EditTaskDraft | null | undefined => {
     const desc = descDraft.current;
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
     // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
@@ -118,18 +118,11 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // pisaba sin avisar lo que otra persona hubiera escrito entretanto.
     const base = detail ? { base: detail.textVersion } : draft && "base" in draft ? { base: draft.base } : {};
     return { taskId: task.id, ...base, ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
-  }, ownsDraft);
+  });
   const onClose = () => {
     discardDraft();
     forgetTaskReturn();
     close();
-  };
-  /**
-   * Tras archivar o borrar (el diálogo ya se cerró al pulsar): el borrador se quita solo si sigue siendo el de esta tarea.
-   * Con la red lenta, entretanto se puede haber abierto otra y su borrador ocupa ya el mismo sitio.
-   */
-  const discardOwnDraft = () => {
-    if (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId === task.id) discardDraft();
   };
   // Subtarea nueva a medio escribir (la comunica la lista de subtareas): cerrar con ella pide confirmación.
   const subtaskDraftPending = useRef<(() => boolean) | null>(null);
@@ -598,7 +591,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     try {
       await board.settle();
       const edited = editedSinceOpen();
-      if (edited || typedUnsaved()) {
+      if (edited || typedUnsaved() || hasHeldUploads(task.id)) {
         closeGuard.current = "confirming";
         const ok = await confirm({
           title: t("¿Cerrar sin guardar?"),
@@ -612,7 +605,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       }
       uploadAbort.current.abort();
       uploadAbort.current = new AbortController(); // si falla y el diálogo sigue abierto, se puede volver a subir
-      if (!edited) return onClose();
+      if (!edited) {
+        discardHeldUploads(task.id, { t, toast });
+        return onClose();
+      }
       const t0 = initialTask.current;
       const d0 = initialDetail.current;
       const res = await tracked(restoreTaskSnapshot(task.id, {
@@ -636,6 +632,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       }
       board.upsertTask(res.data.task);
       res.data.removed.forEach(board.removeTask);
+      discardHeldUploads(task.id, { t, toast });
       onClose();
       // Solo había cambios de otras personas («Descartar cambios» no los toca): nada que descartar ni que deshacer.
       if (!res.data.changed) return;
@@ -749,16 +746,19 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   };
 
   /** Sube archivos a la tarea; devuelve los adjuntos subidos (la descripción en edición inserta las imágenes). */
-  const upload = async (list: File[]): Promise<AttachmentInfo[]> => {
+  const upload = async (list: File[], { from, insert }: { from?: HeldUpload; insert?: HeldUpload["insert"] } = {}): Promise<AttachmentInfo[]> => {
     const uploaded: AttachmentInfo[] = [];
     if (!list.length) return uploaded;
     // Sin tope de cantidad: solo el tamaño de cada archivo y lo que aún cabe en la tarea. Lo omitido se avisa de una vez.
     const used = (detail?.attachments ?? []).reduce((n, a) => n + a.size, 0);
     const { fileMaxMb, attachMaxMb } = board.project;
-    const { accepted, skipped } = planUploads(list, { fileMaxBytes: fileMaxMb * 1024 * 1024, remainingBytes: attachMaxMb * 1024 * 1024 - used });
+    // Una captura que se reintenta ya pasó este filtro (y puede que su primer envío cuente ya en lo usado).
+    const { accepted, skipped } = from ? { accepted: list, skipped: [] } : planUploads(list, { fileMaxBytes: fileMaxMb * 1024 * 1024, remainingBytes: attachMaxMb * 1024 * 1024 - used });
     if (skipped.length) toast(skippedMessage(t, locale, skipped, fileMaxMb), "error");
     if (skipped.some((s) => s.reason === "total")) setTotalRejected(true);
-    if (!accepted.length || uploadAbort.current.signal.aborted) return uploaded;
+    // La que se reintenta no se aborta al cerrar el diálogo: solo al descartarla.
+    const signal = from?.signal ?? uploadAbort.current.signal;
+    if (!accepted.length || signal.aborted) return uploaded;
     setUploading((n) => n + accepted.length);
     // Lo que aún reserva hueco de esta tanda (la clase la confirma el servidor al subir: `att.isImage`).
     const left = { images: accepted.filter(isImageFile).length, files: 0 };
@@ -768,7 +768,13 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     const res = await uploadBatch(task.id, accepted, {
       t,
       track: board.trackRaw,
-      signal: uploadAbort.current.signal,
+      signal,
+      requestKey: from?.requestKey,
+      onOffline: (file, requestKey) => {
+        // Con «Cerrar sin guardar» entretanto (cambia el controlador), se descarta.
+        if (from ? signal.aborted : uploadAbort.current.signal !== signal) return;
+        holdUpload(task.id, from ?? { file, requestKey, insert }, { t, toast }, sendHeld);
+      },
       onUploaded: (att) => {
         // Libera un hueco de su clase (o del otro, si la imagen no lo era para el servidor o al revés).
         const own = att.isImage ? "images" : "files";
@@ -779,7 +785,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
         }
         uploaded.push(att);
         uploadedHere.current.add(att.id);
-        setDetail((d) => (d ? { ...d, attachments: [...d.attachments, att] } : d));
+        setDetail((d) => (d ? { ...d, attachments: [...d.attachments.filter((a) => a.id !== att.id), att] } : d));
         // Con el diálogo ya cerrado nadie recalcula desde la lista: los contadores de la tarjeta se ponen aquí.
         board.patchTask(task.id, monotonicTotals(board.getTask(task.id), att.totals));
       },
@@ -793,6 +799,16 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     if (msg) toast(msg, "error");
     return uploaded;
   };
+  /** Sube una captura que esperaba a la red (heldUploads). */
+  const sendHeld = async (item: HeldUpload) => {
+    const [att] = await upload([item.file], { from: item });
+    return att ? { id: att.id, name: att.originalName } : null;
+  };
+  const sendHeldRef = useRef(sendHeld);
+  useEffect(() => {
+    sendHeldRef.current = sendHeld;
+  });
+  useEffect(() => openUploader(task.id, (item) => sendHeldRef.current(item)), [task.id]);
 
   // Los contadores de la tarjeta (y el aviso «N / M MB en total») salen de la lista de adjuntos que se muestra, no de sumas
   // y restas sueltas: así subidas, borrados, deshacer, rehacer y «Descartar cambios» (todos acaban cambiando la lista) no los desajustan.
@@ -861,7 +877,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       if (!isOfflineMessage(res.error, t)) toast(res.error, "error");
       return;
     }
-    discardOwnDraft();
+    discardDraft();
     toast(t("Tarea borrada"));
   };
 
@@ -878,7 +894,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     res.data.spawned.forEach(board.upsertTask);
-    discardOwnDraft();
+    discardDraft();
     toast(t("Tarea archivada"));
   };
 
@@ -1353,7 +1369,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             replaceRef={descReplace}
             uploadWaitRef={descUploadWait}
             // Imágenes pegadas o soltadas con el editor abierto: adjuntos de la tarea e insertadas en el texto.
-            onFiles={async (files) => (await upload(files)).filter((a) => a.isImage).map((a) => ({ id: a.id, name: a.originalName }))}
+            onFiles={async (files, later) => (await upload(files, { insert: later })).filter((a) => a.isImage).map((a) => ({ id: a.id, name: a.originalName }))}
             onDraftChange={(md) => {
               // El editor de mientras se carga la tarea (sin texto) no dice nada del borrador recuperado.
               if (!detail) return;
@@ -1899,7 +1915,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
    */
   uploadWaitRef?: React.MutableRefObject<(() => Promise<string | null> | null) | null>;
   /** Sube las imágenes pegadas o soltadas en el editor y devuelve las que se insertan en el texto (ver DescriptionField). */
-  onFiles?: (files: File[]) => Promise<{ id: string; name: string }[]>;
+  onFiles?: (files: File[], later: (images: { id: string; name: string }[]) => void) => Promise<{ id: string; name: string }[]>;
 }) {
   const t = useT();
   const locale = useIntlLocale();

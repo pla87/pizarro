@@ -46,7 +46,7 @@ import { planUploads } from "@/lib/upload-queue";
 import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
-import { draftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
+import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage, loadWhenOnline } from "@/lib/connection";
 import { subtasksDidNotFit } from "./count-texts";
@@ -345,7 +345,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Borrador cada 5 s; cancelar o crear lo borra (los archivos no se guardan en el borrador).
-  const discardDraft = useDraftAutosave(draftKey("new", board.currentUserId, board.project.id), () =>
+  const discardDraft = useDraftAutosave(newDraftKey(board.currentUserId, board.project.id), () =>
     !autosave
       ? undefined
       : templateOnly() || (!title.trim() && !description.trim() && !subtasks.length && !subtaskDraft.trim() && !labelIds.length && !color && !linkUrl.trim())

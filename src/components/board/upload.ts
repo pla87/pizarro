@@ -7,6 +7,7 @@ import { shrinkImage } from "@/lib/image-shrink";
 import { isUntypedImage } from "@/lib/document-kind";
 import { pasteClaimed } from "../ui/pasteFiles";
 import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
+import { newRetryKey } from "@/lib/retry-key";
 
 /** Archivos (de cualquier tipo) de un FileList o de los items de un arrastre. Para pegar, ver ui/pasteFiles. */
 export function filesFrom(list: FileList | DataTransferItemList | null | undefined): File[] {
@@ -45,7 +46,7 @@ class UploadError extends Error {
 }
 
 /** `onCreate`: adjunto de una tarea recién creada (deshacer la creación se lo lleva, no cuenta aparte). Reintenta con calma ante 429/503. */
-async function uploadFile(taskId: string, file: File, onCreate = false, t: T = esT, signal?: AbortSignal): Promise<UploadedAttachment> {
+async function uploadFile(taskId: string, file: File, onCreate = false, t: T = esT, signal?: AbortSignal, requestKey?: string): Promise<UploadedAttachment> {
   const isImage = isImageFile(file);
   const fallback = isImage ? `${t("captura")}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png` : t("archivo");
   const name = file.name && !(isImage && file.name === "image.png") ? file.name : fallback;
@@ -54,7 +55,7 @@ async function uploadFile(taskId: string, file: File, onCreate = false, t: T = e
   return withRetry(() => uploadGate.run(async () => {
     const body = new FormData();
     body.append("file", blob, name);
-    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body });
+    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined });
     uploadCap.note(res.headers);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -142,7 +143,13 @@ interface BatchResult {
 export async function uploadBatch(
   taskId: string,
   files: File[],
-  opts: { onCreate?: boolean; t?: T; track?: <R>(p: Promise<R>) => Promise<R>; onUploaded?: (a: UploadedAttachment) => void; onProgress?: (p: BatchProgress) => void; signal?: AbortSignal } = {},
+  opts: {
+    onCreate?: boolean; t?: T; track?: <R>(p: Promise<R>) => Promise<R>; onUploaded?: (a: UploadedAttachment) => void; onProgress?: (p: BatchProgress) => void; signal?: AbortSignal;
+    /** La clave de una subida que se reintenta; si no, una nueva por archivo. */
+    requestKey?: string;
+    /** Se queda con las imágenes que no han salido por falta de red (no cuentan como error). */
+    onOffline?: (file: File, requestKey: string) => void;
+  } = {},
 ): Promise<BatchResult> {
   const t = opts.t ?? esT;
   const active = new Map<number, string>();
@@ -150,10 +157,11 @@ export async function uploadBatch(
   const report = () => opts.onProgress?.({ total: files.length, done, active: [...active.values()] });
   report();
   if (files.length > 1) await uploadCap.refresh();
+  const keys = files.map(() => opts.requestKey ?? newRetryKey());
   const results = await runQueue(
     files,
-    async (file) => {
-      const send = uploadFile(taskId, file, opts.onCreate ?? false, t, opts.signal);
+    async (file, i) => {
+      const send = uploadFile(taskId, file, opts.onCreate ?? false, t, opts.signal, keys[i]);
       const att = await (opts.track ? opts.track(send) : send);
       opts.onUploaded?.(att);
       return att;
@@ -178,10 +186,11 @@ export async function uploadBatch(
   const errors: string[] = [];
   let notSent = 0;
   let totalRejected = false;
-  for (const r of results) {
+  for (const [i, r] of results.entries()) {
     if (r.status === "fulfilled") uploaded.push(r.value);
     // Detenida o cancelada (cerrar el detalle, «Cerrar sin guardar»): no es un error que avisar.
     else if (r.reason instanceof QueueStopped || (r.reason as Error | null)?.name === "AbortError") notSent++;
+    else if (opts.onOffline && !(r.reason instanceof UploadError) && isImageFile(files[i]!) && isNetworkError(r.reason)) opts.onOffline(files[i]!, keys[i]!);
     else {
       if (r.reason instanceof UploadError && r.reason.code === "task_total") totalRejected = true;
       // Sin red, el navegador da su propio texto («Failed to fetch», «Load failed»): el aviso de siempre, en su idioma.

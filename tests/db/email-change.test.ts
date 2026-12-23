@@ -9,6 +9,7 @@ import { after, before, describe, test } from "node:test";
 import { requestEmailChange } from "../../src/actions/profile";
 import { closeBcryptWorkers } from "../../src/lib/bcrypt-pool";
 import { hashPassword } from "../../src/lib/password";
+import { resetRateLimit } from "../../src/lib/rate-limit";
 import { afterDone, db, expectFail, expectOk, loginAs, makeUser } from "./helpers";
 
 const PASSWORD = "clave-correcta-1234";
@@ -68,5 +69,25 @@ describe("cambiar el email sin delatar las cuentas", () => {
     const other = await makeUser();
     await requester();
     expectFail(await requestEmailChange(other.email, "mala-clave-123"), "La contraseña actual no es correcta.");
+  });
+
+  test("como mucho 5 al día por persona, aunque se espere entre medias (cada una envía correos)", async () => {
+    const u = await requester();
+    for (let i = 0; i < 6; i++) {
+      resetRateLimit(`email-change:${u.id}`); // han pasado los 15 minutos del otro tope
+      const res = await requestEmailChange(`nueva${i}-${u.id}@example.com`, PASSWORD);
+      if (i < 5) expectOk(res);
+      else expectFail(res, "Has pedido demasiados cambios de email hoy. Vuelve a intentarlo mañana.");
+    }
+    await afterDone();
+    assert.equal((await mailsTo(`nueva5-${u.id}@example.com`)).length, 0);
+    // Los intentos con la contraseña mal no gastan el tope del día.
+    const v = await requester();
+    for (let i = 0; i < 6; i++) {
+      resetRateLimit(`email-change:${v.id}`);
+      expectFail(await requestEmailChange(`x-${v.id}@example.com`, "mala-clave-123"), "La contraseña actual no es correcta.");
+    }
+    resetRateLimit(`email-change:${v.id}`);
+    expectOk(await requestEmailChange(`x-${v.id}@example.com`, PASSWORD));
   });
 });

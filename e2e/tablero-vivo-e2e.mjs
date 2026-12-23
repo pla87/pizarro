@@ -24,7 +24,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
-const only = (process.env.PART || "ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe").split(",");
+const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe").split(",");
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const MOBILE = { viewport: { width: 390, height: 844 }, mobile: true };
 
@@ -117,6 +117,35 @@ if (only.includes("presencia")) {
 }
 
 // --- Panel de filtros: no se mueve al marcar un tipo -------------------------------------------------------------------
+// --- Demasiados tableros a la vez (tope de 10 canales por persona) ----------------------------------------------------------
+if (only.includes("tope")) {
+  L.scenario("tope: con 10 canales abiertos, otra ventana lo dice y no insiste; al cerrar uno, vuelve a ir en vivo");
+  const s = await L.session();
+  const proj = await L.project();
+  const url = `/api/projects/${proj.id}/events`;
+  // Los canales, desde fuera del navegador con su cookie: Chromium solo abre 6 conexiones por servidor con HTTP/1.1.
+  const cookie = (await s.ctx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  await s.page.goto("about:blank");
+  const held = [];
+  for (let i = 0; i < 10; i++) {
+    const ac = new AbortController();
+    const res = await fetch(L.BASE + url, { headers: { cookie }, signal: ac.signal });
+    await res.body.getReader().read();
+    held.push(ac);
+  }
+  const asked = [];
+  s.page.on("request", (r) => r.url().endsWith(url) && asked.push(Date.now()));
+  await s.page.goto(`${L.BASE}/p/${proj.id}`);
+  L.check("TOPE: lo dice", await s.page.getByText("Tienes demasiados tableros abiertos a la vez").first().waitFor({ timeout: 15000 }).then(() => true, () => false));
+  L.eq("TOPE: no se da por conectado", await s.page.locator("[data-live=open]").count(), 0);
+  await L.sleep(7000);
+  L.eq("TOPE: y no vuelve a probar cada 5 s", asked.length, 1);
+  for (const ac of held) ac.abort();
+  await s.page.reload();
+  L.check("TOPE: con sitio, la ventana va en vivo", await s.page.locator("[data-live=open]").waitFor({ timeout: 15000 }).then(() => true, () => false));
+  await s.ctx.close();
+}
+
 if (only.includes("filtros")) {
   L.scenario("filtros: el panel no se desplaza al activar un filtro");
   await L.cleanBoard();

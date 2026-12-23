@@ -54,6 +54,7 @@ if (license.length !== 2) throw new Error("LICENSE.md debe tener exactamente un 
 
 const SITE = product.SITE_URL.replace(/\/$/, "");
 const BUY = product.BUY_URL.trim();
+const SALES = product.SALES_EMAIL.trim();
 const GET_SH = "curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- --domain pizarro.example.com";
 const BLOB = `${product.REPO_URL}/blob/main`;
 const LINKS = {
@@ -341,6 +342,8 @@ function home(locale) {
   const buy = BUY
     ? `<a class="btn btn-primary btn-block" href="${esc(BUY)}" rel="noopener">${esc(s.buy)}</a><p class="fine">${esc(product.buyNote(t, BUY))}</p>`
     : `<button class="btn btn-primary btn-block" type="button" disabled aria-describedby="soon-note">${esc(s.soon)}</button><p class="fine" id="soon-note">${esc(s.soonNote)}</p>`;
+  // Entre las marcas que Cloudflare respeta: sin ellas cambiaba la dirección por un enlace suyo.
+  const contact = SALES ? `<p class="fine"><!--email_off-->${esc(s.contact)} <a href="mailto:${esc(SALES)}">${esc(SALES)}</a><!--/email_off--></p>` : "";
 
   const blockImages = {
     task: browserFrame(picture("task", locale, { alt: s.blocks[0].alt, widths: [1100, 2000], sizes: half })),
@@ -474,7 +477,7 @@ ${checks(s.freeItems)}
 <p class="muted">${esc(s.paidText)}</p>
 <p class="price">${esc(price)}<span class="per">${esc(t("pago único por servidor"))}</span></p>
 ${checks(s.paidItems)}
-<div class="buy">${buy}</div>
+<div class="buy">${buy}${contact}</div>
 </article>
 </div>
 <p class="center after"><a class="link" href="${l.license}">${esc(s.readLicense)} ${arrow}</a></p>

@@ -149,6 +149,7 @@ export function siteText(t: T, _priceEur: number) {
     paidItems: [t("Sin suscripción ni cuota por usuario"), t("Todas las actualizaciones futuras, gratis"), t("Un servidor, tantas personas como quieras"), t("Sin soporte incluido")],
     buy: t("Comprar licencia"),
     soon: t("Próximamente"),
+    contact: t("¿Dudas sobre la licencia o la factura? Escribe a"),
     soonNote: t("Mientras tanto puedes usar Pizarro con normalidad: la licencia se basa en la buena voluntad."),
     readLicense: t("Lee la licencia"),
 

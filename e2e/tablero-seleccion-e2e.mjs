@@ -304,6 +304,23 @@ if (only.includes("range")) {
   L.assertNoErrors("RANGE", [s]);
   await s.ctx.close();
 
+  // Mayús+clic: de la última marcada con la casilla hasta la pulsada, sin abrir la tarea; otro cambia el extremo.
+  const c = await L.session({ viewport: { width: 1600, height: 950 } });
+  const marked = () => c.page.locator("[data-task-card][aria-pressed=true]").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  await select(c.page, "Ran 2");
+  await L.cardLoc(c.page, "Ran 4").click({ modifiers: ["Shift"] });
+  await L.eqEventually("RANGE: Mayús+clic selecciona desde la última marcada hasta esa", marked, ["Ran 2", "Ran 3", "Ran 4"], { timeout: 3000 });
+  L.eq("RANGE: sin abrir la tarea", await c.page.locator("[role=dialog]").count(), 0);
+  L.eq("RANGE: ni marcar texto de la página", await c.page.evaluate(() => String(getSelection())), "");
+  await L.cardLoc(c.page, "Ran 3").locator("[aria-label=Seleccionar]").click({ modifiers: ["Shift"] });
+  await L.eqEventually("RANGE: otro Mayús+clic (en la casilla) acorta el rango", marked, ["Ran 2", "Ran 3"], { timeout: 3000 });
+  await L.cardLoc(c.page, "Ran 1").click({ modifiers: ["Shift"] });
+  await L.eqEventually("RANGE: y hacia el otro lado del ancla", marked, ["Ran 1", "Ran 2"], { timeout: 3000 });
+  await L.cardLoc(c.page, "Ran Sola").click({ modifiers: ["Shift"] });
+  await L.eqEventually("RANGE: en otra columna se suma solo la pulsada", marked, ["Ran 1", "Ran 2", "Ran Sola"], { timeout: 3000 });
+  L.assertNoErrors("RANGE: Mayús+clic", [c]);
+  await c.ctx.close();
+
   // Con la tecla mantenida (pulsaciones seguidas, sin esperar a que se pinte nada) y la CPU 4× más lenta: no se pierde
   // ningún paso y al volver encoge hasta el ancla (rv4#1: el foco pasaba dos fotogramas después y las pulsaciones que
   // llegaban antes empezaban otro rango).

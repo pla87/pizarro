@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { sendBackupAlertMail } from "./auth-mail";
 import { backupAlertFor, backupAlertMailDue, type BackupAlert } from "./backup-alert-core";
-import { BACKUP_ALERT_MEMO, backupDestinationsInfo, backupKeyState, latestBackupTime, readStatus } from "./backup";
+import { BACKUP_ALERT_MEMO, backupDestinationsInfo, backupKeyState, externalCopyRunning, latestBackupTime, readStatus } from "./backup";
 import { stemDate } from "./backup-dest";
 import { db } from "./db";
 import { logEvent } from "./log";
@@ -47,6 +47,12 @@ export async function notifyBackupAlertIfDue(now: number = Date.now()): Promise<
   if (!emailEnabled()) return 0;
   const alert = await computeBackupAlert(now);
   if (!alert.active) return 0;
+  // El mantenimiento no espera a que acabe una subida larga: la primera (o una tras días sin copia fuera) aún va bien. Con un
+  // intento ya fallido sí se avisa, aunque haya otro en marcha.
+  if ((alert.reason === "externalNone" || alert.reason === "externalStale") && externalCopyRunning()) {
+    const { external } = await readStatus();
+    if (!Object.values(external ?? {}).some((d) => d?.last?.ok === false)) return 0;
+  }
   const row = await db.appState.findUnique({ where: { key: MAIL_STATE_KEY } });
   if (!backupAlertMailDue(row ? Date.parse(row.value) : null, now)) return 0;
   // Se reserva el turno ANTES de enviar y de forma condicional: dos procesos a la vez no duplican el aviso.

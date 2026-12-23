@@ -119,19 +119,6 @@ export function sortTemplates<T extends { name: string }>(list: T[], locale: "es
   return [...list].sort((a, b) => collator.compare(a.name, b.name));
 }
 
-/** Resumen de una línea: «5 columnas · 2 tipos propios · 3 etiquetas · 1 general oculto». */
-export function summarizeTemplate(t: Pick<TemplateData, "columns" | "kinds" | "labels" | "hiddenGeneralKinds"> & { hideAllGeneralKinds?: boolean }): string {
-  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-  const parts = [
-    n(t.columns.length, "columna", "columnas"),
-    n(t.kinds.length, "tipo propio", "tipos propios"),
-    n(t.labels.length, "etiqueta", "etiquetas"),
-  ];
-  if (t.hideAllGeneralKinds) parts.push("todos los generales ocultos");
-  else if (t.hiddenGeneralKinds.length) parts.push(n(t.hiddenGeneralKinds.length, "general oculto", "generales ocultos"));
-  return parts.join(" · ");
-}
-
 interface GeneralKind {
   id: string;
   name: string;

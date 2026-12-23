@@ -61,6 +61,11 @@ export function trackInFlight<T>(work: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+/** Ejecuta `work` fuera del trabajo anotado en curso: lo que anote dentro (un reintento posterior) cuenta por sí mismo. */
+export function detached<T>(work: () => T): T {
+  return inTracked.exit(work);
+}
+
 /** Espera a que terminen los trabajos anotados, como mucho `ms`. Devuelve cuántos siguen en curso. */
 export async function waitForInFlight(ms: number): Promise<number> {
   const deadline = Date.now() + ms;

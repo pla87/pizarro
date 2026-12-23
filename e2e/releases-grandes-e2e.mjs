@@ -150,6 +150,11 @@ if (only.includes("largo")) {
   await sleep(500);
   await gen.click();
   const deploy = dlg.getByRole("button", { name: "Marcar como desplegado" });
+  // Se pregunta antes de abrir el editor (tarda varios segundos): se puede volver a elegir tareas o abrirla para recortarla.
+  await page.getByRole("button", { name: "Elegir menos tareas" }).click({ timeout: 10000 });
+  L.eq("LARGO: «Elegir menos tareas» deja en el paso 1, sin abrir el editor", [await gen.count(), await dlg.locator(".ProseMirror").count()].join(), "1,0");
+  await gen.click();
+  await page.getByRole("button", { name: "Abrir para recortarla" }).click({ timeout: 10000 });
   await deploy.waitFor({ timeout: 30000 });
   await sleep(300);
   L.eq("LARGO: «Marcar como desplegado» desactivado", await deploy.isDisabled(), true);

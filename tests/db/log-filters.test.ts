@@ -41,6 +41,18 @@ describe("filtros de logs con NUL", () => {
 });
 
 describe("búsqueda de texto en los logs", () => {
+  test("el índice trigram cubre todas las columnas del texto buscado: si faltara una, PostgreSQL no lo usaría", async () => {
+    const [idx] = await db.$queryRaw<{ def: string }[]>`SELECT indexdef AS "def" FROM pg_indexes WHERE indexname = 'AppLog_search_idx'`;
+    assert.ok(idx, "la migración crea AppLog_search_idx (pg_trgm disponible en las pruebas)");
+    assert.match(idx.def, /USING gin /);
+    for (const locale of ["es", "en"] as const) {
+      const where = JSON.stringify(logWhere({ ...parseLogFilters({ q: "algo", consultas: "1" }), locale }, []));
+      const columns = [...where.matchAll(/"(\w+)":\{"contains"/g)].map((m) => m[1]!);
+      assert.ok(columns.length >= 3, where);
+      for (const c of columns) assert.match(idx.def, new RegExp(`["(, ]${c}"? gin_trgm_ops`), `${locale}: ${c}`);
+    }
+  });
+
   test("«%» y «_» se buscan literales (antes casaban con cualquier cosa)", async () => {
     const tag = `like${Date.now()}`;
     await db.appLog.createMany({

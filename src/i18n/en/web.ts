@@ -152,6 +152,7 @@ export const web: Record<string, string> = {
   "Sin soporte incluido": "No support included",
   "Comprar licencia": "Buy a license",
   "Próximamente": "Coming soon",
+  "¿Dudas sobre la licencia o la factura? Escribe a": "Questions about the license or the invoice? Write to",
   "Mientras tanto puedes usar Pizarro con normalidad: la licencia se basa en la buena voluntad.": "Meanwhile you can use Pizarro as normal: the license relies on good faith.",
   "Pizarro es software de código disponible: puedes leer todo el código. Gratis para uso personal; para cualquier otro uso necesitas licencia.": "Pizarro is source-available software: you can read all of its code. Free for personal use; any other use needs a license.",
   "Código en GitHub": "Code on GitHub",

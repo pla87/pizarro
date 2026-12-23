@@ -154,7 +154,7 @@ async function withBackupEnv(vars: Record<string, string>, fn: (uploads: string)
 }
 
 describe("copias: una sola a la vez y copias cortadas", () => {
-  test("una sola copia o subida a la vez entre procesos (bloqueo LOCK_BACKUP de Postgres)", async () => {
+  test("una sola copia y una sola subida a la vez entre procesos (bloqueos de Postgres)", async () => {
     const { createBackup, listBackups, readStatus, syncExternal } = await import("../../src/lib/backup");
     const { withAdvisoryLock } = await import("../../src/lib/jobs");
     const { LOCK_BACKUP } = await import("../../src/lib/advisory-locks");
@@ -179,7 +179,6 @@ describe("copias: una sola a la vez y copias cortadas", () => {
           const busy = await createBackup();
           assert.equal(busy.ok, false);
           assert.match(busy.error ?? "", /Ya hay una copia en curso/);
-          assert.deepEqual(await syncExternal({ force: true }), [], "la subida tampoco");
           assert.deepEqual((await listBackups()).map((b) => b.name), [first.file]);
           assert.deepEqual(await readStatus(), status, "no cuenta como copia fallida");
         } finally {
@@ -188,11 +187,89 @@ describe("copias: una sola a la vez y copias cortadas", () => {
         }
         const after = await createBackup();
         assert.equal(after.ok, true, after.error);
+        // La subida tiene su propio candado: dos procesos no suben a la vez.
+        const { LOCK_BACKUP_UPLOAD } = await import("../../src/lib/advisory-locks");
+        const uploading = await withAdvisoryLock(LOCK_BACKUP_UPLOAD, () => syncExternal({ force: true }));
+        assert.deepEqual(uploading, { ran: true, value: [] }, "con otra subida en marcha no se hace nada");
         assert.deepEqual((await syncExternal()).map((r) => r.ok), [true]);
       });
     } finally {
       await rm(external, { recursive: true, force: true });
     }
+  });
+
+  test("un almacenamiento S3 que no contesta no frena la copia local ni la pasada de mantenimiento", async () => {
+    const { createBackup, externalCopyRunning, listBackups, readStatus, syncExternal } = await import("../../src/lib/backup");
+    const { externalWait, runMaintenance } = await import("../../src/lib/maintenance");
+    const sockets = new Set<Socket>();
+    // Acepta la petición y no responde nunca.
+    const hung: Server = createServer((s) => {
+      sockets.add(s);
+      s.on("error", () => {});
+      s.resume();
+    });
+    await new Promise<void>((r) => hung.listen(0, "127.0.0.1", r));
+    const endpoint = `http://127.0.0.1:${(hung.address() as { port: number }).port}`;
+    const wait = externalWait.ms;
+    externalWait.ms = 200;
+    try {
+      await withBackupEnv({ BACKUP_S3_ENDPOINT: endpoint, BACKUP_S3_BUCKET: "copias", BACKUP_S3_ACCESS_KEY_ID: "AKIDTEST", BACKUP_S3_SECRET_ACCESS_KEY: "secreto-de-prueba", MAIL_OUTBOX_DIR: path.join(dir, "outbox") }, async () => {
+        const first = await createBackup();
+        assert.equal(first.ok, true, first.error);
+        const upload = syncExternal({ force: true });
+        while (!sockets.size) await new Promise((r) => setTimeout(r, 10));
+        assert.equal(externalCopyRunning(), true);
+        await new Promise((r) => setTimeout(r, 1100)); // los nombres de las copias van por segundos
+        const during = await createBackup();
+        assert.equal(during.ok, true, during.error);
+        assert.equal((await readStatus()).lastBackup?.file, during.file, "la local queda registrada");
+        assert.equal((await listBackups()).length, 2);
+        // La pasada termina aunque la subida siga colgada (la prueba de restauración mensual, que mira el destino, ya hecha).
+        const file = path.join(process.env.UPLOAD_DIR!, "backups", "status.json");
+        await writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), lastRestoreTest: { at: new Date().toISOString(), ok: true } }));
+        await runMaintenance();
+        assert.equal(externalCopyRunning(), true);
+        // Es la primera subida y no ha fallado ninguna: aún no se avisa de que no hay copia fuera.
+        const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+        await makeUser({ role: "ADMIN" });
+        const mailRow = () => db.appState.findUnique({ where: { key: "backupAlertMailAt" } });
+        await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+        assert.equal(await notifyBackupAlertIfDue(), 0);
+        assert.equal(await mailRow(), null, "sin turno de aviso gastado");
+        // Al fin falla (conexión cerrada y reintentos rechazados): el error queda aparte, en el destino externo.
+        const closed = new Promise<void>((r) => hung.close(() => r()));
+        for (const s of sockets) s.destroy();
+        assert.deepEqual((await upload).map((r) => r.ok), [false]);
+        await closed;
+        const status = await readStatus();
+        assert.equal(status.external?.s3?.last?.ok, false);
+        assert.equal(status.lastBackup?.ok, true);
+        // Ya ha fallado: ahora sí.
+        await notifyBackupAlertIfDue();
+        assert.ok(await mailRow(), "con la subida fallida se avisa");
+      });
+    } finally {
+      // La pasada anota las tareas del día: sin esto, otro fichero en la misma base las vería ya hechas.
+      await db.jobRun.deleteMany();
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+      externalWait.ms = wait;
+      for (const s of sockets) s.destroy();
+      if (hung.listening) await new Promise<void>((r) => hung.close(() => r()));
+    }
+  });
+
+  test("tras cambiar BACKUP_KEY, la lista marca las copias que necesitan la anterior", async () => {
+    const { createBackup, listBackupsCached } = await import("../../src/lib/backup");
+    await withBackupEnv({}, async () => {
+      const old = await createBackup();
+      assert.equal(old.ok, true, old.error);
+      assert.deepEqual((await listBackupsCached()).map((b) => b.otherKey ?? false), [false]);
+      process.env.BACKUP_KEY = randomBytes(32).toString("base64");
+      await new Promise((r) => setTimeout(r, 1100)); // los nombres de las copias van por segundos
+      const fresh = await createBackup(); // cada copia vuelve a leer la lista
+      assert.equal(fresh.ok, true, fresh.error);
+      assert.deepEqual((await listBackupsCached()).map((b) => [b.name, b.otherKey ?? false]), [[fresh.file, false], [old.file, true]]);
+    });
   });
 
   test("copia cortada entre el volcado y el manifiesto: no es la última ni frena la copia diaria", async () => {

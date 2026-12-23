@@ -231,6 +231,7 @@ describe("exportar e importar un proyecto", () => {
     assert.equal(p.hiddenKinds.length, 1);
     assert.equal(p.reportSchedule?.recipient, admin.email);
     assert.equal(p.releaseTemplates.length, 1);
+    assert.ok(s.warnings.includes("El informe semanal te llegará a ti: el archivo no guarda a quién iba. Si era para otra persona, cámbialo en Ajustes del proyecto → Informes."), s.warnings.join(" | "));
     // El tipo general usado se empareja por nombre (no se duplica); el propio se recrea con sus automatizaciones.
     assert.equal(p.kinds.length, 1);
     assert.deepEqual([p.kinds[0]!.titleTemplate, p.kinds[0]!.subtaskTemplate], ["[Bug] ", ["Reproducir", "Arreglar"]]);
@@ -1332,6 +1333,13 @@ describe("importar: endurecimiento (ronda 15)", () => {
     assert.deepEqual(tpls.map((x) => x.name), ["Z", "A"]);
     // Zona horaria distinta de la de esta instancia: aviso del informe.
     assert.ok(s.warnings.some((w) => /Asia\/Tokyo/.test(w)));
+  });
+
+  test("un informe semanal desactivado no avisa del destinatario", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const base = minimal([{ title: "A", position: 1000 }], { reportSchedule: { enabled: false, weekday: 2, hour: 7 } });
+    const s = await importProjectFile(await craft(base), asImporter(admin), { isPrivate: false });
+    assert.deepEqual(s.warnings, []);
   });
 
   test("exportar guarda zona horaria, columna de rutinas, aviso de espera y fechas de orden", async () => {

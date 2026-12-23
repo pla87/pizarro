@@ -120,6 +120,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) Toda escritura masiva de posiciones de una columna (`rebalanceColumn`, `deleteColumn`, deshacer `column.remove`) toma antes `lockColumnTaskRows` (filas por id, `FOR NO KEY UPDATE`): el `UPDATE … ROW_NUMBER` bloquea en el orden del plan y se cruzaba con `lockTaskRows` (40P01). Subtareas: lecturas con `orderBy [position, id]` y `reorderSubtask` con `lockTaskRow`.
 - (Ronda 80) Las posiciones de las archivadas no cuentan: `rebalanceColumn` renumera solo las activas (y bloquea solo sus filas), los huecos de `placeInColumn`/`placeBlockInColumn` y los empates de `resolvePositionTies` miran solo activas. Una archivada puede compartir posición con una activa; al recuperarla va al final. No vuelvas a meter las archivadas en esas consultas (con miles, renumerar era lento) sin cambiar las tres a la vez.
 - (Ronda 80) `#task=` escrito a mano en la barra: se detecta por el `popstate` con `state` null (las entradas de Next y de los diálogos siempre llevan estado) seguido de `hashchange`; la tarea se lee de `e.newURL` porque el diálogo abierto se cierra (lo toma por un «Atrás») y quita el fragmento antes.
+- (Ronda 86) Alt+↑/↓ busca la vecina entre `visibleIds` (el filtro) y envía las vecinas reales de la lista completa (`stepWithin`,
+  `keyboardBlock`). `selectionRange` (Board.tsx) es el mismo para Mayús+flechas, Mayús+clic (`rangeTo`) y la casilla, que pone el
+  ancla: quien marque tarjetas por otra vía no la mueve.
 
 ## Navegador e interfaz
 
@@ -188,8 +191,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   pasa `keepEntry` (ref a true antes de cerrar) para que el cierre no haga el «atrás» silencioso, que llegaba antes que el
   router y anulaba la navegación (lo detectaron `accesibilidad-releases-e2e` e `interfaz-auditoria-e2e`). Cualquier
   panel nuevo con `useBackToClose` que se cierre al pulsar un enlace necesita lo mismo.
-- (Ronda 85) El borrador de una tarea tiene un solo sitio por proyecto: `useDraftAutosave` recibe `owns` y no borra el de otra. El
-  editor de mientras se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
+- (Ronda 86) Los borradores de tareas en edición van uno por tarea (`editDraftKey`, `draft-storage.ts`); al montar el tablero solo
+  se reabre el último (`latestEditDraft`), y `adoptOldEditDraft` pasa el único de antes al sitio de su tarea. El editor de mientras
+  se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
 
 ## Logs
 
@@ -276,6 +280,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   sesión); pasa `${new Date()}` o usa `CURRENT_TIMESTAMP AT TIME ZONE 'UTC'` (`tests/db/db-timezone.test.ts`).
 - (Ronda 70) `@default(now())` de Prisma lo pone la app, no la base: para comparar con `createdAt` usa `Date.now()`, nunca
   `now()` de SQL (la ventana de 30 s del comentario repetido de «Compartir fuera» va con el reloj de la app).
+- (Ronda 86) `AppLog_search_idx` cubre todas las columnas del texto buscado en Logs: es un OR, y si `logWhere` mira otra que no esté
+  en el índice, PostgreSQL deja de usarlo (lo comprueba `tests/db/log-filters.test.ts`).
+- (Ronda 86) Búsqueda en Archivadas: los títulos con menciones se comparan en JavaScript (`mentionTitleMatches`), con el nombre
+  guardado y con el actual; las consultas los apartan con `NOT LIKE '%](user:%'`, que también aprovecha `Task_title_fold_idx`.
 
 ## PDF y descargas
 
@@ -322,6 +330,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) En el `catch` final de una ruta de subida, `clientGone(req, err)` → 499 sin log: solo si `req.signal` está abortada o el error es `BodyCutError` (lo lanza `readBodyLimited` al cortarse la lectura). Un ECONNRESET posterior puede ser de la base y se registra.
 - (Ronda 85) Una subida puede tardar minutos: el acceso (`assertStillAllowed`) y que la tarea no esté archivada
   (`createAttachmentWithinLimit`) se vuelven a mirar con el archivo ya entero.
+- (Ronda 86) Una captura pegada sin red espera en memoria (`heldUploads.ts`) y se reenvía con la misma `X-Pizarro-Request-Key`
+  (`TaskAttachment.clientRequestId`, única), para no crear dos adjuntos si la primera sí llegó.
 
 ## Importar y exportar
 
@@ -365,6 +375,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   sin sesión que puede ir en otro idioma (`/reset`, `/confirm`, `/login/verify`, `/setup` → `/login`) es un `<a href>`
   con recarga completa, no un `Link`.
 - (Ronda 80) En inglés, comillas “…”, nunca «…», también en el bloque `en` de `changelog.json` (lo comprueba `tests/i18n.test.ts`).
+- (Ronda 86) `/setup` toma el idioma de `Accept-Language` (`setupLocale`) a través de `AUTH_LINK_HEADER`, que solo pone el proxy.
 
 ## Fechas y zona horaria
 
@@ -430,6 +441,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 70) El canal en vivo (`/api/projects/[projectId]/events`) comprueba el acceso SIN la caché de acceso (decisión):
   una vía que no la vaciase dejaría ver cambios hasta 5 min. Es una consulta barata y solo al abrir el canal.
 - (Ronda 79) `runAction`: 40P01/40001 → «Los datos han cambiado…», clase 22 de PostgreSQL → aviso claro (no «Error inesperado»), leídos con `pgErrorCodes` (`log-clean.ts`). Tras un error inesperado con proyecto, publica `full` para que las demás pestañas se pongan al día. `validTimeZone` exige nombre (no «+01:00»: PostgreSQL lo lee al revés que Intl); toda zona de `timeZoneOptions` debe existir en `pg_timezone_names` (prueba en `db-timezone`).
+- (Ronda 86) El tope de canales en vivo responde 200 con el evento `busy` y `retry: 60000`, no un 429: `EventSource` no deja ver el
+  código ni las cabeceras de un error.
 
 ## Seguridad y límites
 
@@ -513,6 +526,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (`pz-push-hash`), nunca reactiva lo quitado. `badge` = `public/push-badge.png` (silueta, `scripts/push-badge.mjs`), fuera
   del matcher del proxy.
 - (Ronda 76) Las cuatro casillas de temas de avisos salen de `src/app/(app)/settings/notice-labels.ts` (email, dispositivo, Telegram/WhatsApp); en Telegram/WhatsApp `noticeLabels(t, { notes: false })` («Menciones en tareas»: las de notas no salen por ahí). `testPush` exige la huella del dispositivo.
+- (Ronda 86) Un envío que nadie espera pasa por `sendMailRetrying` o `sendMailInBackground`: un solo reintento, al minuto, y solo si
+  es seguro que el email no salió (4xx, o conexión o DNS antes de mandar el contenido, que se sabe por `watchContent`). Un corte
+  después del contenido no se repite.
 
 ## Tareas de fondo y copias
 
@@ -532,6 +548,12 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) Leer una copia línea a línea con `splitLines` (`backup-core.ts`): nunca acumular el texto pendiente y volver a buscar el salto desde el principio (con una fila de 85 MB eran minutos de CPU). Una prueba que deje filas enormes en la base las borra al terminar (las pruebas de un mismo proceso comparten base). Ninguna prueba lanza procesos externos lentos con `spawnSync` (bloquea el proceso y la prueba no puede ni avisar).
 - (Ronda 85) `syncBackup` busca otro fichero con el mismo contenido antes de dar uno por perdido, y al restaurar solo un error
   del propio objeto (404, no se descifra) se salta: los de red llevan `code` y paran.
+- (Ronda 86) La subida externa tiene su candado (`LOCK_BACKUP_UPLOAD`), aparte del de crear la copia, y la pasada de mantenimiento
+  la espera 5 minutos como mucho (`externalWait`). Por eso el aviso de «sin copia fuera» calla mientras haya una subida en marcha
+  sin intentos fallidos (`notifyBackupAlertIfDue`). Una prueba que llame a `runMaintenance()` debe borrar `JobRun` al acabar: la base
+  se comparte con otros ficheros.
+- (Ronda 86) La clave de una copia no va en su formato: `encryptedWithOtherKey` descifra los primeros bytes y busca la cabecera gzip.
+  Si el volcado deja de ir en gzip, la marca saldría en todas.
 
 ## Plantillas y tipos
 

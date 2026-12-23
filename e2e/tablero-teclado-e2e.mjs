@@ -66,6 +66,19 @@ if (only.includes("atajos")) {
   }
   slow = false;
   await p.unroute("**/*");
+  // Con un filtro, un puesto es el siguiente de los que se ven (antes se cruzaba con una oculta y parecía no hacer nada).
+  await L.cleanBoard();
+  await L.seedTasks(COL.doing, ["Filtro 1", "Otra 1", "Otra 2", "Filtro 2", "Otra 3"]);
+  await L.reload(p);
+  await p.locator("input[aria-label='Filtrar tarjetas']:visible").first().fill("Filtro");
+  await L.eqEventually("filtro: solo se ven las dos que coinciden", () => U.uiOrder(p, COL.doing), ["Filtro 1", "Filtro 2"]);
+  await L.cardLoc(p, "Filtro 2").focus();
+  await p.keyboard.press("Alt+ArrowUp");
+  await L.eqEventually("filtro: Alt+↑ la pone por encima de la que se ve", () => U.uiOrder(p, COL.doing), ["Filtro 2", "Filtro 1"]);
+  await L.eqEventually("filtro: … y en la BD las ocultas no cambian de orden", () => L.dbOrder(COL.doing), ["Filtro 2", "Filtro 1", "Otra 1", "Otra 2", "Otra 3"]);
+  await L.checkEventually("filtro: el foco sigue en ella", () => p.evaluate(() => !!document.activeElement?.textContent.includes("Filtro 2")));
+  await p.keyboard.press("Alt+ArrowDown");
+  await L.eqEventually("filtro: Alt+↓ la devuelve debajo", () => L.dbOrder(COL.doing), ["Filtro 1", "Filtro 2", "Otra 1", "Otra 2", "Otra 3"]);
   L.assertNoErrors("atajos", [s]);
   await s.ctx.close();
   await L.cleanBoard();

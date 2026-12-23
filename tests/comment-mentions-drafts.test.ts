@@ -142,6 +142,35 @@ describe("borradores de comentarios", () => {
     assert.deepEqual([...store.keys()], ["pz-board-filter"]);
   });
 
+  test("el borrador de una tarea en edición es uno por tarea: al volver, el último; los demás, al abrir la suya", async () => {
+    const { clearDraft, editDraftKey, latestEditDraft, readEditDraft, writeDraft } = await import("../src/components/board/draft-storage");
+    store.clear();
+    const all = () => true;
+    const at = (taskId: string, ago: number, value: object) => store.set(editDraftKey("u1", "p1", taskId), JSON.stringify({ at: Date.now() - ago, value: { taskId, ...value } }));
+    at("a", 60_000, { title: "A a medias" });
+    at("b", 5_000, { description: "B a medias" });
+    at("viejo", 8 * 24 * 3_600_000, { title: "hace 8 días" });
+    at("vacio", 0, {});
+    store.set(editDraftKey("u1", "p2", "z"), JSON.stringify({ at: Date.now(), value: { taskId: "z", title: "otro proyecto" } }));
+    assert.equal(latestEditDraft("u1", "p1", all)?.taskId, "b");
+    assert.equal(store.has(editDraftKey("u1", "p1", "viejo")), false, "los caducados se van");
+    assert.equal(latestEditDraft("u1", "p1", (id) => id === "a")?.title, "A a medias", "el de la tarea de la dirección, o el de una que siga en el tablero");
+    assert.equal(latestEditDraft("u2", "p1", all), null, "otra persona no los ve");
+    assert.equal(readEditDraft("u1", "p1", "vacio"), null);
+    clearDraft(editDraftKey("u1", "p1", "b"));
+    writeDraft(editDraftKey("u1", "p1", "c"), { taskId: "c", title: "C" });
+    assert.equal(readEditDraft("u1", "p1", "a")?.title, "A a medias", "cerrar o editar otra no lo toca");
+    // El único por proyecto de las versiones anteriores pasa al sitio de su tarea, sin pisar uno más nuevo.
+    store.set("pz-draft-edit:u1:p1", JSON.stringify({ at: Date.now(), value: { taskId: "d", title: "de antes" } }));
+    assert.equal(readEditDraft("u1", "p1", "d")?.title, "de antes");
+    assert.equal(store.has("pz-draft-edit:u1:p1"), false);
+    store.set("pz-draft-edit:u1:p1", JSON.stringify({ at: Date.now(), value: { taskId: "a", title: "de antes" } }));
+    assert.equal(readEditDraft("u1", "p1", "a")?.title, "A a medias");
+    store.set("pz-draft-edit:u1:p1", "{roto");
+    assert.equal(readEditDraft("u1", "p1", "a")?.title, "A a medias");
+    store.clear();
+  });
+
   test("caduca al día y al cargar se limpian los caducados de todas las tareas", async () => {
     const { readCommentDraft, purgeExpiredCommentDrafts, commentDraftKey, COMMENT_DRAFT_MAX_AGE_MS } = await import("../src/components/board/draft-storage");
     const now = Date.now();

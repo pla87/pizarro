@@ -50,7 +50,7 @@ import { draggingCard } from "./nearCards";
 import { applyTaskPatch, LIVE_PATCH_MAX, liveTasksUrl, liveUpdatePlan, PATCH_JITTER_MAX_MS, patchRequestIds, withPatchedTasks } from "./livePatch";
 import { PENDING_COPY_PREFIX, isPendingCopy, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies, type BlockPlacement } from "./groupDrag";
 import { focusCard, restoreCardFocus } from "./shortcuts";
-import { extendRange, type SelectionRange } from "./rangeSelect";
+import { extendRange, rangeTo, type SelectionRange } from "./rangeSelect";
 import { createMoveTurns } from "./moveTurns";
 import { useReviewGuard } from "./reviewGuard";
 import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
@@ -72,7 +72,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { draftKey, readDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readDraft, readEditDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -509,14 +509,14 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // Borradores locales: si la página se cerró con una tarea abierta o a medio crear, se reabre.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      const edit = readDraft<EditTaskDraft>(draftKey("edit", data.currentUserId, data.project.id));
-      // Solo reabre un borrador con título o descripción sin guardar (el detalle no guarda otros) y de una tarea que siga en
-      // el tablero: lo leído de localStorage puede venir incompleto o de otra tarea.
-      if (edit && (edit.title !== undefined || edit.description !== undefined) && (!initialTaskId || initialTaskId === edit.taskId) && data.tasks.some((t) => t.id === edit.taskId)) {
+      // El de la tarea de la dirección o, sin ella, el último guardado de una tarea que siga en el tablero. Los demás se
+      // recuperan al abrir su tarea.
+      const edit = latestEditDraft(data.currentUserId, data.project.id, (id) => (!initialTaskId || initialTaskId === id) && data.tasks.some((t) => t.id === id));
+      if (edit) {
         setEditDraft(edit);
         setOpenTaskId(edit.taskId);
       }
-      const created = readDraft<NewTaskDraft>(draftKey("new", data.currentUserId, data.project.id));
+      const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
     });
     return () => cancelAnimationFrame(frame);
@@ -886,6 +886,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // Vuelve a abrir el canal en vivo cuando el navegador lo da por cerrado (ver el manejador de «error»).
   const [sseEpoch, setSseEpoch] = useState(0);
   const visible = usePageVisible();
+  /** Ya se ha dicho que hay demasiados tableros abiertos (hasta que el canal vuelva a abrirse). */
+  const busyToldRef = useRef(false);
   // Raíz del tablero: lleva data-live="open" mientras el canal en vivo está abierto (las pruebas en navegador lo esperan
   // en vez de una pausa fija). Se pone a mano, sin estado, para no volver a pintar el tablero en cada reconexión.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -945,7 +947,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     // con un error (p. ej. 503 mientras se apaga en un despliegue), el navegador da el canal por cerrado y no reintenta:
     // se vuelve a abrir al cabo de unos segundos.
     let retry: ReturnType<typeof setTimeout> | null = null;
-    source.addEventListener("error", () => {
+    const lost = () => {
       live.open = false;
       live.checkedAt = 0;
       root?.removeAttribute("data-live");
@@ -955,11 +957,29 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       setLiveProject(null);
       // Sin canal, el respaldo (al volver a la ventana, cada 2 minutos) vuelve a decidir los refrescos.
       live.paused = false;
-      if (source.readyState === EventSource.CLOSED && !retry) retry = setTimeout(() => setSseEpoch((n) => n + 1), 5000);
+    };
+    const reopenIn = (ms: number) => {
+      retry ??= setTimeout(() => setSseEpoch((n) => n + 1), ms);
+    };
+    source.addEventListener("error", () => {
+      lost();
+      if (source.readyState === EventSource.CLOSED) reopenIn(5000);
+    });
+    // La persona ya tiene el máximo de tableros en vivo (10, contando todos sus dispositivos): se dice una vez y se vuelve
+    // a probar cada minuto, por si cierra alguno.
+    source.addEventListener("busy", () => {
+      heard();
+      source.close();
+      lost();
+      reopenIn(60_000);
+      if (busyToldRef.current) return;
+      busyToldRef.current = true;
+      toast(t("Tienes demasiados tableros abiertos a la vez: en esta ventana los cambios de otras personas tardarán hasta 2 minutos en verse. Cierra alguno y volverá a ir al momento."));
     });
     // Saludo del servidor al conectar (también al reconectar solo): si se perdió algún aviso, se refresca.
     source.addEventListener("hello", (e) => {
       heard();
+      busyToldRef.current = false;
       const raw = (e as MessageEvent<string>).data;
       try {
         const stream = (JSON.parse(raw) as { stream?: unknown }).stream;
@@ -1022,7 +1042,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       // Lo que llegue mientras está cerrado no se ve: al reabrir decide el saludo del servidor (o, sin él, el respaldo).
       live.gap = true;
     };
-  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible]);
+  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible, toast, t]);
 
   // Refresco ligero de respaldo (por si el canal de avisos no llega) y al volver a la ventana. Con el canal sano (su `ping`
   // llegó hace menos de un minuto) la recarga periódica es cada 15 minutos; sin él, cada 2; sano y al día (la posición del
@@ -1305,7 +1325,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     toast(t("{moved} a «{name}»", { moved: n === 1 ? t("1 tarea movida") : t("{n} tareas movidas", { n }), name }));
   };
 
-  const cardActions = useCardActions({ currentUserId: data.currentUserId, getTask, sortedColumns, getItems: itemsNow, moveTurns, patchTask, upsertTask, track, toast, t, confirmLeaveReview, getSelected: stores.selection.get, moveBlock, assignedNotice: (a, undoId) => assignedNotice(a, undoId) });
+  const cardActions = useCardActions({ currentUserId: data.currentUserId, getTask, sortedColumns, getItems: itemsNow, visibleIds: matchingIds, moveTurns, patchTask, upsertTask, track, toast, t, confirmLeaveReview, getSelected: stores.selection.get, moveBlock, assignedNotice: (a, undoId) => assignedNotice(a, undoId) });
 
   // El contexto solo cambia si cambia su contenido: los datos del servidor llegan como objetos nuevos en cada
   // refresco aunque sean iguales, y sin esto todas las tarjetas se redibujarían cada vez.
@@ -1364,8 +1384,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         prefetchTaskDetail(id);
         // Un borrador guardado de ESTA tarea (archivar o borrar desde el detalle lo cierra al momento; si falla, sin red,
         // lo escrito y sin guardar queda en el borrador): se recupera al volver a abrirla, como al recargar la página.
-        const edit = readDraft<EditTaskDraft>(draftKey("edit", data.currentUserId, project.id));
-        setEditDraft(edit && edit.taskId === id && (edit.title !== undefined || edit.description !== undefined) ? edit : null);
+        setEditDraft(readEditDraft(data.currentUserId, project.id, id));
         setOpenTaskId(id);
       },
       openNewTask: (columnId, evergreen, files) => setNewTask({ columnId, evergreen, files }),
@@ -1423,14 +1442,31 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             return next;
           });
       },
-      toggleSelected: (id) =>
+      selectRangeTo: (id) => {
+        const task = getTask(id);
+        if (!task || isPendingCopy(id)) return;
+        const step = rangeTo(withoutPendingCopies(latest.current.items[task.columnId] ?? []), selectionRange.current, id, stores.selection.get());
+        if (!step) return;
+        selectionRange.current = step.range;
         stores.selection.set((prev) => {
-          if (isPendingCopy(id)) return prev;
           const next = new Set(prev);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
+          for (const x of step.select) next.add(x);
+          for (const x of step.deselect) next.delete(x);
           return next;
-        }),
+        });
+      },
+      toggleSelected: (id) => {
+        if (isPendingCopy(id)) return;
+        const on = !stores.selection.get().has(id);
+        // La última que se marca es el ancla de Mayús+clic y de Mayús+flechas.
+        selectionRange.current = on ? { anchor: id, focus: id, added: new Set([id]) } : null;
+        stores.selection.set((prev) => {
+          const next = new Set(prev);
+          if (on) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+      },
       track,
       trackRaw,
       settle,

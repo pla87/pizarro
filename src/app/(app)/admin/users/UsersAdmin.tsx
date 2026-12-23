@@ -2,7 +2,7 @@
 
 import { KeyRound, Link as LinkIcon, Link2, Link2Off, MailPlus, MoreHorizontal, Pencil, ShieldOff, Trash2, TriangleAlert, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { generateInviteLink, createUser, deleteUser, forcePasswordChange, resendInvite, resetUserTwoFactor, unlinkGoogle, updateUser, allowGoogleRelink } from "@/actions/users";
 import { Avatar } from "@/components/ui/Avatar";
 import { cn } from "@/components/ui/cn";
@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { copyText } from "@/components/ui/clipboard";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
+import { personDutiesWarning } from "@/components/personDutiesWarning";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { MaxUsersSource } from "@/lib/limits";
 import { EmailSafe } from "@/components/ui/EmailSafe";
@@ -251,6 +252,7 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
   const [role, setRole] = useState<Role>(user?.role ?? "MEMBER");
   const [active, setActive] = useState(user?.active ?? true);
   const [locale, setLocale] = useState<UserLocale>(defaultLocale);
+  const confirm = useConfirm();
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,6 +260,8 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
       // Con los valores que se veían al abrir el formulario: el servidor solo aplica los cambiados y rechaza si otro
       // administrador los ha cambiado entretanto (no reactiva a quien acaban de desactivar, p. ej.).
       if (user) {
+        const warning = user.active && !active ? await personDutiesWarning(t, user.id) : null;
+        if (warning && !(await confirm({ title: t("Desactivar a {name}", { name: user.name }), message: warning, confirmLabel: t("Desactivar usuario"), danger: true }))) return;
         const res = await updateUser(user.id, { name, email, role, active, expected: { name: user.name, email: user.email, role: user.role, active: user.active } });
         if (!res.ok) return toast(res.error, "error");
         toast(t("Usuario actualizado"));
@@ -458,6 +462,15 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [pending, start] = useActionTransition();
   const [deleteProjects, setDeleteProjects] = useState(false);
   const count = user.privateProjects.length;
+  // undefined: aún se está mirando (el botón de borrar espera, para que dé tiempo a leerlo).
+  const [warning, setWarning] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    void personDutiesWarning(t, user.id).then((w) => alive && setWarning(w));
+    return () => {
+      alive = false;
+    };
+  }, [t, user.id]);
   return (
     <Modal open onClose={onClose} title={t("Borrar a {name}", { name: user.name })} size="sm">
       <form
@@ -477,6 +490,7 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
           {t("Se borrará su cuenta para siempre; sus tareas y comentarios se quedan, sin autor. Para quitarle solo el acceso, desactívalo.")}{" "}
           <InfoTip topic={t("Borrar usuario")}>{t("También deja de ser miembro de los proyectos privados que comparte con otras personas.")}</InfoTip>
         </p>
+        {warning && <p className="text-amber-700 dark:text-amber-300" data-testid="delete-user-duties">{warning}</p>}
         {count > 0 && (
           <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" data-testid="delete-user-private">
             <p className="flex gap-2 font-medium">
@@ -498,7 +512,7 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
         )}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
-          <button className="btn-primary bg-red-600 hover:bg-red-700" disabled={pending}>{t("Borrar usuario")}</button>
+          <button className="btn-primary bg-red-600 hover:bg-red-700" disabled={pending || warning === undefined}>{t("Borrar usuario")}</button>
         </div>
       </form>
     </Modal>

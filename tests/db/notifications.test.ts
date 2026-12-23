@@ -15,6 +15,8 @@ import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { UNREAD_COUNT_CAP } from "../../src/lib/unread-core";
 import { makeT } from "../../src/i18n/core";
 import { flushLogs } from "../../src/lib/log";
+import { closeMailTransport, mailRetry } from "../../src/lib/mail";
+import { fakeSmtp, type SmtpFault } from "../fake-smtp";
 
 const mention = (u: { id: string; name: string }) => mentionToken(u.name, u.id);
 const recipients = async (taskId: string) => (await db.notification.findMany({ where: { taskId }, select: { userId: true, type: true } })).sort((a, b) => a.userId.localeCompare(b.userId));
@@ -318,5 +320,73 @@ describe("«Avisos por email» de Mi perfil", () => {
     expectFail(await updateEmailPrefs(partial as typeof all));
     expectFail(await updateEmailPrefs({ ...all, notifyEmail: true, role: "ADMIN" } as typeof all));
     assert.deepEqual(await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { ...select, role: true } }), { ...all, role: "MEMBER" });
+  });
+});
+
+describe("reintento del email de un aviso", () => {
+  const until = async (cond: () => Promise<boolean>) => {
+    for (let i = 0; i < 300; i++) {
+      if (await cond()) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("tiempo agotado");
+  };
+
+  /** Un aviso de mención entregado contra un SMTP que responde `faults` (un fallo por intento). */
+  async function deliverWith(faults: SmtpFault[]) {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    const task = await makeTask(f);
+    const n = await db.notification.create({ data: { userId: user.id, actorId: null, taskId: task.id, type: "MENTION", excerpt: "hola" }, select: { id: true } });
+    const smtp = await fakeSmtp();
+    smtp.faults = [...faults];
+    const keys = ["MAIL_OUTBOX_DIR", "SMTP_HOST", "SMTP_PORT", "SMTP_FROM"] as const;
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    delete process.env.MAIL_OUTBOX_DIR;
+    Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_FROM: "pizarro@example.com" });
+    mailRetry.delayMs = 100;
+    const row = () => db.notification.findUniqueOrThrow({ where: { id: n.id }, select: { emailSentAt: true, deliveryError: true } });
+    const logs = async (action: string) => {
+      await flushLogs();
+      return db.appLog.count({ where: { action, userId: user.id } });
+    };
+    const close = async () => {
+      mailRetry.delayMs = 60_000;
+      for (const k of keys) {
+        if (prev[k] === undefined) delete process.env[k];
+        else process.env[k] = prev[k];
+      }
+      closeMailTransport();
+      for (const s of smtp.sockets) s.destroy();
+      await new Promise<void>((r) => smtp.server.close(() => r()));
+    };
+    await deliver([n.id]);
+    return { row, logs, close, smtp };
+  }
+
+  test("un 451 que a la segunda sale queda como enviado, sin ningún fallo en Logs", async () => {
+    const d = await deliverWith(["451"]);
+    try {
+      await until(async () => Boolean((await d.row()).emailSentAt));
+      assert.equal((await d.row()).deliveryError, null);
+      assert.equal(await d.logs("notify.emailFailed"), 0);
+      assert.equal(await d.logs("notify.email"), 1);
+    } finally {
+      await d.close();
+    }
+  });
+
+  test("si el reintento también falla, queda el error como siempre", async () => {
+    const d = await deliverWith(["451", "451"]);
+    try {
+      await until(async () => Boolean((await d.row()).deliveryError));
+      const row = await d.row();
+      assert.match(row.deliveryError!, /^email: .*451/);
+      assert.equal(row.emailSentAt, null);
+      await until(async () => (await d.logs("notify.emailFailed")) === 1);
+      assert.equal(d.smtp.attempts, 2);
+    } finally {
+      await d.close();
+    }
   });
 });

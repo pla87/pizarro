@@ -85,6 +85,33 @@ describe("búsqueda de archivadas", () => {
     assert.match(idx.def, /USING gin \(translate\(lower\(title\), 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ'::text, 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc'::text\) gin_trgm_ops\) WHERE \("archivedAt" IS NOT NULL\)/);
   });
 
+  test("con menciones: busca en lo que se lee y por el nombre actual, no en el marcado que las guarda", async () => {
+    const user = await makeUser();
+    const ana = await makeUser({ name: "Ana Pérez" });
+    const f = await makeProject({ members: [user, ana] });
+    await loginAs(user);
+    const base = { projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId };
+    const now = Date.now();
+    const title = `Llamar a @[Ana Pérez](user:${ana.id}) mañana`;
+    const recent = await db.task.create({ data: { ...base, title, position: 1, archivedAt: new Date(now) } });
+    await db.task.create({ data: { ...base, title: "El user de pruebas", position: 2, archivedAt: new Date(now - 1000) } });
+    const ids = async (query: string) => expectOk(await getArchivedTasks(f.project.id, { query })).items.map((i) => i.id);
+    const check = async (all: string[], label: string) => {
+      for (const q of ["ana perez", "a @ana perez mañana", "llamar a @", "@ANA"]) assert.deepEqual(await ids(q), all, `${label}: ${q}`);
+      for (const q of ["](", "@[", "(user:", ana.id]) assert.deepEqual(await ids(q), [], `${label}: ${q}`);
+      assert.equal((await ids("user")).length, 1, `${label}: «user» solo donde se lee`);
+      // Cambia de nombre: el título conserva el antiguo (es lo que se lee) y se encuentra por los dos.
+      await db.user.update({ where: { id: ana.id }, data: { name: "Lucía Gómez" } });
+      for (const q of ["lucia gomez", "a @lucia gomez manana", "ana perez"]) assert.deepEqual(await ids(q), all, `${label}: ${q}`);
+      await db.user.update({ where: { id: ana.id }, data: { name: "Ana Pérez" } });
+    };
+    await check([recent.id], "entre las recientes");
+    // Y más allá de las 500 más recientes, que se buscan con el índice.
+    await db.task.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ ...base, title: `Relleno ${i}`, position: 10 + i, archivedAt: new Date(now - 2000 - i * 1000) })) });
+    const old = await db.task.create({ data: { ...base, title, position: 9000, archivedAt: new Date(now - 900_000) } });
+    await check([recent.id, old.id], "más atrás");
+  });
+
   test("las conexiones de la app usan random_page_cost=1.1 (disco SSD)", async () => {
     const [row] = await db.$queryRawUnsafe<{ random_page_cost: string }[]>("SHOW random_page_cost");
     assert.equal(row!.random_page_cost, "1.1");

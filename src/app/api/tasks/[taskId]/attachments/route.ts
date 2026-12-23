@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertNotArchivedRow, assertStillAllowed, loadTaskWithAccess } from "@/lib/access";
 import { AppError, notFound } from "@/lib/errors";
@@ -23,10 +24,14 @@ import { acquireUploadSlot, clientGone, BodyTooLargeError, withUploadCapHeader, 
 import { effectiveFileMaxMb, MULTIPART_OVERHEAD_BYTES } from "@/lib/upload-size";
 import type { UploadedAttachment } from "@/lib/types";
 import { cleanFileName } from "@/lib/file-name";
+import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { isUntypedImage } from "@/lib/document-kind";
 import { logSize } from "@/lib/format-size";
 
 export const runtime = "nodejs";
+
+/** Lo que la ruta devuelve de un adjunto. */
+const ATTACHMENT_SELECT = { id: true, originalName: true, mimeType: true, isImage: true, width: true, height: true, size: true } as const;
 
 /** Tope de la tarea o cuota superados: el mismo error en la comprobación previa y en la definitiva. */
 async function limitError(problem: AttachmentLimitProblem, projectId: string, isAdmin: boolean): Promise<AppError> {
@@ -102,6 +107,16 @@ async function handlePost(req: Request, ctx: { params: Promise<{ taskId: string 
     if (file.size > maxBytes) throw await tooBig();
     if (file.size === 0) throw new AppError("El archivo está vacío.");
 
+    // Reintento de una subida que sí llegó (la respuesta se perdió): el adjunto que ya se creó, sin repetirlo.
+    const requestKey = z.uuid().safeParse(req.headers.get("X-Pizarro-Request-Key")).data ?? null;
+    const previous = async () => {
+      if (!requestKey) return null;
+      const row = await db.taskAttachment.findFirst({ where: { clientRequestId: requestKey, taskId, createdById: user.id }, select: ATTACHMENT_SELECT });
+      return row && NextResponse.json<UploadedAttachment>({ ...row, totals: await attachmentTotals(taskId) }, { status: 201 });
+    };
+    const done = await previous();
+    if (done) return done;
+
     // Imágenes (salvo SVG, que puede llevar scripts): WebP + miniatura. Si sharp no puede
     // procesarla (p. ej. HEIC sin soporte), se guarda como un archivo cualquiera. Solo sharp necesita el contenido en un
     // Buffer; el resto se escribe en flujo desde el File, sin una segunda copia en memoria. Sin tipo (o con el genérico)
@@ -135,14 +150,20 @@ async function handlePost(req: Request, ctx: { params: Promise<{ taskId: string 
     // Tope del proyecto para la suma de adjuntos de la tarea y cuotas de almacenamiento (por proyecto y, si está
     // configurada, total): sumas y alta atómicas. Si no cabe, se rechaza con el uso actual (y se borra el fichero).
     const created = await createAttachmentWithinLimit(
-      { id, taskId, originalName, mimeType, isImage: !!image, width: image?.width ?? null, height: image?.height ?? null, size: storedBytes, createdById: user.id },
-      { id: true, originalName: true, mimeType: true, isImage: true, width: true, height: true, size: true },
+      { id, taskId, originalName, mimeType, isImage: !!image, width: image?.width ?? null, height: image?.height ?? null, size: storedBytes, createdById: user.id, clientRequestId: requestKey },
+      ATTACHMENT_SELECT,
     ).catch(async (err) => {
       await removeAttachmentFiles([id]);
+      // Otro envío con la misma clave ha ganado la carrera.
+      if (isRetryKeyConflict(err)) return null;
       throw err;
     });
-    if (!created.ok) {
+    if (!created?.ok) {
       await removeAttachmentFiles([id]);
+      // Con la misma clave, el que ganó puede haber llenado él la tarea.
+      const winner = await previous();
+      if (winner) return winner;
+      if (!created) throw new AppError("No se pudo subir el archivo.", 409);
       throw await limitError(created, projectId, user.role === "ADMIN");
     }
     const attachment = created.attachment;

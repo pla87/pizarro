@@ -197,6 +197,7 @@ export const admin: Record<string, string> = {
   "Crear copia ahora": "Create backup now",
   "Última prueba de restauración": "Latest restore test",
   "Copias guardadas ({n})": "Stored backups ({n})",
+  "Necesita la BACKUP_KEY anterior": "Needs the previous BACKUP_KEY",
   "Confirma tu identidad": "Confirm your identity",
   "Escribe el código de 6 dígitos de tu app de autenticación para descargar la copia.": "Enter the 6-digit code from your authenticator app to download the backup.",
   "Por seguridad, escribe tu contraseña para descargar la copia.": "For security, enter your password to download the backup.",

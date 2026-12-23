@@ -161,6 +161,31 @@ function finalOrExplain(decipher: DecipherGCM): Buffer {
   }
 }
 
+/** Principio de lo cifrado en una copia: siempre es gzip (método deflate, sin opciones). */
+const GZIP_START = Buffer.from([0x1f, 0x8b, 0x08, 0x00]);
+
+/**
+ * ¿Se cifró este volcado con otra clave? El formato no la identifica, pero basta descifrar sus primeros bytes: con la
+ * buena sale la cabecera gzip (con otra, una vez entre 4.000 millones). Sin leer ni comprobar el resto. false si no se
+ * puede saber (no existe, demasiado corto o no es una copia).
+ */
+export async function encryptedWithOtherKey(file: string, key: Buffer): Promise<boolean> {
+  const start = Buffer.alloc(HEADER_LEN + GZIP_START.length);
+  try {
+    const handle = await open(file, "r");
+    try {
+      if ((await handle.read(start, 0, start.length, 0)).bytesRead < start.length) return false;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+  if (!start.subarray(0, MAGIC.length).equals(MAGIC)) return false;
+  const decipher = createDecipheriv("aes-256-gcm", key, start.subarray(MAGIC.length, HEADER_LEN));
+  return !decipher.update(start.subarray(HEADER_LEN)).equals(GZIP_START);
+}
+
 /** Descifra un fichero .pzbak. Lanza al terminar si la etiqueta GCM no cuadra (clave incorrecta o fichero alterado). */
 async function* decryptFile(file: string, key: Buffer): AsyncGenerator<Buffer> {
   const handle = await open(file, "r");

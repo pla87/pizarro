@@ -68,3 +68,20 @@ export function extendRange(list: readonly string[], prev: SelectionRange | null
   }
   return { range: { anchor: range.anchor, focus: next, added }, select, deselect, focus: next };
 }
+
+/**
+ * Mayús+clic en `to`: selecciona de la tarjeta de partida (la última marcada con la casilla o Espacio, o el ancla del rango
+ * en curso) hasta ella. Otro Mayús+clic cambia el extremo del mismo rango: las que quedan fuera se desmarcan, pero solo si
+ * las había marcado él. Sin partida en esta lista (nada marcado, u otra columna), marca `to` y pasa a ser la de partida.
+ */
+export function rangeTo(list: readonly string[], prev: SelectionRange | null, to: string, selected: ReadonlySet<string>): RangeStep | null {
+  const i = list.indexOf(to);
+  if (i < 0) return null;
+  const a = prev && selected.has(prev.anchor) ? list.indexOf(prev.anchor) : -1;
+  if (!prev || a < 0) return { range: { anchor: to, focus: to, added: new Set(selected.has(to) ? [] : [to]) }, select: selected.has(to) ? [] : [to], deselect: [], focus: to };
+  const inside = new Set(list.slice(Math.min(a, i), Math.max(a, i) + 1));
+  const select = [...inside].filter((id) => !selected.has(id));
+  const deselect = [...prev.added].filter((id) => !inside.has(id) && selected.has(id));
+  const added = new Set([...prev.added].filter((id) => inside.has(id)).concat(select));
+  return { range: { anchor: prev.anchor, focus: to, added }, select, deselect, focus: to };
+}

@@ -200,6 +200,7 @@
       "src/components/board/TaskDialog.tsx",
       "src/components/board/TitleField.tsx",
       "src/components/board/upload.ts",
+      "src/components/board/heldUploads.ts",
       "src/components/ui/DescriptionField.tsx",
       "src/components/ui/RichTextEditor.tsx",
       "src/components/ui/pasteFiles.ts",

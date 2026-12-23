@@ -9,7 +9,7 @@ import type { BoardColumn, BoardTask } from "@/lib/types";
 import type { T } from "@/i18n/core";
 import type { useToast } from "../ui/Toast";
 import { focusCard } from "./shortcuts";
-import { isPendingCopy, keyboardBlock, selectionGroup, withoutPendingCopies, type BlockMove, type BlockPlacement } from "./groupDrag";
+import { isPendingCopy, keyboardBlock, selectionGroup, stepWithin, withoutPendingCopies, type BlockMove, type BlockPlacement } from "./groupDrag";
 import type { MoveTurns } from "./moveTurns";
 
 type Toast = ReturnType<typeof useToast>;
@@ -31,6 +31,8 @@ interface Deps {
    * tener aún el movimiento anterior si se pulsan dos atajos seguidos.
    */
   getItems: () => Record<string, string[]>;
+  /** Ids que deja ver el buscador o el filtro (null: sin filtro): Alt+↑/↓ cuenta los puestos entre estas. */
+  visibleIds: ReadonlySet<string> | null;
   /** Turnos de los movimientos: la respuesta de uno no pisa lo que ya ha pintado otro posterior (moveTurns.ts). */
   moveTurns: MoveTurns;
   patchTask: (id: string, patch: Partial<BoardTask>) => void;
@@ -90,12 +92,12 @@ export function useCardActions(deps: Deps) {
      * ha hecho (o no había adónde ir); `false` si la tarjeta no forma parte de una selección de varias.
      */
     const moveGroup = async (id: string, move: BlockMove): Promise<boolean> => {
-      const { getSelected, sortedColumns, moveBlock } = ref.current;
+      const { getSelected, sortedColumns, moveBlock, visibleIds } = ref.current;
       const baseItems = realItems();
       const columnOrder = sortedColumns.map((c) => c.id);
       const group = selectionGroup(getSelected(), id, columnOrder, baseItems);
       if (!group) return false;
-      const placement = keyboardBlock(baseItems, columnOrder, group, id, move);
+      const placement = keyboardBlock(baseItems, columnOrder, group, id, move, visibleIds);
       if (placement) await moveBlock(group, placement.columnId, placement, id);
       return true;
     };
@@ -147,17 +149,13 @@ export function useCardActions(deps: Deps) {
       moveWithinColumn: async (id: string, dir: -1 | 1) => {
         if (isPendingCopy(id)) return;
         if (await moveGroup(id, dir < 0 ? "up" : "down")) return;
-        const { getTask, moveTurns, patchTask, upsertTask, track, toast } = ref.current;
+        const { getTask, moveTurns, patchTask, upsertTask, track, toast, visibleIds } = ref.current;
         const task = getTask(id);
         if (!task) return;
         // Lista completa de la columna (sin filtrar, salvo las copias provisionales): los vecinos enviados al servidor son los reales.
-        const list = realItems()[task.columnId] ?? [];
-        const index = list.indexOf(id);
-        const target = index + dir;
-        if (index < 0 || target < 0 || target >= list.length) return;
-        const rest = list.filter((x) => x !== id);
-        const prevId = rest[target - 1] ?? null;
-        const nextId = rest[target] ?? null;
+        const step = stepWithin(realItems()[task.columnId] ?? [], id, dir, visibleIds);
+        if (!step) return;
+        const { prevId, nextId } = step;
         const position = positionBetween(prevId ? getTask(prevId)?.position : null, nextId ? getTask(nextId)?.position : null);
         patchTask(id, { position });
         focusCard(id);

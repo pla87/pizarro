@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { markdownComponents } from "../src/components/ui/markdown-parts";
+import { safeMarkdownUrl } from "../src/lib/safe-url";
 
 const read = (f: string) => readFileSync(f, "utf8");
 
@@ -26,4 +28,15 @@ test("privacidad, condiciones y licencia usan StaticMarkdown, no el Markdown del
     assert.match(src, /<StaticMarkdown t=\{t\}>/, f);
     assert.doesNotMatch(src, /components\/ui\/Markdown"/, f);
   }
+});
+
+test("un enlace con un esquema prohibido o sin destino sale como texto, no como enlace a la propia página", () => {
+  const Link = markdownComponents(((s: string) => s) as never).a as unknown as (p: { href?: string; children: string }) => { type: unknown; props: { href?: string; children: string } };
+  assert.equal(safeMarkdownUrl("javascript:alert(1)"), "");
+  for (const href of ["", undefined]) {
+    const el = Link({ href, children: "pulsa" });
+    assert.notEqual(el.type, "a");
+    assert.equal(el.props.children, "pulsa");
+  }
+  assert.equal(Link({ href: "https://example.com", children: "web" }).type, "a");
 });

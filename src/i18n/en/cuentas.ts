@@ -378,4 +378,23 @@ export const cuentas: Record<string, string> = {
   // Segundo paso por email: el código no ha salido por el tope de envíos de la persona (la pantalla lo dice)
   "Escribe un código de recuperación o, pasados unos minutos, pulsa «Reenviar código» y escribe el de 6 dígitos del email.":
     "Enter a recovery code or, in a few minutes, click “Resend code” and enter the 6-digit code from the email.",
+
+  // Aviso al quitar, desactivar o borrar a alguien del que dependen columnas o informes
+  "Desactivar a {name}": "Deactivate {name}",
+  "Desactivar usuario": "Deactivate user",
+  "{a} y {b}": "{a} and {b}",
+  "«{column}» ({project})": "“{column}” ({project})",
+  "«{project}»": "“{project}”",
+  "es la persona de la columna {columns}": "they're the person of the column {columns}",
+  "es la persona de las columnas {columns}": "they're the person of the columns {columns}",
+  "recibe el informe semanal de {projects}": "they receive the weekly report of {projects}",
+  "programó el informe semanal de {projects}": "they scheduled the weekly report of {projects}",
+  "eres la persona de la columna {columns}": "you're the person of the column {columns}",
+  "eres la persona de las columnas {columns}": "you're the person of the columns {columns}",
+  "recibes el informe semanal de {projects}": "you receive the weekly report of {projects}",
+  "programaste el informe semanal de {projects}": "you scheduled the weekly report of {projects}",
+  "tiene columnas o informes semanales en proyectos que no ves": "they have columns or weekly reports in projects you can't see",
+  "tienes columnas o informes semanales en proyectos que no ves": "you have columns or weekly reports in projects you can't see",
+  "{text} y en otros proyectos que no ves": "{text}, and in other projects you can't see",
+  "Eso dejará de funcionar hasta que se vuelva a configurar.": "That will stop working until it's set up again.",
 };

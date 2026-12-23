@@ -63,6 +63,69 @@ export function clearDraft(key: string): void {
   writeDraft(key, null);
 }
 
+// --- Borradores de tareas en edición ---------------------------------------------------
+// Uno por tarea: con dos pestañas abiertas, o al pasar a otra tarea con la primera sin guardar, el de una ya no pisa el
+// de la otra (hasta la v1.84 había uno solo por proyecto).
+
+export interface EditTaskDraft {
+  taskId: string;
+  /** Título escrito y no guardado (si difiere del de la tarea). */
+  title?: string;
+  /** Descripción en edición (si se estaba editando). */
+  description?: string;
+  /**
+   * Versión del texto sobre la que se escribió (TaskDetail.textVersion). Al recuperar el borrador se guarda contra ella:
+   * si otra persona cambió el texto entretanto, se avisa del conflicto en vez de pisar su cambio.
+   */
+  base?: string | null;
+}
+
+const EDIT_PREFIX = "pz-draft-edit:";
+export const editDraftKey = (userId: string, projectId: string, taskId: string) => `${EDIT_PREFIX}${userId}:${projectId}:${taskId}`;
+
+/** El borrador de una tarea, si guarda título o descripción (lo leído de localStorage puede venir incompleto). */
+export function readEditDraft(userId: string, projectId: string, taskId: string): EditTaskDraft | null {
+  adoptOldEditDraft(userId, projectId);
+  const draft = readDraft<EditTaskDraft>(editDraftKey(userId, projectId, taskId));
+  return draft && draft.taskId === taskId && (draft.title !== undefined || draft.description !== undefined) ? draft : null;
+}
+
+/** El último guardado en el proyecto de una tarea que siga en el tablero (`exists`): el que se reabre al volver. */
+export function latestEditDraft(userId: string, projectId: string, exists: (taskId: string) => boolean): EditTaskDraft | null {
+  adoptOldEditDraft(userId, projectId);
+  const prefix = editDraftKey(userId, projectId, "");
+  let latest: { at: number; draft: EditTaskDraft } | null = null;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      // Al leerlos se van los caducados.
+      const draft = readEditDraft(userId, projectId, key.slice(prefix.length));
+      if (!draft || !exists(draft.taskId)) continue;
+      const { at } = JSON.parse(localStorage.getItem(key) ?? "") as { at: number };
+      if (!latest || at > latest.at) latest = { at, draft };
+    }
+  } catch {
+    // Sin acceso a localStorage no hay borradores.
+  }
+  return latest?.draft ?? null;
+}
+
+/** El único por proyecto de antes pasa al sitio de su tarea (sin pisar el que ya haya). */
+function adoptOldEditDraft(userId: string, projectId: string): void {
+  try {
+    const old = `${EDIT_PREFIX}${userId}:${projectId}`;
+    const raw = localStorage.getItem(old);
+    if (raw === null) return;
+    localStorage.removeItem(old);
+    const taskId = (JSON.parse(raw) as { value?: { taskId?: unknown } }).value?.taskId;
+    if (typeof taskId !== "string" || !taskId) return;
+    const key = editDraftKey(userId, projectId, taskId);
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, raw);
+  } catch {
+    // Ilegible: no se recupera.
+  }
+}
+
 // --- Borradores de comentarios -------------------------------------------------------
 // Lo escrito en la caja de comentario (y a quién se responde) se guarda en el navegador al momento, por usuario y
 // tarea: cerrar el detalle, recargar o un error al enviar no lo pierden. Caducan al día; enviar o vaciar la caja los borra.

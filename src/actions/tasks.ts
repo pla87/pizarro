@@ -33,8 +33,8 @@ import { spawnRecurrences } from "@/lib/recurrence";
 import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
-import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain } from "@/lib/mentions";
-import { ACCENTED, foldedContains, UNACCENTED } from "@/lib/search-accents";
+import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
+import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
 import { dropPendingDueChanges, queueDueChange } from "@/lib/due-notices";
 import { assignedBatchExcerpt } from "@/lib/notification-text";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
@@ -1190,6 +1190,8 @@ const ARCHIVED_SCAN_WINDOW = 500;
  *    exactamente `translate(lower("title"), '…', '…')` con las letras escritas en la consulta (con parámetros no lo
  *    usaría). Un término raro va directo a sus pocas tareas en vez de plegar el título de todas (20.000 archivadas:
  *    236 ms → unos 15 ms con los dos pasos).
+ *    Un título con menciones se compara aparte, en JavaScript (mentionTitleMatches): guarda «@[Nombre](user:id)» y así se
+ *    encontraba por «user» o «](». El mismo índice da las que tienen alguna (llevan «](user:»).
  *    Solo el índice era peor con un término frecuente (el planificador no sabe cuántas coinciden: leía las 20.000 y
  *    las ordenaba, 2 → 394 ms); con el paso 1, unos 8 ms.
  */
@@ -1201,8 +1203,10 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
   const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
     WHERE rt."taskId" = ${taskId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1}))`;
 
-  const recent = await db.$queryRaw<{ id: string; hit: boolean }[]>`
-    SELECT w."id", (${fold(Prisma.sql`w."title"`)} LIKE ${needle} OR ${inRelease(Prisma.sql`w."id"`)}) AS "hit"
+  const plain = (column: Prisma.Sql) => Prisma.sql`(${fold(column)} LIKE ${needle} AND ${fold(column)} NOT LIKE '%](user:%')`;
+
+  const recent = await db.$queryRaw<{ id: string; hit: boolean; title: string | null }[]>`
+    SELECT w."id", CASE WHEN w."title" LIKE '%](user:%' THEN w."title" END AS "title", (${plain(Prisma.sql`w."title"`)} OR ${inRelease(Prisma.sql`w."id"`)}) AS "hit"
     FROM (
       SELECT t."id", t."title", t."archivedAt" FROM "Task" t
       WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
@@ -1210,14 +1214,15 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
       LIMIT ${ARCHIVED_SCAN_WINDOW}
     ) w
     ORDER BY w."archivedAt" DESC, w."id" DESC`;
-  const hits = recent.filter((r) => r.hit).map((r) => r.id);
+  const inMentions = await mentionTitleMatches(q, recent);
+  const hits = recent.filter((r) => r.hit || inMentions.has(r.id)).map((r) => r.id);
   if (hits.length > ARCHIVED_PAGE || recent.length < ARCHIVED_SCAN_WINDOW) return hits.slice(0, ARCHIVED_PAGE + 1);
 
-  const rows = await db.$queryRaw<{ id: string }[]>`
-    SELECT m."id" FROM (
+  const [rows, mentioning] = await Promise.all([db.$queryRaw<{ id: string; archivedAt: Date }[]>`
+    SELECT m."id", m."archivedAt" FROM (
       SELECT t."id", t."archivedAt" FROM "Task" t
       WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
-        AND ${fold(Prisma.sql`t."title"`)} LIKE ${needle}
+        AND ${plain(Prisma.sql`t."title"`)}
       UNION
       SELECT t."id", t."archivedAt" FROM "Release" r
       JOIN "ReleaseTask" rt ON rt."releaseId" = r."id"
@@ -1226,8 +1231,23 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
         AND t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
     ) m
     ORDER BY m."archivedAt" DESC, m."id" DESC
-    LIMIT ${ARCHIVED_PAGE + 1}`;
-  return rows.map((r) => r.id);
+    LIMIT ${ARCHIVED_PAGE + 1}`, db.$queryRaw<{ id: string; archivedAt: Date; title: string }[]>`
+    SELECT t."id", t."archivedAt", t."title" FROM "Task" t
+    WHERE t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after} AND ${fold(Prisma.sql`t."title"`)} LIKE '%](user:%'`]);
+  const found = await mentionTitleMatches(q, mentioning);
+  const all = new Map([...rows, ...mentioning.filter((r) => found.has(r.id))].map((r) => [r.id, r.archivedAt.getTime()]));
+  return [...all].sort(([a, x], [b, y]) => y - x || (a < b ? 1 : -1)).slice(0, ARCHIVED_PAGE + 1).map(([id]) => id);
+}
+
+/** De estos títulos con menciones, los que coinciden con la búsqueda tal como se leen o con el nombre actual de cada persona. */
+async function mentionTitleMatches(q: string, rows: readonly { id: string; title: string | null }[]): Promise<Set<string>> {
+  const withTitle = rows.filter((r): r is { id: string; title: string } => r.title !== null);
+  if (!withTitle.length) return new Set();
+  const people = await db.user.findMany({ where: { id: { in: [...new Set(withTitle.flatMap((r) => extractMentionIds(r.title)))] } }, select: { id: true, name: true } });
+  const names = new Map(people.map((u) => [u.id, u.name]));
+  const needle = foldAccents(q);
+  const current = (title: string) => splitMentions(title).map((p) => (typeof p === "string" ? p : `@${names.get(p.id) ?? p.name}`)).join("");
+  return new Set(withTitle.filter((r) => [mentionsToPlain(r.title), current(r.title)].some((text) => foldAccents(text).includes(needle))).map((r) => r.id));
 }
 
 /**

@@ -23,6 +23,14 @@ export function localeFromAcceptLanguage(header: string | null | undefined): Loc
   return null;
 }
 
+/**
+ * Asistente de instalación (aún no hay nadie con idioma): inglés si el navegador prefiere un idioma que Pizarro no tiene;
+ * sin preferencia, español, como el resto.
+ */
+export function setupLocale(header: string | null | undefined): Locale {
+  return localeFromAcceptLanguage(header) ?? (/[a-z]{2}/i.test(header ?? "") ? "en" : "es");
+}
+
 export function pickLandingLocale(input: { lang?: string | null; acceptLanguage?: string | null; fallback: Locale }): Locale {
   if (input.lang === "en" || input.lang === "es") return input.lang;
   return localeFromAcceptLanguage(input.acceptLanguage) ?? input.fallback;

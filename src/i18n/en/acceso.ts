@@ -7,5 +7,6 @@ export const acceso: Record<string, string> = {
   "Subió «{name}»": "Uploaded “{name}”",
 
   // Inicio de sesión (y cualquier comprobación de contraseña) cuando el servidor ya está comprobando demasiadas a la vez
+  "Has pedido demasiados cambios de email hoy. Vuelve a intentarlo mañana.": "You've requested too many email changes today. Try again tomorrow.",
   "Demasiados intentos a la vez, prueba en unos segundos.": "Too many attempts at once, try again in a few seconds.",
 };

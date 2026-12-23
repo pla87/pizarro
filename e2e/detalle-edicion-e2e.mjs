@@ -16,7 +16,7 @@
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie,borrador,literal,pegado,ancho").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -578,6 +578,96 @@ if (only.includes("lenta")) {
   await s.ctx.close();
 }
 
+// --- Captura pegada sin conexión: se conserva, se reintenta y no se duplica ----------------------------------------------
+if (only.includes("captura")) {
+  L.scenario("captura: pegar sin red en la descripción");
+  const [id] = await L.seedTasks(COL.backlog, ["Captura sin red"]);
+  const s = await L.session();
+  const offlineToast = () => toastWith(s.page, "Sin conexión: no se ha guardado").filter({ has: s.page.getByRole("button", { name: "Reintentar" }) });
+  const retry = () => offlineToast().getByRole("button", { name: "Reintentar" }).click();
+  await U.openTask(s.page, "Captura sin red");
+  let d = U.dialog(s.page);
+  await openDesc(d);
+  await editor(d).click();
+  await s.page.keyboard.type("Con captura ");
+  await s.ctx.setOffline(true);
+  await pasteImage(s.page, "sin-red.png");
+  await L.checkEventually("CAPTURA: aviso con «Reintentar»", async () => (await offlineToast().count()) === 1, { timeout: 10000 });
+  await retry();
+  await L.checkEventually("CAPTURA: reintentar sin red vuelve a dejar el aviso", async () => (await offlineToast().count()) === 1, { timeout: 10000 });
+  await L.sleep(7000);
+  L.eq("CAPTURA: el aviso no caduca", await offlineToast().count(), 1);
+  await s.ctx.setOffline(false);
+  await L.eqEventually("CAPTURA: al volver la red se sube sola", async () => (await attachments(id)).length, 1, { timeout: 20000 });
+  await L.checkEventually("CAPTURA: y entra en el texto que se está editando", async () => (await editor(d).locator(`img[src="/api/attachments/${(await attachments(id))[0].id}"]`).count()) === 1, { timeout: 10000 });
+  await saveDesc(d).click();
+  await L.eqEventually("CAPTURA: … y se guarda", async () => (await row(id)).description?.includes(`(/api/attachments/${(await attachments(id))[0].id})`), true, { timeout: 10000 });
+
+  L.scenario("captura: la primera subida llegó y se perdió la respuesta");
+  let lost = 0;
+  await s.page.route(/\/api\/tasks\/[^/]+\/attachments/, async (r) => {
+    if (r.request().method() !== "POST" || lost++) return r.continue();
+    await r.fetch();
+    await r.abort("failed");
+  });
+  await pasteImage(s.page, "suelta.png");
+  await L.eqEventually("PERDIDA: se reintenta sola (dos envíos)", () => lost, 2, { timeout: 20000 });
+  await L.sleep(1500);
+  L.eq("PERDIDA: sin duplicar el adjunto", (await attachments(id)).length, 2);
+  await L.checkEventually("PERDIDA: una sola vez en la lista del detalle", async () => (await d.getByRole("button", { name: /suelta\.png/ }).count()) > 0, { timeout: 5000 });
+  await s.page.unroute(/\/api\/tasks\/[^/]+\/attachments/);
+
+  L.scenario("captura: pegar sin red y cerrar el detalle");
+  await s.ctx.setOffline(true);
+  await openDesc(d);
+  await editor(d).click();
+  await pasteImage(s.page, "cerrada.png");
+  await L.checkEventually("CERRADO: aviso", async () => (await offlineToast().count()) === 1, { timeout: 10000 });
+  await d.getByRole("button", { name: "Cerrar", exact: true }).first().click();
+  await U.dialog(s.page).waitFor({ state: "detached", timeout: 5000 });
+  const saved = (await row(id)).description;
+  await s.ctx.setOffline(false);
+  await L.eqEventually("CERRADO: se sube igualmente a su tarea", async () => (await attachments(id)).length, 3, { timeout: 20000 });
+  await U.settle(s.page);
+  L.eq("CERRADO: sin tocar el texto", (await row(id)).description, saved);
+
+  L.scenario("captura: «Cerrar sin guardar» la descarta");
+  await U.openTask(s.page, "Captura sin red");
+  d = U.dialog(s.page);
+  await d.getByRole("button", { name: "Editar", exact: true }).waitFor();
+  await s.ctx.setOffline(true);
+  await s.page.evaluate(() => document.activeElement?.blur());
+  await pasteImage(s.page, "descartada.png");
+  await L.checkEventually("DESCARTE: aviso", async () => (await offlineToast().count()) === 1, { timeout: 10000 });
+  await d.locator("[data-discard-all]:visible").click();
+  await s.page.getByRole("dialog").filter({ hasText: "¿Cerrar sin guardar?" }).getByRole("button", { name: "Cerrar sin guardar", exact: true }).click();
+  await U.dialog(s.page).waitFor({ state: "detached", timeout: 5000 });
+  await s.ctx.setOffline(false);
+  await L.checkEventually("DESCARTE: el aviso fijo se va", async () => (await offlineToast().count()) === 0, { timeout: 10000 });
+  await L.sleep(4000);
+  L.eq("DESCARTE: no se sube", (await attachments(id)).length, 3);
+  s.errors = s.errors.filter((e) => !/Failed to fetch|ERR_INTERNET_DISCONNECTED|ERR_FAILED|net::/i.test(e));
+  L.assertNoErrors("CAPTURA", [s]);
+  await s.ctx.close();
+
+  L.scenario("captura: pegar sin red en la descripción en Markdown");
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  const [mid] = await L.seedTasks(COL.backlog, ["Captura sin red en Markdown"]);
+  const m = await L.session();
+  await U.openTask(m.page, "Captura sin red en Markdown");
+  const dm = U.dialog(m.page);
+  await openDesc(dm);
+  const area = dm.getByPlaceholder("Markdown · @persona · @docs / @sheets / @slides");
+  await area.click();
+  await m.ctx.setOffline(true);
+  await pasteImage(m.page, "markdown.png");
+  await L.checkEventually("CAPTURA MD: aviso con «Reintentar»", async () => (await toastWith(m.page, "Sin conexión: no se ha guardado").getByRole("button", { name: "Reintentar" }).count()) === 1, { timeout: 10000 });
+  await m.ctx.setOffline(false);
+  await L.eqEventually("CAPTURA MD: se sube sola y entra en el texto", async () => (await area.inputValue()).includes(`(/api/attachments/${(await attachments(mid))[0]?.id})`), true, { timeout: 20000 });
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
+  await m.ctx.close();
+}
+
 // --- (Ronda 68) El botón del pie dice «Cerrar sin guardar» si cabe --------------------------------------------------------
 if (only.includes("pie")) {
   L.scenario("pie: «Cerrar sin guardar» en una ventana ancha");
@@ -633,6 +723,23 @@ if (only.includes("borrador")) {
   await s.page.waitForTimeout(5600);
   await U.closeDialog(s.page);
   L.check("BORRADOR: abrir y cerrar otra tarea no lo borra", (await stored()).includes("no quiero perder"), await stored());
+  // Uno por tarea: escribir también en la otra no pisa el de A (antes había uno por proyecto).
+  await s.page.goto("about:blank");
+  await s.page.goto(link(b));
+  d = U.dialog(s.page);
+  await d.waitFor();
+  await openDesc(d);
+  await editor(d).click();
+  await s.page.keyboard.type("lo de la otra tarea");
+  await L.eqEventually("BORRADOR: cada tarea guarda el suyo", async () => ["no quiero perder", "lo de la otra tarea"].map((x) => stored().then((v) => v.includes(x))).reduce(async (a, b) => (await a) && (await b), true), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await s.page.goto(link(b));
+  d = U.dialog(s.page);
+  await editor(d).waitFor({ timeout: 10000 }).catch(() => {});
+  L.eq("BORRADOR: el de B, por su enlace", (await editor(d).innerText().catch(() => "(cerrado)")).trim(), "lo de la otra tarea");
+  await saveDesc(d).click();
+  await L.eqEventually("BORRADOR: B guardada", async () => (await row(b)).description, "lo de la otra tarea");
+  await U.closeDialog(s.page);
   await s.page.goto(`${L.BASE}/p/${proj.id}`);
   d = U.dialog(s.page);
   await editor(d).waitFor({ timeout: 10000 }).catch(() => {});

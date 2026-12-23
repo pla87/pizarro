@@ -8,7 +8,8 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { flushLogs } from "../../src/lib/log";
 import { afterDone, db, expectFail, expectOk, FORBIDDEN, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
-import { addProjectMember, createProject, removeProjectMember, setProjectVisibility } from "../../src/actions/projects";
+import { addProjectMember, createProject, getPersonDuties, removeProjectMember, setProjectVisibility } from "../../src/actions/projects";
+import { dutiesWarning } from "../../src/lib/person-duties-text";
 import { privateKeepNames } from "../../src/lib/project-private";
 import { esT } from "../../src/i18n/shared";
 import { findUsableToken, purgeExpiredTokens } from "../../src/lib/auth-token";
@@ -441,5 +442,58 @@ describe("Invitar por email desde un proyecto", () => {
     } finally {
       process.env.MAIL_OUTBOX_DIR = outbox;
     }
+  });
+});
+
+describe("lo que deja de funcionar al quitar, desactivar o borrar a alguien", () => {
+  /** La persona, con una columna «Diseño» a su nombre y destinataria del informe semanal. */
+  async function withDuties(person: { id: string; email: string }, isPrivate: boolean, name: string) {
+    const f = await makeProject(isPrivate ? { visibility: "PRIVATE", owner: person } : { members: [person] });
+    await db.project.update({ where: { id: f.project.id }, data: { name } });
+    await db.column.create({ data: { projectId: f.project.id, name: "Diseño", position: 90, assigneeId: person.id } });
+    await db.reportSchedule.create({ data: { projectId: f.project.id, recipient: person.email.toUpperCase() } });
+    return f;
+  }
+
+  test("el administrador ve los nombres de lo que puede ver; de un privado ajeno, solo que hay algo más", async () => {
+    const boss = await makeUser({ role: "ADMIN" });
+    const person = await makeUser();
+    const team = await withDuties(person, false, "Web");
+    await withDuties(person, true, "Secreto");
+    await loginAs(boss);
+    const duties = expectOk(await getPersonDuties(person.id));
+    assert.deepEqual(duties, { columns: [{ column: "Diseño", project: "Web" }], reports: ["Web"], scheduled: [], hidden: true });
+    assert.doesNotMatch(JSON.stringify(duties), /Secreto/);
+    assert.equal(
+      dutiesWarning(esT, duties),
+      "Es la persona de la columna «Diseño» (Web) y recibe el informe semanal de «Web» y en otros proyectos que no ves. Eso dejará de funcionar hasta que se vuelva a configurar.",
+    );
+    // Solo informa: no ha cambiado nada.
+    assert.equal(await db.column.count({ where: { assigneeId: person.id } }), 2);
+
+    // De un proyecto concreto: solo lo suyo. Quien no puede gestionarlo, no lo consulta.
+    assert.deepEqual(expectOk(await getPersonDuties(person.id, team.project.id)), { ...duties, hidden: false });
+    await loginAs(person);
+    expectFail(await getPersonDuties(person.id), FORBIDDEN);
+    expectFail(await getPersonDuties(person.id, team.project.id), FORBIDDEN);
+  });
+
+  test("informes que programó, informes parados, administrador que sigue viendo el proyecto y nada que avisar", async () => {
+    const boss = await makeUser({ role: "ADMIN" });
+    const helper = await makeUser({ role: "ADMIN" });
+    const person = await makeUser();
+    const f = await makeProject({ members: [person, helper] });
+    await db.project.update({ where: { id: f.project.id }, data: { name: "App" } });
+    await db.reportSchedule.create({ data: { projectId: f.project.id, recipient: "fuera@example.com", createdById: person.id } });
+    await loginAs(boss);
+    assert.deepEqual(expectOk(await getPersonDuties(person.id, f.project.id)), { columns: [], reports: [], scheduled: ["App"], hidden: false });
+    await db.reportSchedule.update({ where: { projectId: f.project.id }, data: { enabled: false } });
+    const none = expectOk(await getPersonDuties(person.id));
+    assert.deepEqual(none, { columns: [], reports: [], scheduled: [], hidden: false });
+    assert.equal(dutiesWarning(esT, none), null);
+
+    await db.column.create({ data: { projectId: f.project.id, name: "Revisión", position: 90, assigneeId: helper.id } });
+    assert.deepEqual(expectOk(await getPersonDuties(helper.id, f.project.id)).columns, [], "como administrador lo sigue viendo");
+    assert.equal(expectOk(await getPersonDuties(helper.id)).columns.length, 1, "pero al desactivarlo o borrarlo, sí");
   });
 });

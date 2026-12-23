@@ -1,75 +1,18 @@
 // Conexión SMTP reutilizable (src/lib/mail.ts): una sola conexión para varios emails, otra si el servidor la cierra y
 // cierre al cambiar la configuración o al apagar. Contra un servidor SMTP mínimo en un puerto local.
 import assert from "node:assert/strict";
-import { createServer, type Server, type Socket } from "node:net";
 import { after, before, describe, test } from "node:test";
+import { fakeSmtp, type FakeSmtp } from "./fake-smtp";
 
 // mail.ts carga el registro (y este, el cliente de la base, que no llega a conectar).
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-
-interface FakeSmtp {
-  server: Server;
-  port: number;
-  /** Conexiones abiertas desde el arranque. */
-  connections: number;
-  /** Emails recibidos (asunto). */
-  subjects: string[];
-  /** Cabeceras de cada email recibido. */
-  heads: string[];
-  sockets: Set<Socket>;
-}
-
-/** Servidor SMTP de pruebas: saluda, acepta cualquier remitente y destinatario y guarda el asunto de cada email. */
-async function fakeSmtp(): Promise<FakeSmtp> {
-  const state = { connections: 0, subjects: [] as string[], heads: [] as string[], sockets: new Set<Socket>() } as FakeSmtp;
-  state.server = createServer((socket) => {
-    state.connections++;
-    state.sockets.add(socket);
-    socket.on("close", () => state.sockets.delete(socket));
-    socket.on("error", () => {});
-    let buf = "";
-    let inData = false;
-    socket.write("220 localhost ESMTP\r\n");
-    socket.on("data", (chunk) => {
-      buf += chunk.toString("utf8");
-      for (;;) {
-        if (inData) {
-          const end = buf.indexOf("\r\n.\r\n");
-          if (end < 0) return;
-          const body = buf.slice(0, end);
-          buf = buf.slice(end + 5);
-          inData = false;
-          state.subjects.push(/^Subject: (.*)$/m.exec(body)?.[1] ?? "");
-          state.heads.push(body.split("\r\n\r\n")[0] ?? "");
-          socket.write("250 OK\r\n");
-          continue;
-        }
-        const nl = buf.indexOf("\r\n");
-        if (nl < 0) return;
-        const line = buf.slice(0, nl);
-        buf = buf.slice(nl + 2);
-        const cmd = line.slice(0, 4).toUpperCase();
-        if (cmd === "EHLO") socket.write("250-localhost\r\n250 8BITMIME\r\n");
-        else if (cmd === "HELO" || cmd === "MAIL" || cmd === "RCPT" || cmd === "RSET" || cmd === "NOOP") socket.write("250 OK\r\n");
-        else if (cmd === "DATA") {
-          inData = true;
-          socket.write("354 Go\r\n");
-        } else if (cmd === "QUIT") socket.end("221 Bye\r\n");
-        else socket.write("502 ?\r\n");
-      }
-    });
-  });
-  await new Promise<void>((r) => state.server.listen(0, "127.0.0.1", () => r()));
-  state.port = (state.server.address() as { port: number }).port;
-  return state;
-}
 
 const ENV_KEYS = ["SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USER", "SMTP_PASS", "SMTP_SECURE", "MAIL_OUTBOX_DIR"] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 let smtp: FakeSmtp;
 let other: FakeSmtp;
 
-const useServer = (s: FakeSmtp) => {
+const pointAt = (s: FakeSmtp) => {
   process.env.SMTP_HOST = "127.0.0.1";
   process.env.SMTP_PORT = String(s.port);
   process.env.SMTP_FROM = "Pizarro <pizarro@example.com>";
@@ -86,7 +29,7 @@ before(async () => {
   smtp = await fakeSmtp();
   other = await fakeSmtp();
   for (const k of ENV_KEYS) delete process.env[k];
-  useServer(smtp);
+  pointAt(smtp);
 });
 
 after(async () => {
@@ -126,7 +69,7 @@ describe("transporte SMTP", () => {
     const { sendMail } = await import("../src/lib/mail");
     assert.ok(smtp.sockets.size > 0, "la conexión anterior sigue abierta para reutilizarla");
     const pending = sendMail({ to: "a@example.com", subject: "antes del cambio", text: "x" });
-    useServer(other);
+    pointAt(other);
     await sendMail({ to: "a@example.com", subject: "con la nueva", text: "y" });
     await pending;
     assert.ok(smtp.subjects.includes("antes del cambio"));
@@ -147,7 +90,7 @@ describe("transporte SMTP", () => {
 describe("cabeceras y remitente", () => {
   test("cada email lleva Auto-Submitted y X-Auto-Response-Suppress (sin respuestas automáticas)", async () => {
     const { sendMail } = await import("../src/lib/mail");
-    useServer(smtp);
+    pointAt(smtp);
     await sendMail({ to: "a@example.com", subject: "cabeceras", text: "x" });
     const head = smtp.heads.at(-1)!;
     assert.match(head, /^Auto-Submitted: auto-generated$/m);
@@ -157,10 +100,110 @@ describe("cabeceras y remitente", () => {
 
   test("un remitente sin nombre sale con el de la organización o, sin ella, «Pizarro»", async () => {
     const { sendMail } = await import("../src/lib/mail");
-    useServer(smtp);
+    pointAt(smtp);
     // Sin base de datos (esta prueba no la tiene) no hay nombre de organización: «Pizarro».
     process.env.SMTP_FROM = "avisos@example.com";
     await sendMail({ to: "a@example.com", subject: "sin nombre", text: "x" });
     assert.match(smtp.heads.at(-1)!, /^From: Pizarro <avisos@example\.com>$/m);
+  });
+});
+
+describe("reintento de un fallo pasajero", () => {
+  const send = async (subject: string) => {
+    const { mailRetry, sendMailRetrying } = await import("../src/lib/mail");
+    mailRetry.delayMs = 50;
+    pointAt(smtp);
+    const settled: { error: string | null; deferred: boolean }[] = [];
+    await sendMailRetrying({ to: "a@example.com", subject, text: "x" }, (error, deferred) => void settled.push({ error: error?.message ?? null, deferred }));
+    return settled;
+  };
+  const received = (subject: string) => smtp.subjects.filter((s) => s === subject).length;
+  const pause = () => new Promise((r) => setTimeout(r, 250));
+
+  for (const fault of ["451", "data451"] as const) {
+    test(`un ${fault} se reintenta una vez y, si sale, cuenta como enviado`, async () => {
+      smtp.faults = [fault];
+      const settled = await send(`pasajero ${fault}`);
+      assert.deepEqual(settled, [], "el primer fallo no da el envío por perdido");
+      await waitFor(() => settled.length === 1);
+      assert.deepEqual(settled, [{ error: null, deferred: true }]);
+    });
+  }
+
+  test("si el reintento también falla, se da el error y no hay un tercero", async () => {
+    smtp.faults = ["451", "451"];
+    const before = smtp.attempts;
+    const settled = await send("dos fallos");
+    await waitFor(() => settled.length === 1);
+    assert.match(settled[0]!.error!, /451/);
+    await pause();
+    assert.equal(smtp.attempts, before + 2);
+    assert.equal(received("dos fallos"), 0);
+  });
+
+  test("un 550 no se reintenta", async () => {
+    smtp.faults = ["550"];
+    const before = smtp.attempts;
+    const settled = await send("rechazado");
+    assert.equal(settled.length, 1);
+    assert.equal(settled[0]!.deferred, false);
+    await pause();
+    assert.equal(smtp.attempts, before + 1);
+  });
+
+  test("un corte tras mandar el contenido no se reintenta", async () => {
+    smtp.faults = ["cutAfter"];
+    const settled = await send("cortado al final");
+    assert.equal(settled.length, 1);
+    assert.equal(settled[0]!.deferred, false);
+    assert.ok(settled[0]!.error);
+    await pause();
+    assert.equal(received("cortado al final"), 1, "no se manda dos veces");
+  });
+
+  test("conexión rechazada: se reintenta", async () => {
+    const { mailRetry, sendMailRetrying } = await import("../src/lib/mail");
+    mailRetry.delayMs = 50;
+    const closed = await fakeSmtp();
+    await new Promise<void>((r) => closed.server.close(() => r()));
+    pointAt(closed);
+    const settled: (string | null)[] = [];
+    await sendMailRetrying({ to: "a@example.com", subject: "rechazada", text: "x" }, (e) => void settled.push(e?.message ?? null));
+    assert.deepEqual(settled, []);
+    pointAt(smtp);
+    await waitFor(() => settled.length === 1);
+    assert.deepEqual(settled, [null]);
+    assert.equal(received("rechazada"), 1);
+  });
+
+  test("en segundo plano, sendMail no falla hasta que falla el reintento", async () => {
+    const { mailRetry, sendMail, sendMailInBackground } = await import("../src/lib/mail");
+    mailRetry.delayMs = 50;
+    pointAt(smtp);
+    smtp.faults = ["451"];
+    sendMailInBackground("prueba", () => sendMail({ to: "a@example.com", subject: "de fondo", text: "x" }));
+    await waitFor(() => received("de fondo") === 1);
+    // Fuera de segundo plano, quien espera la respuesta recibe el error al momento.
+    smtp.faults = ["451"];
+    await assert.rejects(sendMail({ to: "a@example.com", subject: "esperando", text: "x" }), /451/);
+    await pause();
+    assert.equal(received("esperando"), 0);
+  });
+
+  test("al apagar, un reintento pendiente se da por fallido sin esperar", async () => {
+    const { mailRetry } = await import("../src/lib/mail");
+    const { resetShutdownForTests, runShutdown } = await import("../src/lib/shutdown");
+    smtp.faults = ["451"];
+    const settled = await send("apagado");
+    mailRetry.delayMs = 60_000;
+    smtp.faults = ["451"];
+    const slow: string[] = [];
+    const { sendMailRetrying } = await import("../src/lib/mail");
+    await sendMailRetrying({ to: "a@example.com", subject: "apagado lento", text: "x" }, (e) => void slow.push(e?.message ?? ""));
+    await runShutdown("SIGTERM", { flushLogs: async () => {}, logEvent: () => {}, closeStreams: () => 0, stopListening: async () => ({ closed: 0, drained: async () => 0 }), exit: () => {}, graceMs: 2000, flushMs: 100 });
+    resetShutdownForTests();
+    assert.equal(slow.length, 1);
+    assert.match(slow[0]!, /451/);
+    await waitFor(() => settled.length === 1);
   });
 });

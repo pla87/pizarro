@@ -176,13 +176,6 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       description: details.get(t.id)?.description ?? "",
       attachments: details.get(t.id)?.attachments ?? [],
     }));
-    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId })));
-    const codes = computeReleaseCodes(board.kinds, releaseTasks, number);
-    setCodesSent([...codes].map(([taskId, code]) => ({ taskId, code })));
-    setZipItems(
-      releaseTasks.filter((t) => t.attachments.length).map((t) => ({ taskId: t.id, code: codes.get(t.id)!, count: t.attachments.length })),
-    );
-    setZipFiles(new Map(releaseTasks.flatMap((x) => [...attachmentFileMap(codes.get(x.id)!, x.attachments)])));
     const md = buildReleaseMarkdown({
       header: templateText(allTemplates("header"), headerId),
       footer: templateText(allTemplates("footer"), footerId),
@@ -190,6 +183,15 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       tasks: releaseTasks,
       releaseNumber: number,
     }, t);
+    // Antes de montar el editor: con cientos de tareas tarda varios segundos, y lo normal es volver a elegir menos.
+    if (md.length > RELEASE_CONTENT_MAX && !(await confirm({ title: t("La release es demasiado larga"), message: releaseTooLong(t, md.length, intlLocale), confirmLabel: t("Abrir para recortarla"), cancelLabel: t("Elegir menos tareas") }))) return;
+    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId })));
+    const codes = computeReleaseCodes(board.kinds, releaseTasks, number);
+    setCodesSent([...codes].map(([taskId, code]) => ({ taskId, code })));
+    setZipItems(
+      releaseTasks.filter((t) => t.attachments.length).map((t) => ({ taskId: t.id, code: codes.get(t.id)!, count: t.attachments.length })),
+    );
+    setZipFiles(new Map(releaseTasks.flatMap((x) => [...attachmentFileMap(codes.get(x.id)!, x.attachments)])));
     loadText(md);
     setGenerated(md);
     setGeneratedNumber(number);
