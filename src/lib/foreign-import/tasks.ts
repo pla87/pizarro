@@ -70,6 +70,13 @@ function put(o: TaskJsonInput, extra: Partial<TaskJsonInput>): TaskJsonInput {
   return o;
 }
 
+/** Responsable por nombre, email o los dos (ninguno si no hay ni uno ni otro). */
+function person(rawName: unknown, rawEmail: unknown): TaskJsonInput["assignee"] {
+  const name = cleanName(str(rawName), 200);
+  const email = str(rawEmail).trim().toLowerCase().slice(0, 300);
+  return name || email ? { ...(name ? { name } : {}), ...(email ? { email } : {}) } : undefined;
+}
+
 /** El aviso de una cuenta, en singular o en plural (ninguno si es 0). */
 const counted = (n: number, one: string, many: string): string[] => (n <= 0 ? [] : [n === 1 ? one : many]);
 
@@ -235,7 +242,6 @@ function readJira(issues: Obj[], t: T, timeZone: string | undefined): ForeignTas
     const key = cleanName(str(issue.key), 80);
     const link = key && /^[A-Z][A-Z0-9_]*-\d+$/.test(key) ? jiraBrowseUrl(issue.self, key) : undefined;
     const description = cleanMarkdown([jiraText(f.description), key ? `_${t("Referencia original: {key}", { key })}_` : ""].filter((s) => s.trim()).join("\n\n"), undefined, clipped);
-    const assignee = isObj(f.assignee) ? { name: cleanName(str(f.assignee.displayName), 200), email: str(f.assignee.emailAddress).trim().toLowerCase().slice(0, 300) } : null;
     const subtasks = objs(f.subtasks).flatMap((s) => {
       const sf = isObj(s.fields) ? s.fields : {};
       const text = cleanTitle(str(sf.summary));
@@ -248,7 +254,7 @@ function readJira(issues: Obj[], t: T, timeZone: string | undefined): ForeignTas
       labels: labelNames(f.labels),
       dueDate: str(f.duedate) ? (parseDay(str(f.duedate), timeZone) ?? undefined) : undefined,
       priority: isObj(f.priority) ? (foreignPriority(str(f.priority.name)) ?? undefined) : undefined,
-      assignee: assignee && (assignee.name || assignee.email) ? { ...(assignee.name ? { name: assignee.name } : {}), ...(assignee.email ? { email: assignee.email } : {}) } : undefined,
+      assignee: isObj(f.assignee) ? person(f.assignee.displayName, f.assignee.emailAddress) : undefined,
       subtasks,
       link,
     }));
@@ -276,6 +282,7 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
   const tasks: TaskJsonInput[] = [];
   let closed = 0;
   let pulls = 0;
+  let noTitle = 0;
   let morePeople = 0;
   const clipped = { n: 0 };
   for (const i of issues) {
@@ -288,7 +295,10 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
       continue;
     }
     const title = cleanTitle(str(i.title), undefined, clipped);
-    if (!title) continue;
+    if (!title) {
+      noTitle++;
+      continue;
+    }
     const people = objs(i.assignees).length ? objs(i.assignees) : isObj(i.assignee) ? [i.assignee] : [];
     if (people.length > 1) morePeople++;
     const who = people[0] ? cleanName(str(people[0].name) || str(people[0].login), 200) : "";
@@ -303,6 +313,7 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
   const warnings = [
     ...counted(closed, t("1 incidencia cerrada no se importa."), t("{n} incidencias cerradas no se importan.", { n: closed })),
     ...counted(pulls, t("1 pull request no se importa."), t("{n} pull requests no se importan.", { n: pulls })),
+    ...counted(noTitle, t("1 incidencia no tenía título y se ha ignorado."), t("{n} incidencias no tenían título y se han ignorado.", { n: noTitle })),
     ...counted(morePeople, t("1 tarea tenía varios responsables: solo se asigna el primero (si existe aquí)."), t("{n} tareas tenían varios responsables: solo se asigna el primero (si existe aquí).", { n: morePeople })),
     ...counted(clipped.n, t("1 texto era más largo de lo permitido y se ha recortado."), t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n })),
   ];
@@ -317,6 +328,7 @@ const isAsanaTask = (d: unknown): d is Obj =>
 function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTasksRead {
   const tasks: TaskJsonInput[] = [];
   let done = 0;
+  let noTitle = 0;
   const clipped = { n: 0 };
   for (const a of list) {
     if (a.completed === true) {
@@ -324,7 +336,10 @@ function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTask
       continue;
     }
     const title = cleanTitle(str(a.name), undefined, clipped);
-    if (!title) continue;
+    if (!title) {
+      noTitle++;
+      continue;
+    }
     const section = objs(a.memberships).map((m) => (isObj(m.section) ? cleanName(str(m.section.name), FOREIGN_LIMITS.columnName) : "")).find(Boolean);
     const due = str(a.due_on) || str(a.due_at);
     tasks.push(put({ title }, {
@@ -332,12 +347,17 @@ function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTask
       column: section,
       labels: labelNames(a.tags),
       dueDate: due ? (parseDay(due, timeZone) ?? undefined) : undefined,
-      assignee: isObj(a.assignee) && cleanName(str(a.assignee.name), 200) ? { name: cleanName(str(a.assignee.name), 200) } : undefined,
+      assignee: isObj(a.assignee) ? person(a.assignee.name, a.assignee.email) : undefined,
+      subtasks: objs(a.subtasks).flatMap((s) => {
+        const text = cleanTitle(str(s.name));
+        return text ? [{ text, done: s.completed === true }] : [];
+      }),
       link: safeHttpUrl(a.permalink_url) ?? undefined,
     }));
   }
   const warnings = [
     ...counted(done, t("1 tarea completada no se importa."), t("{n} tareas completadas no se importan.", { n: done })),
+    ...counted(noTitle, t("1 tarea no tenía título y se ha ignorado."), t("{n} tareas no tenían título y se han ignorado.", { n: noTitle })),
     ...counted(clipped.n, t("1 texto era más largo de lo permitido y se ha recortado."), t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n })),
   ];
   return { source: t("Asana"), tasks, warnings };

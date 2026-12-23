@@ -377,6 +377,20 @@ describe("Asana", () => {
   });
 });
 
+test("Asana: las subtareas y el email del responsable llegan; las tareas sin título (también en GitHub) se cuentan en un aviso", () => {
+  const r = read(JSON.stringify({ data: [
+    { gid: "1", name: "Lanzar", assignee: { name: "Ana Ejemplo", email: " Ana@Example.com " }, subtasks: [{ gid: "2", name: "Preparar", completed: true }, { gid: "3", name: "Avisar", completed: false }, { gid: "4", name: " " }] },
+    { gid: "5", name: "  " }, { gid: "6", name: "Solo email", assignee: { gid: "u", email: "luis@example.com" } },
+  ] }));
+  assert.deepEqual(r.tasks.map((x) => x.task), [
+    { title: "Lanzar", assignee: { name: "Ana Ejemplo", email: "ana@example.com" }, subtasks: [{ text: "Preparar", done: true }, { text: "Avisar", done: false }] },
+    { title: "Solo email", assignee: { email: "luis@example.com" } },
+  ]);
+  assert.deepEqual(r.warnings, ["1 tarea no tenía título y se ha ignorado."]);
+  const issue = (title: string) => ({ title, body: "x", state: "open" });
+  assert.deepEqual(read(JSON.stringify([issue("Una"), issue(" "), issue("")])).warnings, ["2 incidencias no tenían título y se han ignorado."]);
+});
+
 describe("JSON de Pizarro", () => {
   test("lo propio no cambia: envoltorio, lista y objetos seguidos (sin origen)", () => {
     const own = read(JSON.stringify({ format: "pizarro.tasks", version: 1, tasks: [{ format: "pizarro.task", title: "A", column: "Hecho" }] }));

@@ -137,6 +137,8 @@ export const portapapeles: Record<string, string> = {
   "{n} tareas tenían varios responsables: solo se asigna el primero (si existe aquí).": "{n} tasks had several assignees: only the first one is assigned (if they exist here).",
   "1 incidencia no tenía título y se ha ignorado.": "1 issue had no title and was skipped.",
   "{n} incidencias no tenían título y se han ignorado.": "{n} issues had no title and were skipped.",
+  "1 tarea no tenía título y se ha ignorado.": "1 task had no title and was skipped.",
+  "{n} tareas no tenían título y se han ignorado.": "{n} tasks had no title and were skipped.",
   "1 incidencia cerrada no se importa.": "1 closed issue is not imported.",
   "{n} incidencias cerradas no se importan.": "{n} closed issues are not imported.",
   "1 pull request no se importa.": "1 pull request is not imported.",
