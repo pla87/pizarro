@@ -232,7 +232,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     };
   }, ctx);
 
-  report.sessions = await section(async () => ({
+  report.sessions = await dbSection(async () => ({
     active: await db.session.count({ where: { expiresAt: { gt: now } } }),
     activeUsers: await db.user.count({ where: { active: true } }),
     // El tope de usuarios activos (null: sin tope) y de dónde sale: «env» (MAX_USERS), «default» (sin la variable, sin

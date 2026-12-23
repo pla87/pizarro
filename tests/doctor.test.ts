@@ -218,6 +218,14 @@ describe("avisos de configuración", () => {
   });
 });
 
+test("con la base muda, ningún apartado la espera por su cuenta: los que la leen van con dbSection", () => {
+  const src = readFileSync("src/lib/doctor.ts", "utf8");
+  // Cada apartado, desde su `section(`/`dbSection(` hasta su `}, ctx)` o `}), ctx)`.
+  const sections = [...src.matchAll(/(\w+)(?: =|:) await (section|dbSection)\(async[\s\S]*?\}\)?, ctx\)/g)];
+  assert.ok(sections.length >= 10, `${sections.length} apartados`);
+  assert.deepEqual(sections.filter((m) => m[2] === "section" && /\bdb\.\$?\w/.test(m[0])).map((m) => m[1]), []);
+});
+
 describe("tareas de fondo en el diagnóstico (jobRunView, lib/job-run.ts)", async () => {
   const { jobRunView } = await import("../src/lib/job-run");
   const at = new Date("2026-11-22T10:00:00Z");
