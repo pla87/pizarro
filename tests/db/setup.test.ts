@@ -156,6 +156,22 @@ describe("asistente de primer arranque", () => {
     assert.equal(await db.project.count(), 0, "el ejemplo no reaparece");
   });
 
+  test("si el primer arranque se corta al crear el ejemplo, no queda a medias y el siguiente lo crea entero", async () => {
+    await db.appState.deleteMany({ where: { key: "exampleProjectSeeded" } });
+    // Falla en la tercera tarea (la que lleva subtareas), con el proyecto y dos tareas ya creados.
+    await db.$executeRawUnsafe(`CREATE FUNCTION pz_corte() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte'; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER pz_corte BEFORE INSERT ON "Subtask" FOR EACH ROW EXECUTE FUNCTION pz_corte()`);
+    try {
+      await assert.rejects(seed(db, () => {}), /corte/);
+    } finally {
+      await db.$executeRawUnsafe("DROP FUNCTION pz_corte() CASCADE");
+    }
+    assert.equal(await db.project.count(), 0);
+    await seed(db, () => {});
+    assert.deepEqual([await db.project.count(), await db.task.count(), await db.subtask.count()], [1, 6, 3]);
+    await db.project.deleteMany();
+  });
+
   test("una segunda ejecución se bloquea (también con el código válido o SETUP_TOKEN)", async () => {
     assert.equal(await isSetupPending(db, ENV), false);
     const env = { ...ENV, SETUP_TOKEN: "token-de-prueba-123" };
