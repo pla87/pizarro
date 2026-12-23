@@ -272,7 +272,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 
 - **Ronda 85 (en `main`, sin publicar; PR #127):** caza de fallos y mejoras de 689 comprobaciones; el registro, en
   `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`. Sin migraciones.
-- **Ronda 86 (en su rama, sin fusionar ni publicar):** lo aprobado de la ronda 84 (1 a 8; la 9, no) y las mejoras 1 a 10 de
+- **Ronda 86 (en `main`, sin publicar; PR #128):** lo aprobado de la ronda 84 (1 a 8; la 9, no) y las mejoras 1 a 10 de
   `BUGS-300.md`. Lleva dos migraciones (`20261223100000_indice_busqueda_logs` y `20261223110000_clave_reintento_adjuntos`), que solo
   añaden. Al publicar las dos rondas: versión, `changelog.json` y pasar el título de `docs/PRUEBAS.md` §36 a «Novedades de la v…».
 
