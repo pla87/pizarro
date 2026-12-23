@@ -14,7 +14,7 @@ import { clampTitle, graphemeCount } from "@/lib/title-clamp";
 import { cutText } from "@/lib/graphemes";
 import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recordTaskEvent, skipPublish, skipTaskEvents, trackUndoEntry } from "@/lib/action-context";
 import { assertCanBlock, blockProblem, lockBlocking } from "@/lib/blocking";
-import { addUndo, captureTasks, dependentLinkOps, ENTERED_SELECT, enteredOf, entriesMayBeTrimmed, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
+import { addUndo, attachmentRow, captureTasks, commentRow, dependentLinkOps, ENTERED_SELECT, enteredOf, entriesMayBeTrimmed, linkRow, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
 import { switchKindDescription, switchKindSubtaskRows, titleWithoutKindPrefix } from "@/lib/kinds-special";
 import { andList, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
 import { AppError, notFound } from "@/lib/errors";
@@ -1872,7 +1872,7 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
       for (const l of links) {
         if (want.has(l.id) || !mineHere(l)) continue;
         linkDelete.push(l.id);
-        undo.push({ t: "link.restore", row: { id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() } });
+        undo.push({ t: "link.restore", row: linkRow(l) });
       }
       const have = new Set(links.map((l) => l.id));
       for (const [lid, d] of mine.linksDeleted) {
@@ -1893,7 +1893,7 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
       for (const a of atts) {
         if (want.has(a.id) || !mineHere(a)) continue;
         attDelete.push(a.id);
-        undo.push({ t: "attachment.restore", row: { id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage, width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString() } });
+        undo.push({ t: "attachment.restore", row: attachmentRow(a) });
       }
       const have = new Set(atts.map((a) => a.id));
       for (const [aid, d] of mine.attachmentsDeleted) {
@@ -2181,12 +2181,6 @@ export async function editComment(commentId: string, body: string) {
     return toCommentInfo(updated);
   });
 }
-
-type CommentRowSource = { id: string; taskId: string; authorId: string | null; authorName: string | null; body: string; createdAt: Date; editedAt: Date | null; parentId: string | null; deletedAt: Date | null };
-const commentRow = (c: CommentRowSource) => ({
-  id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, parentId: c.parentId,
-  createdAt: c.createdAt.toISOString(), editedAt: c.editedAt?.toISOString() ?? null, deletedAt: c.deletedAt?.toISOString() ?? null,
-});
 
 /**
  * Solo el autor (o un admin) puede borrar un comentario. Si tiene respuestas no se borra la fila (las respuestas

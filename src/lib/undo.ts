@@ -167,6 +167,21 @@ export function addUndo(...ops: UndoOp[]): void {
 }
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+// La copia de una fila hija para deshacer: una función por tipo, para que un campo nuevo no se olvide en alguno de sus sitios.
+type WithDates<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? Date | null : Date };
+export const commentRow = (c: WithDates<Required<CommentRow>, "createdAt" | "editedAt" | "deletedAt">): CommentRow => ({
+  id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, parentId: c.parentId,
+  createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), deletedAt: iso(c.deletedAt),
+});
+export const attachmentRow = (a: WithDates<AttachmentRow, "createdAt">): AttachmentRow => ({
+  id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage,
+  width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString(),
+});
+export const linkRow = (l: WithDates<Required<LinkRow>, "createdAt">): LinkRow => ({
+  id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById,
+  shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString(),
+});
 const date = (s: string | null | undefined) => (s ? new Date(s) : null);
 
 const TASK_SELECT = {
@@ -276,12 +291,9 @@ export async function snapshotTasks(ids: string[], tx: Prisma.TransactionClient 
       entered: enteredOf(r),
       labelIds: r.labels.map((l) => l.labelId),
       subtasks: r.subtasks.map((s) => ({ id: s.id, taskId: s.taskId, title: s.title, done: s.done, position: s.position })),
-      comments: r.comments.map((c) => ({ id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), parentId: c.parentId, deletedAt: iso(c.deletedAt) })),
-      attachments: r.attachments.map((a) => ({
-        id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage,
-        width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString(),
-      })),
-      links: r.links.map((l) => ({ id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() })),
+      comments: r.comments.map(commentRow),
+      attachments: r.attachments.map(attachmentRow),
+      links: r.links.map(linkRow),
       releaseTaskIds: r.releases.map((x) => x.id),
       followers: r.followers.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() })),
       events: r.events.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
@@ -660,7 +672,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "comment.remove": {
         const c = once(`comment:${op.id}`) && (await db.taskComment.findFirst({ where: { id: op.id, ...inProject } }));
-        if (c) push({ t: "comment.restore", row: { id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), parentId: c.parentId, deletedAt: iso(c.deletedAt) } });
+        if (c) push({ t: "comment.restore", row: commentRow(c) });
         break;
       }
       case "comment.restore":
@@ -681,12 +693,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
       }
       case "attachment.remove": {
         const a = once(`attachment:${op.id}`) && (await db.taskAttachment.findFirst({ where: { id: op.id, ...inProject } }));
-        if (a) {
-          push({
-            t: "attachment.restore",
-            row: { id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage, width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString() },
-          });
-        }
+        if (a) push({ t: "attachment.restore", row: attachmentRow(a) });
         break;
       }
       case "attachment.restore":
@@ -694,7 +701,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "link.remove": {
         const l = once(`link:${op.id}`) && (await db.taskLink.findFirst({ where: { id: op.id, ...inProject } }));
-        if (l) push({ t: "link.restore", row: { id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() } });
+        if (l) push({ t: "link.restore", row: linkRow(l) });
         break;
       }
       case "link.restore":
