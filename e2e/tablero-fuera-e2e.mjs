@@ -9,7 +9,7 @@
 // 83). Sin la dirección recuperable, «Crear un enlace nuevo» (con confirmación). «Revocar enlace» deja la dirección en
 // «ha caducado»; apagar la función la quita del menú. Crea y borra su proyecto (`fuera68_*`). Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-fuera-e2e.mjs   # PART=activar,rol,generar,fuera,nuevo,revocar,apagar
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-fuera-e2e.mjs   # PART=activar,rol,generar,fuera,nuevo,zona,revocar,apagar
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +17,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "activar,rol,generar,fuera,nuevo,revocar,apagar").split(",");
+const only = (process.env.PART || "activar,rol,generar,fuera,nuevo,zona,revocar,apagar").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "fuera68-"));
 
 const P = "fuera68_proj";
@@ -282,6 +282,21 @@ try {
     L.eq("NUEVO: la anterior dice «ha caducado» (410)", old.status, 410);
     url = next;
     await d.getByRole("button", { name: "Cerrar" }).last().click();
+  }
+
+  if (only.includes("zona") && url) {
+    L.scenario("zona: el día en que caduca es el de la zona de la app, también con el navegador en otra");
+    // Último uso a las 23:30 UTC: en Ciudad de México es un día y en la zona de la app (Europa) puede ser el siguiente.
+    await L.q(`UPDATE "ColumnShare" SET "lastUsedAt"=date_trunc('day', NOW() AT TIME ZONE 'UTC') - interval '30 minutes' WHERE "projectId"=$1`, [P]);
+    const [{ iso }] = await L.q(`SELECT to_char("lastUsedAt" + "expiryDays" * interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') iso FROM "ColumnShare" WHERE "projectId"=$1`, [P]);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "America/Mexico_City" });
+    await openBoard(page);
+    const tz = await page.evaluate(() => document.documentElement.dataset.tz);
+    const day = new Date(iso).toLocaleString("es-ES", { dateStyle: "medium", timeZone: tz });
+    L.eq("ZONA: la marca de la columna", await shareCol(page).locator("[data-share-badge]").getAttribute("title"), `Compartir fuera: Enlace activo hasta el ${day}`);
+    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    await cdp.detach();
   }
 
   if (only.includes("revocar") && url) {
