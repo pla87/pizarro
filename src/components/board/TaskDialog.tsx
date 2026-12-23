@@ -45,6 +45,7 @@ import { actionThrowMessage } from "@/lib/stale-action";
 import { textHash, type TextSince } from "@/lib/text-version";
 import { showAssignedNotice } from "./assignNotice";
 import { boardClients, useBoard } from "./context";
+import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { subtaskDragA11y } from "./drag-a11y";
 import { isTypingTarget, useShortcut } from "./shortcuts";
 import { RecurrencePicker } from "./RecurrencePicker";
@@ -2092,6 +2093,15 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
   const closedAt = useRef<number | null>(null);
   // El foco lo pone el propio editor al cerrarse: la vista de lectura no debe abrir la edición por recibirlo.
   const placingFocus = useRef(false);
+  const focusReadView = useCallback((): null => {
+    placingFocus.current = true;
+    try {
+      (readView.current ?? editButton.current)?.focus({ preventScroll: true });
+    } finally {
+      placingFocus.current = false;
+    }
+    return null;
+  }, []);
   useLayoutEffect(() => {
     if (editing || !refocus.current) return;
     refocus.current = false;
@@ -2105,14 +2115,8 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
     const active = document.activeElement;
     // Si la persona ya ha puesto el foco en otro sitio (clic en otro campo), se queda allí.
     if (active && active !== document.body && !el?.contains(active)) return;
-    const target = readView.current ?? editButton.current;
-    placingFocus.current = true;
-    try {
-      target?.focus({ preventScroll: true });
-    } finally {
-      placingFocus.current = false;
-    }
-  }, [editing]);
+    focusReadView();
+  }, [editing, focusReadView]);
   const closeEditor = () => {
     refocus.current = true;
     closedAt.current = section.current?.getBoundingClientRect().top ?? null;
@@ -2163,7 +2167,10 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
       cancelLabel: t("Seguir editando"),
       danger: true,
     });
-    if (ok) cancel();
+    if (!ok) return;
+    // La pregunta aún está en pantalla y lo de debajo no puede recibir el foco: pasa a la descripción cuando se quite.
+    focusWhenGone(document.activeElement, focusReadView);
+    cancel();
   };
 
   const clear = () => {
@@ -2255,7 +2262,8 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
             if (!placingFocus.current && e.target === e.currentTarget && focusFromElsewhere(e)) setEditing(true);
           }}
           onKeyDown={(e) => {
-            if (e.target !== e.currentTarget || e.key !== "Enter") return;
+            // Con Ctrl/⌘ no: un segundo Ctrl+Intro seguido (acaba de guardar) la volvía a abrir.
+            if (e.target !== e.currentTarget || e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
             // El editor se lleva el foco en el acto: sin esto, el mismo Intro metería en él una línea en blanco.
             e.preventDefault();
             setEditing(true);
@@ -2346,10 +2354,11 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setNewTitle);
     e.preventDefault();
-    void addMany(lines);
+    const whole = subtaskLines(text, Number.MAX_SAFE_INTEGER);
+    void addMany(lines, lines.slice(0, MAX_SUBTASKS).filter((l, i) => l !== whole[i]).length);
   };
   const [manyRetry] = useState(retryKeys);
-  const addMany = async (titles: string[]) => {
+  const addMany = async (titles: string[], cut: number) => {
     const room = MAX_SUBTASKS - list.length;
     if (room <= 0) return toast(t("Una tarea no puede tener más de 100 subtareas."), "error");
     // Se envían como mucho MAX_SUBTASKS; las que se quedan fuera cuentan en el aviso de las que no caben.
@@ -2362,6 +2371,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     update((l) => [...l, ...created.filter((c) => !l.some((x) => x.id === c.id))]);
     if (skipped) toast(subtasksDidNotFit(t, created.length, skipped, MAX_SUBTASKS), "error");
     else toast(created.length === 1 ? t("1 subtarea añadida") : t("{n} subtareas añadidas", { n: created.length }), "undo", onUndo ? { label: t("Deshacer"), onClick: () => onUndo(undo.id) } : undefined);
+    if (cut) toast(cut === 1 ? t("Título recortado a {max} caracteres", { max: MAX_TITLE }) : t("{n} títulos recortados a {max} caracteres", { n: cut, max: MAX_TITLE }));
   };
 
   const setDone = (id: string, value: boolean) => update((l) => l.map((x) => (x.id === id ? { ...x, done: value } : x)));
@@ -2436,6 +2446,15 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     },
   );
 
+  // Escape suelta la subtarea cogida donde estaba (lo hace dnd-kit) sin cerrar además el detalle: se marca antes de que lo vea.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+
   const onDragEnd = async ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     const from = list.findIndex((x) => x.id === active.id);
@@ -2486,7 +2505,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
           />
         </div>}
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} accessibility={dragAccessibility} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} accessibility={dragAccessibility} onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)} onDragEnd={(e) => { setDragging(false); void onDragEnd(e); }}>
         <SortableContext items={list.map((s) => s.id)} strategy={verticalListSortingStrategy}>
           <ul className="space-y-0.5">
             {list.map((s) => (
@@ -2519,6 +2538,9 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
     if (save) onRename(draft.trim());
     else onRename("");
   };
+  // Al cerrar el campo con el teclado, el foco vuelve al título de la subtarea (se quedaba en <body>).
+  const row = useRef<HTMLLIElement | null>(null);
+  const backToTitle = () => focusWhenGone(document.activeElement, () => row.current?.querySelector<HTMLElement>("span[tabindex]"));
   // El texto se selecciona solo al empezar a editar; al volver al campo (p. ej. con «Seguir editando») queda como estaba.
   const selected = useRef(false);
   const startEdit = () => {
@@ -2530,7 +2552,10 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
   };
   return (
     <li
-      ref={setNodeRef}
+      ref={(el) => {
+        row.current = el;
+        setNodeRef(el);
+      }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
     >
@@ -2572,11 +2597,13 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
+              backToTitle();
               finish(true);
             } else if (e.key === "Escape") {
               // Cancela la edición sin cerrar el modal.
               e.preventDefault();
               e.stopPropagation();
+              backToTitle();
               finish(false);
             }
           }}
@@ -2602,7 +2629,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
           <Pencil size={13} />
         </button>
       )}
-      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={onRemove} aria-label={t("Borrar subtarea")}>
+      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
         <X size={14} />
       </button>
     </li>

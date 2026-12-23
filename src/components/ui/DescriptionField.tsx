@@ -249,9 +249,12 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
   );
 
   // Modo Markdown: el cursor en el punto del doble clic, sin desplazar (con `autoFocus` iba al principio y el navegador
-  // llevaba el panel hasta él).
+  // llevaba el panel hasta él); abierto con el teclado, al final del texto, como en el editor visual.
   useLayoutEffect(() => {
-    if (mode !== "WYSIWYG" && startAt && inner.current) placeTextareaAt(inner.current, startAt);
+    const el = inner.current;
+    if (mode === "WYSIWYG" || !el) return;
+    if (startAt) placeTextareaAt(el, startAt);
+    else if (autoFocus) el.setSelectionRange(el.value.length, el.value.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar
   }, []);
 

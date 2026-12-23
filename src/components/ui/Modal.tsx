@@ -53,7 +53,7 @@ interface ModalProps {
 }
 
 /** Pila de modales abiertos (el último es el de más arriba): solo él responde a Escape y al clic en el fondo. */
-const modalStack: { close: () => void }[] = [];
+const modalStack: { close: () => void; panel: () => HTMLElement | null }[] = [];
 /** Hay algún Modal abierto (para que un menú que no está dentro de él no se lleve el Escape). */
 export function hasOpenModal(): boolean {
   return modalStack.length > 0;
@@ -221,7 +221,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
-    const entry = { close: () => onCloseRef.current() };
+    const entry = { close: () => onCloseRef.current(), panel: () => panelRef.current };
     modalStack.push(entry);
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== entry) return;
@@ -246,6 +246,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
       modalStack.splice(modalStack.indexOf(entry), 1);
       if (--scrollLocks === 0) unlockBodyScroll();
       previous?.focus?.();
+      // Lo que lo abrió ya no está (una opción de menú, un botón que se ha ido): el foco se queda en el diálogo de debajo, no en <body>.
+      if (!document.activeElement || document.activeElement === document.body) modalStack[modalStack.length - 1]?.panel()?.focus({ preventScroll: true });
     };
   }, [open]);
 
