@@ -14,14 +14,14 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
-**Ronda 91 (sin publicar; sesión en la nube):** se leyeron una por una las 4000 funciones de la aplicación
+**Ronda 91 (ya aplicada, v1.86.0; sesión en la nube):** se leyeron una por una las 4000 funciones de la aplicación
 (`docs/handoff/REVISION-FUNCIONES.md`) y se aplicaron sus propuestas. El propietario: «haz todos los arreglos, no solo los 20
 primeros». Decisiones suyas: en un proyecto no puede haber dos etiquetas que solo cambien en mayúsculas, por ninguna vía (los proyectos que
 ya las tenían las conservan: no se juntan solas); el calendario suscrito no dice el responsable, porque lo vería quien tenga el
 enlace; y al importar de Trello una fecha marcada como cumplida se avisa, pero no se quita. Un fallo de seguridad, contado al
 propietario en privado.
 
-**Ronda 90 (sin publicar; sesión en la nube):** las nueve mejoras con «Sí» del registro (17 a 25), más la 28, y otra caza de
+**Ronda 90 (ya aplicada, v1.86.0; sesión en la nube):** las nueve mejoras con «Sí» del registro (17 a 25), más la 28, y otra caza de
 345 comprobaciones (`docs/BUGS-300.md`, 951 a 1295): 162 filas con fallo, todas arregladas menos una vista de dos formas (el
 reintento de un email que no sobrevive a un reinicio, mejora 42). El propietario: «Siguen saliendo muchos bugs». Se buscó donde casi
 no se había mirado: dos personas a la vez con el cruce forzado en la base, servicios que fallan a medias, la respuesta que se pierde
@@ -29,12 +29,12 @@ tras guardar y datos raros al importar. Lo que más se repetía: comprobar al em
 se duplican al reintentar; y marcas de «ya hecho» puestas antes de hacerlo. Hay fallos de permisos: contados al propietario en
 privado. Quedan apuntadas las mejoras 30 a 47.
 
-**Ronda 89 (sin publicar; sesión en la nube):** caza de fallos, 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950): 63 filas con
+**Ronda 89 (ya aplicada, v1.86.0; sesión en la nube):** caza de fallos, 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950): 63 filas con
 fallo, todas arregladas, y 13 mejoras apuntadas (17 a 29). El patrón más repetido: un formulario abierto hace rato pisaba lo que
 otra persona había cambiado; ahora se manda y se guarda solo lo tocado. Las cuentas llevaban fallos de seguridad: contados al
 propietario en privado.
 
-**Ronda 88 (sin publicar; sesión en la nube):** la última columna usada, también en las tareas creadas desde Documentación (el
+**Ronda 88 (ya aplicada, v1.86.0; sesión en la nube):** la última columna usada, también en las tareas creadas desde Documentación (el
 propietario: «Sí, también ahí»). El Calendario no crea tareas: queda por decidir si se le añade.
 
 **Ronda 87 (ya aplicada, v1.85.0; «R76» del propietario, sesión en la nube):** al compartir con Pizarro se propone el último proyecto usado

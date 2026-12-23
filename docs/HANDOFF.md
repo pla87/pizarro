@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.85.0 (`stable` y la etiqueta `v1.85.0`, publicada desde la sesión en la nube de la ronda 87).
+**Versión publicada:** la v1.86.0 (`stable` y la etiqueta `v1.86.0`, publicada desde la sesión en la nube de la ronda 91).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -272,17 +272,17 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - v1.85.0 (rondas 85, 86 y 87, sesión en la nube): caza de fallos de 689 comprobaciones (`docs/BUGS-300.md`), lo aprobado de la
   ronda 84 (1 a 8; la 9, no), las diez primeras mejoras de la 85 y la «R76» del propietario («Compartir → Pizarro» en el último
   proyecto y columna usados, y botones de adjuntos iguales en todas partes). Tres migraciones que solo añaden. 3961 e2e.
-
-- **Ronda 88 (sin publicar):** «Nueva tarea» y «Varias tareas» junto al visor de Documentación se abren en la columna de la última
+- v1.86.0 (rondas 88 a 91, sesión en la nube), sin migraciones:
+- **Ronda 88 (v1.86.0):** «Nueva tarea» y «Varias tareas» junto al visor de Documentación se abren en la columna de la última
   tarea de la persona en el proyecto. Sin migraciones. 3966 e2e. Prueba en real: `docs/PRUEBAS.md` §37.
-- **Ronda 89 (sin publicar):** 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950) y sus 63 fallos arreglados: cuentas (seguridad, en
+- **Ronda 89 (v1.86.0):** 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950) y sus 63 fallos arreglados: cuentas (seguridad, en
   privado), formularios que pisaban cambios ajenos, calendario, deshacer, columna del móvil, corte de red, lista consolidada y copiar
   tareas en JSON. Sin migraciones. 4009 e2e. Prueba en real: `docs/PRUEBAS.md` §38.
-- **Ronda 90 (sin publicar):** mejoras 17 a 25 y 28 del registro, y 345 comprobaciones más (`docs/BUGS-300.md`, 951 a 1295) con sus
+- **Ronda 90 (v1.86.0):** mejoras 17 a 25 y 28 del registro, y 345 comprobaciones más (`docs/BUGS-300.md`, 951 a 1295) con sus
   fallos arreglados: dos personas a la vez, altas repetidas al perder la respuesta, lo escrito que se perdía sin preguntar, correo y
   copias con cortes o con el reloj adelantado, conexión muda con la base, importar, informe PDF y deshacer. Sin migraciones. 4045 e2e.
   Prueba en real: `docs/PRUEBAS.md` §39. Mejoras 26, 27 y 29 a 47 del registro, por decidir.
-- **Ronda 91 (sin publicar):** las propuestas de leer las 4000 funciones una por una (`docs/handoff/REVISION-FUNCIONES.md`): 147 de 149
+- **Ronda 91 (v1.86.0):** las propuestas de leer las 4000 funciones una por una (`docs/handoff/REVISION-FUNCIONES.md`): 147 de 149
   aplicadas, más una de seguridad (en privado). Lo que más se nota: etiquetas sin gemelas en mayúsculas, avisos cuando algo no cabe o
   no se guarda, lo escrito que ya no se pierde al archivar o renombrar, importar de Trello, Jira, Asana y ClickUp, y copias con el reloj
   adelantado. Sin migraciones. 4202 e2e. Prueba en real: `docs/PRUEBAS.md` §40.
@@ -292,7 +292,7 @@ los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: 
 `docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
 comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
 
-**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 85 a 87»: qué pasar, dónde y
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 88 a 91» y el de las 85 a 87: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
 build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
 `npx knip@5` (clasificador de permisos): pasarlo en local.
@@ -308,7 +308,7 @@ propietario la elija.
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

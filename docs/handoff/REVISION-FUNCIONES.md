@@ -2,7 +2,7 @@
 
 Hecha el 23-12-2026 sobre `main` tras la ronda 90 (`a95eab77`). Se han leído las 4000 funciones con nombre de `src` y `scripts`
 (funciones y métodos declarados en el nivel principal de cada fichero; las internas, dentro de la que las contiene). Es una
-lista de propuestas. **Aplicadas en la ronda 91** (sin publicar) menos dos: la 2-10, que no era un fallo (ya estaba protegido), y la
+lista de propuestas. **Aplicadas en la ronda 91** (v1.86.0) menos dos: la 2-10, que no era un fallo (ya estaba protegido), y la
 5-12, que el propietario descartó. Los números de línea son los de antes de los arreglos. Lo ya apuntado en `docs/FUTURO.md` y en «Mejoras
 pendientes» de `docs/BUGS-300.md` no se repite.
 
