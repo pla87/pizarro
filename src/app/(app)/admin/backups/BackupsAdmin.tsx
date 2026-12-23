@@ -409,7 +409,10 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
           <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
             {files.map((f) => (
               <li key={f.name} className="flex justify-between gap-3 py-1.5">
-                <span className="truncate">{f.name}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <span className="truncate">{f.name}</span>
+                  {f.otherKey && <span className="badge bg-amber-50 text-amber-800 ring-amber-500/20">{t("Necesita la BACKUP_KEY anterior")}</span>}
+                </span>
                 <span className="shrink-0 text-slate-500">{sizeText(f.bytes, locale)}</span>
               </li>
             ))}

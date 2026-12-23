@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
-import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, verifyBackupFile, type BackupManifest } from "./backup-core";
+import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
   checkShrink, copySummary, DirDestination, dumpKey, externalDestinations, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
@@ -105,6 +105,8 @@ export interface BackupFileInfo {
   name: string;
   bytes: number;
   at: string;
+  /** Cifrada con otra BACKUP_KEY (la anterior): con la de ahora no se puede abrir. Solo en la lista de Administración. */
+  otherKey?: boolean;
 }
 
 export function backupKey(): Buffer | null {
@@ -187,9 +189,16 @@ export async function listBackups(): Promise<BackupFileInfo[]> {
   return stems.filter((s) => !s.partial).map((s) => ({ name: dumpKey(s.stem), bytes: s.dumpBytes, at: (stemDate(s.stem) ?? new Date(0)).toISOString() }));
 }
 
-/** Igual, con un minuto de memoria (Administración → Copias de seguridad); las tareas y las descargas leen la carpeta. */
+/**
+ * Igual, marcando las que necesitan la clave anterior (lee unos bytes de cada una) y con un minuto de memoria
+ * (Administración → Copias de seguridad); las tareas y las descargas leen la carpeta.
+ */
 export function listBackupsCached(): Promise<BackupFileInfo[]> {
-  return memo(BACKUP_LIST_MEMO, listBackups);
+  return memo(BACKUP_LIST_MEMO, async () => {
+    const [copies, key] = [await listBackups(), backupKey()];
+    if (!key) return copies;
+    return Promise.all(copies.map(async (c) => ((await encryptedWithOtherKey(path.join(backupsDir(), c.name), key)) ? { ...c, otherKey: true } : c)));
+  });
 }
 
 /**

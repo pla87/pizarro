@@ -245,6 +245,20 @@ describe("copias: una sola a la vez y copias cortadas", () => {
     }
   });
 
+  test("tras cambiar BACKUP_KEY, la lista marca las copias que necesitan la anterior", async () => {
+    const { createBackup, listBackupsCached } = await import("../../src/lib/backup");
+    await withBackupEnv({}, async () => {
+      const old = await createBackup();
+      assert.equal(old.ok, true, old.error);
+      assert.deepEqual((await listBackupsCached()).map((b) => b.otherKey ?? false), [false]);
+      process.env.BACKUP_KEY = randomBytes(32).toString("base64");
+      await new Promise((r) => setTimeout(r, 1100)); // los nombres de las copias van por segundos
+      const fresh = await createBackup(); // cada copia vuelve a leer la lista
+      assert.equal(fresh.ok, true, fresh.error);
+      assert.deepEqual((await listBackupsCached()).map((b) => [b.name, b.otherKey ?? false]), [[fresh.file, false], [old.file, true]]);
+    });
+  });
+
   test("copia cortada entre el volcado y el manifiesto: no es la última ni frena la copia diaria", async () => {
     const { createBackup, dailyBackupJob, latestBackupPath, listBackups, readStatus } = await import("../../src/lib/backup");
     const { backupFileName } = await import("../../src/lib/backup-core");

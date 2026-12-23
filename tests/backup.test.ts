@@ -10,6 +10,7 @@ import {
   orderTables,
   parseBackupFileName,
   diagnoseBackupKey,
+  encryptedWithOtherKey,
   parseBackupKey,
   readLines,
   selectBackupsToKeep,
@@ -252,4 +253,20 @@ test("splitLines: una línea enorme en muchos trozos no cuesta tiempo cuadrátic
     return out;
   }, "partir una línea de 25 MB");
   assert.deepEqual(lens, [piece.length * n, 3]);
+});
+
+test("saber si una copia se hizo con otra BACKUP_KEY mira solo su principio", async () => {
+  await withTmp(async (dir) => {
+    const file = path.join(dir, "c.pzbak");
+    await writeBackupFile({ file, key, tables: tables(), migration: "m1" });
+    assert.equal(await encryptedWithOtherKey(file, key), false);
+    assert.equal(await encryptedWithOtherKey(file, randomBytes(32)), true);
+    // Sin el final (cortada) se sabe igual: no se descifra entera.
+    await writeFile(file, (await readFile(file)).subarray(0, 40));
+    assert.equal(await encryptedWithOtherKey(file, key), false);
+    // Lo que no es una copia, o no llega, no se marca.
+    await writeFile(file, "otra cosa que no es una copia de Pizarro");
+    assert.equal(await encryptedWithOtherKey(file, key), false);
+    assert.equal(await encryptedWithOtherKey(path.join(dir, "no-existe"), key), false);
+  });
 });
