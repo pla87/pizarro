@@ -761,6 +761,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
         const m = dest === local && manifest ? manifest : await readManifest(dest, last.stem, key);
         const check = await checkObjects(dest, m, key, 3);
         if (check.missing > 0) throw new Error(esText("Faltan {missing} de {objects} ficheros en {dest} (copia {stem}).", { missing: check.missing, objects: check.objects, dest: dest.label, stem: last.stem }));
+        if (check.cut > 0) throw new Error(esText("En {dest} hay ficheros incompletos: {n} de {objects} (copia {stem}). La próxima copia los repone.", { dest: dest.label, n: check.cut, objects: check.objects, stem: last.stem }));
         objectsChecked += check.objects;
         objectsSampled += check.sampled;
       }

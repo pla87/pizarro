@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,7 +21,7 @@ import {
   type FullManifest,
   type ManifestFile,
 } from "../src/lib/backup-files";
-import { parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
+import { checkObjects, parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
 import { isDeleteRefused, S3Client } from "../src/lib/backup-s3";
 import { startFakeS3 } from "./fake-s3";
 
@@ -491,6 +491,27 @@ test("última copia buena con una de fecha futura: la pérdida de datos se sigue
   assert.deepEqual(lastGoodCopy([future, good, lost, next], lost.stem, now), { good: next.stem, shrink: null });
   // Confirmada sobre la futura: las normales, que son posteriores, se comparan con ella.
   assert.deepEqual(lastGoodCopy([future, good], future.stem, now), { good: good.stem, shrink: null });
+});
+
+test("fichero de la copia cortado (apagón): la prueba mensual lo ve siempre y la copia siguiente lo repone", async () => {
+  const root = await tmp();
+  for (let i = 0; i < 40; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(100 + i));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const sync = async (at: string) => {
+    const b = await makeBackup(root, path.join(root, "backups"), new Date(at));
+    return { b, r: await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root }) };
+  };
+  const first = await sync("2026-11-05T03:00:00Z");
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 0, cut: 0, sampled: 0 });
+  const [a, b] = first.b.manifest.files.map((f) => path.join(dest.root, ...objectKey(f.o).split("/")));
+  await truncate(a!, 0);
+  await truncate(b!, 50);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 0, cut: 2, sampled: 0 });
+  await rm(b!);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 1, cut: 1, sampled: 0 });
+  const second = await sync("2026-11-06T03:00:00Z");
+  assert.deepEqual([second.r.uploaded, second.r.skipped], [2, 38]);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 40), { objects: 40, missing: 0, cut: 0, sampled: 40 }, "y la copia anterior también queda bien");
 });
 
 test("BACKUP_EXTERNAL_DIR que no existe: no se crea sola y el error lo dice", async () => {

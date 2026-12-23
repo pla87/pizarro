@@ -300,7 +300,7 @@ export async function writeBackupFile(opts: {
       Readable.from(plain()),
       createGzip({ level: 6 }),
       (gz: AsyncIterable<Buffer>) => encryptChunks(gz, opts.key),
-      createWriteStream(tmp, { mode: 0o600 }),
+      createWriteStream(tmp, { mode: 0o600, flush: true }),
     );
     await rename(tmp, opts.file);
   } catch (err) {

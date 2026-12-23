@@ -795,6 +795,7 @@ export const admin: Record<string, string> = {
   "{n} ficheros ya borrados no se subieron (se borraron después de la copia)": "{n} already deleted files weren't uploaded (they were deleted after the backup)",
   "Retención: {error}": "Retention: {error}",
   "Faltan {missing} de {objects} ficheros en {dest} (copia {stem}).": "{missing} of {objects} files are missing at {dest} (backup {stem}).",
+  "En {dest} hay ficheros incompletos: {n} de {objects} (copia {stem}). La próxima copia los repone.": "There are incomplete files at {dest}: {n} of {objects} (backup {stem}). The next backup replaces them.",
   // Copias de seguridad → Tareas de mantenimiento: nombres en frases llanas
   "Borrar las copias de adjuntos de releases (salvo imágenes) de más de 7 días": "Delete release attachment copies (except images) older than 7 days",
   "Limpiar el historial de deshacer de más de 7 días": "Clear undo history older than 7 days",

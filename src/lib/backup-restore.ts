@@ -19,7 +19,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileSha256, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { quoteIdent, restoreDatabase } from "./backup-db";
-import { DirDestination, dumpKey, externalDestinations, listObjectKeys, listStems, manifestKey, readManifest, type BackupDestination, type StemInfo } from "./backup-dest";
+import { checkObjectSizes, DirDestination, dumpKey, externalDestinations, listObjectKeys, listStems, manifestKey, readManifest, type BackupDestination, type StemInfo } from "./backup-dest";
 import { decryptFileObject, mapLimit, objectKey, uniqueObjects, type FullManifest, type ManifestFile } from "./backup-files";
 import { connectPg, type PgSql } from "./backup-pg";
 
@@ -410,16 +410,16 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreResult
 }
 
 /**
- * Comprueba los ficheros de una copia en un destino sin restaurarlos: que estén todos los objetos y que una muestra
- * al azar se descifre y coincida con su sha256. Barato (un listado y unos pocos ficheros).
+ * Comprueba los ficheros de una copia en un destino sin restaurarlos: que estén todos los objetos, con su tamaño (`cut`:
+ * los que no lo tienen), y que una muestra al azar se descifre y coincida con su sha256. Barato (un listado y unos pocos ficheros).
  */
-export async function checkObjects(dest: BackupDestination, manifest: FullManifest, key: Buffer, sample = 5): Promise<{ objects: number; missing: number; sampled: number }> {
-  const present = await listObjectKeys(dest);
+export async function checkObjects(dest: BackupDestination, manifest: FullManifest, key: Buffer, sample = 5): Promise<{ objects: number; missing: number; cut: number; sampled: number }> {
+  const { whole, cut } = await checkObjectSizes(dest, manifest.files);
   const objects = uniqueObjects(manifest.files);
-  const there = objects.filter((f) => present.has(objectKey(f.o)));
+  const there = objects.filter((f) => whole.has(objectKey(f.o)));
   const picks = [...there].sort(() => Math.random() - 0.5).slice(0, sample);
   for (const entry of picks) {
     for await (const chunk of decryptFileObject(await dest.get(objectKey(entry.o)), entry, key)) void chunk;
   }
-  return { objects: objects.length, missing: objects.length - there.length, sampled: picks.length };
+  return { objects: objects.length, missing: objects.length - there.length - cut.size, cut: cut.size, sampled: picks.length };
 }

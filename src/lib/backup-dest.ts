@@ -66,9 +66,10 @@ export class DirDestination implements BackupDestination {
     await this.checkRoot();
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
+    // Con `flush`, el contenido llega al disco antes de darle su nombre: un apagón no deja un fichero vacío que parezca bueno.
     try {
       const src = Buffer.isBuffer(body) ? Readable.from([body]) : Readable.from(body.stream());
-      await pipeline(src, createWriteStream(tmp, { mode: 0o600 }));
+      await pipeline(src, createWriteStream(tmp, { mode: 0o600, flush: true }));
       const size = (await stat(tmp)).size;
       const expected = Buffer.isBuffer(body) ? body.length : body.size;
       if (size !== expected) throw new Error(esText("Escritura incompleta en {key} ({size} de {expected} bytes).", { key, size, expected }));
@@ -322,6 +323,17 @@ export async function listObjectKeys(dest: BackupDestination): Promise<Set<strin
   return out;
 }
 
+/**
+ * De `files`, las claves de los objetos que el destino tiene enteros y las de los que tiene cortados (otro tamaño: un
+ * apagón mientras se escribían). En una carpeta es una consulta por fichero (1 s con 20.000); S3 ya da los tamaños.
+ */
+export async function checkObjectSizes(dest: BackupDestination, files: ManifestFile[]): Promise<{ whole: Set<string>; cut: Set<string> }> {
+  const expected = new Map(files.map((f) => [objectKey(f.o), objectSize(f.s)]));
+  const out = { whole: new Set<string>(), cut: new Set<string>() };
+  for await (const { key, size } of dest.list(FILES_PREFIX)) if (expected.has(key)) out[size === expected.get(key) ? "whole" : "cut"].add(key);
+  return out;
+}
+
 /** Dónde sacar el contenido cifrado de un objeto: de otro destino que ya lo tenga o cifrando el fichero de UPLOAD_DIR. */
 interface ObjectSources {
   key: Buffer;
@@ -489,7 +501,9 @@ export async function syncBackup(
   const result: SyncResult = { uploaded: 0, skipped: 0, bytes: 0 };
   const gone = new Set<string>();
   if (dest.files) {
-    const present = await listObjectKeys(dest);
+    // Un fichero cortado se vuelve a guardar. En S3 no se da (una subida cortada no crea el objeto) y, con un bloqueo de
+    // retención en el bucket, escribir encima fallaría en cada copia: allí basta con que esté.
+    const present = dest.id === "s3" ? await listObjectKeys(dest) : (await checkObjectSizes(dest, manifest.files)).whole;
     const todo = uniqueObjects(manifest.files).filter((entry) => !present.has(objectKey(entry.o)));
     result.skipped = uniqueObjects(manifest.files).length - todo.length;
     // Unas pocas subidas a la vez: con miles de ficheros pequeños manda la latencia, no el ancho de banda.
