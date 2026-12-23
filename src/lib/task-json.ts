@@ -64,6 +64,7 @@ import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
+import { slugify } from "./search-accents";
 import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import { isObject, TASK_JSON_FORMAT, TASK_JSON_MAX_CHARS, TASKS_JSON_FORMAT, TASKS_TEXT_MAX_CHARS } from "./task-json-core";
 
@@ -173,9 +174,8 @@ export function buildTasksJson(project: { id: string; name: string }, tasks: Rec
 
 /** Nombre del fichero que descarga «Exportar»: «tareas-mi-proyecto-2026-11-16.json» (solo letras, números y guiones). */
 export function tasksExportFileName(prefix: string, project: string, day: string): string {
-  const slug = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const name = slug(project.slice(0, 200)).slice(0, 60).replace(/-+$/, "") || "proyecto";
-  return `${slug(prefix) || "tareas"}-${name}-${day}.json`;
+  const name = slugify(project.slice(0, 200)).slice(0, 60).replace(/-+$/, "") || "proyecto";
+  return `${slugify(prefix) || "tareas"}-${name}-${day}.json`;
 }
 
 /** El texto que va al portapapeles (sangrado de dos espacios, legible). */
