@@ -104,22 +104,10 @@ async function assertNoneMissing(missing: number, moved = 0, renamed = 0, retype
   );
 }
 
-/** Cuántas de las tareas leídas no tienen ya el título con el que se generó el texto. */
-function renamedCount(rows: { id: string; title: string }[], expected: Map<string, string> | null): number {
+/** Cuántas de las tareas leídas ya no tienen el valor (`field`) con el que se generó el texto. */
+function changedCount<K extends "title" | "kindId" | "columnId">(rows: ({ id: string } & Record<K, string>)[], expected: Map<string, string> | null, field: K): number {
   if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.title).length;
-}
-
-/** Cuántas de las tareas leídas no tienen ya el tipo con el que se generó el texto. */
-function retypedCount(rows: { id: string; kindId: string }[], expected: Map<string, string> | null): number {
-  if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.kindId).length;
-}
-
-/** Cuántas de las tareas leídas no están en la columna en la que estaban al generar el texto. */
-function movedCount(rows: { id: string; columnId: string }[], expected: Map<string, string> | null): number {
-  if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.columnId).length;
+  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r[field]).length;
 }
 
 /**
@@ -145,7 +133,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     const expectedColumns = data.columns ? new Map(data.columns.map((c) => [c.taskId, c.columnId])) : null;
     const expectedTitles = data.titles ? new Map(data.titles.map((c) => [c.taskId, c.title])) : null;
     const expectedKinds = data.kinds ? new Map(data.kinds.map((c) => [c.taskId, c.kindId])) : null;
-    await assertNoneMissing(new Set(data.taskIds).size - tasks.length, movedCount(tasks, expectedColumns), renamedCount(tasks, expectedTitles), retypedCount(tasks, expectedKinds));
+    await assertNoneMissing(new Set(data.taskIds).size - tasks.length, changedCount(tasks, expectedColumns, "columnId"), changedCount(tasks, expectedTitles, "title"), changedCount(tasks, expectedKinds, "kindId"));
 
     // Deshacer: dónde estaba cada tarea (solo las de este proyecto); la release del histórico se quita (ver más abajo).
     // La columna de destino se busca a la vez.
@@ -191,7 +179,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       const still = ids.length
         ? await tx.$queryRaw<{ id: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>`SELECT "id", "columnId", "title", "kindId", "evergreen" FROM "Task" WHERE "id" IN (${Prisma.join(ids)}) AND "projectId" = ${data.projectId} AND "archivedAt" IS NULL ORDER BY "id" FOR UPDATE`
         : [];
-      await assertNoneMissing(ids.length - still.length, movedCount(still, expectedColumns), renamedCount(still, expectedTitles), retypedCount(still, expectedKinds));
+      await assertNoneMissing(ids.length - still.length, changedCount(still, expectedColumns, "columnId"), changedCount(still, expectedTitles, "title"), changedCount(still, expectedKinds, "kindId"));
       // Las que se acaban de fijar se quedan en su columna, y las que han dejado de serlo salen: lo de ahora, no lo leído antes.
       const evergreenNow = new Map(still.map((r) => [r.id, r.evergreen]));
       for (const t of tasks) {
