@@ -79,6 +79,7 @@ export const common: Record<string, string> = {
   "Deshacer la última acción": "Undo the last action",
   "Deshacer la última acción en la tarea": "Undo the last action on the task",
   "Hay una versión nueva de Pizarro. Recarga para seguir.": "There is a new version of Pizarro. Reload to continue.",
+  "Ahora no": "Not now",
   "Recargar": "Reload",
   "Volver a iniciar sesión": "Back to sign in",
   "Sin color": "No color",

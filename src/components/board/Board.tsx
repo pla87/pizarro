@@ -2497,22 +2497,32 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
 function FloatingCreateButtons({ onBulk, onNew, fullReason, onFull, hidden }: { onBulk: () => void; onNew: () => void; fullReason: string | null; onFull: (reason: string) => void; hidden: boolean }) {
   const t = useT();
   const selecting = useSelectionSize() > 0;
-  if (selecting || hidden) return null;
+  // Con un diálogo abierto se ocultan sin quitarlos (transparentes, no `invisible`, que les quitaría el foco antes de que el
+  // diálogo lo anote): al cerrarlo, el foco vuelve al botón que lo abrió. Un segundo toque
+  // seguido sobre «Crear tarea» o «Guardar» caía en el «+» recién reaparecido debajo y abría otra tarea.
+  const shownAt = useRef(0);
+  useLayoutEffect(() => {
+    if (!hidden) shownAt.current = performance.now();
+  }, [hidden]);
+  const tooSoon = (e: React.MouseEvent) => e.detail > 0 && performance.now() - shownAt.current < 400;
+  if (selecting) return null;
   return (
     <>
       <button
-        onClick={onBulk}
+        onClick={(e) => { if (!tooSoon(e)) onBulk(); }}
         data-board-fab
-        className="fixed right-[1.625rem] bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-30 flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-brand-600 shadow-lg hover:bg-slate-50 active:scale-95 lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-brand-300"
+        data-dialog-open={hidden || undefined}
+        className="data-dialog-open:pointer-events-none data-dialog-open:opacity-0 fixed right-[calc(env(safe-area-inset-right)+1.625rem)] bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-30 flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-brand-600 shadow-lg hover:bg-slate-50 active:scale-95 lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-brand-300"
         aria-label={t("Crear varias tareas")}
       >
         <PlusStack size={22} />
       </button>
       <button
-        onClick={() => (fullReason ? onFull(fullReason) : onNew())}
+        onClick={(e) => { if (tooSoon(e)) return; if (fullReason) onFull(fullReason); else onNew(); }}
         data-board-fab
+        data-dialog-open={hidden || undefined}
         className={cn(
-          "fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] z-30 flex h-14 w-14 items-center justify-center rounded-full shadow-lg lg:hidden",
+          "fixed right-[calc(env(safe-area-inset-right)+1.25rem)] bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] z-30 flex h-14 w-14 items-center justify-center rounded-full shadow-lg data-dialog-open:pointer-events-none data-dialog-open:opacity-0 lg:hidden",
           // Desactivado: gris y opaco (con transparencia se verían las tarjetas a través).
           fullReason
             ? "cursor-not-allowed bg-slate-300 text-slate-500 dark:bg-slate-700 dark:text-slate-400"

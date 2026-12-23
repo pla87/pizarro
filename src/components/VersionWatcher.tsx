@@ -1,7 +1,7 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { RefreshCw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { pageIsHeld } from "@/lib/leave-guard";
 import { NEW_VERSION_EVENT } from "@/lib/stale-action";
@@ -30,6 +30,9 @@ export function reloadForNewVersion(): boolean {
   return true;
 }
 
+/** «Ahora no»: el aviso tapa la cabecera del diálogo en el móvil; quitado, vuelve a salir pasado este rato. */
+const SNOOZE_MS = 10 * 60_000;
+
 /**
  * Tras un despliegue, una pestaña abierta tiene el código anterior y sus acciones ya no existen en
  * el servidor. Se comprueba la versión al volver a la pestaña (como mucho una vez cada 30 s) y cada 5 minutos: si ha
@@ -38,6 +41,7 @@ export function reloadForNewVersion(): boolean {
 export function VersionWatcher() {
   const t = useT();
   const [outdated, setOutdated] = useState(false);
+  const quietUntil = useRef(0);
 
   useEffect(() => {
     if (!BUILD || BUILD.endsWith("-dev")) return;
@@ -64,7 +68,7 @@ export function VersionWatcher() {
       }
       if (!stale) return;
       if (!busy()) reloadForNewVersion();
-      else setOutdated(true);
+      else if (Date.now() >= quietUntil.current) setOutdated(true);
     };
     const onReturn = () => void check(true);
     // Una acción ha fallado por ser de una versión anterior: se avisa ya, sin recargar (puede haber texto sin guardar).
@@ -88,6 +92,9 @@ export function VersionWatcher() {
       <span className="flex-1">{t("Hay una versión nueva de Pizarro. Recarga para seguir.")}</span>
       <button className="btn-primary px-2.5 py-1.5" onClick={() => window.location.reload()}>
         <RefreshCw size={15} /> {t("Recargar")}
+      </button>
+      <button type="button" className="btn-icon" aria-label={t("Ahora no")} title={t("Ahora no")} onClick={() => { quietUntil.current = Date.now() + SNOOZE_MS; setOutdated(false); }}>
+        <X size={16} />
       </button>
     </div>
   );

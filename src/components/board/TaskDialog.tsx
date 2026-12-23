@@ -1269,7 +1269,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // a 21rem); en pantallas táctiles, el área de pulsación la da `touch-target`.
   const actionButtons = (
     <div className="@container w-full min-w-0">
-      <div className="flex flex-nowrap items-center gap-2 @max-[24rem]:gap-1 md:gap-1 [&>button]:h-8 [&>button]:py-0">
+      <div className="flex flex-nowrap items-center gap-2 @max-[16rem]:flex-wrap @max-[24rem]:gap-1 md:gap-1 [&>button]:h-8 [&>button]:py-0">
         <button className="btn-secondary touch-target px-2 @max-[24rem]:px-1 md:px-1" onClick={archive} aria-label={t("Archivar")} title={`${t("Archivar")} (${sc("Alt+A")})`}><Archive size={15} /></button>
         <button className="btn-secondary touch-target px-2 @max-[24rem]:px-1 md:px-1" onClick={() => void board.duplicateTask(task.id)} aria-label={t("Duplicar")} title={`${t("Duplicar")} (${sc("Alt+Shift+D")})`}><Copy size={15} /></button>
         <button className="btn-ghost touch-target px-2 @max-[24rem]:px-1 md:px-1 text-red-600" onClick={remove} aria-label={t("Borrar")} title={t("Borrar")}><Trash2 size={15} /></button>
@@ -1305,9 +1305,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       // Escritorio: la altura se adapta al contenido (tope = viewport); con mucho contenido hace scroll la columna principal
       // (o, si la de campos no cabe, el cuerpo entero: ver `flow`).
       header={
-        <div className="relative flex items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+        <div className="relative flex flex-wrap items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+          {/* Con la letra grande los botones pasan a otra línea: el título (al menos 8rem) no se queda en «T…». */}
           {backTask ? (
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-32 flex-1 flex-col">
               <button type="button" className="mb-1 flex max-w-full items-center gap-1 self-start text-xs text-brand-600 hover:underline dark:text-brand-300" onClick={() => goToTask(backTask.id, false)} data-task-back>
                 <ArrowLeft size={13} className="shrink-0" aria-hidden />
                 <span className="truncate">{t("Volver a «{title}»", { title: mentionsToPlain(backTask.title) })}</span>
@@ -1336,7 +1337,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             )}
           </span>
           {/* Móvil: el detalle ocupa la pantalla y tapa la cabecera; deshacer y rehacer (de esta tarea) van aquí. */}
-          {mobile && <UndoButton projectId={board.project.id} inDialog className="shrink-0" />}
+          {mobile && <UndoButton projectId={board.project.id} inDialog className="ml-auto shrink-0" />}
           {/* Copiar e importar la tarea como JSON (también para quien no usa el teclado: en el móvil no hay Ctrl+C / Ctrl+V).
               Por debajo de `sm`, juntos en un botón «⋯» para dejar sitio al título. */}
           <TaskJsonButtons onCopy={() => void copyTask()} onImport={pasteTask} shortcuts={{ copy: !mobile, paste: !mobile }} compactOnMobile />
@@ -2184,7 +2185,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
 
   return (
     <section ref={section}>
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t("Descripción")}</h3>
         <DescriptionTools value={value} onClear={clear} className="ml-auto" max={MAX_DESCRIPTION} />
         {!editing && (

@@ -27,6 +27,7 @@ import { OPEN_PROJECT_MENU_EVENT } from "./board/shortcuts";
 import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
+import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
 import { Presence } from "./board/Presence";
 import { OutsideListNotice, PrivateIcon, ProjectMenu, ProjectsContext, useProjectSwitchHref } from "./ProjectMenu";
@@ -147,6 +148,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   // Mover/copiar texto arrastrado entre campos (incluido el editor TipTap).
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
+  useEffect(() => installKeyboardInset(), []);
 
   useEffect(() => {
     // Recuerda el último proyecto para abrirlo directamente en la próxima visita.
@@ -184,7 +186,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           {/* Borde derecho y velo más oscuro en modo oscuro: sin ellos el menú se fundía con la página de detrás (R72M1).
               Cualquier enlace del menú lo cierra: el cierre por cambio de ruta no basta para los que se quedan en la
               misma («Archivadas» es `/p/<id>?archivadas=1`, el tablero que ya se ve). */}
-          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-72 max-w-[85vw] flex-col border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) { drawerLeavingByLink.current = true; setDrawerOpen(false); } }}>
+          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-[calc(18rem+env(safe-area-inset-left))] max-w-[85vw] flex-col pl-[env(safe-area-inset-left)] border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) { drawerLeavingByLink.current = true; setDrawerOpen(false); } }}>
             <button ref={drawerCloseRef} className="btn-icon absolute top-3 right-3" onClick={() => setDrawerOpen(false)} aria-label={t("Cerrar menú")}>
               <X size={18} />
             </button>
@@ -194,7 +196,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 pt-[env(safe-area-inset-top)] lg:hidden dark:border-slate-800 dark:bg-slate-900">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:hidden dark:border-slate-800 dark:bg-slate-900">
           <button ref={drawerOpenerRef} className="btn-icon" onClick={() => setDrawerOpen(true)} aria-label={t("Abrir menú")} aria-expanded={drawerOpen} aria-haspopup="dialog" aria-controls={drawerOpen ? "app-drawer" : undefined}>
             <Menu size={20} />
           </button>
@@ -212,7 +214,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           )}
         </header>
         {nudgeHref && <LicenseNudge buyHref={nudgeHref} />}
-        <main id={MAIN_ID} tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto outline-none max-lg:pb-[env(safe-area-inset-bottom)]">{children}</main>
+        <main id={MAIN_ID} tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto outline-none max-lg:pr-[env(safe-area-inset-right)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]">{children}</main>
       </div>
     </div>
     {creatingProject && <NewProjectModal isAdmin={user.role === "ADMIN"} onClose={() => setCreatingProject(false)} />}
@@ -436,7 +438,7 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
 
       {/* Pie con margen seguro: en el móvil la barra de gestos o la del navegador pueden quedar encima (viewport-fit=cover);
           el margen se suma al de siempre, y el menú mide lo visible de la pantalla (h-dvh), no la altura con la barra oculta. */}
-      <div className="border-t border-slate-200 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] dark:border-slate-800">
+      <div className="border-t border-slate-200 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] dark:border-slate-800">
         <div className="flex items-center gap-2">
           <Avatar id={user.id} name={user.name} size="md" />
           <div className="min-w-0 flex-1">

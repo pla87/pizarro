@@ -180,6 +180,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   // En móvil el contenedor sigue al viewport visual (alto y desplazamiento): con el teclado abierto el diálogo ocupa justo
   // la zona visible y no se puede "subir" dejando ver el tablero debajo.
   const [vv, setVv] = useState<{ h: number; top: number } | null>(null);
+  // Queda poca altura (en Android la página entera encoge con el teclado; en iOS, solo la zona visible).
+  const [low, setLow] = useState(false);
   useEffect(() => {
     if (!open) return;
     const v = window.visualViewport;
@@ -187,6 +189,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
     const mq = window.matchMedia("(max-width: 639px)");
     const sync = () => {
       // Solo en móvil, y solo si el viewport visual difiere del layout (teclado abierto); si no, el CSS normal basta.
+      setLow(mq.matches && v.height < 480);
       const differs = mq.matches && Math.abs(v.height - window.innerHeight) > 1;
       setVv((prev) => {
         if (!differs) return prev === null ? prev : null;
@@ -266,7 +269,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   // de la hoja y no flotando encima: flotantes tapaban lo que se estaba viendo (la vista previa de un documento) y los botones
   // del pie. En escritorio van al lado del panel (abajo).
   const mobileButtons = mobileAdd && onAddSecond && side === "center" ? (
-    <span className="ml-auto flex items-center gap-2 lg:hidden">
+    <span className="ml-auto flex items-center gap-2 in-data-pz-short:hidden lg:hidden">
       {onAddSecondBulk && (
         <button type="button" onClick={onAddSecondBulk} className={cn(BULK_BTN_LOOK, "flex h-10 w-10")} aria-label={t("Crear varias tareas")}>
           <PlusStack size={20} />
@@ -311,6 +314,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
         aria-labelledby={!ariaLabel && !header && title ? titleId : undefined}
         aria-label={ariaLabel}
         tabIndex={-1}
+        // Con el teclado en pantalla: lo prescindible del pie se oculta (`in-data-pz-short:hidden`).
+        data-pz-short={low ? "" : undefined}
         style={{ "--mw": SIZE_REM[size], ...(vv ? { "--vvh": `${vv.h}px` } : {}) } as React.CSSProperties}
         className={cn(
           "relative flex w-full flex-col border border-slate-200 bg-white shadow-2xl outline-none sm:rounded-2xl dark:border-slate-600/70 dark:bg-slate-900",

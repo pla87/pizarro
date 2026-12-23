@@ -1,6 +1,8 @@
 {
   "_nota": "Qué suites e2e pasar según los ficheros cambiados (scripts/e2e-affected.mjs, AFFECTED=1 scripts/e2e-all.sh). La QA va siempre. Un fichero de «all» lanza todas; uno de «common», las de common.suites; cada suite se lanza si cambia su propio fichero o uno de sus patrones. Un fichero de src/, prisma/ o public/ que no esté en ningún patrón cuenta como común. Patrones: ** (cualquier ruta), * (dentro de una carpeta), {a,b}; los corchetes y paréntesis de las rutas de Next son literales. Al añadir una suite, añade aquí su entrada (tests/e2e-affected.test.ts lo comprueba). Ver e2e/README.md.",
-  "always": ["qa"],
+  "always": [
+    "qa"
+  ],
   "all": [
     "package.json",
     "package-lock.json",
@@ -19,7 +21,9 @@
     "prisma/schema.prisma"
   ],
   "common": {
-    "suites": ["tablero-e2e"],
+    "suites": [
+      "tablero-e2e"
+    ],
     "files": [
       "src/app/globals.css",
       "src/app/layout.tsx",
@@ -677,6 +681,27 @@
       "src/lib/presence.ts",
       "src/lib/realtime.ts",
       "src/lib/focus-refresh.ts",
+      "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
+    ],
+    "interfaz-movil-e2e": [
+      "src/app/globals.css",
+      "src/components/AppShell.tsx",
+      "src/components/ConnectionNotice.tsx",
+      "src/components/VersionWatcher.tsx",
+      "src/components/board/Board.tsx",
+      "src/components/board/ListView.tsx",
+      "src/components/board/NewTaskDialog.tsx",
+      "src/components/board/TaskDialog.tsx",
+      "src/components/board/TaskComments.tsx",
+      "src/components/board/TitleField.tsx",
+      "src/components/ui/ColorPicker.tsx",
+      "src/components/ui/Modal.tsx",
+      "src/components/ui/Popover.tsx",
+      "src/components/ui/Toast.tsx",
+      "src/components/ui/keyboardInset.ts",
+      "src/components/ui/focusOnMount.ts",
+      "src/app/login/LoginForm.tsx",
+      "src/app/forgot-password/ForgotForm.tsx",
       "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
     ]
   }

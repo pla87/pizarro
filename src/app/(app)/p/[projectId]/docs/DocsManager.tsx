@@ -485,7 +485,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
               {showTrash ? <ArrowLeft size={16} /> : <Trash2 size={16} />} {showTrash ? t("Volver a la documentación") : t("Papelera ({n})", { n: trashed.length })}
             </button>
           )}
-          <button type="button" className="btn-secondary" ref={newNoteButton} onClick={() => void newNote()} disabled={full} aria-busy={creating} data-testid="docs-new-note">
+          <button type="button" className="btn-secondary" ref={newNoteButton} onClick={() => void newNote()} disabled={full && !creating} aria-busy={creating} data-testid="docs-new-note">
             {creating ? <Loader2 size={16} className="animate-spin" /> : <StickyNote size={16} />} {t("Nueva nota")}
           </button>
           <button type="button" className="btn-primary" onClick={() => fileInput.current?.click()} disabled={full}>
@@ -785,7 +785,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       }
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-500 in-data-pz-short:hidden">
             {formatBytes(size, locale)} · {doc.createdByName ?? t("Usuario eliminado")} · {docDates({ createdAt: doc.createdAt, changedAt }, t, locale)}
           </span>
           <span className="flex flex-wrap gap-2">
