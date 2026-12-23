@@ -1,7 +1,7 @@
 // Informe de errores del navegador: con y sin sesión (la pantalla de acceso no tiene), límites y marca de anónimo.
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import { db, loginAs, makeUser } from "./helpers";
+import { db, loginAs, makeProject, makeUser } from "./helpers";
 import { POST } from "../../src/app/api/client-errors/route";
 import { CHALLENGE_COOKIE } from "../../src/lib/two-factor";
 import { CHALLENGE_COOKIE_NAME } from "../../src/lib/reset-cookies";
@@ -175,4 +175,14 @@ describe("rechazos de promesas sin capturar (client.promise)", () => {
 
 test("la salida limpia borra la cookie de verificación con su nombre real", () => {
   assert.equal(CHALLENGE_COOKIE_NAME, CHALLENGE_COOKIE);
+});
+
+test("un fallo dentro de un proyecto privado queda marcado con él: en Logs no lo ve un administrador ajeno", async () => {
+  const owner = await makeUser();
+  const f = await makeProject({ visibility: "PRIVATE", owner });
+  await loginAs(owner);
+  assert.equal((await post({ source: "window", message: "fallo en el tablero", path: `/p/${f.project.id}/documents` })).status, 204);
+  await flushLogs();
+  const row = await db.appLog.findFirstOrThrow({ where: { category: "client", userId: owner.id } });
+  assert.deepEqual([row.projectId, row.privateProjectId], [f.project.id, f.project.id]);
 });
