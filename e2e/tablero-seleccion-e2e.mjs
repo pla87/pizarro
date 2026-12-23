@@ -306,7 +306,6 @@ if (only.includes("range")) {
 
   // Mayús+clic: de la última marcada con la casilla hasta la pulsada, sin abrir la tarea; otro cambia el extremo.
   const c = await L.session({ viewport: { width: 1600, height: 950 } });
-  await L.openBoard(c.page);
   const marked = () => c.page.locator("[data-task-card][aria-pressed=true]").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   await select(c.page, "Ran 2");
   await L.cardLoc(c.page, "Ran 4").click({ modifiers: ["Shift"] });
