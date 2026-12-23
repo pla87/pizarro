@@ -229,6 +229,20 @@ if (only.includes("ajustes")) {
   await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
   await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
 
+  // Crear, borrar y volver a crear la misma etiqueta: la segunda existe de verdad (salía la primera, ya borrada).
+  const newLabel = async () => {
+    await page.getByPlaceholder("Nueva etiqueta").fill("r90-otra vez");
+    await page.getByPlaceholder("Nueva etiqueta").press("Enter");
+    await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).waitFor({ timeout: 10000 });
+    return (await L.q(`SELECT id FROM "Label" WHERE "projectId"=$1 AND name='r90-otra vez'`, [p.id]))[0]?.id;
+  };
+  const firstId = await newLabel();
+  await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).click();
+  await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).waitFor({ state: "detached", timeout: 10000 });
+  const secondId = await newLabel();
+  L.check("AJUSTES: la etiqueta borrada y vuelta a crear está en la base", !!secondId && secondId !== firstId, `${firstId} ${secondId}`);
+
   await page.getByRole("button", { name: "Añadir entregable" }).click();
   await page.getByRole("dialog").getByLabel("Nombre").fill("r90-sin guardar");
   await page.keyboard.press("Escape");
@@ -260,7 +274,7 @@ if (only.includes("ajustes")) {
   await page.locator("#pf-name").fill(mine);
   L.assertNoErrors("AJUSTES", [s]);
   await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
-  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND id LIKE 'r90-%'`, [p.id]);
+  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
   await ctx.close();
 }
 

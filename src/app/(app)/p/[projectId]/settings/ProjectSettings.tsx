@@ -871,6 +871,8 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
         const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }, retry.keyFor([name, color])).catch((e) => actionThrowResult(e, t));
         setSaving(false);
         if (!res.ok) return toast(res.error, "error");
+        // Sin esto, borrarla y volver a crearla igual devolvía la primera, que ya no existe.
+        retry.done();
         onCreated(res.data);
         setName("");
       }}
