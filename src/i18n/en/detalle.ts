@@ -1,6 +1,11 @@
 // Traducciones al inglés (detalle de la tarea: adjuntos, subtareas, cerrar con cambios, texto cambiado desde otra pestaña y
 // tarea que otra persona borra o archiva mientras está abierta). Clave: texto exacto en español.
 export const detalle: Record<string, string> = {
+  "Sin conexión: no se ha subido {file}": "No connection: {file} was not uploaded",
+  "Sin conexión: no se han subido {files}": "No connection: {files} were not uploaded",
+  "Archivo adjuntado": "File attached",
+  "{n} archivos adjuntados": "{n} files attached",
+  "Lo que faltaba por subir se ha descartado": "What was still waiting to upload has been discarded",
   // Adjuntos
   "Capturas y adjuntos ({n})": "Screenshots and attachments ({n})",
   // Subtareas pegadas con varias líneas
@@ -107,7 +112,4 @@ export const detalle: Record<string, string> = {
 
   // Capturas sin conexión: el reintento
   "Reintentando la subida…": "Retrying the upload…",
-  "Captura adjuntada": "Screenshot attached",
-  "{n} capturas adjuntadas": "{n} screenshots attached",
-  "Captura sin subir descartada": "The screenshot that hadn't uploaded was discarded",
 };

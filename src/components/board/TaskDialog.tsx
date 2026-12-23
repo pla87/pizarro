@@ -753,7 +753,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // Sin tope de cantidad: solo el tamaño de cada archivo y lo que aún cabe en la tarea. Lo omitido se avisa de una vez.
     const used = (detail?.attachments ?? []).reduce((n, a) => n + a.size, 0);
     const { fileMaxMb, attachMaxMb } = board.project;
-    // Una captura que se reintenta ya pasó este filtro (y puede que su primer envío cuente ya en lo usado).
+    // Un archivo que se reintenta ya pasó este filtro (y puede que su primer envío cuente ya en lo usado).
     const { accepted, skipped } = from ? { accepted: list, skipped: [] } : planUploads(list, { fileMaxBytes: fileMaxMb * 1024 * 1024, remainingBytes: attachMaxMb * 1024 * 1024 - used });
     if (skipped.length) toast(skippedMessage(t, locale, skipped, fileMaxMb), "error");
     if (skipped.some((s) => s.reason === "total")) setTotalRejected(true);
@@ -774,7 +774,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       onOffline: (file, requestKey) => {
         // Con «Cerrar sin guardar» entretanto (cambia el controlador), se descarta.
         if (from ? signal.aborted : uploadAbort.current.signal !== signal) return;
-        holdUpload(task.id, from ?? { file, requestKey, insert }, { t, toast }, sendHeld);
+        holdUpload(task.id, from ?? { file, requestKey, insert: isImageFile(file) ? insert : undefined }, { t, toast }, sendHeld);
       },
       onUploaded: (att) => {
         // Libera un hueco de su clase (o del otro, si la imagen no lo era para el servidor o al revés).
@@ -800,7 +800,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     if (msg) toast(msg, "error");
     return uploaded;
   };
-  /** Sube una captura que esperaba a la red (heldUploads). */
+  /** Sube un archivo que esperaba a la red (heldUploads). */
   const sendHeld = async (item: HeldUpload) => {
     const [att] = await upload([item.file], { from: item });
     return att ? { id: att.id, name: att.originalName } : null;

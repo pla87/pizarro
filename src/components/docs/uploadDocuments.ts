@@ -1,6 +1,8 @@
 import type { T } from "@/i18n/core";
 import { uploadCap, uploadGate, withRetry } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
+import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
+import { holdPage } from "@/lib/leave-guard";
 
 /** Nombre con el que se sube un archivo: las capturas pegadas llegan como «image.png» y se les da uno con fecha. */
 export function documentUploadName(file: File, t: T): string {
@@ -25,8 +27,23 @@ class DocumentUploadError extends Error {
  * Sube un archivo a la documentación del proyecto (el servidor aplica sus límites: tamaño, número, cuota, tipo).
  * Con `fileMaxMb` se rechaza antes de enviarlo si ya se sabe que no cabe. Como los adjuntos, reintenta con calma si el
  * servidor está ocupado o se ha llegado al tope de subidas por minuto (429/503, esperando lo que diga Retry-After).
+ * `requestKey`: la misma al reintentar; si el primer envío sí llegó, el servidor devuelve aquel documento sin repetirlo.
+ * Mientras dura, recargar o cerrar la pestaña avisa antes (leave-guard).
  */
-export async function uploadDocument(projectId: string, file: File, t: T, fileMaxMb?: number): Promise<{ ok: true; document: UploadedDocument | null } | { ok: false; error: string }> {
+export async function uploadDocument(projectId: string, file: File, t: T, opts: { fileMaxMb?: number; requestKey?: string } = {}): Promise<DocumentUploadResult> {
+  const release = holdPage();
+  return send(projectId, file, t, opts).finally(release);
+}
+
+type DocumentUploadResult =
+  | { ok: true; document: UploadedDocument | null }
+  /** `offline`: no llegó al servidor. `retry`: el mismo archivo puede subir si se vuelve a intentar. */
+  | { ok: false; error: string; offline?: boolean; retry?: boolean };
+
+/** Fallos del momento (el servidor tardó, estaba lleno o se reiniciaba): volver a enviarlo tiene sentido. */
+const RETRY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+async function send(projectId: string, file: File, t: T, { fileMaxMb, requestKey }: { fileMaxMb?: number; requestKey?: string }): Promise<DocumentUploadResult> {
   // Las fotos grandes se reducen antes, como los adjuntos: el servidor guarda la imagen a 1280 px de ancho como mucho y
   // no admite más de 30 megapíxeles (una de 48 MP quedaba como descarga, sin vista previa). El tope se mira con lo que se envía.
   const blob = await shrinkImage(file, { checkPixels: true });
@@ -38,7 +55,7 @@ export async function uploadDocument(projectId: string, file: File, t: T, fileMa
     const document = await withRetry(() => uploadGate.run(async () => {
       const body = new FormData();
       body.append("file", blob, documentUploadName(file, t));
-      const res = await fetch(`/api/projects/${projectId}/documents`, { method: "POST", body });
+      const res = await fetch(`/api/projects/${projectId}/documents`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined });
       uploadCap.note(res.headers);
       if (res.ok) return ((await res.json().catch(() => null)) as UploadedDocument | null);
       const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -47,7 +64,8 @@ export async function uploadDocument(projectId: string, file: File, t: T, fileMa
     }));
     return { ok: true, document };
   } catch (err) {
-    return { ok: false, error: err instanceof DocumentUploadError ? err.message : t("No se pudo subir el archivo.") };
+    if (err instanceof DocumentUploadError) return { ok: false, error: err.message, retry: RETRY_STATUSES.has(err.status) };
+    return isNetworkError(err) ? { ok: false, error: t(OFFLINE_MESSAGE), offline: true, retry: true } : { ok: false, error: t("No se pudo subir el archivo."), retry: true };
   }
 }
 

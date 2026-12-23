@@ -3,6 +3,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "@/i18n/client";
+import { pageIsHeld } from "@/lib/leave-guard";
 import { NEW_VERSION_EVENT } from "@/lib/stale-action";
 
 const CHECK_MS = 5 * 60_000;
@@ -10,10 +11,10 @@ const CHECK_MS = 5 * 60_000;
 const RETURN_MIN_MS = 30_000;
 const BUILD = process.env.NEXT_PUBLIC_BUILD_ID ?? "";
 
-/** ¿Hay algo a medias (un modal abierto o un campo con foco)? Entonces no se recarga sola. */
+/** ¿Hay algo a medias (un modal abierto, un campo con foco o una subida en cola)? Entonces no se recarga sola. */
 export function busy(): boolean {
   const active = document.activeElement as HTMLElement | null;
-  return !!document.querySelector("[role=dialog]") || !!active?.closest("input, textarea, select, [contenteditable=true]");
+  return pageIsHeld() || !!document.querySelector("[role=dialog]") || !!active?.closest("input, textarea, select, [contenteditable=true]");
 }
 
 /** Recarga la página una vez (no más de una cada 30 s, para no entrar en bucle). */

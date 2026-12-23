@@ -1,5 +1,6 @@
 // Traducciones al inglés (documentación del proyecto: /p/[projectId]/docs). Clave: texto exacto en español.
 export const documentacion: Record<string, string> = {
+  "Reintentar «{name}»": "Retry “{name}”",
   "Documentación": "Documentation",
   "Subir archivos": "Upload files",
   "Documento subido": "Document uploaded",

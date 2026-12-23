@@ -7,13 +7,15 @@
 // campo a campo (título y descripción por separado); foco tras Escape en la descripción y nombre de los campos del
 // detalle; archivar o borrar desde el detalle sin red, con la descripción a medio escribir: la tarjeta vuelve y, al
 // abrirla otra vez, lo escrito sigue ahí (caza de bugs 52; antes se perdía). Partes:
-// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador. Misma base y servidor que tablero-e2e.mjs (por
+// Subidas sin red (subidas): un documento y un PDF pegado a una tarea esperan, dicen cuáles son, avisan al recargar y suben
+// al volver la red, sin repetirse.
+// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas. Misma base y servidor que tablero-e2e.mjs (por
 // HTTP, sin TLS):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador").split(",");
+const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas").split(",");
 
 await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`); // de una pasada anterior interrumpida
 await L.prepareUsers();
@@ -619,6 +621,70 @@ if (only.includes("borrador")) try {
   await L.cleanBoard();
 } catch (e) {
   L.check("BORRADOR: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
+}
+
+// --- Subidas sin red: esperan, avisan al salir y suben al volver ----------------------------------------------------------
+if (only.includes("subidas")) try {
+  L.scenario("subidas: sin red esperan, avisan al recargar y suben una sola vez");
+  await L.cleanBoard();
+  await L.seedTasks(L.COL.backlog, ["Con adjuntos sin red"]);
+  await L.q(`DELETE FROM "ProjectDocument" WHERE "projectId"=$1 AND name LIKE 'sinred%'`, [p.id]);
+  const s = await L.session();
+  const { page, ctx } = s;
+  const docs = async () => (await L.q(`SELECT name FROM "ProjectDocument" WHERE "projectId"=$1 AND name LIKE 'sinred%' ORDER BY name`, [p.id])).map((d) => d.name);
+  /** ¿Pregunta el navegador antes de recargar? Se contesta que no. */
+  const asksOnReload = async () => {
+    let asked = false;
+    const onDialog = (d) => {
+      asked = d.type() === "beforeunload";
+      void d.dismiss().catch(() => {});
+    };
+    page.on("dialog", onDialog);
+    await page.evaluate(() => setTimeout(() => location.reload(), 0));
+    await sleep(1200);
+    page.off("dialog", onDialog);
+    return asked;
+  };
+  await L.goto(page, `${boardUrl}/docs`);
+  await page.getByRole("heading", { name: "Documentación", exact: true }).waitFor();
+  await page.mouse.click(5, 5); // el navegador solo pregunta si se ha usado la página
+  // La respuesta se pierde: el servidor sí lo guarda. Después, sin red.
+  await ctx.route("**/api/projects/*/documents", async (r) => {
+    await r.fetch().catch(() => {});
+    await r.abort("connectionreset");
+  });
+  await ctx.route("**/api/health", (r) => r.abort("connectionrefused"));
+  await page.locator("[data-testid=docs-file-input]").setInputFiles([{ name: "sinred-a.txt", mimeType: "text/plain", buffer: Buffer.from("uno") }, { name: "sinred-b.txt", mimeType: "text/plain", buffer: Buffer.from("dos") }]);
+  await L.eqEventually("SUBIDAS: los dos documentos quedan con «Reintentar»", () => page.locator("[data-testid=doc-upload-retry]").count(), 2, { timeout: 10000 });
+  L.check("SUBIDAS: recargar pregunta antes", await asksOnReload());
+  await ctx.unroute("**/api/projects/*/documents");
+  await page.getByRole("button", { name: "Reintentar «sinred-a.txt»" }).click();
+  await L.eqEventually("SUBIDAS: «Reintentar» sube ese y quita su fila", () => page.locator("[data-testid=doc-upload-retry]").count(), 1, { timeout: 10000 });
+  await ctx.unroute("**/api/health");
+  await L.eqEventually("SUBIDAS: al volver la red, el otro sube solo", () => page.locator("[data-testid=doc-upload-retry]").count(), 0, { timeout: 40000 });
+  L.eq("SUBIDAS: ninguno se repite (el primer envío sí había llegado)", await docs(), ["sinred-a.txt", "sinred-b.txt"]);
+  await L.checkEventually("SUBIDAS: ya no pregunta al recargar", async () => !(await asksOnReload()), { timeout: 8000 });
+
+  // Un PDF y una captura a la vez en una tarea: los dos se guardan y el aviso dice cuáles.
+  await L.goto(page, boardUrl);
+  await U.openTask(page, "Con adjuntos sin red");
+  await ctx.setOffline(true);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await U.dialog(page).locator("input[type=file]").first().setInputFiles([{ name: "acta.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") }, { name: "pantalla.png", mimeType: "image/png", buffer: png }]);
+  await L.checkEventually("SUBIDAS: el aviso nombra los dos", async () => {
+    const text = (await notices(page)).join(" ");
+    return text.includes("no se han subido") && text.includes("«acta.pdf»") && text.includes("«pantalla.png»");
+  }, { timeout: 10000 });
+  await ctx.setOffline(false);
+  const attached = async () => (await L.q(`SELECT a."originalName" AS n FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title=$1 ORDER BY 1`, ["Con adjuntos sin red"])).map((a) => a.n);
+  await L.eqEventually("SUBIDAS: al volver la red suben los dos", attached, ["acta.pdf", "pantalla.png"], { timeout: 40000 });
+  s.errors = s.errors.filter((e) => !/Failed to fetch|Failed to load resource|ERR_|net::/i.test(e));
+  L.assertNoErrors("SUBIDAS", [s]);
+  await ctx.close();
+  await L.q(`DELETE FROM "ProjectDocument" WHERE "projectId"=$1 AND name LIKE 'sinred%'`, [p.id]);
+  await L.cleanBoard();
+} catch (e) {
+  L.check("SUBIDAS: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
 }
 
 await L.closeBrowser();

@@ -23,6 +23,9 @@ import type { DocumentRow, TrashedDocumentRow } from "@/lib/documents";
 import type { EditorModeValue, UserOption } from "@/lib/types";
 import { formatDate } from "@/lib/format";
 import { headingIdForHash } from "@/lib/heading-ids";
+import { refreshWhenOnline, reportOffline } from "@/lib/connection";
+import { holdPage } from "@/lib/leave-guard";
+import { newRetryKey } from "@/lib/retry-key";
 import { normalizeSearch } from "@/lib/search-accents";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { actionThrowResult } from "@/lib/stale-action";
@@ -48,8 +51,15 @@ interface Props {
 interface UploadItem {
   key: number;
   name: string;
+  file: File;
+  /** La misma en cada intento: si el primero sí llegó, el servidor no repite el documento. */
+  requestKey: string;
   status: "uploading" | "error";
   error?: string;
+  /** El fallo es del momento (red, servidor ocupado): se puede volver a intentar. */
+  retry?: boolean;
+  /** Ya se reintentó sola al volver la red. */
+  autoTried?: boolean;
 }
 
 const ICONS: Record<DocumentKindName, { icon: typeof FileIcon; className: string }> = {
@@ -106,11 +116,20 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> } | null>(null);
   // Cola de subida en serie: cada archivo es una petición y el servidor aplica sus límites a cada una.
   const queue = useRef<Promise<void>>(Promise.resolve());
+  // Los que no han salido por falta de red: se reintentan solos una vez al volver, y mientras tanto salir de la página avisa.
+  const waiting = useRef(new Map<number, { item: UploadItem; release: () => void }>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    const held = waiting.current;
     return () => {
       mounted.current = false;
+      // Los que ya fallaron también al volver la red se quedan aquí: sin su lista delante, no retienen la página.
+      for (const [key, w] of held) {
+        if (!w.item.autoTried) continue;
+        w.release();
+        held.delete(key);
+      }
     };
   }, []);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -205,30 +224,56 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   }
 
   function uploadFiles(files: File[]) {
-    if (!files.length) return;
-    let pending = files.length;
+    enqueue(files.map((file) => ({ key: nextKey++, name: documentUploadName(file, t), file, requestKey: newRetryKey(), status: "uploading" })));
+  }
+
+  /** Deja de esperar a la red por un archivo (sube, falla de otra manera o se descarta). */
+  function stopWaiting(key: number) {
+    waiting.current.get(key)?.release();
+    waiting.current.delete(key);
+  }
+
+  /** Sube una tanda (nueva o un reintento) por la cola en serie. */
+  function enqueue(items: UploadItem[]) {
+    if (!items.length) return;
+    let pending = items.length;
     let done = 0;
-    const errors: string[] = [];
-    for (const file of files) {
-      const key = nextKey++;
-      const name = documentUploadName(file, t);
-      setUploads((u) => [...u, { key, name, status: "uploading" }]);
+    const failed: UploadItem[] = [];
+    const keys = new Set(items.map((i) => i.key));
+    for (const key of keys) stopWaiting(key);
+    setUploads((u) => [...u.map((x) => items.find((i) => i.key === x.key) ?? x), ...items.filter((i) => !u.some((x) => x.key === i.key))]);
+    for (const item of items) {
+      // Desde que entra en la cola: con diez archivos, los que aún no han empezado también se perderían.
+      const release = holdPage();
       const send = async () => {
-        const res = await uploadDocument(projectId, file, t, fileMaxMb);
-        if (!res.ok) {
-          errors.push(`${t("«{title}»", { title: name })}: ${res.error}`);
-          return setUploads((u) => u.map((x) => (x.key === key ? { ...x, status: "error", error: res.error } : x)));
+        const res = await uploadDocument(projectId, item.file, t, { fileMaxMb, requestKey: item.requestKey });
+        if (res.ok) {
+          done++;
+          return setUploads((u) => u.filter((x) => x.key !== item.key));
         }
-        setUploads((u) => u.filter((x) => x.key !== key));
-        done++;
+        const next: UploadItem = { ...item, status: "error", error: res.error, retry: res.retry };
+        failed.push(next);
+        if (res.offline) waiting.current.set(item.key, { item: next, release: holdPage() });
+        setUploads((u) => u.map((x) => (x.key === item.key ? next : x)));
       };
-      queue.current = queue.current.then(send).then(() => {
+      queue.current = queue.current.then(send).finally(release).then(() => {
         // Al terminar la tanda se refresca la lista y se avisa una sola vez.
         if (--pending > 0) return;
         safeRefresh();
         if (done > 0) toast(done === 1 ? t("Documento subido") : t("{n} documentos subidos", { n: done }));
+        if (failed.some((i) => waiting.current.has(i.key) && !i.autoTried)) {
+          reportOffline();
+          refreshWhenOnline(() => enqueue([...waiting.current.values()].filter((w) => !w.item.autoTried).map((w) => ({ ...w.item, status: "uploading", autoTried: true }))), waiting.current);
+        }
         // Los fallos se ven en la lista de subidas; con la página ya cerrada no hay lista y se perdían sin decirlo.
-        if (errors.length && !mounted.current) toast(errors.length === 1 ? t("No se ha subido {error}", { error: errors[0]! }) : t("{n} archivos no se han subido a Documentación. {error}", { n: errors.length, error: errors[0]! }), "error");
+        if (!failed.length || mounted.current) return;
+        for (const i of failed) if (i.autoTried) stopWaiting(i.key);
+        const errors = failed.map((i) => `${t("«{title}»", { title: i.name })}: ${i.error}`);
+        const again = failed.filter((i) => i.retry);
+        toast(
+          errors.length === 1 ? t("No se ha subido {error}", { error: errors[0]! }) : t("{n} archivos no se han subido a Documentación. {error}", { n: errors.length, error: errors[0]! }), "error",
+          again.length ? { label: t("Reintentar"), onClick: () => enqueue(again.map((i) => ({ ...i, status: "uploading" }))) } : undefined,
+        );
       });
     }
   }
@@ -457,7 +502,18 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
               ) : (
                 <>
                   <span className="min-w-0 shrink text-xs text-red-600 dark:text-red-400" role="alert"><MessageWithLinks message={u.error ?? ""} /></span>
-                  <button type="button" className="btn-icon shrink-0" aria-label={t("Descartar «{name}»", { name: u.name })} onClick={() => setUploads((x) => x.filter((i) => i.key !== u.key))}>
+                  {u.retry && (
+                    <button type="button" className="btn-secondary shrink-0 py-1 text-xs" aria-label={t("Reintentar «{name}»", { name: u.name })} data-testid="doc-upload-retry" onClick={() => enqueue([{ ...u, status: "uploading" }])}>
+                      <RotateCcw size={14} aria-hidden /> {t("Reintentar")}
+                    </button>
+                  )}
+                  <button
+                    type="button" className="btn-icon shrink-0" aria-label={t("Descartar «{name}»", { name: u.name })}
+                    onClick={() => {
+                      stopWaiting(u.key);
+                      setUploads((x) => x.filter((i) => i.key !== u.key));
+                    }}
+                  >
                     <X size={14} />
                   </button>
                 </>

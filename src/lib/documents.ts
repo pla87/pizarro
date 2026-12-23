@@ -185,6 +185,12 @@ export async function createDocumentWithinLimit(data: {
   });
 }
 
+/** El documento que creó `userId` en el proyecto con esa clave de reintento (ver lib/retry-key.ts), o null. */
+export async function documentByRequestKey(clientRequestId: string, projectId: string, userId: string): Promise<DocumentRow | null> {
+  const row = await db.projectDocument.findFirst({ where: { clientRequestId, projectId, createdById: userId }, select: SELECT });
+  return row && toDocumentRow(row, false);
+}
+
 /** Por qué no se guardó un documento generado: además de los de una subida, el tamaño máximo por archivo del proyecto. */
 export type GeneratedDocumentProblem = DocumentLimitProblem | { reason: "size"; maxMb: number };
 

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertProjectAccess, assertStillAllowed } from "@/lib/access";
 import { AppError, notFound } from "@/lib/errors";
 import * as v from "@/lib/validation";
 import { actionContext } from "@/lib/action-context";
 import { logError, logEvent } from "@/lib/log";
+import { isRetryKeyConflict } from "@/lib/retry-key-conflict";
 import { publishChange } from "@/lib/realtime";
 import { rateLimit, rateLimitRetryAfterSec } from "@/lib/rate-limit";
 import { clientIp, isSameOrigin } from "@/lib/request";
@@ -14,7 +16,7 @@ import { getLocale, getT } from "@/i18n/server";
 import { quotaError } from "@/lib/quota-message";
 import { roundMb } from "@/lib/attachment-limit";
 import { confirmDocumentKind, detectDocumentKind, documentMime, sanitizeDocumentName, type DocumentKindName } from "@/lib/document-kind";
-import { createDocumentWithinLimit, documentLimitProblem, type DocumentLimitProblem } from "@/lib/documents";
+import { createDocumentWithinLimit, documentByRequestKey, documentLimitProblem, type DocumentLimitProblem } from "@/lib/documents";
 import { assertDiskRoom, uploadWriteError } from "@/lib/disk-space";
 import { uploadDir } from "@/lib/upload-dir";
 import { IMAGE_QUEUE_FULL_MESSAGE, imageQueueFull, newFileId, processImage, removeDocumentFiles, sanitizeMime, saveDocumentFile } from "@/lib/uploads";
@@ -89,6 +91,14 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
     fileInfo = { name: file.name, type: file.type, size: file.size };
     if (file.size > maxBytes) throw await tooBig();
     if (file.size === 0) throw new AppError("El archivo está vacío.");
+    // Reintento de una subida que sí llegó (la respuesta se perdió): el documento que ya se creó, sin repetirlo.
+    const requestKey = z.uuid().safeParse(req.headers.get("X-Pizarro-Request-Key")).data;
+    const previous = async () => {
+      const row = requestKey ? await documentByRequestKey(requestKey, projectId, user.id) : null;
+      return row && NextResponse.json(row, { status: 201 });
+    };
+    const done = await previous();
+    if (done) return done;
 
     const name = sanitizeDocumentName(file.name);
     // El tipo sale de la extensión y se confirma con el contenido (cabecera de PDF, UTF-8 válido, sharp para imágenes).
@@ -121,12 +131,18 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
       await removeDocumentFiles([id]);
       throw uploadWriteError(err, { action: "documents.noSpace", bytes: storedBytes, details: { projectId } });
     }
-    const created = await createDocumentWithinLimit({ id, projectId, name, mimeType, size: storedBytes, kind, createdById: user.id }).catch(async (err) => {
+    const created = await createDocumentWithinLimit({ id, projectId, name, mimeType, size: storedBytes, kind, createdById: user.id, clientRequestId: requestKey }).catch(async (err) => {
       await removeDocumentFiles([id]);
+      // Otro envío con la misma clave ha ganado la carrera.
+      if (isRetryKeyConflict(err)) return null;
       throw err;
     });
-    if (!created.ok) {
+    if (!created?.ok) {
       await removeDocumentFiles([id]);
+      // Con la misma clave, el que ganó puede haber ocupado él el último hueco.
+      const winner = await previous();
+      if (winner) return winner;
+      if (!created) throw new AppError("No se pudo subir el archivo.", 409);
       throw await limitError(created, projectId, user.role === "ADMIN");
     }
     const document = created.document;
