@@ -518,7 +518,7 @@ async function copyNoticeText(res: AttachmentCopyResult, projectId: string, isAd
   if (!res.skipped.length) return null;
   const t = await getT();
   const locale = intlLocale(await getLocale());
-  const shown = res.skipped.slice(0, 3).map((s) => `«${s.name}»`).join(", ");
+  const shown = res.skipped.slice(0, 3).map((s) => t("«{title}»", { title: s.name })).join(", ");
   const names = res.skipped.length > 3 ? t("{names} y {n} más", { names: shown, n: res.skipped.length - 3 }) : shown;
   const parts = [res.skipped.length === 1 ? t("No se ha copiado un adjunto: {names}.", { names }) : t("No se han copiado {n} adjuntos: {names}.", { n: res.skipped.length, names })];
   const why = new Set(res.skipped.map((s) => s.reason));

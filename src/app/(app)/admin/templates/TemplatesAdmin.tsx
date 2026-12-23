@@ -136,6 +136,8 @@ function swapWith<T>(list: T[], i: number, j: number): T[] {
 interface Props {
   templates: TemplateDto[];
   generalKinds: string[];
+  /** Nombre guardado de un tipo general → cómo se enseña en el idioma de quien mira. */
+  kindLabels: Record<string, string>;
   projects: { id: string; name: string }[];
   /** Plantillas de serie que se borraron y se pueden recuperar. */
   missingBuiltins: number;
@@ -165,8 +167,9 @@ function draftKey(d: Draft): string {
 /** Id del campo del nombre de cada fila (para llevarle el foco si falta). */
 const nameFieldId = (key: string) => `tpl-item-${key}`;
 
-export function TemplatesAdmin({ templates, generalKinds, projects, missingBuiltins, editorMode }: Props) {
+export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, missingBuiltins, editorMode }: Props) {
   const t = useT();
+  const kindLabel = (name: string) => kindLabels[name] ?? name;
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -486,7 +489,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                         title={t("Tipo con el que se abre «Nueva tarea» desde esta columna")}
                       >
                         <option value="">{t("Sin tipo por defecto")}</option>
-                        {kindNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                        {kindNames.map((n) => <option key={n} value={n}>{kindLabel(n)}</option>)}
                       </select>
                       <label className="flex items-center gap-1 text-sm">
                         <input type="checkbox" checked={c.isDone} onChange={(e) => setCol({ isDone: e.target.checked })} /> {t("Cuenta como terminada")}
@@ -557,7 +560,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       checked={generalKindUsed(draft, name)}
                       onChange={(e) => patch(setGeneralKindUsed(draft, generalKinds, name, e.target.checked))}
                     />
-                    {name}
+                    {kindLabel(name)}
                   </label>
                 ))}
                 <label className="flex items-center gap-1.5 text-sm font-medium">

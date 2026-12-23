@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import { escapeHtml } from "./html-escape";
+import { formatDate } from "./format";
 import { formatSize } from "./format-size";
 import { withoutEmptyFormSections } from "./form-sections";
 import { mentionsToPlain } from "./mentions";
@@ -170,7 +171,7 @@ export const shareExpiryDay = (iso: string, locale: string, timeZone: string): s
 /** La página con las tareas publicadas. */
 export function sharePageHtml(d: SharePageData, t: T): string {
   const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin });
-  const when = (iso: string) => new Date(iso).toLocaleString(d.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: d.timeZone });
+  const when = (iso: string) => formatDate(iso, "dateTime", d.locale);
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;
   const noticeStart = d.tasks.find((x) => x.id === d.noticeTaskId)?.startDate ?? null;
   const notice = d.notice ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;

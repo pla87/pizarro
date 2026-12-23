@@ -85,3 +85,9 @@ test("undoneLabel: mover tareas dice adónde vuelven (sin mezclar «tarjetas» y
   // El registro (Logs) no cambia: sigue guardando y mostrando la etiqueta de siempre.
   assert.equal(renderLabelEs(many), "Movió 2 tareas a «Hecho»");
 });
+
+test("un lote en inglés: los títulos, guardados con las comillas del español, salen con las suyas", () => {
+  const raw = encodeLabel({ k: "Archivó {count}: {titles}", p: { count: tasksN(2), titles: "«Uno», «Dice «hola», y ya»" } });
+  assert.match(renderStoredLabel(raw, en), /“Uno”, “Dice «hola”, y ya”|“Uno”, “Dice «hola», y ya”/);
+  assert.match(renderStoredLabel(raw, es), /«Uno», «Dice «hola», y ya»/);
+});
