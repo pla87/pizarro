@@ -51,6 +51,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
 import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage } from "@/lib/connection";
@@ -377,6 +378,8 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     onClose();
     return true;
   };
+  // Sin borrador en el navegador (la de al lado, la de un documento, la compartida), recargar o cerrar la pestaña avisa.
+  useUnsavedChangesGuard(!autosave, isDirty, requestClose);
   useLostColumn({ form, loading, columnId, setColumnId, initialColumnId });
   useDropGone(loading ? [] : [
     { what: t("Tipo"), gone: !!kindId && form.kinds.length > 0 && !form.kinds.some((k) => k.id === kindId), drop: () => setKindId(initialKindId(board.currentUserId, form.project.id, form.kinds)) },
