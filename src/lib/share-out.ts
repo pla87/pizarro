@@ -399,6 +399,8 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
         if (!target) return { notice: "invalid", label: { k: "" } };
         const assigned = await db.$transaction(async (tx) => {
           await lockColumns(tx, [target.id]);
+          // Doble clic en «Hecho»: con la columna bloqueada, la segunda ya la encuentra terminada (historial y aviso, una vez).
+          if (await tx.task.count({ where: { id: taskId, projectId: share.projectId, archivedAt: null, column: { isDone: true } } })) return "already" as const;
           const room = await assertColumnRoom(tx, target.id, [taskId]);
           // Arriba de la columna terminada.
           const first = await tx.task.findFirst({ where: { columnId: target.id, archivedAt: null, id: { not: taskId } }, orderBy: TASK_ORDER, select: { id: true } });
@@ -407,6 +409,7 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
           if (!count) throw new ShareTaskGone();
           return assignOnEnter(tx, room, [taskId]);
         });
+        if (assigned === "already") return null;
         const assignUndo = assignUndoOps(assigned)[0]?.data ?? {};
         ctx.undo = [{ t: "task.set", id: taskId, entered: enteredOf(task), data: { columnId: task.columnId, position: task.position, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } }];
         ctx.events = [{ taskId, code: "done", label: { k: "Movió la tarea de «{from}» a «{to}»", p: { from: task.column.name, to: target.name } } }];

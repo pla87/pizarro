@@ -36,6 +36,7 @@ async function waiting(n: number, ms = 1500): Promise<boolean> {
 export const row = (table: "Task" | "Project" | "Column" | "User" | "TaskLink" | "ProjectDocument", id: string) => (tx: Tx) =>
   tx.$queryRawUnsafe(`SELECT "id" FROM "${table}" WHERE "id" = $1 FOR NO KEY UPDATE`, id);
 export const membership = (projectId: string, userId: string) => (tx: Tx) => tx.$queryRaw`SELECT "userId" FROM "ProjectMember" WHERE "projectId" = ${projectId} AND "userId" = ${userId} FOR UPDATE`;
+export const kindScope = (projectId: string) => (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pz:kinds:${projectId}`}))`;
 export const columnOrder = (id: string) => (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`task-position:${id}`}, 0))`;
 
 /**

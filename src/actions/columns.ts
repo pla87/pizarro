@@ -325,6 +325,7 @@ async function changeColumnRole<R = undefined>(
       where: { id: columnId },
       data: { role: value, ...(clearWaiting ? { waitingDays: null } : {}), ...(clearRoutine ? { routineTargetColumnId: null } : {}), ...(assignChanged ? assignData : {}), ...(rename ? { name: rename } : {}) },
     });
+    if (value === "ROUTINES" && column.role !== "ROUTINES") await assertPointers(tx, columnId, pointing);
     if (pointing.length) await tx.column.updateMany({ where: { id: { in: pointing }, routineTargetColumnId: columnId }, data: { routineTargetColumnId: null } });
     // Una columna que pasa a «Esperando» cuenta la espera desde ahora: sin esto, las tareas antiguas recibirían de golpe un aviso cada una.
     if (value === "WAITING" && column.role !== "WAITING") await tx.task.updateMany({ where: { columnId, archivedAt: null }, data: { columnEnteredAt: new Date(), waitingNotifiedAt: null } });
@@ -491,6 +492,11 @@ async function routinePointersTo(column: { id: string; projectId: string }): Pro
   return rows.map((c) => c.id);
 }
 
+/** Con el proyecto bloqueado: si otra persona ha apuntado a la vez una columna de rutinas a esta, se vuelve a mirar. */
+async function assertPointers(tx: Prisma.TransactionClient, columnId: string, pointing: string[]): Promise<void> {
+  if (await tx.column.count({ where: { routineTargetColumnId: columnId, id: { notIn: [...pointing, columnId] } } })) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+}
+
 /** Marca si las tarjetas de la columna cuentan como terminadas (informe y plazos). */
 export async function setColumnDone(columnId: string, isDone: boolean) {
   return runAction({ name: "columns.setColumnDone", args: [columnId, isDone] }, async () => {
@@ -502,6 +508,7 @@ export async function setColumnDone(columnId: string, isDone: boolean) {
     describeAction(isDone ? "Marcó la columna «{name}» como terminada" : "Desmarcó la columna «{name}» como terminada", { name: column.name });
     await db.$transaction(async (tx) => {
       await lockColumnAsRead(tx, column);
+      if (value && !column.isDone) await assertPointers(tx, columnId, pointing);
       await tx.column.update({ where: { id: columnId }, data: { isDone: value } });
       if (pointing.length) await tx.column.updateMany({ where: { id: { in: pointing }, routineTargetColumnId: columnId }, data: { routineTargetColumnId: null } });
     });

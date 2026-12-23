@@ -1180,20 +1180,29 @@ export async function archiveTasks(taskIds: string[]) {
     // Como en el borrado múltiple: el deshacer se guarda por proyecto, así que todas deben ser del mismo.
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
     noteProject(tasks[0]?.projectId);
-    const activeRows = await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, title: true } });
-    const active = activeRows.map((t) => t.id);
+    let activeRows = await db.task.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, title: true } });
+    let active = activeRows.map((t) => t.id);
     // Las que ya estaban archivadas (otra pestaña) no cuentan ni se registran: sin ninguna activa no se toca nada.
     if (!active.length) {
       describeAction("No archivó nada: las tareas ya estaban archivadas");
       return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
     }
-    noteTasks(active);
-    addUndo(...(await captureTasks(active, ARCHIVE_FIELDS)));
+    const before = await captureTasks(active, ARCHIVE_FIELDS);
     // Filas bloqueadas antes, en orden de id: el UPDATE solo las bloquearía en el orden en que las recorre (40P01).
-    await db.$transaction(async (tx) => {
+    const done = await db.$transaction(async (tx) => {
       await lockTaskRows(tx, active);
-      await tx.$executeRaw`UPDATE "Task" SET "archivedAt" = ${new Date()}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1 WHERE "id" IN (${Prisma.join(active)}) AND "archivedAt" IS NULL`;
+      return tx.$queryRaw<{ id: string }[]>`UPDATE "Task" SET "archivedAt" = ${new Date()}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1 WHERE "id" IN (${Prisma.join(active)}) AND "archivedAt" IS NULL RETURNING "id"`;
     });
+    // Las que otra persona archivó justo antes son suyas: ni historial, ni siguiente aparición, ni deshacer repetidos.
+    const mine = new Set(done.map((t) => t.id));
+    activeRows = activeRows.filter((t) => mine.has(t.id));
+    active = activeRows.map((t) => t.id);
+    if (!active.length) {
+      describeAction("No archivó nada: las tareas ya estaban archivadas");
+      return { archived: 0, spawned: [] as Awaited<ReturnType<typeof spawnRecurrences>> };
+    }
+    noteTasks(active);
+    addUndo(...before.filter((op) => "id" in op && mine.has(op.id)));
     const spawned = await spawnRecurrences(await notInDoneColumn(active), user.id);
     // Con los títulos, como al borrar: «Deshecho: Archivó 2 tareas: «A», «B»» dice cuáles vuelven.
     describeAction("Archivó {count}: {titles}", { count: tasksN(active.length), titles: cutText(activeRows.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: active });

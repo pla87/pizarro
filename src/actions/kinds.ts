@@ -207,14 +207,17 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true, name: true } });
     if (!target || (target.projectId !== null && target.projectId !== kind.projectId)) throw new AppError("El tipo de destino no es válido.");
     // Un tipo general oculto no puede recibir tareas de un proyecto que lo oculta (luego no se podrían editar ni duplicar).
-    if (target.projectId === null) {
+    const assertShown = async (client: Prisma.TransactionClient) => {
+      if (target.projectId !== null) return;
       const hiddenWhere = kind.projectId
         ? { kindId: replacement, projectId: kind.projectId }
         : { kindId: replacement, project: { tasks: { some: { kindId: kind.id } } } };
-      if (await db.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
-    }
+      if (await client.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
+    };
+    await assertShown(db);
     const moved = await db.$transaction(async (tx) => {
       await assertKindsRemain(tx, kind);
+      await assertShown(tx); // otra vez con el candado: alguien pudo ocultarlo a la vez
       // El tipo, bloqueado (quien crea a la vez una tarea con él espera), y sus tareas, en orden de id (sin cruzarse con las acciones en bloque, 40P01).
       await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${kind.id} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "kindId" = ${kind.id} ORDER BY "id" FOR NO KEY UPDATE`;

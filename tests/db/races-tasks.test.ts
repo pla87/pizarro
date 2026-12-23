@@ -3,16 +3,19 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, makeKind, makeProject, makeTask, makeUser } from "./helpers";
-import { as, columnOrder, race, row } from "./races";
-import { setColumnAssignee, setColumnRole, setColumnShareOut } from "../../src/actions/columns";
+import { as, columnOrder, kindScope, race, row } from "./races";
+import { setColumnAssignee, setColumnDone, setColumnRole, setColumnRoutineTarget, setColumnShareOut } from "../../src/actions/columns";
 import { createNote, deleteDocument, renameDocument } from "../../src/actions/documents";
 import { deleteKind, moveKind } from "../../src/actions/kinds";
 import { createLabel, deleteLabel, setTaskFields } from "../../src/actions/projects";
+import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 import { deployRelease } from "../../src/actions/releases";
+import { generateShareWeb } from "../../src/actions/share-out";
 import {
   addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, deleteAttachment, deleteTaskLink, editComment, makeEvergreen, moveTask, reorderSubtask, updateSubtask, updateTask,
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
+import { applyShareChange, resolveShareToken } from "../../src/lib/share-out";
 
 const get = (id: string) => db.task.findUniqueOrThrow({ where: { id } });
 const setRole = (id: string, role: "NEXT_RELEASE" | "IN_PRODUCTION") => db.column.update({ where: { id }, data: { role } });
@@ -224,5 +227,58 @@ describe("dos cambios a la vez en lo mismo", () => {
     expectOk(fields);
     expectOk(undone);
     assert.deepEqual((await db.project.findUniqueOrThrow({ where: { id: f.project.id } })).taskFields, ["client"]);
+  });
+});
+
+describe("la misma acción, dos veces a la vez", () => {
+  test("archivar la misma selección dos personas: historial y deshacer, una vez", async () => {
+    const { ana, beto, f } = await pair();
+    const [t1, t2] = [await makeTask(f), await makeTask(f)];
+    const [a, b] = await race(row("Task", t1.id), () => as(beto, () => archiveTasks([t1.id, t2.id])), () => as(ana, () => archiveTasks([t1.id, t2.id])));
+    assert.deepEqual([expectOk(a).archived, expectOk(b).archived], [2, 0]);
+    assert.equal(await db.taskEvent.count({ where: { taskId: t1.id, code: "archive" } }), 1);
+    assert.equal(await db.undoEntry.count({ where: { projectId: f.project.id } }), 1);
+  });
+
+  test("«Hecho» pulsado tres veces en la web de «Compartir fuera»: una línea en el historial, un aviso y una siguiente", async () => {
+    const { ana, f } = await pair();
+    await db.project.update({ where: { id: f.project.id }, data: { shareOutEnabled: true } });
+    const t = await makeTask(f, { recurrence: "DAILY" });
+    expectOk(await as(ana, () => setColumnShareOut(f.columns.todo)));
+    const { url } = expectOk(await as(ana, () => generateShareWeb(f.columns.todo)));
+    const resolved = await resolveShareToken(url!.split("/").pop()!);
+    assert.ok(resolved?.kind === "active");
+    const done = () => applyShareChange(resolved.share, t.id, { op: "done" }, "198.51.100.9");
+    assert.deepEqual(await Promise.all([done(), done(), done()]), ["done", "done", "done"]);
+    assert.equal(await db.taskEvent.count({ where: { taskId: t.id, code: "done" } }), 1);
+    assert.equal(await db.notification.count({ where: { taskId: t.id, type: "COMMENT" } }), 1);
+    assert.equal(await db.task.count({ where: { recurrenceFromId: t.id } }), 1);
+  });
+});
+
+describe("destinos que dejan de valer a la vez", () => {
+  test("la columna de destino de una rutina pasa a terminada mientras se elige", async () => {
+    const { ana, beto, f } = await pair();
+    await db.column.update({ where: { id: f.columns.todo }, data: { role: "ROUTINES" } });
+    await race(row("Project", f.project.id), () => as(beto, () => setColumnDone(f.columns.doing, true)), () => as(ana, () => setColumnRoutineTarget(f.columns.todo, f.columns.doing)));
+    const [todo, doing] = [await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } }), await db.column.findUniqueOrThrow({ where: { id: f.columns.doing } })];
+    assert.ok(!(doing.isDone && todo.routineTargetColumnId === doing.id));
+    // Y al revés: elegida justo antes, quien la marca como terminada tiene que volver a mirarla.
+    await db.column.updateMany({ where: { projectId: f.project.id }, data: { isDone: false, routineTargetColumnId: null } });
+    const [, second] = await race(row("Project", f.project.id), () => as(ana, () => setColumnRoutineTarget(f.columns.todo, f.columns.doing)), () => as(beto, () => setColumnDone(f.columns.doing, true)));
+    expectFail(second, /han cambiado/);
+  });
+
+  test("borrar un tipo pasando sus tareas a uno general que otra persona oculta a la vez", async () => {
+    const { ana, beto, f } = await pair();
+    const [general, own] = [await makeKind(null), await makeKind(f.project.id)];
+    const t = await makeTask(f);
+    await db.task.update({ where: { id: t.id }, data: { kindId: own.id } });
+    const [hidden, removed] = await race(kindScope(f.project.id), () => as(beto, () => setGeneralKindEnabled(f.project.id, general.id, false, null)), () => as(ana, () => deleteKind(own.id, general.id)));
+    expectOk(hidden);
+    expectFail(removed, /oculto/);
+    assert.equal((await get(t.id)).kindId, own.id);
+    await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
+    await db.taskKind.delete({ where: { id: general.id } });
   });
 });
