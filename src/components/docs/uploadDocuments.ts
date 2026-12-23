@@ -1,6 +1,6 @@
 import type { T } from "@/i18n/core";
 import { captureName, CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
-import { uploadCap, uploadGate, withRetry } from "@/lib/upload-queue";
+import { unreadableFileMessage, uploadCap, uploadGate, withRetry } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
 import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
@@ -66,6 +66,8 @@ async function send(projectId: string, file: File, t: T, { fileMaxMb, requestKey
     return { ok: true, document };
   } catch (err) {
     if (err instanceof DocumentUploadError) return { ok: false, error: err.message, retry: RETRY_STATUSES.has(err.status) };
+    const unreadable = await unreadableFileMessage(err, blob, documentUploadName(file, t), t);
+    if (unreadable) return { ok: false, error: unreadable };
     return isNetworkError(err) ? { ok: false, error: t(OFFLINE_MESSAGE), offline: true, retry: true } : { ok: false, error: t("No se pudo subir el archivo."), retry: true };
   }
 }

@@ -197,6 +197,8 @@ export const board: Record<string, string> = {
   "captura": "screenshot",
   "archivo": "file",
   "No se pudo subir el archivo.": "Could not upload the file.",
+  "No se puede leer «{name}». Si es una carpeta, comprímela o elige sus archivos; si es un archivo, vuelve a elegirlo.":
+    "“{name}” can't be read. If it's a folder, zip it or choose the files inside it; if it's a file, choose it again.",
   // Atajos de teclado y filtro
   "{shown} de {total}": "{shown} of {total}",
   "Filtrar ({keys})": "Filter ({keys})",

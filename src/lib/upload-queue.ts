@@ -2,7 +2,9 @@
 // concurrencia limitada y reintentos educados. El servidor atiende 3 subidas a la vez (upload-slots; 1 por persona si
 // hay más de una activa: las demás esperan en su cola).
 
+import type { T } from "@/i18n/core";
 import { abortableSleep } from "./abortable-sleep";
+import { isNetworkError } from "./connection";
 
 /** Subidas simultáneas desde el navegador: las mismas que admite el servidor. */
 const UPLOAD_CONCURRENCY = 3;
@@ -140,6 +142,16 @@ export function planUploads(
     }
   }
   return { accepted, skipped };
+}
+
+/**
+ * Una carpeta soltada, o un archivo movido o borrado antes de enviarse, hace fallar el `fetch` en Chrome con «Failed to
+ * fetch», igual que si no hubiera red. Tras un fallo que lo parezca: qué decir si el archivo no se puede leer (reintentar no
+ * sirve), o null si se lee (es la red).
+ */
+export async function unreadableFileMessage(err: unknown, file: Blob, name: string, t: T): Promise<string | null> {
+  if (!isNetworkError(err) || (await file.slice(0, 1).arrayBuffer().then(() => true, () => false))) return null;
+  return t("No se puede leer «{name}». Si es una carpeta, comprímela o elige sus archivos; si es un archivo, vuelve a elegirlo.", { name });
 }
 
 /** Se lanza (como rechazo) para los elementos que no llegaron a empezar porque la cola se detuvo. */

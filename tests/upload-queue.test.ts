@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { createGate, createUploadCapTracker, parseUploadCap, planUploads, QueueStopped, retryDelayMs, runQueue, summarizeSkipped, UPLOAD_PER_USER_HEADER, withRetry } from "../src/lib/upload-queue";
+import { createGate, createUploadCapTracker, parseUploadCap, planUploads, QueueStopped, retryDelayMs, runQueue, summarizeSkipped, unreadableFileMessage, UPLOAD_PER_USER_HEADER, withRetry } from "../src/lib/upload-queue";
+import { uploadDocument } from "../src/components/docs/uploadDocuments";
+import { esT } from "../src/i18n/shared";
+import { OFFLINE_MESSAGE } from "../src/lib/connection";
 
 const file = (name: string, size: number) => ({ name, size }) as File;
 
@@ -302,6 +305,35 @@ describe("subidas y «Descartar cambios»", () => {
       await assert.rejects(send, QueueStopped);
       await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(urls, ["/api/tasks/tarea1/attachments"], "un solo envío: el reintento no sale");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
+// Una carpeta soltada (o un archivo ya borrado) da en Chrome «Failed to fetch» con la red bien: no es falta de red.
+describe("un archivo que no se puede leer no es falta de red", () => {
+  const readable = new File(["hola"], "nota.txt");
+  const folder = new File(["x".repeat(4096)], "Fotos");
+  folder.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException("not found", "NotFoundError")) }) as unknown as Blob;
+  const failed = new TypeError("Failed to fetch");
+  const HELP = /^No se puede leer «Fotos»\. Si es una carpeta, comprímela/;
+
+  test("unreadableFileMessage: solo tras un fallo que parezca de red y si el archivo no se lee", async () => {
+    assert.match((await unreadableFileMessage(failed, folder, "Fotos", esT))!, HELP);
+    assert.equal(await unreadableFileMessage(failed, readable, "nota.txt", esT), null);
+    assert.equal(await unreadableFileMessage(new Error("otro"), folder, "Fotos", esT), null);
+  });
+
+  test("Documentación: lo dice, sin marcarlo como «sin conexión» ni ofrecer reintentar", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      throw failed;
+    };
+    try {
+      const res = await uploadDocument("p1", folder, esT);
+      assert.ok(!res.ok && HELP.test(res.error) && !res.offline && !res.retry, JSON.stringify(res));
+      assert.deepEqual(await uploadDocument("p1", readable, esT), { ok: false, error: OFFLINE_MESSAGE, offline: true, retry: true });
     } finally {
       globalThis.fetch = realFetch;
     }

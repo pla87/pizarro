@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { esT, type T } from "@/i18n/shared";
 import type { UploadedAttachment } from "@/lib/types";
 import { captureName, CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
-import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, withRetry, type SkippedFile } from "@/lib/upload-queue";
+import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, unreadableFileMessage, withRetry, type SkippedFile } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
 import { isUntypedImage } from "@/lib/document-kind";
 import { pasteClaimed } from "../ui/pasteFiles";
@@ -56,7 +56,10 @@ async function uploadFile(taskId: string, file: File, onCreate = false, t: T = e
   return withRetry(() => uploadGate.run(async () => {
     const body = new FormData();
     body.append("file", blob, name);
-    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined });
+    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined }).catch(async (err) => {
+      const unreadable = await unreadableFileMessage(err, blob, name, t);
+      throw unreadable ? new UploadError(unreadable) : err;
+    });
     uploadCap.note(res.headers);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {

@@ -12,6 +12,9 @@
 // PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas. Misma base y servidor que tablero-e2e.mjs (por
 // HTTP, sin TLS):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
@@ -696,6 +699,19 @@ if (only.includes("subidas")) try {
   await ctx.setOffline(false);
   const attached = async () => (await L.q(`SELECT a."originalName" AS n FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title=$1 ORDER BY 1`, ["Con adjuntos sin red"])).map((a) => a.n);
   await L.eqEventually("SUBIDAS: al volver la red suben los dos", attached, ["acta.pdf", "pantalla.png"], { timeout: 40000 });
+  // Un archivo elegido que se borra antes de enviarse (o una carpeta soltada): Chrome da «Failed to fetch» con la red bien.
+  await page.locator("[data-connection=offline]").waitFor({ state: "detached", timeout: 20000 }).catch(() => {});
+  await U.closeDialog(page);
+  const lost = path.join(os.tmpdir(), "sinred-borrado.txt");
+  fs.writeFileSync(lost, "hola");
+  await page.keyboard.press("Alt+n");
+  await page.locator('input[id$="-title"]').first().fill("Con archivo borrado");
+  await U.dialog(page).locator("input[type=file][multiple]").first().setInputFiles(lost);
+  await U.dialog(page).getByText("sinred-borrado.txt").first().waitFor({ timeout: 5000 });
+  fs.rmSync(lost);
+  await page.keyboard.press("Alt+s");
+  await L.checkEventually("SUBIDAS: un archivo que ya no se puede leer lo dice", () => hasNotice(page, "No se puede leer «sinred-borrado.txt»"), { timeout: 10000 });
+  L.eq("SUBIDAS: … sin dar la conexión por perdida", await page.locator("[data-connection=offline]").count(), 0);
   s.errors = s.errors.filter((e) => !/Failed to fetch|Failed to load resource|ERR_|net::/i.test(e));
   L.assertNoErrors("SUBIDAS", [s]);
   await ctx.close();
