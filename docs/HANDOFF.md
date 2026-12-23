@@ -286,6 +286,9 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   aplicadas, más una de seguridad (en privado). Lo que más se nota: etiquetas sin gemelas en mayúsculas, avisos cuando algo no cabe o
   no se guarda, lo escrito que ya no se pierde al archivar o renombrar, importar de Trello, Jira, Asana y ClickUp, y copias con el reloj
   adelantado. Sin migraciones. 4202 e2e. Prueba en real: `docs/PRUEBAS.md` §40.
+- **Ronda 92 (sin publicar):** 615 comprobaciones más (`docs/BUGS-300.md`, 1296 a 1910) y sus fallos arreglados: editor visual,
+  deshacer cuando otra persona ha cambiado lo mismo, móvil con el teclado abierto, foco, instalación con variables mal escritas y
+  seguridad (en privado). Sin migraciones. 4270 e2e. Prueba en real: `docs/PRUEBAS.md` §41. Mejoras 48 a 61, por decidir.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -299,7 +302,7 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47) y en `docs/FUTURO.md`; ninguna se empieza sin que el
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 61) y en `docs/FUTURO.md`; ninguna se empieza sin que el
 propietario la elija.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
