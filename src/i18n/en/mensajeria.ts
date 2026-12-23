@@ -142,6 +142,7 @@ export const mensajeria: Record<string, string> = {
   // Mi perfil → Avisos: se esperaba a «Iniciar» y el administrador cambió el bot (o se pidió otro enlace en otra pestaña)
   "Este enlace ya no vale: el administrador ha cambiado el bot de Telegram o se ha pedido otro enlace. Vuelve a pulsar «Conectar Telegram».":
     "This link is no longer valid: the administrator changed the Telegram bot or another link was requested. Press “Connect Telegram” again.",
+  "El enlace ha caducado. Vuelve a pulsar «Conectar Telegram».": "The link has expired. Press “Connect Telegram” again.",
 
   // Administración → Integraciones → WhatsApp: idioma en inglés de la plantilla de verificación
   "Idioma en inglés de la verificación": "English verification language",

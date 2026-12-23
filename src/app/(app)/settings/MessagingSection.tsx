@@ -45,6 +45,8 @@ function TelegramBlock({ view, refresh }: { view: NonNullable<MyChannelsView["te
   const toast = useToast();
   const [pending, start] = useTransition();
   const [link, setLink] = useState<{ url: string; qr: string; expiresAt: string; bot: string } | null>(null);
+  // Fijo y no un aviso emergente: a los 10 minutos lo normal es estar con el móvil, no mirando esta pantalla.
+  const [expired, setExpired] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Mientras el enlace está abierto se pregunta cada 3 s si ya se ha conectado (hasta que caduca). Si el enlace deja de
@@ -56,6 +58,7 @@ function TelegramBlock({ view, refresh }: { view: NonNullable<MyChannelsView["te
     timer.current = setInterval(async () => {
       if (Date.now() > until) {
         setLink(null);
+        setExpired(true);
         return;
       }
       const v = await refresh();
@@ -82,6 +85,7 @@ function TelegramBlock({ view, refresh }: { view: NonNullable<MyChannelsView["te
     start(async () => {
       const res = await connectTelegram().catch((e) => actionThrowResult(e, t));
       if (!res.ok) return toast(res.error, "error");
+      setExpired(false);
       setLink(res.data);
     });
 
@@ -112,6 +116,7 @@ function TelegramBlock({ view, refresh }: { view: NonNullable<MyChannelsView["te
         </div>
       ) : view.available ? (
         <div className="space-y-2">
+          {expired && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t("El enlace ha caducado. Vuelve a pulsar «Conectar Telegram».")}</p>}
           <p className="text-sm text-slate-500">{t("Gratis. Necesitas la app de Telegram en el móvil o en el ordenador.")}</p>
           <button type="button" className="btn-primary" onClick={connect} disabled={pending}>
             {pending && <Loader2 size={15} className="animate-spin" />} {t("Conectar Telegram")}
