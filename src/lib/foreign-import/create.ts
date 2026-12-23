@@ -2,7 +2,7 @@ import "server-only";
 import { readFile, stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
 import type { T } from "@/i18n/core";
-import { toLocale } from "@/i18n/core";
+import { toLocale, type Locale } from "@/i18n/core";
 import { PALETTE, defaultColumns } from "../constants";
 import { db } from "../db";
 import { AppError, forbidden } from "../errors";
@@ -22,6 +22,8 @@ interface ForeignImportOptions {
   /** Nombre del archivo sin extensión (nombre del proyecto si el archivo no trae uno). */
   fileName?: string;
   onProgress?: (p: ImportProgress) => void;
+  /** Idioma de quien importa, si ya se ha leído (si no, se lee). */
+  locale?: Locale;
 }
 
 /** Colores para etiquetas que vienen sin color (CSV): se reparten por orden de aparición, sin el blanco ni el gris. */
@@ -43,7 +45,7 @@ export async function importForeignFile(file: string, format: ForeignFormat, use
   // El idioma de quien importa desempata el orden día/mes de las fechas de un CSV («03/04/2026»).
   const locale = toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
   const board = parseForeign(text, format, { t: opts.t, timeZone: appTimeZone(), fileName: opts.fileName, locale });
-  return createProjectFromBoard(board, format, user, opts);
+  return createProjectFromBoard(board, format, user, { ...opts, locale });
 }
 
 /**
@@ -56,7 +58,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   assertBoardLimits(board);
   opts.onProgress?.({ phase: "base de datos" });
   const warnings = [...board.warnings];
-  const locale = toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
+  const locale = opts.locale ?? toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
 
   // --- Personas: por email y, si no hay, por nombre exacto (sin distinguir mayúsculas) cuando es único.
   // Los nombres y emails vienen del archivo (el de Trello sin tocar): sin controles (un NUL rompe la consulta) y de longitud razonable.
