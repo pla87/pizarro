@@ -13,7 +13,7 @@ import type { WeekPlanGroupBy, WeekPlanSection, WeekPlanTask } from "./week-plan
 import { RECENT_DONE_DAYS, UPCOMING_DAYS, type DeliverableStatus, type Report, type ReportFieldRow, type ReportTask } from "./report";
 import { formatEuro, formatHours, PRIORITY_LABEL } from "./task-fields";
 import { pdfSafeData, pdfWordParts } from "./pdf-text";
-import { chunkBlocks, PDF_CHUNK_UNITS, PDF_SINGLE_PAGE_UNITS, pickCut, textUnits, totalUnits, type PdfBlockSize } from "./pdf-chunks";
+import { chunkBlocks, PDF_CHUNK_UNITS, PDF_ROW_WRAP_UNITS, PDF_SINGLE_PAGE_UNITS, pickCut, textUnits, totalUnits, type PdfBlockSize } from "./pdf-chunks";
 
 // Sin partición de palabras por sílabas (en español quedaba «re-sumen»), salvo las palabras muy largas (URLs, textos
 // sin espacios), que se pueden cortar en trozos para no salirse de la celda ni de la página.
@@ -785,13 +785,21 @@ function MarkdownBlocks({ blocks, tight = false }: { blocks: PdfBlock[]; tight?:
           );
           case "table": return (
             <View key={i} style={{ ...s.table, marginTop: 4 }}>
-              {[b.header, ...b.rows].map((row, j, all) => (
-                <View key={j} style={j === all.length - 1 ? s.trLast : s.tr} wrap={false}>
-                  {row.map((cell, k) => (
-                    <Text key={k} style={[s.td, { flex: 1 }, j === 0 ? s.th : {}]}><Runs runs={cell} /></Text>
-                  ))}
-                </View>
-              ))}
+              {[b.header, ...b.rows].map((row, j, all) => {
+                const style = j === all.length - 1 ? s.trLast : s.tr;
+                const cellStyle = [s.td, { flex: 1 }, j === 0 ? s.th : {}];
+                // La fila que se parte lleva cada celda en una caja tan alta como la fila: así todas siguen en la página
+                // siguiente y cada texto queda en su columna.
+                return tableRowUnits(row) > PDF_ROW_WRAP_UNITS ? (
+                  <View key={j} style={{ ...style, alignItems: "stretch" }}>
+                    {row.map((cell, k) => <View key={k} style={cellStyle}><Text><Runs runs={cell} /></Text></View>)}
+                  </View>
+                ) : (
+                  <View key={j} style={style} wrap={false}>
+                    {row.map((cell, k) => <Text key={k} style={cellStyle}><Runs runs={cell} /></Text>)}
+                  </View>
+                );
+              })}
             </View>
           );
           default: return null;
@@ -846,9 +854,16 @@ function markdownParts(b: PdfBlock): MarkdownPart[] {
 
 // --- Programa del curso (columna PROGRAM) -------------------------------------------------------------------------------
 
+const runsText = (runs: PdfRun[]) => runs.map((r) => r.text).join("");
+
+/** Líneas de una fila de tabla: las de su celda más larga, con las columnas repartidas por igual. */
+function tableRowUnits(row: PdfRun[][]): number {
+  const charsPerLine = Math.max(10, Math.floor(95 / Math.max(1, row.length)));
+  return Math.max(1, ...row.map((cell) => textUnits(runsText(cell), charsPerLine)));
+}
+
 /** Tamaño de unos bloques de Markdown: líneas de texto (unos 95 caracteres por línea) más un poco por bloque. */
 function markdownUnits(blocks: PdfBlock[]): number {
-  const runsText = (runs: PdfRun[]) => runs.map((r) => r.text).join("");
   return blocks.reduce((n, b) => {
     switch (b.t) {
       case "p": case "h": return n + 0.5 + textUnits(runsText(b.runs), 95);
@@ -856,7 +871,7 @@ function markdownUnits(blocks: PdfBlock[]): number {
       case "hr": return n + 1;
       case "quote": return n + 0.5 + markdownUnits(b.blocks);
       case "list": return n + b.items.reduce((m, item) => m + 0.2 + markdownUnits(item.blocks), 0);
-      case "table": return n + 1 + [b.header, ...b.rows].reduce((m, row) => m + 0.4 + Math.max(1, ...row.map((cell) => textUnits(runsText(cell), Math.max(10, Math.floor(95 / Math.max(1, row.length)))))), 0);
+      case "table": return n + 1 + [b.header, ...b.rows].reduce((m, row) => m + 0.4 + tableRowUnits(row), 0);
       default: return n;
     }
   }, 0);

@@ -4,7 +4,7 @@
 // Las pruebas de «mismas páginas» de la lista, el informe y el plan de una persona están en report-pages-iguales.test.ts (en paralelo).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { pdfPageRuns } from "./pdf-runs";
+import { pdfPageRuns, pdfPlacedRuns } from "./pdf-runs";
 import { assertFooters, assertSamePages, lorem, pagesText, renderInWorker, words, type PdfJob } from "./report-pages-helpers";
 import { assertFastAsync } from "./timing";
 import { chunkBlocks, pickCut, textUnits, totalUnits } from "../src/lib/pdf-chunks";
@@ -130,5 +130,23 @@ describe("PDF largos en tramos", () => {
       assert.ok(page >= 0, `tarjeta ${i}`);
       for (const s of ["a", "b", "c", "d"]) assert.ok(pages[page]!.includes(`Sub ${s} de ${i}`), `la tarjeta ${i} está partida`);
     }
+  });
+
+  test("programa: una fila de tabla que no cabe en una página se parte, con todo su texto dentro de la hoja y en su columna", async () => {
+    const program = async (n: number) => {
+      const long = Array.from({ length: n }, (_, i) => `palabra${i}`);
+      const description = `Antes\n\n| Módulo | Contenido |\n|---|---|\n| Uno | corto |\n| Dos | ${long.join(" ")} |\n| Tres | corto |\n\nDespués`;
+      const pdf = await renderInWorker({ kind: "program", locale: "es", input: { project: "Curso", today: "2026-11-20", withAssignee: false, sessions: [{ n: 1, title: "Tabla", date: null, assignee: null, description }] } });
+      const pages = pdfPlacedRuns(pdf);
+      // Por encima del pie (que va a unos 22 puntos del borde).
+      const seen = pages.flatMap((p) => p.filter((r) => r.y > 40 && r.y < 842)).filter((r) => r.text.includes("palabra"));
+      const got = seen.map((r) => r.text).join(" ").trim().split(/\s+/);
+      assert.deepEqual(got, long, `${n} palabras`);
+      assert.equal(new Set(seen.map((r) => Math.round(r.x))).size, 1, "todas las líneas de la celda empiezan en su columna");
+      return pages.filter((p) => p.some((r) => r.text.includes("palabra"))).length;
+    };
+    assert.equal(await program(150), 1, "la que cabe no se parte");
+    assert.ok((await program(900)) >= 2);
+    assert.ok((await program(2500)) >= 5);
   });
 });

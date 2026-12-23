@@ -17,6 +17,12 @@
 
 /** Unidad de tamaño: más o menos una línea de texto de 9 pt (unos 12 pt de alto). En una página A4 caben unas 60. */
 const LINES_PER_PAGE = 60;
+/**
+ * A partir de este tamaño estimado, una fila de tabla puede partirse entre páginas: si no cabe entera en una, sin partirse
+ * el texto se montaba sobre lo anterior y el resto quedaba fuera de la hoja. Algo menos de una página: el tamaño es una
+ * estimación y se queda corto con columnas estrechas (las palabras largas saltan antes de línea).
+ */
+export const PDF_ROW_WRAP_UNITS = 0.75 * LINES_PER_PAGE;
 /** Hasta este tamaño estimado (unas 20 páginas) el documento va entero en un solo <Page>. */
 export const PDF_SINGLE_PAGE_UNITS = 20 * LINES_PER_PAGE;
 /**
