@@ -17,7 +17,7 @@ import { parseBackupKey } from "@/lib/backup-core";
 import { isFutureCopy, listStems } from "@/lib/backup-dest";
 import { connectPg } from "@/lib/backup-pg";
 import { assertSourceFolder, findMigrationsDir, parseSource, restoreBackup } from "@/lib/backup-restore";
-import { decryptSecretInfo } from "@/lib/keyring";
+import { secretsReadable } from "@/lib/key-rotation";
 import { backupsDir, uploadDir } from "@/lib/upload-dir";
 
 const USAGE = `Uso: node dist/restore.mjs <origen> [opciones]
@@ -98,7 +98,7 @@ async function main() {
   });
   if (res.db) log(`Base de datos restaurada: ${res.db.totalRows} filas en ${res.db.tables.length} tablas (copia del ${res.db.createdAt}).`);
   if (res.manifest && !res.files && !filesOnly) log(`La copia incluye ${res.manifest.fileCount} ficheros: añade --files-only para restaurarlos ahora.`);
-  if (res.db && !(await secretsReadable(databaseUrl))) {
+  if (res.db && !(await keysFit(databaseUrl))) {
     log("AVISO: ENCRYPTION_KEY (o SESSION_SECRET) no es la de la copia: quien tenga la verificación en dos pasos no podrá entrar con su app y las conexiones con Google, el correo y los avisos no funcionarán.");
     log("Antes de arrancar, pon en .env las claves del kit de recuperación (SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY). No hace falta repetir la restauración.");
   }
@@ -114,13 +114,11 @@ async function main() {
   log(`Hecho en ${Math.round((Date.now() - started) / 1000)} s. Arranca la app con normalidad (aplicará lo que falte y no tocará los datos).`);
 }
 
-/** ¿Se descifra con las claves de ahora lo que la copia guarda cifrado? (el primer secreto que haya; sin ninguno, sí). */
-async function secretsReadable(databaseUrl: string): Promise<boolean> {
+/** ¿Se descifra con las claves de ahora lo que la copia guarda cifrado? */
+async function keysFit(databaseUrl: string): Promise<boolean> {
   const sql = await connectPg(databaseUrl);
   try {
-    const rows = await sql.$queryRawUnsafe<{ s: string }[]>(`SELECT "totpSecretEnc" AS s FROM "User" WHERE "totpSecretEnc" IS NOT NULL LIMIT 1`);
-    if (rows[0]) decryptSecretInfo(rows[0].s);
-    return true;
+    return await secretsReadable(sql);
   } catch {
     return false;
   } finally {

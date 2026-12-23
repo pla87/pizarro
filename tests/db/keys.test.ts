@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, makeUser } from "./helpers";
 import { decryptSecret, encryptSecret } from "../../src/lib/crypto";
-import { rotateEncryptedSecrets, type RotationDb } from "../../src/lib/key-rotation";
+import { ENCRYPTED_FIELDS, rotateEncryptedSecrets, secretsReadable, type RotationDb } from "../../src/lib/key-rotation";
 import { hashAuthToken, newToken } from "../../src/lib/auth-token-core";
 import { findUsableToken } from "../../src/lib/auth-token";
 import { checkCode, verifyTotpFor } from "../../src/lib/two-factor";
@@ -60,6 +60,33 @@ describe("ENCRYPTION_KEY con la clave anterior", () => {
       assert.equal(decryptSecret(g.refreshTokenEnc), "R");
       assert.equal(decryptSecret(g.accessTokenEnc!), "A");
     });
+  });
+});
+
+describe("tras restaurar: ¿son las claves de la copia?", () => {
+  test("lo nota con cualquier secreto guardado, aunque nadie use la verificación en dos pasos", async () => {
+    const user = await makeUser();
+    const undo = new Error("deshacer");
+    await assert.rejects(db.$transaction(async (tx) => {
+      // La base de pruebas se comparte: dentro de una transacción que se deshace, sin ningún secreto de otras pruebas.
+      await tx.user.updateMany({ data: { totpSecretEnc: null } });
+      for (const t of [tx.loginChallenge, tx.googleAccount, tx.pushSubscription]) await (t as typeof tx.loginChallenge).deleteMany();
+      await tx.columnShare.updateMany({ data: { tokenEnc: null } });
+      const keys = ENCRYPTED_FIELDS.flatMap((f) => (f.where?.key ? [String(f.where.key)] : []));
+      await tx.appState.deleteMany({ where: { key: { in: keys } } });
+      assert.equal(await secretsReadable(tx, { ENCRYPTION_KEY: NEW }), true, "sin nada cifrado");
+      const value = encryptSecret("secreto", { ENCRYPTION_KEY: OLD });
+      for (const key of keys) {
+        await tx.appState.create({ data: { key, value } });
+        assert.equal(await secretsReadable(tx, { ENCRYPTION_KEY: OLD }), true, key);
+        assert.equal(await secretsReadable(tx, { ENCRYPTION_KEY: NEW }), false, key);
+        await tx.appState.delete({ where: { key } });
+      }
+      await tx.googleAccount.create({ data: { userId: user.id, email: "g@example.com", refreshTokenEnc: value, scope: "drive.file" } });
+      assert.equal(await secretsReadable(tx, { ENCRYPTION_KEY: NEW }), false, "Google");
+      assert.equal(await secretsReadable(tx, { ENCRYPTION_KEY: NEW, ENCRYPTION_KEY_PREVIOUS: OLD }), true, "con la anterior puesta, se abre");
+      throw undo;
+    }), undo);
   });
 });
 
