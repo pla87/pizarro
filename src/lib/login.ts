@@ -22,16 +22,16 @@ interface LoginUser {
  * Último paso de TODOS los accesos (contraseña, contraseña + segundo paso, Google): abre la sesión, anota el
  * dispositivo (con aviso por email si es nuevo) y deja constancia en el registro. Es el único sitio que
  * llama a createSession para un acceso nuevo: hasta aquí getCurrentUser() devuelve null.
- * Quien llama redirige después.
+ * Quien llama redirige después. `false`: lo comprobado (`proof`) ya no vale y no se ha entrado (ver createSession).
  */
 export async function completeLogin(
   user: LoginUser,
-  how: { method: "password" | "google" | "password+2fa" | "google+2fa"; rememberDevice?: boolean; path: string },
-): Promise<void> {
+  how: { method: "password" | "google" | "password+2fa" | "google+2fa"; rememberDevice?: boolean; path: string; proof?: { passwordHash: string } | { challengeId: string } },
+): Promise<boolean> {
   // La marca se respeta con cualquier método (también Google): quien tiene el cambio pendiente aterriza en /change-password y
   // no puede usar la app hasta elegir contraseña. La cuenta conserva una clave provisional que no debe seguir vigente
   // (sirve de respaldo y para el acceso de emergencia). Lo prueba tests/db/accounts.test.ts («Con Google… solo ve /change-password»).
-  await createSession(user.id, { mustChangePassword: user.mustChangePassword });
+  if (!(await createSession(user.id, { mustChangePassword: user.mustChangePassword, proof: how.proof }))) return false;
   const ip = clientIp(await headers());
   const device = await registerDevice(user.id, how.rememberDevice ? { trustDays: TRUST_DEVICE_DAYS } : {});
   if (device.alert && emailEnabled()) {
@@ -56,4 +56,5 @@ export async function completeLogin(
     },
     userId: user.id, userName: user.name, path: how.path, ip, details: { email: user.email, method: how.method },
   });
+  return true;
 }

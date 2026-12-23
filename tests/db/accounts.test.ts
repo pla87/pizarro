@@ -288,7 +288,7 @@ describe("enlaces pendientes al cambiar la contraseña", () => {
     const victim = await makeUser();
     await issueAuthToken(victim.id, "EMAIL_CHANGE", { email: "atacante@example.com" });
     assert.equal(await pending(victim.id), 1);
-    await applyNewPassword(victim.id, await hashPassword("una-clave-nueva-larga-1"), { notice: false });
+    await applyNewPassword(victim.id, await hashPassword("una-clave-nueva-larga-1"), { currentHash: victim.passwordHash }, { notice: false });
     assert.equal(await pending(victim.id), 0);
   });
 
@@ -496,7 +496,7 @@ describe("accesos a medio completar (segundo paso pendiente) al cambiar la contr
     const admin = await makeUser({ role: "ADMIN" });
     const a = await makeUser({ role: "ADMIN" });
     const ca = await twoPending(a.id);
-    await applyNewPassword(a.id, await hashPassword("una-clave-nueva-larga-2"), { notice: false });
+    await applyNewPassword(a.id, await hashPassword("una-clave-nueva-larga-2"), { currentHash: a.passwordHash }, { notice: false });
     await cannotFinish(a.id, ca);
 
     const b = await makeUser();

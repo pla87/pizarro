@@ -1,9 +1,12 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { authTokenHashes, isTokenUsable } from "./auth-token-core";
 import type { TokenPurpose } from "./auth-token-core";
 
 export { issueAuthToken } from "./auth-token-issue";
+
+export const INVALID_LINK = "El enlace no es válido o ha caducado.";
 
 // Enlaces de un solo uso por email. En la base de datos solo queda el hash del token.
 
@@ -23,8 +26,8 @@ export async function findUsableToken(token: string, purposes: TokenPurpose[]) {
 }
 
 /** Gasta el enlace de forma atómica: solo una petición puede conseguirlo. */
-export async function consumeToken(id: string): Promise<boolean> {
-  const { count } = await db.authToken.updateMany({ where: { id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
+export async function consumeToken(id: string, tx: Prisma.TransactionClient = db): Promise<boolean> {
+  const { count } = await tx.authToken.updateMany({ where: { id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
   return count === 1;
 }
 

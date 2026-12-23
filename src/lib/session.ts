@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "./db";
+import { lockUserIf } from "./user-lock";
 import { AppError, forbidden } from "./errors";
 import { sessionSecret } from "./keyring";
 import { logEvent } from "./log";
@@ -46,28 +47,40 @@ export async function currentSessionId(): Promise<string | null> {
 /**
  * Abre sesión. `mustChangePassword` deja la marca para que proxy.ts limite la navegación hasta que
  * la persona elija una contraseña nueva.
+ *
+ * `proof`: lo que se ha comprobado para llegar aquí (la contraseña con ese hash, el segundo paso de ese desafío, que se
+ * gasta). Se vuelve a mirar con la fila de la persona bloqueada: si entretanto la contraseña es otra o el desafío ya no
+ * está, no se abre la sesión y devuelve `false`.
  */
-export async function createSession(userId: string, opts: { mustChangePassword?: boolean } = {}): Promise<void> {
+export async function createSession(userId: string, opts: { mustChangePassword?: boolean; proof?: { passwordHash: string } | { challengeId: string } } = {}): Promise<boolean> {
   const store = await cookies();
   // Si el navegador ya traía una sesión (otra cuenta, o la misma), se cierra: un token viejo no sobrevive al inicio de sesión.
   const previous = store.get(sessionCookieName())?.value;
   if (previous && previous.length <= 100) await db.session.deleteMany({ where: { id: sessionIdFromToken(previous) } });
   const token = randomBytes(32).toString("base64url");
   const h = await headers();
-  await db.session.create({
-    data: {
-      id: sessionIdFromToken(token),
-      userId,
-      expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
-      userAgent: h.get("user-agent")?.slice(0, UA_MAX) ?? null,
-      ip: clientIp(h).slice(0, 64),
-    },
+  const proof = opts.proof;
+  const opened = await db.$transaction(async (tx) => {
+    if (!(await lockUserIf(tx, userId, proof && "passwordHash" in proof ? proof.passwordHash : undefined))) return false;
+    if (proof && "challengeId" in proof && (await tx.loginChallenge.deleteMany({ where: { id: proof.challengeId } })).count === 0) return false;
+    await tx.session.create({
+      data: {
+        id: sessionIdFromToken(token),
+        userId,
+        expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
+        userAgent: h.get("user-agent")?.slice(0, UA_MAX) ?? null,
+        ip: clientIp(h).slice(0, 64),
+      },
+    });
+    return true;
   });
+  if (!opened) return false;
   // Limpieza oportunista de sesiones caducadas (barato con pocos usuarios).
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   store.set(sessionCookieName(), token, sessionCookieOptions());
   if (opts.mustChangePassword) store.set(PASSWORD_CHANGE_COOKIE, "1", sessionCookieOptions());
   else store.delete(PASSWORD_CHANGE_COOKIE);
+  return true;
 }
 
 export async function destroySession(): Promise<void> {
