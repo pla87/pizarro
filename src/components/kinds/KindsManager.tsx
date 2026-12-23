@@ -9,7 +9,6 @@ import { ColorPicker } from "@/components/ui/ColorPicker";
 import { DescriptionField } from "@/components/ui/DescriptionField";
 import { DescriptionTools, descriptionTooLong } from "@/components/ui/DescriptionTools";
 import { InfoTip } from "@/components/ui/InfoTip";
-import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { TypeBadge } from "@/components/ui/TypeBadge";
@@ -19,7 +18,7 @@ import { changedFields } from "@/lib/changed-fields";
 import { markdownToPlain } from "@/lib/ics";
 import { describeKindAutomation, MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { SubtaskLinesNote } from "./SubtaskLinesNote";
-import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
+import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { useActionTransition } from "@/components/useActionTransition";
 
@@ -72,8 +71,6 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
   const [form, setForm] = useState(EMPTY_FORM);
   // Cómo estaba el formulario al abrirlo: cerrar con cambios pregunta antes (Escape, Cancelar, la X o fuera).
   const initial = useRef(EMPTY_FORM);
-  const asking = useRef(false);
-  const confirm = useConfirm();
   const openForm = (id: string | "new", values: typeof EMPTY_FORM) => {
     initial.current = values;
     setForm(values);
@@ -83,27 +80,14 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
     const i = initial.current;
     return form.name !== i.name || form.color !== i.color || form.titleTemplate !== i.titleTemplate || form.descriptionTemplate !== i.descriptionTemplate || form.subtasks !== i.subtasks;
   };
+  const confirmDiscard = useConfirmDiscard(editing !== null, () => editing !== null && formChanged(), t("Has cambiado este tipo. ¿Cerrar y descartar los cambios?"));
   // Devuelve si se cerró: con «Seguir editando», false, y useBackToClose (Modal) vuelve a poner la entrada del historial
   // para que el siguiente Atrás pregunte otra vez en vez de salir de la página.
   const closeForm = async (): Promise<boolean> => {
-    if (asking.current) return false;
-    if (formChanged()) {
-      asking.current = true;
-      const ok = await confirm({
-        title: t("Cambios sin guardar"),
-        message: t("Has cambiado este tipo. ¿Cerrar y descartar los cambios?"),
-        confirmLabel: t("Descartar cambios"),
-        cancelLabel: t("Seguir editando"),
-        danger: true,
-      }).catch(() => false);
-      asking.current = false;
-      if (!ok) return false;
-    }
+    if (!(await confirmDiscard())) return false;
     setEditing(null);
     return true;
   };
-  // Y al recargar o cerrar la pestaña, el aviso del navegador.
-  useUnsavedChangesGuard(editing !== null, () => editing !== null && formChanged(), closeForm);
   const [deleting, setDeleting] = useState<KindRow | null>(null);
   const [replacement, setReplacement] = useState("");
   // Los generales no se pueden quedar a cero; los de proyecto sí.

@@ -11,9 +11,13 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { importWhenOnline } from "@/lib/connection";
 import type { BoardTask, EditorModeValue, TemplateOption } from "@/lib/types";
+import { useConfirmDiscard } from "../useConfirmDiscard";
+import { copyText } from "../ui/clipboard";
 import { cn } from "../ui/cn";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Markdown } from "../ui/Markdown";
 import { MentionText } from "../ui/MentionText";
+import { useToast } from "../ui/Toast";
 import { TypeBadge } from "../ui/TypeBadge";
 import { useBoard } from "./context";
 import type { ReleaseEditorApi, ReleaseRichEditor as RichEditorComponent } from "./ReleaseRichEditor";
@@ -79,6 +83,48 @@ export function useDraftText(editorMode: EditorModeValue) {
 }
 
 type DraftText = ReturnType<typeof useDraftText>;
+
+/**
+ * Salir del paso 2 y copiar su texto. Cerrar (Escape, «Cancelar», la X, clic fuera o atrás), salir por un enlace o recargar
+ * con el texto cambiado pregunta antes de descartarlo (`message`), como el detalle de una tarea; sin cambios se cierra
+ * directamente. `requestClose` da `false` si no se cerró (el botón atrás del móvil vuelve entonces a poder cerrarlo).
+ * `generated`: el texto tal como se generó; cambiar la cabecera o el pie no cuenta como cambio (también lo cambia).
+ */
+export function useDraftStep({ step, currentText, generated, message, onClose, onBack }: {
+  step: "select" | "edit";
+  currentText: () => string;
+  generated: string;
+  message: string;
+  onClose: () => void;
+  /** Vuelve al paso 1. */
+  onBack: () => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [copied, setCopied] = useState(false);
+  const textEdited = () => step === "edit" && currentText() !== generated;
+  const confirmDiscard = useConfirmDiscard(step === "edit", textEdited, message);
+  return {
+    copied,
+    requestClose: async (): Promise<boolean> => {
+      if (!(await confirmDiscard())) return false;
+      onClose();
+      return true;
+    },
+    back: async () => {
+      if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;
+      onBack();
+    },
+    copy: async () => {
+      if (await copyText(currentText())) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+        toast(t("Copiado al portapapeles"));
+      } else toast(t("No se pudo copiar"), "error");
+    },
+  };
+}
 
 /**
  * Campo del texto del paso 2: el editor con barra o el Markdown con pestañas Editar / Vista previa. `idPrefix` da los ids

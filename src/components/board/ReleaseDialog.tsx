@@ -1,6 +1,5 @@
 "use client";
 
-import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { appTimeZone } from "@/lib/format";
 import { ArrowLeft, Check, ClipboardCopy, Download, FileArchive, FileText, Loader2, Rocket } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -8,7 +7,7 @@ import { countReleasesOn, deployRelease, getReleaseTaskDetails } from "@/actions
 import { attachmentFileMap, buildReleaseMarkdown, computeReleaseCodes, defaultReleaseTitle, evergreenDue, isoDate, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseFileName, releaseDownloadText, releasesUntilDue, releaseTooLong, releaseZipName, swapTemplateBlock } from "@/lib/release";
 import type { BoardTask, TemplateOption } from "@/lib/types";
 import { useIntlLocale, useLocale, useT } from "@/i18n/client";
-import { copyText, downloadText } from "../ui/clipboard";
+import { downloadText } from "../ui/clipboard";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
@@ -19,7 +18,7 @@ import { mbNumber } from "@/lib/quota-message";
 import { isNetworkError, loadWhenOnline, reportOffline } from "@/lib/connection";
 import { useSafeRefresh } from "../useSafeRefresh";
 import { downloadAttachmentsZip } from "./attachments-zip";
-import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftText } from "./DraftText";
+import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftStep, useDraftText } from "./DraftText";
 
 interface DeployResult {
   moved: { id: string; columnId: string; position: number }[];
@@ -63,7 +62,6 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   // Texto del paso 2, con el editor de la preferencia de Mi perfil (barra de formato o Markdown): ver DraftText.tsx.
   const draft = useDraftText(board.editorMode);
   const { currentText, loadText, setTab } = draft;
-  const [copied, setCopied] = useState(false);
   const inProduction = board.columns.find((c) => c.role === "IN_PRODUCTION");
   const [destination, setDestination] = useState<"IN_PRODUCTION" | "ARCHIVE">(inProduction ? "IN_PRODUCTION" : "ARCHIVE");
   const [busy, setBusy] = useState(false);
@@ -200,51 +198,11 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     setStep("edit");
   };
 
-  /** ¿Ha cambiado la persona el texto del paso 2? (cambiar la cabecera o el pie no cuenta: también cambia `generated`). */
-  const textEdited = () => step === "edit" && currentText() !== generated;
-  // Una sola pregunta a la vez (Escape o clics repetidos no las apilan).
-  const askingClose = useRef(false);
-  /**
-   * Cerrar con Escape, «Cancelar», la X, clic fuera o atrás: con el texto del paso 2 cambiado se pregunta antes de
-   * descartarlo (como el detalle de una tarea con cambios sin guardar); sin cambios se cierra directamente. `false` si no
-   * se cerró (el botón atrás del móvil vuelve entonces a poder cerrarlo).
-   */
-  const requestClose = async (): Promise<boolean> => {
-    if (!(await confirmDiscard())) return false;
-    onClose();
-    return true;
-  };
-  /** La pregunta de descartar el texto cambiado (cerrar o salir por un enlace): `true` si no hay nada que perder o se acepta. */
-  const confirmDiscard = async (): Promise<boolean> => {
-    if (askingClose.current) return false;
-    if (!textEdited()) return true;
-    askingClose.current = true;
-    const ok = await confirm({
-      title: t("Cambios sin guardar"),
-      message: t("Has cambiado el texto de la release. ¿Cerrar y descartar los cambios?"),
-      confirmLabel: t("Descartar cambios"),
-      cancelLabel: t("Seguir editando"),
-      danger: true,
-    }).catch(() => false);
-    askingClose.current = false;
-    return ok;
-  };
-
-  // Y al recargar o cerrar la pestaña, el aviso del navegador.
-  useUnsavedChangesGuard(step === "edit", textEdited, confirmDiscard);
-
-  const back = async () => {
-    if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;
-    setStep("select");
-  };
-
-  const copy = async () => {
-    if (await copyText(currentText())) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      toast(t("Copiado al portapapeles"));
-    } else toast(t("No se pudo copiar"), "error");
-  };
+  const { copied, requestClose, back, copy } = useDraftStep({
+    step, currentText, generated, onClose,
+    message: t("Has cambiado el texto de la release. ¿Cerrar y descartar los cambios?"),
+    onBack: () => setStep("select"),
+  });
 
   const attachmentTotal = zipItems.reduce((n, i) => n + i.count, 0);
   const tooManyAttachments = zipItems.length > RELEASE_MAX_ATTACHMENT_TASKS;

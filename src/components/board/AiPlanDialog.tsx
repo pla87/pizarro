@@ -1,6 +1,5 @@
 "use client";
 
-import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { ArrowLeft, Bot, Check, ClipboardCopy, Download, FileArchive, FileText, FolderInput, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,14 +14,14 @@ import { aiPlanZipName, evergreenDue, RELEASE_MAX_ATTACHMENT_TASKS, releasesUnti
 import { actionThrowResult } from "@/lib/stale-action";
 import { PRIORITY_LABEL } from "@/lib/task-fields";
 import type { BoardColumn, BoardTask, TemplateOption } from "@/lib/types";
-import { copyText, downloadText } from "../ui/clipboard";
+import { downloadText } from "../ui/clipboard";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { downloadAttachmentsZip } from "./attachments-zip";
 import { showAssignedNotice } from "./assignNotice";
 import { useBoard } from "./context";
-import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftText } from "./DraftText";
+import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftStep, useDraftText } from "./DraftText";
 
 type Groups = { headers: TemplateOption[]; footers: TemplateOption[] };
 const NONE: Groups = { headers: [], footers: [] };
@@ -86,7 +85,6 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const [generated, setGenerated] = useState("");
   const draft = useDraftText(board.editorMode);
   const { currentText, loadText, setTab } = draft;
-  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [zipping, setZipping] = useState(false);
   /** Tareas con adjuntos del plan generado, con su carpeta en el ZIP (vacío si son demasiadas para ofrecerlo). */
@@ -211,38 +209,11 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
     setStep("edit");
   };
 
-  /** ¿Ha cambiado la persona el texto del paso 2? (cambiar la cabecera o el pie no cuenta: también cambia `generated`). */
-  const textEdited = () => step === "edit" && currentText() !== generated;
-  const askingClose = useRef(false);
-  /** Como en la release: con el texto cambiado se pregunta antes de descartarlo. `false` si no se cerró. */
-  const requestClose = async (): Promise<boolean> => {
-    if (!(await confirmDiscard())) return false;
-    onClose();
-    return true;
-  };
-  /** La pregunta de descartar el texto cambiado (cerrar o salir por un enlace): `true` si no hay nada que perder o se acepta. */
-  const confirmDiscard = async (): Promise<boolean> => {
-    if (askingClose.current) return false;
-    if (!textEdited()) return true;
-    askingClose.current = true;
-    const ok = await confirm({
-      title: t("Cambios sin guardar"),
-      message: t("Has cambiado el texto del plan. ¿Cerrar y descartar los cambios?"),
-      confirmLabel: t("Descartar cambios"),
-      cancelLabel: t("Seguir editando"),
-      danger: true,
-    }).catch(() => false);
-    askingClose.current = false;
-    return ok;
-  };
-
-  // Y al recargar o cerrar la pestaña, el aviso del navegador.
-  useUnsavedChangesGuard(step === "edit", textEdited, confirmDiscard);
-
-  const back = async () => {
-    if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;
-    setStep("select");
-  };
+  const { copied, requestClose, back, copy } = useDraftStep({
+    step, currentText, generated, onClose,
+    message: t("Has cambiado el texto del plan. ¿Cerrar y descartar los cambios?"),
+    onBack: () => setStep("select"),
+  });
 
   const attachmentTotal = zipItems.reduce((n, i) => n + i.count, 0);
   // Un plan de cientos de tareas largas puede pasar del tope de Documentación: el botón se apaga y dice por qué (copiar y
@@ -259,14 +230,6 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       t,
       toast,
     });
-  };
-
-  const copy = async () => {
-    if (await copyText(currentText())) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      toast(t("Copiado al portapapeles"));
-    } else toast(t("No se pudo copiar"), "error");
   };
 
   /** Tareas del plan que se moverían al guardar (las fijas se quedan siempre en su columna). */
