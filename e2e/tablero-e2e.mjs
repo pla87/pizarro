@@ -1713,6 +1713,34 @@ if (only.includes("fecha")) {
   await quick("Sin fecha");
   await sleep(1200);
   L.eq("FECHA: «Sin fecha» sin fecha: ni cambio ni línea en Logs", [await due(), await updates()], [null, n]);
+  // Una cifra de más en el año no pasa (Chrome admite años de seis cifras si el campo no lleva máximo).
+  await open();
+  await typeDate("01", "01", "202555");
+  L.eq("FECHA: el año no pasa de cuatro cifras", (await panel.locator("input").inputValue()).length, 10);
+  await p.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  // Detalle, «Fecha de inicio» (campo opcional): escrita sobre una fecha puesta, un solo guardado al salir del campo.
+  const proj = await L.project();
+  const [{ f: fieldsBefore }] = await L.q(`SELECT "taskFields" f FROM "Project" WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Task" SET "startDate"='2026-12-20', "dueDate"=NULL WHERE id=$1`, [id]);
+  await L.reload(p);
+  await U.openTask(p, "Tarjeta fecha");
+  const startInput = U.dialog(p).getByLabel("Fecha de inicio", { exact: true });
+  await startInput.waitFor();
+  const start = async () => (await L.q(`SELECT to_char("startDate",'YYYY-MM-DD') d FROM "Task" WHERE id=$1`, [id]))[0].d;
+  const changes = async () => (await L.q(`SELECT count(*)::int n FROM "UndoEntry" WHERE "projectId"=$1`, [proj.id]))[0].n;
+  const c0 = await changes();
+  await startInput.focus();
+  await typeDate("15", "11", "2027");
+  await sleep(800);
+  L.eq("FECHA: la de inicio no se guarda a medio escribir", await start(), "2026-12-20");
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FECHA: … se guarda con Intro", start, "2027-11-15");
+  await sleep(500);
+  L.eq("FECHA: … como un solo cambio", (await changes()) - c0, 1);
+  await U.closeDialog(p);
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
   L.assertNoErrors("FECHA", [s]);
   await s.ctx.close();
 }

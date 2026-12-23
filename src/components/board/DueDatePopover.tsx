@@ -62,6 +62,8 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
     >
       <input
         type="date"
+        min="1900-01-01"
+        max="2999-12-31"
         className="input py-1"
         value={draft}
         aria-label={t("Fecha límite")}

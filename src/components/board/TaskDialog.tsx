@@ -1548,6 +1548,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
               <input
                 id={id}
                 type="date"
+                min="1900-01-01"
+                max="2999-12-31"
                 className={cn(
                   "input md:px-2 md:py-1",
                   dueStatus(task.dueDate, board.columns.find((c) => c.id === task.columnId)?.isDone ?? false, board.today) === "overdue" &&

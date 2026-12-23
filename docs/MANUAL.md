@@ -531,7 +531,7 @@ Las secciones sin tareas se omiten.
 
 ### 3.7 Plazos y entregables
 
-- **Fecha límite:** en el detalle de la tarjeta (o al crearla). Una fecha escrita con el teclado se guarda al pulsar **Intro** o al salir del campo (no a medio escribir); la elegida en el calendario se guarda al momento. En el tablero, la tarjeta muestra la fecha con estos colores:
+- **Fecha límite:** en el detalle de la tarjeta (o al crearla). Una fecha escrita con el teclado se guarda al pulsar **Intro** o al salir del campo (no a medio escribir); la elegida en el calendario se guarda al momento. La **Fecha de inicio** (campo opcional), igual. En el tablero, la tarjeta muestra la fecha con estos colores:
   - **rojo** si está vencida;
   - **ámbar** si vence hoy o en los próximos 3 días;
   - **verde** si ya está en una columna terminada.

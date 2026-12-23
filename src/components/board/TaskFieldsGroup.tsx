@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useT } from "@/i18n/client";
 import { cn } from "../ui/cn";
 import { fieldsError, type FieldsForm } from "@/lib/fields-form";
@@ -63,6 +63,7 @@ export function TaskFieldsGroup({
 }) {
   const t = useT();
   const uid = useId();
+  const startKey = useRef(0);
   if (!enabled.length) return null;
   const error = fieldsError(value, enabled, dueDate, t);
   const has = (k: TaskFieldKey) => enabled.includes(k);
@@ -81,10 +82,17 @@ export function TaskFieldsGroup({
   const startDate = has("startDate") && (
     <div className={cell("startDate")}>
       <label className={label} htmlFor={`${uid}-start`}>{t("Fecha de inicio")}</label>
-      <input id={`${uid}-start`} type="date" className={input} value={value.startDate} max={dueDate || undefined} onChange={(e) => {
-        // Al teclear el año, Chrome emite 0002, 0020…: solo se guarda una fecha completa y válida.
+      <input id={`${uid}-start`} type="date" className={input} value={value.startDate} min="1900-01-01" max={dueDate || "2999-12-31"} onKeyDown={(e) => {
+        if (e.key !== "Enter") startKey.current = Date.now();
+        else if (onCommit) {
+          e.preventDefault();
+          onCommit(value);
+        }
+      }} onChange={(e) => {
+        // Como la fecha límite del detalle: escrita con el teclado se guarda al salir o con Intro (Chrome da una fecha
+        // completa a cada tecla, y 0002, 0020… al teclear el año); elegida en el calendario o borrada con su botón, al momento.
         const v = e.target.value;
-        if (v === "" || v.slice(0, 4) >= "1900") change({ startDate: v });
+        if (Date.now() - startKey.current > 300 && (v === "" || v.slice(0, 4) >= "1900")) change({ startDate: v });
         else onChange({ startDate: v });
       }} />
     </div>
