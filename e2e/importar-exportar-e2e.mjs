@@ -149,6 +149,11 @@ if (only.includes("importar")) {
     await ch.setFiles({ name: "grande.json", mimeType: "application/json", buffer: Buffer.from(bigText) });
     await L.checkEventually("GRANDE: se detectan las 300", async () => (await importDialog(page).innerText()).includes("300 tareas detectadas"), { timeout: 20000 });
   };
+  // Pegado con Ctrl+V: el navegador lo recorta al máximo del cuadro; se dice que es demasiado largo, no un error de formato.
+  await page.evaluate(() => navigator.clipboard.writeText(`[${JSON.stringify({ title: "Larga", description: "x".repeat(5_000_100) })}]`));
+  await importDialog(page).locator("textarea").focus();
+  await page.keyboard.press("Control+v");
+  await L.checkEventually("GRANDE: pegar más de 5 MB dice que es demasiado largo", async () => { const a = await importDialog(page).innerText(); return [a.includes("El texto es demasiado largo para importarlo (máximo 5 MB)."), a.slice(0, 300)]; }, { timeout: 20000 });
   await loadBig();
   // Sin red: el aviso de siempre y el diálogo sigue abierto con el texto.
   await page.route("**/import-tasks**", (r) => r.abort("internetdisconnected"));

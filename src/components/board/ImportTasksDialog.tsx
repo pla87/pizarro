@@ -176,7 +176,8 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
             onChange={(e) => setText(e.target.value)}
             placeholder={t("Pega aquí el JSON (lo que descarga «Exportar», una lista de tareas o varias seguidas), lo exportado de Trello, Jira, GitHub o Asana, o un CSV con cabecera; o arrastra un fichero .json, .csv o .txt")}
             spellCheck={false}
-            maxLength={TASKS_TEXT_MAX_CHARS}
+            // Uno más del máximo: el navegador recorta justo ahí sin avisar, y con ese carácter de más se dice que es demasiado largo.
+            maxLength={TASKS_TEXT_MAX_CHARS + 1}
             data-autofocus
           />
         </div>
