@@ -21,6 +21,8 @@ import { ProfileTabs } from "./ProfileTabs";
 import type { ProfileTab } from "./profile-tabs";
 import type { CardStyleValue, EditorModeValue, TemplateOption } from "@/lib/types";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { actionThrowResult } from "@/lib/stale-action";
 import { EmailSafe } from "@/components/ui/EmailSafe";
 import { applyThemeColor } from "@/lib/theme-color";
@@ -80,6 +82,9 @@ export function ProfileSettings(props: Props) {
   const [name, setName] = useState(props.name);
   // Sin cambios, «Guardar» no haría nada: queda desactivado.
   const [savedName, setSavedName] = useState(props.name);
+  const confirm = useConfirm();
+  useUnsavedChangesGuard(name.trim() !== savedName, () => name.trim() !== savedName, () =>
+    confirm({ title: t("Cambios sin guardar"), message: t("Has cambiado tu nombre y no lo has guardado. ¿Salir y descartar el cambio?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }));
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");

@@ -1,5 +1,6 @@
 // Traducciones al inglés (common). Clave: texto exacto en español.
 export const common: Record<string, string> = {
+  "Has cambiado tu nombre y no lo has guardado. ¿Salir y descartar el cambio?": "You changed your name and haven't saved it. Leave and discard the change?",
   "Omitida: hay otra copia en marcha": "Skipped: another backup is running",
   "No se pudo enviar el código por email.": "The code couldn't be sent by email.",
   "Pulsa «Reenviar código» para volver a intentarlo o escribe un código de recuperación.": "Press “Resend code” to try again, or enter a recovery code.",

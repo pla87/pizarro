@@ -210,6 +210,17 @@ describe("Reenviar invitación", () => {
   });
 
   // Antes, al añadirla a otro proyecto y reenviar desde sus ajustes, la invitación seguía llevando al primero.
+  test("repetir la invitación cuya respuesta se perdió (misma clave) devuelve la misma, sin decir que la cuenta ya existe", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const f = await makeProject();
+    const to = `repetida-${Date.now()}@example.com`;
+    const key = crypto.randomUUID();
+    const first = expectOk(await inviteToProject(f.project.id, to, key));
+    const again = expectOk(await inviteToProject(f.project.id, to, key));
+    assert.deepEqual([again.userId, again.link], [first.userId, first.link]);
+    expectFail(await inviteToProject(f.project.id, to, crypto.randomUUID()), /Ya hay una cuenta/);
+  });
+
   test("desde Ajustes de otro proyecto, la invitación lleva a ese proyecto (si es miembro)", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const a = await makeProject({ members: [] });

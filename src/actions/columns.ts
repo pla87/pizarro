@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { describeAction, noteProject, noteTasks } from "@/lib/action-context";
 import { columnsLockName } from "@/lib/advisory-locks";
 import { lockProject } from "@/lib/caps";
+import { lockKindScope } from "@/lib/kind-lock";
 import { assertFitsProgramRole } from "@/lib/column-capacity";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
@@ -479,7 +480,12 @@ export async function setColumnDefaultKind(columnId: string, kindId: string | nu
     addUndo({ t: "column.set", id: column.id, data: { defaultKindId: column.defaultKindId } });
     if (kind) describeAction("Puso el tipo por defecto «{kind}» a la columna «{name}»", { kind: kind.name, name: column.name });
     else describeAction("Quitó el tipo por defecto de la columna «{name}»", { name: column.name });
-    await db.column.update({ where: { id: columnId }, data: { defaultKindId: value } });
+    await db.$transaction(async (tx) => {
+      // Con el candado de los tipos: si alguien lo oculta a la vez en el proyecto, no queda como tipo por defecto.
+      await lockKindScope(tx, column.projectId);
+      if (value && (await tx.projectHiddenKind.count({ where: { projectId: column.projectId, kindId: value } }))) throw notFound();
+      await tx.column.update({ where: { id: columnId }, data: { defaultKindId: value } });
+    });
   });
 }
 

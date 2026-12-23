@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, makeKind, makeProject, makeTask, makeUser } from "./helpers";
 import { as, columnOrder, kindScope, race, row } from "./races";
-import { setColumnAssignee, setColumnDone, setColumnRole, setColumnRoutineTarget, setColumnShareOut } from "../../src/actions/columns";
+import { setColumnAssignee, setColumnDefaultKind, setColumnDone, setColumnRole, setColumnRoutineTarget, setColumnShareOut } from "../../src/actions/columns";
 import { createNote, deleteDocument, renameDocument } from "../../src/actions/documents";
 import { deleteKind, moveKind } from "../../src/actions/kinds";
 import { createLabel, deleteLabel, setTaskFields } from "../../src/actions/projects";
@@ -257,6 +257,17 @@ describe("la misma acción, dos veces a la vez", () => {
 });
 
 describe("destinos que dejan de valer a la vez", () => {
+  test("el tipo por defecto de una columna que otra persona oculta mientras se elige", async () => {
+    const { ana, beto, f } = await pair();
+    const general = await makeKind(null);
+    const [hidden, chosen] = await race(kindScope(f.project.id), () => as(beto, () => setGeneralKindEnabled(f.project.id, general.id, false, null)), () => as(ana, () => setColumnDefaultKind(f.columns.todo, general.id)));
+    expectOk(hidden);
+    expectFail(chosen);
+    assert.equal((await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } })).defaultKindId, null);
+    await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
+    await db.taskKind.delete({ where: { id: general.id } });
+  });
+
   test("la columna de destino de una rutina pasa a terminada mientras se elige", async () => {
     const { ana, beto, f } = await pair();
     await db.column.update({ where: { id: f.columns.todo }, data: { role: "ROUTINES" } });

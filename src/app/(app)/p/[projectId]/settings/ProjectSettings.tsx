@@ -531,10 +531,13 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
         : { kind: "board", name, link: shareableLink(res.data.link), emailed: res.data.emailed, userId: candidate });
     });
   };
+  // Si la respuesta se pierde, repetir el envío enseña el enlace de la invitación ya creada en vez de «Ya hay una cuenta…».
+  const [inviteRetry] = useState(retryKeys);
   const invite = () =>
     start(async () => {
-      const res = await inviteToProject(projectId, inviteEmail);
+      const res = await inviteToProject(projectId, inviteEmail, inviteRetry.keyFor(inviteEmail)).catch((e) => actionThrowResult(e, t));
       if (!res.ok) return toast(res.error, "error");
+      inviteRetry.done();
       if (res.data.mailFailed) toast(t("Invitación creada, pero no se pudo enviar el email: pásale el enlace."), "error");
       else toast(res.data.emailed ? t("Invitación enviada") : t("Invitación creada"));
       setInviteEmail("");

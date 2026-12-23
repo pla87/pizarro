@@ -118,8 +118,8 @@ async function insertUser(data: { name: string; email: string; role: "ADMIN" | "
  * sin email, se devuelve el enlace para «Copiar enlace». El nombre sale del email y el idioma es el de quien invita; la
  * persona cambia ambos en su perfil.
  */
-export async function inviteToProject(projectId: string, email: string) {
-  return runAction({ name: "users.inviteToProject", args: [projectId] }, async () => {
+export async function inviteToProject(projectId: string, email: string, requestKey?: string) {
+  return runAction({ name: "users.inviteToProject", args: [projectId], once: requestKey }, async () => {
     const admin = await requireAdmin();
     const project = await findManageableProject(admin, projectId);
     if (!rateLimit(`project-invite:${admin.id}`, 20, 60 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");

@@ -233,6 +233,14 @@ if (only.includes("ajustes")) {
   await page.getByText("Has cambiado los ajustes del proyecto y no los has guardado.").waitFor({ timeout: 5000 });
   await page.getByRole("button", { name: "Seguir editando" }).click();
   L.eq("AJUSTES: la descripción escrita sigue ahí", await page.locator("#p-desc").inputValue(), "r90 texto sin guardar");
+  await page.goto(`${L.BASE}/settings`);
+  const mine = await page.locator("#pf-name").inputValue();
+  await page.locator("#pf-name").fill("r90 sin guardar");
+  await page.getByRole("link", { name: "Mis tareas" }).first().click();
+  await page.getByText("Has cambiado tu nombre y no lo has guardado.").waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Seguir editando" }).click();
+  L.eq("AJUSTES: el nombre del perfil sin guardar sigue ahí", await page.locator("#pf-name").inputValue(), "r90 sin guardar");
+  await page.locator("#pf-name").fill(mine);
   L.assertNoErrors("AJUSTES", [s]);
   await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
   await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND id LIKE 'r90-%'`, [p.id]);
