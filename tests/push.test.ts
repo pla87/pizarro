@@ -269,5 +269,8 @@ test("dónde mirar si el aviso de prueba no se ve: sistema y navegador", async (
   assert.deepEqual(notificationSettingsHint("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36"), { os: "windows", browser: "Google Chrome" });
   assert.deepEqual(notificationSettingsHint("Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537.36 Edg/130.0"), { os: "windows", browser: "Microsoft Edge" });
   assert.deepEqual(notificationSettingsHint("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Gecko/20100101 Firefox/130.0"), { os: "mac", browser: "Firefox" });
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  assert.deepEqual(notificationSettingsHint(`${mac} Version/17.4 Safari/605.1.15`), { os: "mac", browser: "Safari" });
+  assert.deepEqual(notificationSettingsHint(`${mac} Chrome/130.0.0.0 Safari/537.36`), { os: "mac", browser: "Google Chrome" });
   assert.equal(notificationSettingsHint("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36").os, "other");
 });
