@@ -218,6 +218,7 @@ describe("cuentas y nombres", () => {
     await loginAs(admin);
     expectOk(await createLabel(f.project.id, { name: "Café", color: PALETTE[0] }));
     expectFail(await createLabel(f.project.id, { name: "Café".normalize("NFD"), color: PALETTE[0] }));
+    expectFail(await createLabel(f.project.id, { name: "Ca\u200Bfé", color: PALETTE[0] }));
     const old = await db.project.create({ data: { name: "Proyección".normalize("NFD"), position: 1 } });
     expectOk(await deleteProject(old.id, "Proyección"));
   });

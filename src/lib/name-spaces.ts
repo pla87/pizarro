@@ -5,9 +5,10 @@
 /**
  * Une cualquier racha de espacios en uno normal y quita los de los extremos. Con las tildes compuestas (NFC): un nombre
  * pegado desde un Mac las trae sueltas, se ve igual y no era el mismo («Café» dos veces, o un proyecto que no se podía borrar).
+ * Tampoco valen el espacio de ancho cero (U+200B) ni el U+2060, que no se ven y hacían otro nombre igual a la vista.
  */
 export function collapseSpaces(text: string): string {
-  return text.normalize("NFC").replace(/\s+/g, " ").trim();
+  return text.normalize("NFC").replace(/[\u200B\u2060]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** ¿Es el mismo nombre? Ignora las diferencias de espacios (los nombres guardados antes pueden tener dos seguidos). */
