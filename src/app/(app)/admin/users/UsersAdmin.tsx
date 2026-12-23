@@ -466,11 +466,11 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [warning, setWarning] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
-    void personDutiesWarning(t, user.id).then((w) => alive && setWarning(w));
+    void personDutiesWarning(t, user.id, undefined, false, count).then((w) => alive && setWarning(w));
     return () => {
       alive = false;
     };
-  }, [t, user.id]);
+  }, [t, user.id, count]);
   return (
     <Modal open onClose={onClose} title={t("Borrar a {name}", { name: user.name })} size="sm">
       <form

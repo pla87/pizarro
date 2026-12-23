@@ -462,20 +462,36 @@ describe("lo que deja de funcionar al quitar, desactivar o borrar a alguien", ()
     await withDuties(person, true, "Secreto");
     await loginAs(boss);
     const duties = expectOk(await getPersonDuties(person.id));
-    assert.deepEqual(duties, { columns: [{ column: "Diseño", project: "Web" }], reports: ["Web"], scheduled: [], hidden: true });
+    assert.deepEqual(duties, { columns: [{ column: "Diseño", project: "Web" }], reports: ["Web"], scheduled: [], alone: 1, hidden: true });
     assert.doesNotMatch(JSON.stringify(duties), /Secreto/);
     assert.equal(
       dutiesWarning(esT, duties),
-      "Es la persona de la columna «Diseño» (Web) y recibe el informe semanal de «Web» y en otros proyectos que no ves. Eso dejará de funcionar hasta que se vuelva a configurar.",
+      "Es la persona de la columna «Diseño» (Web) y recibe el informe semanal de «Web» y en otros proyectos que no ves. Eso dejará de funcionar hasta que se vuelva a configurar. Es la única persona activa de 1 proyecto privado: nadie podrá abrirlo mientras su cuenta y las de sus demás miembros sigan desactivadas.",
     );
     // Solo informa: no ha cambiado nada.
     assert.equal(await db.column.count({ where: { assigneeId: person.id } }), 2);
 
     // De un proyecto concreto: solo lo suyo. Quien no puede gestionarlo, no lo consulta.
-    assert.deepEqual(expectOk(await getPersonDuties(person.id, team.project.id)), { ...duties, hidden: false });
+    const { alone: _alone, ...ofTeam } = duties;
+    assert.deepEqual(expectOk(await getPersonDuties(person.id, team.project.id)), { ...ofTeam, hidden: false });
     await loginAs(person);
     expectFail(await getPersonDuties(person.id), FORBIDDEN);
     expectFail(await getPersonDuties(person.id, team.project.id), FORBIDDEN);
+  });
+
+  test("última persona activa de un privado: cuenta si los demás miembros están desactivados, no si queda alguien activo", async () => {
+    const boss = await makeUser({ role: "ADMIN" });
+    const [person, mate, gone] = [await makeUser(), await makeUser(), await makeUser()];
+    await db.user.update({ where: { id: gone.id }, data: { active: false } });
+    for (const others of [[], [gone], [mate], [mate, gone]]) {
+      const f = await makeProject({ visibility: "PRIVATE", owner: person });
+      await db.projectMember.createMany({ data: others.map((u) => ({ projectId: f.project.id, userId: u.id })) });
+    }
+    await loginAs(boss);
+    const duties = expectOk(await getPersonDuties(person.id));
+    assert.deepEqual(duties, { columns: [], reports: [], scheduled: [], alone: 2, hidden: false });
+    assert.match(dutiesWarning(esT, duties) ?? "", /^Es la única persona activa de 2 proyectos privados: nadie podrá abrirlos/);
+    assert.equal(expectOk(await getPersonDuties(gone.id)).alone, undefined);
   });
 
   test("informes que programó, informes parados, administrador que sigue viendo el proyecto y nada que avisar", async () => {

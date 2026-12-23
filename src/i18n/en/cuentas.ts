@@ -1,5 +1,7 @@
 // Traducciones al inglés: cuentas y seguridad (acceso, enlaces por email, sesiones, avisos). Clave: texto exacto en español.
 export const cuentas: Record<string, string> = {
+  "Es la única persona activa de 1 proyecto privado: nadie podrá abrirlo mientras su cuenta y las de sus demás miembros sigan desactivadas.": "They are the only active person in 1 private project: nobody will be able to open it while their account and those of its other members are deactivated.",
+  "Es la única persona activa de {n} proyectos privados: nadie podrá abrirlos mientras su cuenta y las de sus demás miembros sigan desactivadas.": "They are the only active person in {n} private projects: nobody will be able to open them while their account and those of their other members are deactivated.",
   "La cuenta está desactivada: actívala antes de forzar el cambio de contraseña.": "The account is deactivated: activate it before forcing the password change.",
   "Tu contraseña ha cambiado mientras tanto. Vuelve a entrar.": "Your password has changed in the meantime. Sign in again.",
   // Administración de usuarios
