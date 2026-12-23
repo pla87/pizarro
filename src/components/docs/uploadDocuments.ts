@@ -72,6 +72,11 @@ async function send(projectId: string, file: File, t: T, { fileMaxMb, requestKey
 /** Cuántos nombres se citan por motivo; del resto se dice cuántos más («… +3»). */
 const MAX_NAMES = 5;
 
+function nameList(t: T, names: readonly string[]): string {
+  const shown = names.slice(0, MAX_NAMES).map((name) => t("«{title}»", { title: name })).join(", ");
+  return names.length > MAX_NAMES ? `${shown} … +${names.length - MAX_NAMES}` : shown;
+}
+
 /**
  * Aviso único de los archivos de una tanda que no se han subido a Documentación: cuáles y por qué, agrupados por motivo
  * (««a.pdf», «b.pdf»: Cuota de almacenamiento del proyecto superada…»). Antes, con la cuota superada, dos archivos daban
@@ -84,10 +89,18 @@ export function documentFailuresMessage(t: T, failed: readonly { name: string; e
   const byError = new Map<string, string[]>();
   for (const f of failed) byError.set(f.error, [...(byError.get(f.error) ?? []), f.name]);
   const groups = [...byError].map(([error, names]) => {
-    const shown = names.slice(0, MAX_NAMES).map((name) => t("«{title}»", { title: name })).join(", ");
-    const more = names.length > MAX_NAMES ? ` … +${names.length - MAX_NAMES}` : "";
-    return `${shown}${more}: ${error}`;
+    return `${nameList(t, names)}: ${error}`;
   });
   const list = groups.join(" · ");
   return failed.length === 1 ? t("1 archivo no se ha subido a Documentación: {list}", { list }) : t("{n} archivos no se han subido a Documentación: {list}", { n: failed.length, list });
+}
+
+/**
+ * Aviso de los archivos soltados o pegados en el texto de una nota que se han subido a Documentación pero no se han
+ * insertado (solo se insertan imágenes). null si no hay ninguno.
+ */
+export function notInTextMessage(t: T, names: readonly string[]): string | null {
+  if (!names.length) return null;
+  if (names.length === 1) return t("«{name}» se ha subido a Documentación, pero no está en el texto de la nota", { name: names[0]! });
+  return t("{n} archivos se han subido a Documentación, pero no están en el texto de la nota: {list}", { n: names.length, list: nameList(t, names) });
 }
