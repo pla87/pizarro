@@ -1708,7 +1708,7 @@ const snapshotSchema = z.object({
   // Campos opcionales del proyecto: si faltan (o el proyecto ya no los tiene activados), no se tocan.
   ...taskFieldShape,
   // Solo si el detalle estaba cargado al abrir el diálogo; si faltan, no se tocan.
-  subtasks: z.array(z.object({ id: v.id, title: v.title, done: z.boolean(), position: z.number().finite() })).max(MAX_SUBTASKS).optional(),
+  subtasks: z.array(z.object({ id: v.id, title: v.title, done: z.boolean(), position: z.number().finite() })).max(MAX_SUBTASKS * 10).optional(), // deshacer puede dejar alguna por encima del tope
   attachmentIds: z.array(v.id).max(1000).optional(),
   links: z.array(z.object({ id: v.id, kind: z.enum(GOOGLE_FILE_KINDS), title: z.string().max(300), url: z.string().max(2000), shareStatus: z.string().max(20).nullish(), shareFailed: z.number().int().min(0).optional() })).max(100).optional(),
   /** Cuándo se abrió el detalle (hora del servidor: TaskDetail.loadedAt). Solo se deshace lo hecho desde entonces. */
