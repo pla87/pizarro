@@ -4,9 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { MarkdownManager } from "@tiptap/markdown";
-import { formatExtensions, tableRows } from "../src/lib/editor-extensions";
+import { formatExtensions } from "../src/lib/editor-extensions";
 import { markdownToHtml } from "../src/lib/markdown-html";
-import { cellMarkdown, escapeCellText, markdownTablePlaceholder, replaceHtmlTables, tablesOnlyMarkdown } from "../src/lib/paste-table";
+import { cellMarkdown, escapeCellText, markdownTablePlaceholder, replaceHtmlTables, tableRows, tablesOnlyMarkdown } from "../src/lib/paste-table";
 
 const fixture = (name: string) => fs.readFileSync(path.join(import.meta.dirname, "fixtures", "paste", name), "utf8");
 /** Markdown de una tabla HTML suelta, o null si no se convierte. */

@@ -4,10 +4,11 @@ import { test } from "node:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { escapeBlockStarts, formatExtensions, insertImageBlocks, tableRows } from "../src/lib/editor-extensions";
+import { escapeBlockStarts, formatExtensions, insertImageBlocks } from "../src/lib/editor-extensions";
 import { MentionChip } from "../src/lib/editor-mention";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
 import { markdownToHtml } from "../src/lib/markdown-html";
+import { tableRows } from "../src/lib/paste-table";
 import { editorMarkdown } from "../src/lib/editor-markdown";
 
 const manager = new MarkdownManager({ extensions: formatExtensions() as never });
@@ -241,4 +242,26 @@ test("insertImageBlocks: la imagen pegada va en su propio párrafo (partiendo el
   assert.equal(run("Antes  despues", 7).md, "Antes\n\n![a](/api/attachments/x1)\n\ndespues");
   // Una descripción ya guardada con la imagen dentro del párrafo se sigue leyendo igual.
   assert.equal(saved("Mira la tabla.![a](/api/attachments/x1)"), "Mira la tabla.![a](/api/attachments/x1)");
+});
+
+test("una tabla pegada como HTML solo conserva su Markdown original si es una tabla entera", () => {
+  const rule = schema.nodes.markdownTable!.spec.parseDOM![0]!;
+  const attrs = (raw: string | null) => (rule.getAttrs as (e: HTMLElement) => { raw: string } | false)({ getAttribute: () => raw } as unknown as HTMLElement);
+  for (const raw of [
+    "| a | b |\n| --- | --- |\n| 1 | 2 |",
+    "| a | b \\| c |\n|:-|-:|\n| `1` | **2** |",
+    "a | b\n--- | ---\n1 | [x](https://example.com)",
+    "| a |\n| --- |",
+    "|  | b |\n| :-: | --- |\n| uno | dos | tres |\n| @[Ana](user:u1) |",
+  ]) assert.deepEqual(attrs(raw), { raw }, raw);
+  const own = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+  for (const raw of [
+    null, "", "texto", "@[Ana](user:u1) [clic](https://example.com)",
+    "| a | b |\n@[Ana](user:u1) [clic](https://example.com)\n| 1 | 2 |", // la segunda línea no es la separadora
+    "| a | b |\n| @[Ana](user:u1) | --- |\n| 1 | 2 |",
+    "| a | b |\n| --- |\n| 1 | 2 |", // otras columnas
+    `${own}\n\n@[Ana](user:u1)`, `${own}\n@[Ana](user:u1)`, `${own}\n# título | x`, `${own}\r@[Ana](user:u1) |`, `\n${own}`, "a\n---",
+  ]) assert.equal(attrs(raw), false, JSON.stringify(raw));
+  // Lo que haya en una segunda línea que no es la separadora se ve como una fila más.
+  assert.deepEqual(tableRows("| a |\n| oculto |\n| 1 |"), [["a"], ["oculto"], ["1"]]);
 });

@@ -5,6 +5,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import { ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import StarterKit from "@tiptap/starter-kit";
 import { isAttachmentSrc } from "./attachment-refs";
+import { isMarkdownTable, tableRows } from "./paste-table";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
@@ -92,20 +93,6 @@ function fencedCodeText(raw: string, text: string): string {
   return body + "\n".repeat(newlines);
 }
 
-/** Celdas de una tabla GFM («| a | b |»), sin la fila separadora; el texto de cada celda tal cual (con su Markdown). */
-export function tableRows(raw: string): string[][] {
-  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
-  return lines
-    .filter((_, i) => i !== 1)
-    .map((line) =>
-      line
-        .replace(/^\|/, "")
-        .replace(/(?<!\\)\|$/, "")
-        .split(/(?<!\\)\|/)
-        .map((c) => c.trim().replace(/\\\|/g, "|")),
-    );
-}
-
 /**
  * Tabla de Markdown (GFM). El editor con barra no edita tablas, pero tampoco puede perderlas: se muestra como tabla (de
  * solo lectura, se edita en el modo Markdown) y se guarda exactamente con el texto original. Sin este nodo, abrir y
@@ -120,8 +107,17 @@ const MarkdownTable = Node.create({
   addAttributes() {
     return { raw: { default: "", rendered: false } };
   },
+  // Solo si el atributo es una tabla entera: con cualquier otro texto, la tabla se lee como una de fuera (sus celdas).
   parseHTML() {
-    return [{ tag: "table[data-md-table]", getAttrs: (el) => ({ raw: (el as HTMLElement).getAttribute("data-md-table") ?? "" }) }];
+    return [
+      {
+        tag: "table[data-md-table]",
+        getAttrs: (el) => {
+          const raw = (el as HTMLElement).getAttribute("data-md-table") ?? "";
+          return isMarkdownTable(raw) ? { raw } : false;
+        },
+      },
+    ];
   },
   renderHTML({ node, HTMLAttributes }) {
     const raw = String(node.attrs.raw ?? "");

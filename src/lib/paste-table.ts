@@ -211,7 +211,38 @@ export function cellMarkdown(runs: readonly Run[]): string {
   return out.replace(/ {2,}/g, " ").trim();
 }
 
-// ---------------------------------------------------------------- tablas
+// ---------------------------------------------------------------- tablas en Markdown
+
+const splitCells = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim());
+/** Fila separadora de una tabla GFM («| --- | :-: |»). */
+const isSeparator = (line: string): boolean => splitCells(line).every((c) => /^:?-+:?$/.test(c));
+/** Una línea de tabla: lleva algún «|» y no empieza otro bloque (título, cita, lista, código, HTML ni sangría de código). */
+const isTableLine = (line: string): boolean => /(?<!\\)\|/.test(line) && !/^(?: {4}| {0,3}(?:\t|#{1,6}\s|>|[-+*]\s|\d{1,9}[.)]\s|```|~~~|<))/.test(line);
+
+/** Celdas de una tabla GFM («| a | b |»), sin la fila separadora; el texto de cada celda tal cual (con su Markdown). */
+export function tableRows(raw: string): string[][] {
+  return raw
+    .split("\n")
+    .filter((l) => l.trim())
+    .filter((l, i) => i !== 1 || !isSeparator(l))
+    .map((line) => splitCells(line).map((c) => c.replace(/\\\|/g, "|")));
+}
+
+/** ¿Es `raw` una tabla de Markdown entera y nada más? Cabecera, separadora con las mismas columnas y solo líneas de tabla. */
+export function isMarkdownTable(raw: string): boolean {
+  const lines = raw.split("\n");
+  const [head, sep] = lines;
+  if (raw.includes("\r") || head === undefined || sep === undefined) return false;
+  return isSeparator(sep) && splitCells(head).length === splitCells(sep).length && lines.every((l, i) => (i === 1 ? l.includes("|") : isTableLine(l)));
+}
+
+// ---------------------------------------------------------------- tablas HTML
 
 interface Cell {
   runs: Run[];
