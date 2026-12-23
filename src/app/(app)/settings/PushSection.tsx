@@ -236,7 +236,7 @@ export function PushSection({ initial }: { initial: PushView }) {
                   <div className="min-w-0 flex-1 text-sm">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
                       {d.label}
-                      {d.hash === hereHash && <span className="badge bg-brand-50 text-brand-700 ring-brand-500/20">{t("Este dispositivo")}</span>}
+                      {d.hash === hereHash && <span className="badge bg-brand-50 text-brand-700 ring-brand-500/20 dark:bg-brand-500/15 dark:text-brand-100">{t("Este dispositivo")}</span>}
                     </div>
                     <div className="text-xs text-slate-500">
                       {t("Desde el {date} · servicio de {service}", { date: formatDate(d.createdAt, "date", locale), service: d.service })}
