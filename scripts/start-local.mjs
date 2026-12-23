@@ -20,7 +20,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absoluteDataPaths } from "./local-paths.mjs";
-import { pendingMigrationsReason } from "./migrate.mjs";
+import { databaseUrlProblem, pendingMigrationsReason } from "./migrate.mjs";
 import { shutdownAsIfSigterm, watchParent } from "./parent-watch.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,6 +69,22 @@ if (process.env.npm_lifecycle_event) {
       shutdownAsIfSigterm();
     },
   });
+}
+
+// Las mismas comprobaciones que el contenedor (scripts/start.sh), antes de tocar nada: con un secreto corto el servidor
+// arrancaba y fallaba al entrar.
+const short = [
+  ...((process.env.SESSION_SECRET ?? "").length < 32 ? ["SESSION_SECRET"] : []),
+  ...["TOKEN_SECRET", "ENCRYPTION_KEY", "TOKEN_SECRET_PREVIOUS", "ENCRYPTION_KEY_PREVIOUS"].filter((k) => process.env[k] && process.env[k].length < 32),
+];
+if (short.length) {
+  console.error(`[start] ERROR: ${short.join(", ")} ${short.length === 1 ? "falta o es demasiado corta" : "faltan o son demasiado cortas"} en .env (mínimo 32 caracteres; genera una con «openssl rand -base64 48»).`);
+  process.exit(1);
+}
+const urlProblem = process.env.DATABASE_URL ? databaseUrlProblem(process.env.DATABASE_URL) : "ERROR: falta DATABASE_URL en .env.";
+if (urlProblem) {
+  console.error(`[start] ${urlProblem}`);
+  process.exit(1);
 }
 
 // Sin migrar (se olvidó `npx prisma migrate deploy` tras actualizar), el servidor arrancaba con el esquema viejo y las

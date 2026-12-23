@@ -72,6 +72,10 @@ export function dbErrorReason(e) {
   if (code === "57P01" || code === "57P02") return "se está apagando o reiniciando";
   if (code === "53300") return "no admite más conexiones";
   if (code === "28P01" || code === "28000") return "no acepta el usuario o la contraseña de DATABASE_URL";
+  // pg comprueba el certificado con sslmode=require (Prisma y psql no): los de muchos servidores gestionados son propios.
+  if (code === "SELF_SIGNED_CERT_IN_CHAIN" || code === "DEPTH_ZERO_SELF_SIGNED_CERT" || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" || code === "UNABLE_TO_GET_ISSUER_CERT_LOCALLY") {
+    return "su certificado TLS no lo firma una entidad conocida: con un servidor de confianza, cambia en DATABASE_URL sslmode=require por sslmode=no-verify (cifra igual, sin comprobar el certificado)";
+  }
   return raw;
 }
 
@@ -534,7 +538,19 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
     }
     // Con el candado: si otra instancia ya terminó, aquí no queda nada pendiente.
     const hasTable = (await client.query("SELECT to_regclass('_prisma_migrations') AS t")).rows[0].t !== null;
-    if (!hasTable) await client.query(CREATE_MIGRATIONS_TABLE);
+    if (!hasTable) {
+      // Sin historial de Pizarro pero con una tabla «User»: es la base de otra aplicación. Migrar fallaría a mitad con un
+      // error que no lo dice.
+      if ((await client.query(`SELECT to_regclass('public."User"') AS t`)).rows[0].t !== null) {
+        return { code: 1, applied: 0, failed: [], lockWaitedMs, fatal: "esta base de datos ya tiene tablas de otra aplicación (o es una copia de Pizarro sin su historial de migraciones). Pizarro necesita una base para él solo: crea otra en el mismo servidor y pon su nombre en DATABASE_URL" };
+      }
+      try {
+        await client.query(CREATE_MIGRATIONS_TABLE);
+      } catch (e) {
+        if (e?.code !== "42501") throw e;
+        return { code: 1, applied: 0, failed: [], lockWaitedMs, fatal: "el usuario de DATABASE_URL no puede crear tablas en esta base. Desde PostgreSQL 15 hay que darle permiso: conéctate a la base como administrador y ejecuta GRANT ALL ON SCHEMA public TO <usuario>; (o haz al usuario dueño de la base)" };
+      }
+    }
     if (rollBack.length) {
       // Los intentos anteriores ya revertidos de este migrador se borran: con el disco lleno, uno por reinicio.
       await client.query("DELETE FROM _prisma_migrations WHERE migration_name = ANY($1) AND rolled_back_at IS NOT NULL AND logs LIKE $2 || '%'", [rollBack, OWN_LOG]);
@@ -591,6 +607,17 @@ function parseArgs(argv) {
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+
+/**
+ * DATABASE_URL mal copiada, o null: entre comillas (`docker --env-file` las deja dentro), con espacios alrededor o sin ser
+ * una dirección de PostgreSQL. Sin esto salían errores que no tenían que ver (el de ?schema=) o 3 minutos de reintentos.
+ */
+export function databaseUrlProblem(url) {
+  if (/^\s*(["']).*\1\s*$/s.test(url)) return "ERROR: DATABASE_URL va entre comillas: quítalas (el valor empieza por postgresql://).";
+  if (url !== url.trim()) return "ERROR: DATABASE_URL lleva espacios al principio o al final: quítalos.";
+  if (!/^postgres(ql)?:\/\//.test(url) || !URL.canParse(url)) return "ERROR: DATABASE_URL no es una dirección de PostgreSQL: debe ser como postgresql://usuario:contraseña@servidor:5432/pizarro (si la contraseña lleva @, : o /, van codificados: %40, %3A, %2F).";
+  return null;
+}
 
 /** Error de DATABASE_URL con `?schema=` distinto de public: la app (pg) lee siempre de public. */
 export function schemaHelp(url) {
@@ -656,6 +683,11 @@ async function migrateNative(url, migrator, started, waitedNote, waitS) {
 async function main() {
   const { waitS } = parseArgs(process.argv.slice(2));
   const url = process.env.DATABASE_URL ?? "";
+  const problem = databaseUrlProblem(url);
+  if (problem) {
+    err(problem);
+    return 1;
+  }
   if (!defaultSchema(url)) {
     for (const l of schemaHelp(url)) err(l);
     return 1;

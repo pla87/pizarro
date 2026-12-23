@@ -18,6 +18,8 @@ type Mod = {
   schemaHelp: (url: string) => string[];
   p3009Help: (names: string[], env?: Record<string, string | undefined>) => string[];
   transientDbError: (e: unknown) => boolean;
+  databaseUrlProblem: (url: string) => string | null;
+  dbErrorReason: (e: unknown) => string;
   dbTarget: (url: string | undefined) => string;
   autoResolvePlan: (names: string[], sqlOf: (name: string) => string | null, rows: { migration_name: string; rolled_back_at: Date | null }[] | null) => { ok: boolean; reason?: string };
   migrationsUpToDate: (
@@ -113,6 +115,20 @@ test("migrate.mjs: el nombre de la base se saca de DATABASE_URL y CREATE DATABAS
   assert.equal(m.dbName("no es una url"), "");
   assert.equal(m.createDatabaseSql("pizarro"), 'CREATE DATABASE "pizarro"');
   assert.equal(m.createDatabaseSql('raro"; DROP DATABASE x; --'), 'CREATE DATABASE "raro""; DROP DATABASE x; --"');
+});
+
+test("migrate.mjs: DATABASE_URL entre comillas, con espacios o que no es de PostgreSQL: lo dice al momento, sin esperar a la base", async () => {
+  const dir = workdir("mal-copiada");
+  const good = "postgresql://u:secreto@127.0.0.1:1/pizarro";
+  for (const [url, why] of [[`"${good}"`, /va entre comillas/], [` ${good}`, /lleva espacios/], ["mysql://u:secreto@127.0.0.1/x", /no es una dirección de PostgreSQL/], ["", /no es una dirección de PostgreSQL/]] as const) {
+    const r = await run(dir, 1, [], { DATABASE_URL: url });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, why);
+    assert.doesNotMatch(r.stdout + r.stderr, /secreto|schema=|no responde/);
+  }
+  assert.equal(m.databaseUrlProblem(good), null);
+  assert.equal(m.databaseUrlProblem("postgres://u:p%40x@h/db?sslmode=require"), null);
+  assert.match(m.dbErrorReason({ code: "SELF_SIGNED_CERT_IN_CHAIN", message: "self-signed certificate in certificate chain" }), /sslmode=no-verify/);
 });
 
 test("migrate.mjs: con ?schema= distinto de public sale con un error claro, sin tocar la base", async () => {

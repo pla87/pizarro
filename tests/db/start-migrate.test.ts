@@ -397,6 +397,33 @@ test("la base no existe y el rol no puede crearla: error claro con la sentencia 
   }
 });
 
+test("la base es de otra aplicación (ya tiene una tabla «User»): error claro, sin tocar nada", async () => {
+  const { dir, url } = await setup("ajena", { ...INIT });
+  await admin('CREATE TABLE "User" (id int)', url);
+  const run = await start(dir, url);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /ya tiene tablas de otra aplicación/);
+  assert.equal(await tableExists(url, "_prisma_migrations"), false);
+});
+
+test("el usuario no puede crear tablas en public (PostgreSQL 15 o posterior): dice qué ejecutar", async () => {
+  const role = `pz_sincreate_${process.pid}`;
+  await admin(`DROP ROLE IF EXISTS ${role}`);
+  await admin(`CREATE ROLE ${role} LOGIN PASSWORD 'sincreate' NOCREATEDB`);
+  try {
+    const { dir, url } = await setup("sincreate", { ...INIT });
+    await admin("REVOKE CREATE ON SCHEMA public FROM PUBLIC", url);
+    const u = new URL(url);
+    u.username = role;
+    u.password = "sincreate";
+    const run = await start(dir, u.toString());
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /no puede crear tablas en esta base.*GRANT ALL ON SCHEMA public TO/);
+  } finally {
+    await admin(`DROP ROLE IF EXISTS ${role}`);
+  }
+});
+
 test("DATABASE_URL con ?schema= distinto de public: error claro y no toca la base", async () => {
   const { dir, url } = await setup("esquema", { ...INIT });
   const run = await start(dir, `${url}?schema=otro`);
