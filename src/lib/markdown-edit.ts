@@ -179,15 +179,15 @@ export function toggleWrap(value: string, start: number, end: number, before: st
   return { value: next, start: start + before.length, end: start + before.length + text.length };
 }
 
-type LineFormat = "ul" | "ol" | "task" | "quote" | "h2" | "h3";
+type LineFormat = "ul" | "ol" | "quote" | "h2" | "h3";
 
 const PREFIX_RE = /^(\s*)(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d{1,9}[.)]\s+|>\s?|#{1,6}\s+)/;
 
 function prefixFor(kind: LineFormat, n: number): string {
-  return { ul: "- ", ol: `${n}. `, task: "- [ ] ", quote: "> ", h2: "## ", h3: "### " }[kind];
+  return { ul: "- ", ol: `${n}. `, quote: "> ", h2: "## ", h3: "### " }[kind];
 }
 
-/** Aplica (o quita, si todas ya lo tienen) un prefijo de línea: lista, numerada, casillas, cita o título. Sustituye a otro prefijo. */
+/** Aplica (o quita, si todas ya lo tienen) un prefijo de línea: lista, numerada, cita o título. Sustituye a otro prefijo. */
 export function toggleLinePrefix(value: string, start: number, end: number, kind: LineFormat): EditResult {
   const lines = linesOf(value);
   const [first, last] = lineRange(lines, start, end);

@@ -59,12 +59,11 @@ test("toggleWrap: envuelve, desenvuelve y deja el cursor dentro sin selección",
   assert.equal(empty.value.slice(empty.start, empty.end), "código");
 });
 
-test("toggleLinePrefix: lista, numerada, casillas, cita y títulos; se quitan al repetir", () => {
+test("toggleLinePrefix: lista, numerada, cita y títulos; se quitan al repetir", () => {
   assert.equal(toggleLinePrefix("a\nb", 0, 3, "ul").value, "- a\n- b");
   assert.equal(toggleLinePrefix("- a\n- b", 0, 7, "ul").value, "a\nb");
   assert.equal(toggleLinePrefix("a\nb", 0, 3, "ol").value, "1. a\n2. b");
-  assert.equal(toggleLinePrefix("a\nb", 0, 3, "task").value, "- [ ] a\n- [ ] b");
-  assert.equal(toggleLinePrefix("- a", 0, 3, "task").value, "- [ ] a");
+  assert.equal(toggleLinePrefix("- [x] a\n- [ ] b", 0, 15, "ul").value, "- a\n- b");
   assert.equal(toggleLinePrefix("a", 0, 1, "quote").value, "> a");
   assert.equal(toggleLinePrefix("## a", 0, 4, "h2").value, "a");
   assert.equal(toggleLinePrefix("## a", 0, 4, "h3").value, "### a");
