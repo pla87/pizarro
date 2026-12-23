@@ -397,7 +397,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       ) : (
         <div className="flex h-full flex-col gap-3">
           {templatePickers}
-          <TemplateSourceNote projectId={board.project.id} projectTab="releases" confirmLeave={() => (textEdited() ? confirmDiscard() : false)} />
+          <TemplateSourceNote projectId={board.project.id} projectTab="releases" />
           <DraftTextEditor draft={draft} label={t("Contenido de la release")} idPrefix="release" dataAttr="data-release-editor" onEscape={() => void requestClose()} />
           <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             <legend className="sr-only">{t("Al marcar como desplegado")}</legend>

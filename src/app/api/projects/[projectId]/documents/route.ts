@@ -131,7 +131,7 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
       await removeDocumentFiles([id]);
       throw uploadWriteError(err, { action: "documents.noSpace", bytes: storedBytes, details: { projectId } });
     }
-    const created = await createDocumentWithinLimit({ id, projectId, name, mimeType, size: storedBytes, kind, createdById: user.id, clientRequestId: requestKey }).catch(async (err) => {
+    const created = await createDocumentWithinLimit({ id, projectId, name, mimeType, size: storedBytes, kind, createdById: user.id, clientRequestId: requestKey }, undefined, user).catch(async (err) => {
       await removeDocumentFiles([id]);
       // Otro envío con la misma clave ha ganado la carrera.
       if (isRetryKeyConflict(err)) return null;

@@ -1,8 +1,9 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { assertNotArchivedRow } from "./access";
+import { assertNotArchivedRow, visibleProjectsWhere } from "./access";
 import { db } from "./db";
-import { AppError } from "./errors";
+import { AppError, notFound } from "./errors";
+import type { CurrentUser } from "./session";
 import type { QuotaExceeded } from "./quota";
 import { quotaExceededFor } from "./storage-usage";
 
@@ -52,6 +53,8 @@ export async function attachmentLimitProblem(taskId: string, size: number, clien
 export async function createAttachmentWithinLimit<S extends Prisma.TaskAttachmentSelect>(
   data: Prisma.TaskAttachmentUncheckedCreateInput,
   select: S,
+  /** Quién lo sube: se mira otra vez que ve el proyecto, ya con el turno de las subidas (esperarlo puede tardar). */
+  user?: CurrentUser,
 ): Promise<AttachmentCreateResult<Prisma.TaskAttachmentGetPayload<{ select: S }>>> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:attachment-quota'))::text`;
@@ -62,6 +65,7 @@ export async function createAttachmentWithinLimit<S extends Prisma.TaskAttachmen
     if (!alive.length) throw taskGone();
     // Archivada mientras llegaba el archivo: como si ya lo estuviera al empezar.
     assertNotArchivedRow(alive[0]!);
+    if (user && !(await tx.task.count({ where: { id: data.taskId, project: visibleProjectsWhere(user) } }))) throw notFound();
     const problem = await attachmentLimitProblem(data.taskId, data.size, tx);
     if (problem) return { ok: false as const, ...problem };
     const attachment = await tx.taskAttachment.create({ data, select });

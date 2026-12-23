@@ -11,6 +11,8 @@ import type { Prisma } from "../../src/generated/prisma/client";
 import { db, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter } from "./helpers";
 import { POST as attachRoute } from "../../src/app/api/tasks/[taskId]/attachments/route";
 import { POST as documentsRoute } from "../../src/app/api/projects/[projectId]/documents/route";
+import { as, race } from "./races";
+import { removeProjectMember } from "../../src/actions/projects";
 import { createAttachmentWithinLimit } from "../../src/lib/attachment-limit";
 import { createDocumentWithinLimit } from "../../src/lib/documents";
 import { AppError } from "../../src/lib/errors";
@@ -247,4 +249,22 @@ test("reintento con la misma clave (la respuesta se perdió): el mismo adjunto, 
   assert.equal(await db.taskAttachment.count({ where: { taskId: task.id } }), 3);
   assert.equal((await filesIn(dir)).length, 3);
   assert.equal(await db.undoEntry.count({ where: { userId: m.id } }), 3);
+});
+
+test("el acceso se vuelve a mirar al guardar el archivo, con el turno de las subidas ya tomado", async () => {
+  const [admin, m] = [await makeUser({ role: "ADMIN" }), await makeUser()];
+  const f = await makeProject({ members: [m] });
+  const task = await makeTask(f);
+  const quotaTurn = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:attachment-quota'))`;
+  const send = {
+    attachment: async () => attachRoute(await streamedUpload(`${ORIGIN}/api/tasks/${task.id}/attachments`, "f.bin"), { params: Promise.resolve({ taskId: task.id }) }),
+    document: async () => documentsRoute(await streamedUpload(`${ORIGIN}/api/projects/${f.project.id}/documents`, "f.bin"), { params: Promise.resolve({ projectId: f.project.id }) }),
+  };
+  for (const kind of ["attachment", "document"] as const) {
+    await db.projectMember.upsert({ where: { projectId_userId: { projectId: f.project.id, userId: m.id } }, create: { projectId: f.project.id, userId: m.id }, update: {} });
+    const [res] = await race(quotaTurn, () => as(m, send[kind]), () => as(admin, () => removeProjectMember(f.project.id, m.id)));
+    assert.equal(res.status, 404, kind);
+  }
+  assert.equal(await db.taskAttachment.count({ where: { taskId: task.id } }), 0);
+  assert.equal(await db.projectDocument.count({ where: { projectId: f.project.id } }), 0);
 });

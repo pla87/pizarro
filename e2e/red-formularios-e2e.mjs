@@ -228,12 +228,15 @@ if (only.includes("ajustes")) {
   // «General» solo la ven los administradores en un proyecto de equipo.
   await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
   await page.goto(`${L.BASE}/p/${p.id}/settings`);
+  // Con la página ya activa: escribir justo mientras React toma el campo mezcla lo escrito con lo que había.
+  await page.waitForLoadState("networkidle");
   await page.locator("#p-desc").fill("r90 texto sin guardar");
   await page.getByRole("link", { name: "Ir al tablero" }).click();
   await page.getByText("Has cambiado los ajustes del proyecto y no los has guardado.").waitFor({ timeout: 5000 });
   await page.getByRole("button", { name: "Seguir editando" }).click();
   L.eq("AJUSTES: la descripción escrita sigue ahí", await page.locator("#p-desc").inputValue(), "r90 texto sin guardar");
   await page.goto(`${L.BASE}/settings`);
+  await page.waitForLoadState("networkidle");
   const mine = await page.locator("#pf-name").inputValue();
   await page.locator("#pf-name").fill("r90 sin guardar");
   await page.getByRole("link", { name: "Mis tareas" }).first().click();

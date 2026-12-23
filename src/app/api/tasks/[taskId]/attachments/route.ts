@@ -152,6 +152,7 @@ async function handlePost(req: Request, ctx: { params: Promise<{ taskId: string 
     const created = await createAttachmentWithinLimit(
       { id, taskId, originalName, mimeType, isImage: !!image, width: image?.width ?? null, height: image?.height ?? null, size: storedBytes, createdById: user.id, clientRequestId: requestKey },
       ATTACHMENT_SELECT,
+      user,
     ).catch(async (err) => {
       await removeAttachmentFiles([id]);
       // Otro envío con la misma clave ha ganado la carrera.

@@ -583,7 +583,7 @@ if (only.includes("captura")) {
   L.scenario("captura: pegar sin red en la descripción");
   const [id] = await L.seedTasks(COL.backlog, ["Captura sin red"]);
   const s = await L.session();
-  const offlineToast = () => toastWith(s.page, "Sin conexión: no se ha guardado").filter({ has: s.page.getByRole("button", { name: "Reintentar" }) });
+  const offlineToast = () => toastWith(s.page, "Sin conexión: no se ha subido «").filter({ has: s.page.getByRole("button", { name: "Reintentar" }) });
   const retry = () => offlineToast().getByRole("button", { name: "Reintentar" }).click();
   await U.openTask(s.page, "Captura sin red");
   let d = U.dialog(s.page);
@@ -661,7 +661,7 @@ if (only.includes("captura")) {
   await area.click();
   await m.ctx.setOffline(true);
   await pasteImage(m.page, "markdown.png");
-  await L.checkEventually("CAPTURA MD: aviso con «Reintentar»", async () => (await toastWith(m.page, "Sin conexión: no se ha guardado").getByRole("button", { name: "Reintentar" }).count()) === 1, { timeout: 10000 });
+  await L.checkEventually("CAPTURA MD: aviso con «Reintentar»", async () => (await toastWith(m.page, "Sin conexión: no se ha subido «markdown.png»").getByRole("button", { name: "Reintentar" }).count()) === 1, { timeout: 10000 });
   await m.ctx.setOffline(false);
   await L.eqEventually("CAPTURA MD: se sube sola y entra en el texto", async () => (await area.inputValue()).includes(`(/api/attachments/${(await attachments(mid))[0]?.id})`), true, { timeout: 20000 });
   await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);

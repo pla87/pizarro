@@ -377,7 +377,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       ) : (
         <div className="flex h-full flex-col gap-3" data-plan-step="edit">
           {pickers}
-          <TemplateSourceNote projectId={board.project.id} projectTab="releases" confirmLeave={() => (textEdited() ? confirmDiscard() : false)} />
+          <TemplateSourceNote projectId={board.project.id} projectTab="releases" />
           <DraftTextEditor draft={draft} label={t("Texto del plan de trabajo")} idPrefix="plan" dataAttr="data-plan-editor" onEscape={() => void requestClose()} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <label className="flex items-center gap-1.5">

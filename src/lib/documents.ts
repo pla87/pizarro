@@ -165,7 +165,7 @@ export async function createDocumentWithinLimit(data: {
   noteAutoName?: boolean;
   /** Clave de reintento del navegador (única): con una ya usada, el alta falla con P2002 y no queda nada a medias. */
   clientRequestId?: string;
-}, nameFor?: DocumentNameFor): Promise<DocumentCreateResult> {
+}, nameFor?: DocumentNameFor, /** Como en createAttachmentWithinLimit. */ user?: CurrentUser): Promise<DocumentCreateResult> {
   return db.$transaction(async (tx) => {
     // `nameFor` suele escribir en la fila del proyecto (la versión: UPDATE "Project"): se bloquea ANTES del candado común
     // de las subidas. Si no, esperando a otra transacción larga del proyecto (p. ej. «Aplicar plantilla») se tendría ese
@@ -177,6 +177,7 @@ export async function createDocumentWithinLimit(data: {
     // createAttachmentWithinLimit). Quien llama borra el fichero ya escrito.
     const alive = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Project" WHERE id = ${data.projectId} FOR KEY SHARE`;
     if (!alive.length) throw new AppError("El proyecto ya no existe.", 404, "project_gone");
+    if (user && !(await tx.project.count({ where: { id: data.projectId, ...visibleProjectsWhere(user) } }))) throw notFound();
     const problem = await documentLimitProblem(data.projectId, data.size, tx);
     if (problem) return { ok: false as const, ...problem };
     const name = nameFor ? sanitizeDocumentName(await nameFor(tx)) : data.name;
