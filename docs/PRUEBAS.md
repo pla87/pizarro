@@ -1263,3 +1263,4 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 9. **Tabla en una descripción:** copia una tabla con negritas y enlaces de una tarea y pégala en otra: llega igual.
 10. **Aviso de versión nueva** con un diálogo abierto (tras publicar): *Recargar* funciona.
 11. **Compartir fuera, comentario que no se puede guardar** (demasiados seguidos, por ejemplo): vuelve escrito, para copiarlo, y dice por qué.
+12. **Descripción con el teclado:** guarda con Ctrl+Intro y pulsa *Intro*: se vuelve a abrir sin una línea en blanco de más.

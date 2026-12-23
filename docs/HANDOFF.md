@@ -285,7 +285,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - **Ronda 91 (sin publicar):** las propuestas de leer las 4000 funciones una por una (`docs/handoff/REVISION-FUNCIONES.md`): 147 de 149
   aplicadas, más una de seguridad (en privado). Lo que más se nota: etiquetas sin gemelas en mayúsculas, avisos cuando algo no cabe o
   no se guarda, lo escrito que ya no se pierde al archivar o renombrar, importar de Trello, Jira, Asana y ClickUp, y copias con el reloj
-  adelantado. Sin migraciones. Prueba en real: `docs/PRUEBAS.md` §40.
+  adelantado. Sin migraciones. 4202 e2e. Prueba en real: `docs/PRUEBAS.md` §40.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
