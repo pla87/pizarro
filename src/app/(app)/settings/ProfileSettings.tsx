@@ -213,25 +213,39 @@ export function ProfileSettings(props: Props) {
   );
 }
 
+/**
+ * Una opción que se guarda al elegirla: cambia ya en pantalla (con `apply`, también en la página) y vuelve a la anterior si
+ * no se pudo guardar. Elegir la que ya está no guarda nada: dejaba en Logs un cambio que no lo era. Devuelve si guardó.
+ */
+function useChoice<V>(initial: V, save: (value: V) => Promise<{ ok: true } | { ok: false; error: string }>, apply?: (value: V) => void): [V, (value: V) => Promise<boolean>] {
+  const t = useT();
+  const toast = useToast();
+  const [value, setValue] = useState(initial);
+  const show = (v: V) => {
+    setValue(v);
+    apply?.(v);
+  };
+  const choose = async (next: V) => {
+    if (next === value) return false;
+    show(next);
+    const res = await save(next).catch((e) => actionThrowResult(e, t));
+    if (res.ok) return true;
+    show(value);
+    toast(res.error, "error");
+    return false;
+  };
+  return [value, choose];
+}
+
 /** Idioma: los nombres de cada opción van en su propio idioma. */
 const LOCALE_OPTIONS = [["ES", "Español"], ["EN", "English"]] as const;
 
 function LanguageSection({ initial }: { initial: "ES" | "EN" }) {
-  const t = useT();
-  const toast = useToast();
-  const [locale, setLocale] = useState(initial);
-  const choose = async (value: "ES" | "EN") => {
-    if (value === locale) return;
-    const previous = locale;
-    setLocale(value);
+  const [locale, choose] = useChoice(initial, (value) => {
     // El diccionario de inglés se descarga aparte: ya en marcha mientras se guarda, el cambio de idioma es inmediato.
     if (value === "EN") preloadEnglish().catch(() => {}); // sin red se carga al aplicar el idioma
-    const res = await updateLocale(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setLocale(previous);
-      return toast(res.error, "error");
-    }
-  };
+    return updateLocale(value);
+  });
   const group = useRadioGroup(LOCALE_OPTIONS.length, LOCALE_OPTIONS.findIndex(([v]) => v === locale), (i) => choose(LOCALE_OPTIONS[i]![0]));
   return (
     <section className="card p-5">
@@ -255,17 +269,7 @@ function LanguageSection({ initial }: { initial: "ES" | "EN" }) {
 
 function EditorModeSection({ initial }: { initial: EditorModeValue }) {
   const t = useT();
-  const toast = useToast();
-  const [mode, setMode] = useState(initial);
-  const choose = async (value: EditorModeValue) => {
-    const previous = mode;
-    setMode(value);
-    const res = await updateEditorMode(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setMode(previous);
-      return toast(res.error, "error");
-    }
-  };
+  const [mode, choose] = useChoice(initial, updateEditorMode);
   return (
     <section className="card p-5">
       <h2 className="flex items-center gap-2 font-semibold"><PenLine size={17} /> {t("Edición de descripciones")}</h2>
@@ -293,20 +297,9 @@ function EditorModeSection({ initial }: { initial: EditorModeValue }) {
 /** Orden de los proyectos en el selector de la barra lateral y en las listas de proyectos. */
 function ProjectOrderSection({ initial }: { initial: ProjectOrderValue }) {
   const t = useT();
-  const toast = useToast();
-  const [order, setOrder] = useState(initial);
-  const choose = async (value: ProjectOrderValue) => {
-    if (value === order) return;
-    const previous = order;
-    setOrder(value);
-    const res = await updateProjectOrder(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setOrder(previous);
-      return toast(res.error, "error");
-    }
-    // El selector de la barra lateral lo pinta el servidor: la acción revalida el layout y su respuesta ya lo trae en el
-    // orden nuevo (sin router.refresh(), que volvería a pintar la página entera otra vez).
-  };
+  // El selector de la barra lateral lo pinta el servidor: la acción revalida el layout y su respuesta ya lo trae en el
+  // orden nuevo (sin router.refresh(), que volvería a pintar la página entera otra vez).
+  const [order, choose] = useChoice(initial, updateProjectOrder);
   return (
     <section className="card p-5">
       <h2 className="flex items-center gap-2 font-semibold"><ArrowDownUp size={17} /> {t("Orden de los proyectos")}</h2>
@@ -396,40 +389,11 @@ function applyAccent(value: AccentValue) {
 function AppearanceSection({ initial, initialTheme, initialAccent }: { initial: CardStyleValue; initialTheme: ThemeValue; initialAccent: AccentValue }) {
   const t = useT();
   const router = useRouter();
-  const toast = useToast();
-  const [style, setStyle] = useState(initial);
+  const [style, chooseStyle] = useChoice(initial, updateCardStyle);
+  const [theme, chooseTheme] = useChoice(initialTheme, updateTheme, applyTheme);
+  const [accent, chooseAccent] = useChoice(initialAccent, updateAccent, applyAccent);
   const choose = async (value: CardStyleValue) => {
-    setStyle(value);
-    const res = await updateCardStyle(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setStyle(initial);
-      return toast(res.error, "error");
-    }
-    router.refresh();
-  };
-  const [theme, setTheme] = useState(initialTheme);
-  const chooseTheme = async (value: ThemeValue) => {
-    const previous = theme;
-    setTheme(value);
-    applyTheme(value);
-    const res = await updateTheme(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setTheme(previous);
-      applyTheme(previous);
-      return toast(res.error, "error");
-    }
-  };
-  const [accent, setAccent] = useState(initialAccent);
-  const chooseAccent = async (value: AccentValue) => {
-    const previous = accent;
-    setAccent(value);
-    applyAccent(value);
-    const res = await updateAccent(value).catch((e) => actionThrowResult(e, t));
-    if (!res.ok) {
-      setAccent(previous);
-      applyAccent(previous);
-      return toast(res.error, "error");
-    }
+    if (await chooseStyle(value)) router.refresh();
   };
   const accentGroup = useRadioGroup(ACCENTS.length, ACCENTS.findIndex((a) => a.value === accent), (i) => chooseAccent(ACCENTS[i]!.value));
   // Color de las muestras de tarjeta: el del tema de color elegido (antes, siempre el índigo del tema por defecto).

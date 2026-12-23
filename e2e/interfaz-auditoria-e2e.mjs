@@ -618,6 +618,14 @@ if (only.includes("tema")) {
   await s.page.getByRole("button", { name: "Sistema", exact: true }).click();
   await L.eqEventually("TEMA: con «Sistema», los dos colores con su media", metas, ["#f8fafc", "#020617"]);
   await L.eqEventually("TEMA: … y vale el del sistema (claro)", active, "#f8fafc");
+  // Pulsar la opción que ya está no guarda nada (dejaba en Logs «Cambió el tema…» sin haber cambiado).
+  let saves = 0;
+  s.page.on("request", (r) => { if (r.method() === "POST" && r.headers()["next-action"]) saves++; });
+  await s.page.waitForTimeout(800);
+  saves = 0;
+  await s.page.getByRole("button", { name: "Sistema", exact: true }).click();
+  await s.page.waitForTimeout(1200);
+  L.eq("TEMA: elegir el que ya está no guarda nada", saves, 0);
   L.assertNoErrors("TEMA", [s]);
   await s.ctx.close();
   await L.q(`UPDATE "User" SET theme='SYSTEM' WHERE id=$1`, [admin.id]);
