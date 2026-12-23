@@ -1,4 +1,5 @@
 import "server-only";
+import { encodeLabel, type Label } from "./undo-label";
 import type { Prisma } from "@/generated/prisma/client";
 import { ADMINS_LOCK_NAME } from "./advisory-locks";
 import { db } from "./db";
@@ -134,6 +135,12 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     const toTeam = solo.filter((p) => !wanted.has(p.id)).map((p) => p.id);
     if (toTeam.length) await tx.project.updateMany({ where: { id: { in: toTeam } }, data: { isPrivate: false, privateOwnerId: null } });
     await tx.taskEvent.updateMany({ where: { userId }, data: { userName: "" } });
+    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre. Si otra cuenta se llama igual, se
+    // dejan: no se sabe de cuál de las dos hablan.
+    if (!(await tx.user.count({ where: { id: { not: userId }, name: user.name } }))) {
+      const assigned = (name: string | Label) => encodeLabel({ k: "Asignó la tarea a {name}", p: { name } });
+      await tx.taskEvent.updateMany({ where: { label: assigned(user.name) }, data: { label: assigned({ k: "Usuario eliminado" }) } });
+    }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).
     await tx.columnShare.updateMany({ where: { generatedById: userId }, data: { generatedById: null } });
     await tx.columnShare.updateMany({ where: { revokedById: userId }, data: { revokedById: null } });

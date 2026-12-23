@@ -2380,7 +2380,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
       if (!skipped.includes(what)) skipped.push(what);
     };
     const r = new TaskJsonResolver(user, projectId, t, locale);
-    const patch: PastePatch = { ...(await r.fields(json, skip, { dueDate: dateToIso(task.dueDate), startDate: dateToIso(task.startDate) })) };
+    const patch: PastePatch = { ...(await r.fields(json, skip, { dueDate: dateToIso(task.dueDate), startDate: dateToIso(task.startDate), deliverableId: task.deliverableId })) };
     // Dependencia: de otro proyecto (según `info`) se ignora sin avisar; si no, por id y después por título.
     if (json.dependsOn !== undefined && !fromOtherProject(json, projectId)) {
       if (json.dependsOn === null) patch.blockedById = null;
@@ -2430,7 +2430,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
     };
     let spawned: BoardTask[] = [];
     if (json.column !== undefined) {
-      const column = await r.columnId(json.column);
+      const column = await r.columnId(json.column, task.columnId);
       if (!column) skip(t("columna «{name}» (no existe)", { name: quoteName(json.column) }));
       else if (column !== task.columnId) {
         await soft(t("columna"), async () => {

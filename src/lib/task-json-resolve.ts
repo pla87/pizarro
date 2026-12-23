@@ -171,9 +171,10 @@ export class TaskJsonResolver {
       kinds.find((k) => generalKindNames(k).some((n) => foldName(n) === want))
     )?.id;
   }
-  /** Columna por nombre. */
-  async columnId(name: string): Promise<string | undefined> {
-    return sameNamed(await this.columns(), (c) => c.name, name)[0]?.id;
+  /** Columna por nombre; si hay varias con ese nombre, `current` (la de la tarea sobre la que se pega) si es una de ellas. */
+  async columnId(name: string, current?: string | null): Promise<string | undefined> {
+    const same = sameNamed(await this.columns(), (c) => c.name, name);
+    return (same.find((c) => c.id === current) ?? same[0])?.id;
   }
 
   /**
@@ -199,7 +200,7 @@ export class TaskJsonResolver {
    * Los campos de la tarjeta del JSON, comprobados uno a uno. `current`: fechas guardadas de la tarea (al pegar sobre una)
    * para la regla «inicio no posterior a la fecha límite».
    */
-  async fields(json: PastedTask, skip: (what: string) => void, current: { dueDate: string | null; startDate: string | null } | null = null): Promise<ResolvedFields> {
+  async fields(json: PastedTask, skip: (what: string) => void, current: { dueDate: string | null; startDate: string | null; deliverableId?: string | null } | null = null): Promise<ResolvedFields> {
     const t = this.t;
     const out: ResolvedFields = {};
     if (json.title !== undefined) out.title = json.title;
@@ -243,7 +244,9 @@ export class TaskJsonResolver {
     if (json.deliverable !== undefined) {
       if (json.deliverable === null) out.deliverableId = null;
       else {
-        const found = sameNamed(await this.deliverables(), (d) => d.name, json.deliverable)[0];
+        // Con varios del mismo nombre, el que ya tiene la tarea.
+        const same = sameNamed(await this.deliverables(), (d) => d.name, json.deliverable);
+        const found = same.find((d) => d.id === current?.deliverableId) ?? same[0];
         if (found) out.deliverableId = found.id;
         else skip(t("entregable «{name}» (no existe)", { name: quoteName(json.deliverable) }));
       }

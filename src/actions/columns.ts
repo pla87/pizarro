@@ -23,7 +23,7 @@ import { COLUMN_ORDER, lastPositionIn, lockColumns, lockColumnTaskRows, lockTask
 import { requireUser } from "@/lib/session";
 import { isValidWipLimit, WIP_MAX, WIP_MIN } from "@/lib/wip";
 import { normalizeTaskFields } from "@/lib/task-fields";
-import { addUndo, captureTasks } from "@/lib/undo";
+import { addUndo, captureTasks, columnEntered } from "@/lib/undo";
 import * as v from "@/lib/validation";
 import type { BoardColumn } from "@/lib/types";
 import { getT } from "@/i18n/server";
@@ -298,6 +298,7 @@ async function changeColumnRole<R = undefined>(
         ...(rename ? { name: column.name } : {}),
       },
       ...(enablesCost ? { costOff: true as const } : {}),
+      ...(value === "WAITING" && column.role !== "WAITING" ? { entered: await columnEntered(db, columnId) } : {}),
     },
     ...holders.map((c) => ({ t: "column.set" as const, id: c.id, data: { role: value } })),
     ...pointing.map((id) => ({ t: "column.set" as const, id, data: { routineTargetColumnId: column.id } })),

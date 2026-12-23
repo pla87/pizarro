@@ -142,7 +142,7 @@ export type UndoOp =
    * `costOff`: la acción que se deshace activó el campo Coste al dar a esta columna el rol «Presupuesto»; al devolverle su
    * rol anterior se vuelve a desactivar, si ya no queda ninguna columna de presupuesto en el proyecto.
    */
-  | { t: "column.set"; id: string; data: { name?: string; position?: number; role?: string; isDone?: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null }; costOff?: true; left?: ColumnLeft }
+  | { t: "column.set"; id: string; data: { name?: string; position?: number; role?: string; isDone?: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null }; costOff?: true; left?: ColumnLeft; /** Cuánto llevaba en la columna cada tarea: al pasar a «Esperando» la cuenta empieza de cero, y al deshacer vuelve. */ entered?: ({ id: string } & ColumnEntered)[] }
   | { t: "column.remove"; id: string; left?: ColumnLeft }
   | { t: "column.restore"; row: ColumnRow }
   | { t: "release.remove"; id: string }
@@ -217,6 +217,12 @@ async function restoreEntered(tx: Prisma.TransactionClient, ops: { id: string; c
     UPDATE "Task" AS t SET "columnEnteredAt" = v."at", "waitingNotifiedAt" = v."notified"
     FROM (VALUES ${values}) AS v("id", "columnId", "at", "notified")
     WHERE t."id" = v."id" AND t."columnId" = v."columnId" AND t."columnEnteredAt" IS DISTINCT FROM v."at"`;
+}
+
+/** Desde cuándo está en la columna cada una de sus tareas activas, y si ya se avisó de la espera (para `column.set`). */
+export async function columnEntered(client: Pick<Prisma.TransactionClient, "task">, columnId: string): Promise<({ id: string } & ColumnEntered)[]> {
+  const rows = await client.task.findMany({ where: { columnId, archivedAt: null }, select: { id: true, ...ENTERED_SELECT } });
+  return rows.map((r) => ({ id: r.id, ...enteredOf(r) }));
 }
 
 /** Lo mismo que captureTasks para una fila ya leída (con TASK_UNDO_SELECT y, si se pasan, sus etiquetas). */
@@ -698,7 +704,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         const c = await db.column.findFirst({ where: { id: op.id, projectId } });
         // Si al aplicarla la columna pasa a «Presupuesto» y eso activa el campo Coste, la contraria lo vuelve a desactivar.
         const costOff = c && op.data.role === "BUDGET" && c.role !== "BUDGET" && !(await db.project.count({ where: { id: projectId, taskFields: { has: "cost" } } }));
-        if (c) push({ t: "column.set", id: op.id, data: Object.fromEntries(Object.keys(op.data).map((k) => [k, c[k as keyof typeof c]])), ...(costOff ? { costOff: true as const } : {}) });
+        if (c) push({ t: "column.set", id: op.id, data: Object.fromEntries(Object.keys(op.data).map((k) => [k, c[k as keyof typeof c]])), ...(costOff ? { costOff: true as const } : {}), ...(c && op.entered ? { entered: await columnEntered(db, op.id) } : {}) });
         break;
       }
       case "column.remove": {
@@ -1239,6 +1245,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             db.column.updateMany({ where: uniqueRole ? { projectId, role: uniqueRole, id: { not: op.id } } : { id: "" }, data: { role: "NONE" } }),
             db.column.updateMany({ where: { id: op.id, projectId }, data: data as Prisma.ColumnUncheckedUpdateManyInput }),
           ]);
+          if (count && op.entered?.length) await db.$transaction((tx) => restoreEntered(tx, op.entered!.map(({ id, ...entered }) => ({ id, columnId: op.id, entered }))));
           if (!count) miss++;
           else if (op.data.role === "BUDGET") await ensureCostField(projectId);
           else if (op.costOff) await dropCostField(projectId);
