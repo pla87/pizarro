@@ -2463,7 +2463,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
       await soft(t("subtareas"), async () => {
         if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
         const ops = await db.$transaction(async (tx) => {
-          await lockTaskRow(tx, id);
+          await lockActiveTask(tx, id);
           const now = await tx.subtask.findMany({ where: { taskId: id }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, taskId: true, title: true, done: true, position: true } });
           if (now.length === wanted.length && now.every((s, i) => s.title === wanted[i]!.title && s.done === wanted[i]!.done)) return null;
           await tx.subtask.deleteMany({ where: { taskId: id } });
@@ -2484,7 +2484,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
       await soft(t("documentos de Google"), async () => {
         // Con la fila de la tarea bloqueada: dos pegados a la vez no pasan del tope de documentos por tarea.
         const res = await db.$transaction(async (tx) => {
-          await lockTaskRow(tx, id);
+          await lockActiveTask(tx, id);
           const have = new Set((await tx.taskLink.findMany({ where: { taskId: id }, select: { url: true } })).map((h) => h.url));
           const missing = fresh.filter((d) => !have.has(d.url));
           const room = Math.max(0, MAX_TASK_DOCS - have.size);

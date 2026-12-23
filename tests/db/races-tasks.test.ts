@@ -13,6 +13,7 @@ import { deployRelease } from "../../src/actions/releases";
 import { generateShareWeb } from "../../src/actions/share-out";
 import {
   addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, deleteAttachment, deleteTaskLink, editComment, makeEvergreen, moveTask, reorderSubtask, updateSubtask, updateTask,
+  pasteTaskJson,
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 import { applyShareChange, resolveShareToken } from "../../src/lib/share-out";
@@ -122,6 +123,13 @@ describe("una tarea que se archiva a la vez es de solo lectura", () => {
       const [archived, changed] = await race(row("Task", t.id), () => as(beto, () => archiveTask(t.id)), () => as(ana, change));
       assert.ok(archived.ok, name);
       expectFail(changed as Parameters<typeof expectFail>[0], /está archivada/);
+    }
+    // Pegar un JSON encima: lo que se escribe aparte tampoco entra, y sale en los avisos.
+    for (const json of [{ subtasks: ["pegada"] }, { googleDocs: [{ kind: "doc", title: "p", url: "https://docs.google.com/document/d/pegado/edit" }] }]) {
+      await db.task.update({ where: { id: t.id }, data: { archivedAt: null } });
+      const [archived, pasted] = await race(row("Task", t.id), () => as(beto, () => archiveTask(t.id)), () => as(ana, () => pasteTaskJson(t.id, JSON.stringify({ format: "pizarro.task", ...json }))));
+      assert.ok(archived.ok);
+      assert.match(expectOk(pasted).skipped.join(), /archivada/);
     }
     const after = await db.task.findUniqueOrThrow({ where: { id: t.id }, include: { subtasks: { orderBy: { position: "asc" } }, comments: true, attachments: true, links: true } });
     assert.deepEqual([after.subtasks.map((s) => [s.title, s.done]), after.comments.map((c) => c.body), after.attachments.length, after.links.length], [[["una", false], ["dos", false]], ["hola"], 1, 1]);
