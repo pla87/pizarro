@@ -2,7 +2,7 @@
 
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createTasks, getProjectFormData } from "@/actions/tasks";
 import type { ProjectFormData } from "@/lib/types";
 import { MAX_BULK_TASKS, parseTaskLinesInfo } from "@/lib/bulk";
@@ -101,6 +101,16 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     if (person) setAssigneeId(person.id);
     else if (assigneeId && assigneeId === columnPerson(form, columnId)?.id) setAssigneeId("");
   };
+  // La columna elegida la ha borrado otra persona con el diálogo abierto: a una que exista, como en «Nueva tarea».
+  const [lostColumn, setLostColumn] = useState<{ name: string } | null>(null);
+  if (!loading && columnId && form.columns.length && !form.columns.some((c) => c.id === columnId)) {
+    const next = (form.project.id === board.project.id ? form.columns.find((c) => c.id === initialColumnId) : undefined) ?? form.columns[0]!;
+    setColumnId(next.id);
+    setLostColumn({ name: next.name });
+  }
+  useEffect(() => {
+    if (lostColumn) toast(t("La columna elegida ya no existe. Las tareas se crearán en «{name}».", { name: lostColumn.name }), "error");
+  }, [lostColumn, toast, t]);
   const selectProject = async (id: string) => {
     if (id === projectId) return;
     setProjectId(id);

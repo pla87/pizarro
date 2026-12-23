@@ -62,11 +62,13 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const confirm = useConfirm();
   const uid = useId();
   const [text, setText] = useState(initialText);
-  const [forced, setForced] = useState("");
+  const [picked, setForced] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry] = useState(retryKeys);
   const fileRef = useRef<HTMLInputElement>(null);
   const columns = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position), [board.columns]);
+  // La columna elegida, si sigue existiendo: con una borrada entretanto, el selector enseñaba otra y cada intento fallaba.
+  const forced = columns.some((c) => c.id === picked) ? picked : "";
   // Con textos grandes, la vista previa va un paso por detrás de lo que se escribe.
   const shown = useDeferredValue(text);
   const read = useMemo(() => parseTasksText(shown, { t, timeZone: appTimeZone(), locale }), [shown, t, locale]);

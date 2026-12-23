@@ -14,9 +14,13 @@
 // cambio de otra pestaña no saca de la columna elegida a mano con la búsqueda activa. Y las tarjetas sueltas: mover,
 // editar o archivar una tarjeta desde otra sesión pide solo esa tarjeta (/board-tasks), sin recargar el tablero, y deja
 // la selección y la búsqueda como estaban; renombrar una columna sí recarga el tablero entero.
+// Ronda 89: en el móvil, cerrar una tarea con «atrás» vuelve a la columna en la que se estaba también cuando era la
+// recordada; la «Lista consolidada» abierta por dos personas se pone al día y el contador de la tarjeta no se pasa; borrar la
+// columna elegida en «Varias tareas» no bloquea el diálogo; y si la red cae justo tras el aviso de un cambio ajeno,
+// la página se queda como está (con lo escrito) en vez de acabar en la de error del navegador.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs
-//   # PART=ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe
+//   # PART=ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -24,7 +28,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
-const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe").split(",");
+const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte").split(",");
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const MOBILE = { viewport: { width: 390, height: 844 }, mobile: true };
 
@@ -593,6 +597,106 @@ if (only.includes("axe")) {
     L.assertNoErrors(`axe ${label}`, [s]);
     await s.ctx.close();
   }
+}
+
+// --- Varias personas a la vez (ronda 89) --------------------------------------------------------------------------------
+/** Una columna de más en el proyecto, por SQL. */
+async function extraColumn(name, extra = {}) {
+  const id = `r89${Math.random().toString(36).slice(2)}`;
+  const keys = Object.keys(extra);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position${keys.map((k) => `,"${k}"`).join("")}) SELECT $1,$2,$3,COALESCE(MAX(position),0)+1000${keys.map((_, i) => `,$${i + 4}`).join("")} FROM "Column" WHERE "projectId"=$2`, [id, p.id, name, ...keys.map((k) => extra[k])]);
+  return id;
+}
+if (only.includes("juntos")) {
+  L.scenario("juntos: columna recordada en el móvil, lista consolidada entre dos y columna borrada con un diálogo abierto");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Primera r89"]);
+  await L.seedTasks(COL.doing, ["Recordada r89"]);
+  const m = await L.session(MOBILE);
+  await m.page.locator("[data-mobile-tabs] button", { hasText: /^En progreso/ }).tap();
+  await L.eqEventually("JUNTOS: se elige la segunda columna", () => activeTab(m.page), COL.doing);
+  await m.page.goto("about:blank");
+  await L.goto(m.page, `${L.BASE}/p/${p.id}`);
+  await L.liveOpen(m.page);
+  await L.eqEventually("JUNTOS: al volver al tablero, la última columna vista", () => activeTab(m.page), COL.doing);
+  await L.cardLoc(m.page, "Recordada r89").tap();
+  await U.dialog(m.page).waitFor();
+  await sleep(300);
+  await m.page.goBack();
+  await U.dialog(m.page).waitFor({ state: "detached" });
+  await sleep(400);
+  L.eq("JUNTOS: cerrar la tarea con «atrás» deja la misma columna", await activeTab(m.page), COL.doing);
+  L.assertNoErrors("juntos móvil", [m]);
+  await m.ctx.close();
+
+  // Dos personas con la misma lista de la compra abierta.
+  const buy = await extraColumn("Compra r89", { role: "CHECKLIST" });
+  const gone = await extraColumn("Se borra r89");
+  await L.seedTasks("Compra r89", ["Súper r89"]);
+  const [{ id: taskId }] = await L.q(`SELECT id FROM "Task" WHERE title='Súper r89'`);
+  for (const [i, t] of ["leche", "pan"].entries()) await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ($1,$2,$3,$4)`, [`${taskId}s${i}`, taskId, t, (i + 1) * 1000]);
+  const [a, b] = [await L.session(), await L.session({ email: L.USER2 })];
+  const ticks = (page) => U.dialog(page).locator("li label").evaluateAll((els) => els.filter((e) => e.querySelector("input").checked).map((e) => e.innerText.trim()));
+  for (const s of [a, b]) {
+    await L.liveOpen(s.page);
+    await s.page.getByRole("button", { name: /Ver lista/ }).first().click();
+    await U.dialog(s.page).getByText("pan").waitFor();
+  }
+  await U.dialog(b.page).getByText("leche").click();
+  await L.eqEventually("JUNTOS: lo que marca la otra persona se ve en la lista abierta", () => ticks(a.page), ["leche"]);
+  await U.dialog(a.page).getByText("pan").click();
+  await L.eqEventually("JUNTOS: y al revés", () => ticks(b.page), ["leche", "pan"]);
+  await L.checkEventually("JUNTOS: el recuento del pie es el de verdad", async () => { const t = await U.dialog(a.page).innerText(); return [t.includes("2 de 2 hechas"), t.slice(-80)]; });
+  await L.checkEventually("JUNTOS: y el de la tarjeta también", async () => { const t = await L.cardLoc(a.page, "Súper r89").innerText(); return [/2\/2/.test(t), t]; });
+  await U.closeDialog(a.page);
+
+  // «Varias tareas» e «Importar tareas» con una columna que otra persona borra.
+  await a.page.keyboard.press("Alt+Shift+KeyN");
+  const bulk = U.dialog(a.page);
+  await bulk.locator("textarea").first().fill("Una línea r89");
+  await bulk.getByLabel("Columna", { exact: true }).selectOption({ label: "Se borra r89" });
+  await U.closeDialog(b.page);
+  await L.colLoc(b.page, "Se borra r89").getByRole("button", { name: "Opciones de columna" }).click();
+  await b.page.getByRole("menuitem", { name: "Borrar columna" }).click();
+  await U.dialog(b.page).getByRole("button", { name: "Borrar", exact: true }).click();
+  await L.eqEventually("JUNTOS: la otra persona borra la columna elegida", async () => (await L.q(`SELECT count(*)::int AS n FROM "Column" WHERE id=$1`, [gone]))[0].n, 0);
+  await L.checkEventually("JUNTOS: «Varias tareas» pasa a una columna que existe y lo dice", async () => {
+    const col = await bulk.getByLabel("Columna", { exact: true }).evaluate((e) => e.value);
+    const [{ n }] = await L.q(`SELECT count(*)::int AS n FROM "Column" WHERE id=$1`, [col]);
+    return [n === 1 && (await a.page.getByText("La columna elegida ya no existe.").count()) > 0, col];
+  }, { timeout: 30000 });
+  await bulk.getByRole("radio").first().check({ force: true }).catch(() => {});
+  await bulk.getByRole("button", { name: /^Crear 1 tarea/ }).click();
+  await L.eqEventually("JUNTOS: y la tarea se crea", async () => (await L.q(`SELECT count(*)::int AS n FROM "Task" WHERE title='Una línea r89'`))[0].n, 1);
+  L.assertNoErrors("juntos", [a, b]);
+  await a.ctx.close();
+  await b.ctx.close();
+  await L.q(`DELETE FROM "Task" WHERE "columnId"=$1`, [buy]);
+  await L.q(`DELETE FROM "Column" WHERE id=$1`, [buy]);
+}
+
+if (only.includes("corte")) {
+  L.scenario("corte: la red cae justo tras el aviso de un cambio ajeno");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Alfa r89", "Beta r89"]);
+  const [a, b] = [await L.session(), await L.session({ email: L.USER2 })];
+  await L.liveOpen(a.page);
+  await a.page.keyboard.press("Alt+Shift+KeyN");
+  await U.dialog(a.page).locator("textarea").first().fill("escrito a medias r89");
+  // El canal en vivo sigue abierto (acaba de traer el aviso y daba el servidor por bueno), pero ninguna petición nueva llega.
+  let cut = true;
+  await a.page.route("**/*", (r) => (cut ? r.abort() : r.continue()));
+  await L.cardLoc(b.page, "Beta r89").focus();
+  await b.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("CORTE: la otra persona mueve la tarjeta", async () => (await L.dbOrder(COL.doing)).length, 1);
+  await sleep(4000);
+  L.eq("CORTE: la página sigue siendo el tablero, con lo escrito", [a.page.url().includes(`/p/${p.id}`), await U.dialog(a.page).locator("textarea").first().inputValue().catch(() => null)], [true, "escrito a medias r89"]);
+  cut = false;
+  await L.checkEventually("CORTE: al volver la red, el cambio llega solo", async () => { const o = await U.uiOrder(a.page, COL.doing); return [o.length === 1, JSON.stringify(o)]; }, { timeout: 30000 });
+  L.eq("CORTE: y lo escrito sigue", await U.dialog(a.page).locator("textarea").first().inputValue(), "escrito a medias r89");
+  L.assertNoErrors("corte", [{ errors: a.errors.filter((e) => !/ERR_FAILED|Failed to fetch|network|Failed to load resource/i.test(e)) }, b]);
+  await a.ctx.close();
+  await b.ctx.close();
 }
 
 await L.closeBrowser();

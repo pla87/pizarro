@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, FileDown, Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRadioGroup } from "@/components/ui/useRadioGroup";
 import { getColumnChecklist } from "@/actions/column-views";
 import { updateSubtask } from "@/actions/tasks";
@@ -14,7 +14,7 @@ import { cn } from "../ui/cn";
 import { copyText } from "../ui/clipboard";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
-import { useBoard } from "./context";
+import { useBoard, useTasks } from "./context";
 import { downloadFile, useDownloadBusy } from "./columnDownload";
 
 /**
@@ -29,19 +29,31 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
   const [by, setBy] = useState<ChecklistGroupBy>("card");
   const [error, setError] = useState<string | null>(null);
 
+  // Lo que se ve de las tarjetas de la columna en el tablero en vivo: si cambia (otra persona marca, añade o quita una
+  // subtarea, o entra otra tarjeta), la lista se vuelve a leer. Con dos personas en la compra, cada una veía la suya.
+  const tasks = useTasks();
+  const version = useMemo(() => tasks.filter((x) => x.columnId === column.id).map((x) => `${x.id}:${x.subtaskDone}/${x.subtaskTotal}:${x.title}`).join("\n"), [tasks, column.id]);
+  // Mientras se guarda una marca propia no se lee (traería lo de antes): al terminar, una vez.
+  const [saving, setSaving] = useState(0);
+  const loadedOnce = useRef(false);
+
   // Sin red se lee al volver la conexión (antes se quedaba cargando para siempre).
-  useEffect(
-    () =>
-      loadWhenOnline(
-        () => getColumnChecklist(project.id, column.id),
-        (res) => {
-          if (res.ok) setItems(res.data.items);
-          else setError(res.error);
-        },
-        (err) => setError(actionThrowMessage(err, t)),
-      ),
-    [project.id, column.id, t],
-  );
+  useEffect(() => {
+    if (saving) return;
+    return loadWhenOnline(
+      () => getColumnChecklist(project.id, column.id),
+      (res) => {
+        if (!res.ok) return loadedOnce.current ? undefined : setError(res.error);
+        loadedOnce.current = true;
+        setItems(res.data.items);
+        // El contador de cada tarjeta, el de verdad (sumar uno a ciegas contaba dos veces lo que marcan dos a la vez).
+        const done = new Map<string, number>();
+        for (const i of res.data.items) done.set(i.taskId, (done.get(i.taskId) ?? 0) + (i.done ? 1 : 0));
+        for (const [taskId, n] of done) patchTask(taskId, (task) => (task.subtaskDone === n ? {} : { subtaskDone: n }));
+      },
+      (err) => { if (!loadedOnce.current) setError(actionThrowMessage(err, t)); },
+    );
+  }, [project.id, column.id, t, version, saving, patchTask]);
 
   const groups = useMemo(() => groupChecklist(items ?? [], by), [items, by]);
   const done = (items ?? []).filter((i) => i.done).length;
@@ -52,7 +64,9 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
     const count = (delta: number) => patchTask(item.taskId, (task) => ({ subtaskDone: Math.max(0, task.subtaskDone + delta) }));
     set(next);
     count(next ? 1 : -1);
+    setSaving((n) => n + 1);
     const res = await track(updateSubtask(item.id, { done: next }));
+    setSaving((n) => n - 1);
     if (!res.ok) {
       set(item.done);
       count(next ? -1 : 1);
