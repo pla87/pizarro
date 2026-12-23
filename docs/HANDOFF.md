@@ -295,7 +295,9 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47), y en `docs/FUTURO.md`.
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47), en `docs/FUTURO.md`
+y en `docs/handoff/REVISION-FUNCIONES.md` (149 propuestas de leer todas las funciones una por una; ninguna se empieza sin que el
+propietario la elija).
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
