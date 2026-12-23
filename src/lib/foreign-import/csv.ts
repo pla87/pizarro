@@ -152,12 +152,18 @@ const MULTI: Field[] = ["labels", "assignee", "assigneeEmail"];
 interface CsvMapping {
   /** Índices de las columnas del archivo que alimentan cada campo. */
   columns: Partial<Record<Field, number[]>>;
+  /** Índices de las columnas con nombre que no son ningún campo (o repiten uno ya leído). */
+  unread: number[];
 }
 
 /** Qué columna del archivo es cada campo (por la cabecera). Una cabecera repetida solo cuenta la primera vez. */
 export function mapHeaders(header: string[]): CsvMapping {
   const first = new Map<string, number>();
-  header.slice(0, MAX_HEADER_COLUMNS).forEach((h, i) => { const name = fold(h); if (!first.has(name)) first.set(name, i); });
+  const named = header.slice(0, MAX_HEADER_COLUMNS);
+  named.forEach((h, i) => { const name = fold(h); if (!first.has(name)) first.set(name, i); });
+  // Los nombres de campo del JSON de Pizarro y de muchas API van pegados («dueDate», «assignedTo»): también como dos
+  // palabras. Después de todas las cabeceras tal cual, que tienen preferencia.
+  named.forEach((h, i) => { const name = fold(h.replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")); if (!first.has(name)) first.set(name, i); });
   const columns: Partial<Record<Field, number[]>> = {};
   const used = new Set<number>();
   for (const field of Object.keys(HEADERS) as Field[]) {
@@ -170,7 +176,19 @@ export function mapHeaders(header: string[]): CsvMapping {
     }
     if (found.length) { columns[field] = found; found.forEach((i) => used.add(i)); }
   }
-  return { columns };
+  return { columns, unread: named.flatMap((h, i) => (used.has(i) || !fold(h) ? [] : [i])) };
+}
+
+/** Cabeceras sin leer que se citan por su nombre en el aviso; de las demás, cuántas. */
+const UNREAD_NAMES = 8;
+
+/** Aviso con las columnas que traen datos y no se han leído (una vacía de arriba abajo no se pierde: no se nombra). */
+function unreadColumnsWarning(rows: string[][], unread: number[], t: T): string | null {
+  const lost = unread.filter((i) => rows.some((row, at) => at > 0 && (row[i] ?? "").trim() !== ""));
+  if (!lost.length) return null;
+  const names = lost.slice(0, UNREAD_NAMES).map((i) => t("«{title}»", { title: cleanName(rows[0]![i]!, 40) })).join(", ");
+  if (lost.length === 1) return t("1 columna del CSV no se ha leído (Pizarro no tiene ese campo o no reconoce su nombre): {names}.", { names });
+  return t("{n} columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): {names}.", { n: lost.length, names: lost.length > UNREAD_NAMES ? `${names}… +${lost.length - UNREAD_NAMES}` : names });
 }
 
 const PRIORITIES: Record<string, TaskPriorityValue> = {
@@ -228,6 +246,8 @@ interface CsvOptions {
   locale?: Locale;
   /** Nombre del archivo sin extensión: nombre del proyecto. */
   fileName?: string;
+  /** Cabeceras (ya con fold) que quien llama ya ha tenido en cuenta por su cuenta: no se avisa de ellas. */
+  handled?: ReadonlySet<string>;
 }
 
 const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
@@ -249,7 +269,7 @@ export function parseCsvBoard(text: string, opts: CsvOptions): ForeignBoard {
 export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const { t } = opts;
   if (rows.length < 2) throw new AppError("El CSV no tiene filas de tareas (solo cabecera o está vacío).");
-  const { columns } = mapHeaders(rows[0]!);
+  const { columns, unread } = mapHeaders(rows[0]!);
   if (!columns.title) throw new AppError(NO_TITLE_COLUMN);
 
   const cell = (row: string[], f: Field): string => (columns[f] ?? []).map((i) => row[i] ?? "").filter((s) => s.trim() !== "").join(f === "labels" || f === "assignee" ? ", " : " ");
@@ -344,6 +364,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     task.subtasks = list.slice(0, FOREIGN_LIMITS.subtasksPerTask);
   }
 
+  const unreadWarning = unreadColumnsWarning(rows, unread.filter((i) => !opts.handled?.has(fold(rows[0]![i]!))), t);
+  if (unreadWarning) warnings.push(unreadWarning);
   if (noTitle) warnings.push(noTitle === 1 ? t("1 fila no tenía título y se ha ignorado.") : t("{n} filas no tenían título y se han ignorado.", { n: noTitle }));
   if (clipped.n) warnings.push(clipped.n === 1 ? t("1 texto era más largo de lo permitido y se ha recortado.") : t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n }));
   const dateWarning = dates.mixed ? mixedDayOrderWarning(t, dates.order) : undefined;

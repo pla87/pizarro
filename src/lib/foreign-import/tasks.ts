@@ -425,6 +425,8 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
  * ya plegados con fold: «Sin resolución» se compara como «sin resolucion».
  */
 const JIRA_UNRESOLVED = new Set(["", "unresolved", "sin resolver", "sin resolucion", "no resuelta", "none", "-"]);
+/** Columnas de Jira que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
+const JIRA_READ_HEADERS = new Set(["status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
 /** «Status Category» de una incidencia terminada (en inglés y como la traduce Jira al español). */
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 
@@ -527,7 +529,7 @@ function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRe
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
     const norm = normalizeCsv(rows, t);
-    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale });
+    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: JIRA_READ_HEADERS });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });
     return { source, tasks, warnings: [...norm.warnings, ...warnings], ...(board.dateWarning ? { dateWarning: board.dateWarning } : {}) };
   } catch (e) {

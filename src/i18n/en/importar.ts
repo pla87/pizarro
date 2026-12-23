@@ -1,5 +1,7 @@
 // Traducciones al inglés (importar desde Trello JSON y CSV). Clave: texto exacto en español.
 export const importar: Record<string, string> = {
+  "1 columna del CSV no se ha leído (Pizarro no tiene ese campo o no reconoce su nombre): {names}.": "1 CSV column was not read (Pizarro has no such field or does not recognize its name): {names}.",
+  "{n} columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): {names}.": "{n} CSV columns were not read (Pizarro has no such fields or does not recognize their names): {names}.",
   // Panel
   "Desde un .pizarro.zip de Pizarro, un JSON de Trello o un CSV de tareas.": "From a Pizarro .pizarro.zip, a Trello JSON or a tasks CSV.",
   "Archivo (.zip, .json o .csv)": "File (.zip, .json or .csv)",
