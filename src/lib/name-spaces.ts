@@ -2,9 +2,12 @@
 // duro U+00A0, tabuladores) se guardan como un solo espacio normal. Así lo que se ve es lo que se escribe, p. ej. al
 // confirmar el borrado de un proyecto tecleando su nombre. Módulo puro: lo usan el cliente y el servidor.
 
-/** Une cualquier racha de espacios en uno normal y quita los de los extremos. */
+/**
+ * Une cualquier racha de espacios en uno normal y quita los de los extremos. Con las tildes compuestas (NFC): un nombre
+ * pegado desde un Mac las trae sueltas, se ve igual y no era el mismo («Café» dos veces, o un proyecto que no se podía borrar).
+ */
 export function collapseSpaces(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
+  return text.normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
 /** ¿Es el mismo nombre? Ignora las diferencias de espacios (los nombres guardados antes pueden tener dos seguidos). */

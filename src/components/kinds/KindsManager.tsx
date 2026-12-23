@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { TypeBadge } from "@/components/ui/TypeBadge";
 import type { EditorModeValue } from "@/lib/types";
 import { MAX_DESCRIPTION, PALETTE } from "@/lib/constants";
+import { changedFields } from "@/lib/changed-fields";
 import { markdownToPlain } from "@/lib/ics";
 import { describeKindAutomation, MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
@@ -178,9 +179,11 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
               if (form.descriptionTemplate.length > DESC_MAX) return toast(descriptionTooLong(t, locale, DESC_MAX), "error");
               const { subtasks, ...fields } = form;
               const payload = { ...fields, descriptionTemplate: form.descriptionTemplate, subtaskTemplate: parseSubtaskLines(subtasks) };
+              const { subtasks: subtasksBefore, ...rest } = initial.current;
+              const before = { ...rest, subtaskTemplate: parseSubtaskLines(subtasksBefore) };
               const saving = editing;
               run(
-                () => (saving === "new" ? createKind(payload, projectId ?? null) : updateKind(saving, payload)),
+                () => (saving === "new" ? createKind(payload, projectId ?? null) : updateKind(saving, changedFields(payload, before))),
                 saving === "new" ? t("Tipo creado") : t("Tipo actualizado"),
                 // Solo cierra el que se guardó: si entretanto se abrió otro, sigue abierto.
                 () => setEditing((cur) => (cur === saving ? null : cur)),

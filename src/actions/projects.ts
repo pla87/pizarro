@@ -24,6 +24,8 @@ import { requireUser } from "@/lib/session";
 import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
 import { personDuties } from "@/lib/person-duties";
+import { mergeToggles, onlySent } from "@/lib/changed-fields";
+import { inTurn } from "@/lib/in-turn";
 import { sameName } from "@/lib/name-spaces";
 import * as v from "@/lib/validation";
 import { dateToIso, isoToDate } from "@/lib/dates";
@@ -31,7 +33,7 @@ import type { LabelOption } from "@/lib/types";
 import { revokeProject } from "@/lib/revoke";
 import { GOOGLE_SHARE_MODES, isDomainMode } from "@/lib/google-share";
 import { googleWorkspaceDomain } from "@/lib/google-config";
-import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapacity, assertLabelCreateRate } from "@/lib/caps";
+import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapacity, assertLabelCreateRate, lockProject } from "@/lib/caps";
 
 /** Crea columnas, tipos propios, tipos generales ocultos y etiquetas de una plantilla en el proyecto (dentro de la transacción). */
 async function applyTemplate(tx: Prisma.TransactionClient, projectId: string, template: TemplateData, locale: "es" | "en") {
@@ -131,13 +133,14 @@ export async function createProject(name: string, options?: { templateId?: strin
   });
 }
 
-export async function updateProject(projectId: string, input: { name: string; description: string }) {
+/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. */
+export async function updateProject(projectId: string, input: { name?: string; description?: string }) {
   return runAction({ name: "projects.updateProject", args: [projectId, input] }, async () => {
     const user = await requireUser();
-    const data = z.object({ name: v.name, description: z.string().max(2000) }).parse(input);
+    const data = z.object({ name: v.name, description: z.string().max(2000) }).partial().parse(input);
     await findManageableProject(user, projectId);
-    await db.project.update({ where: { id: projectId }, data });
-    describeAction("Cambió el nombre y la descripción del proyecto «{name}»", { name: data.name });
+    const { name } = await db.project.update({ where: { id: projectId }, data, select: { name: true } });
+    describeAction("Cambió el nombre y la descripción del proyecto «{name}»", { name });
     revalidatePath("/", "layout");
   });
 }
@@ -145,17 +148,26 @@ export async function updateProject(projectId: string, input: { name: string; de
 /**
  * Campos opcionales de las tareas que usa el proyecto (coste, horas, prioridad, cliente, fecha de inicio, enlace
  * externo). Desactivar uno solo lo oculta: los datos se conservan. El coste no se puede desactivar mientras el
- * proyecto tenga una columna con el rol «Presupuesto».
+ * proyecto tenga una columna con el rol «Presupuesto». `seen`: los que se veían activados al marcar; solo se aplica lo
+ * que ha cambiado respecto a ellos, para no deshacer lo que otra persona ha activado o desactivado entretanto.
  */
-export async function setTaskFields(projectId: string, fields: string[]) {
+export async function setTaskFields(projectId: string, fields: string[], seen?: string[]) {
   return runAction({ name: "projects.setTaskFields", args: [projectId, fields] }, async () => {
     const user = await requireUser();
-    const wanted = normalizeTaskFields(z.array(z.enum(TASK_FIELDS)).max(TASK_FIELDS.length).parse(fields));
+    const list = z.array(z.enum(TASK_FIELDS)).max(TASK_FIELDS.length);
+    const asked = list.parse(fields);
+    const before = list.optional().parse(seen);
     const project = await findManageableProject(user, projectId);
-    if (!wanted.includes("cost") && (await db.column.count({ where: { projectId: project.id, role: "BUDGET" } }))) {
-      throw new AppError("El coste no se puede desactivar mientras el proyecto tenga una columna de presupuesto.");
-    }
-    await db.project.update({ where: { id: project.id }, data: { taskFields: wanted } });
+    await db.$transaction(async (tx) => {
+      // Con el proyecto bloqueado: darle a una columna el rol «Presupuesto» (que activa el coste) espera, y al revés.
+      await lockProject(tx, project.id);
+      const { taskFields } = await tx.project.findUniqueOrThrow({ where: { id: project.id }, select: { taskFields: true } });
+      const wanted = normalizeTaskFields(before ? mergeToggles(taskFields, asked, before) : asked);
+      if (!wanted.includes("cost") && (await tx.column.count({ where: { projectId: project.id, role: "BUDGET" } }))) {
+        throw new AppError("El coste no se puede desactivar mientras el proyecto tenga una columna de presupuesto.");
+      }
+      await tx.project.update({ where: { id: project.id }, data: { taskFields: wanted } });
+    });
     describeAction("Cambió los campos opcionales de las tareas");
     revalidatePath(`/p/${project.id}`, "layout");
   });
@@ -221,16 +233,16 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
       return;
     }
     if (visibility === "PRIVATE") {
-      const members = await db.projectMember.findMany({ where: { projectId: id }, select: { userId: true } });
-      const keep = [...new Set([...members.map((m) => m.userId), user.id])];
-      await db.$transaction([
-        db.project.update({ where: { id }, data: { isPrivate: true, privateOwnerId: user.id } }),
+      await db.$transaction(async (tx) => {
+        // Primero el proyecto (queda bloqueado): quien asigna una tarjeta a la vez espera y comprueba el acceso con lo que queda (assertAssignable).
+        await tx.project.update({ where: { id }, data: { isPrivate: true, privateOwnerId: user.id } });
         // Los miembros siguen; quien lo marca como privado entra si no lo era.
-        db.projectMember.createMany({ data: [{ projectId: id, userId: user.id }], skipDuplicates: true }),
-        db.adminProjectPick.deleteMany({ where: { projectId: id } }),
+        await tx.projectMember.createMany({ data: [{ projectId: id, userId: user.id }], skipDuplicates: true });
+        await tx.adminProjectPick.deleteMany({ where: { projectId: id } });
         // Las tarjetas asignadas a quien ya no tiene acceso (p. ej. un admin que solo lo veía por su elección) quedan sin asignar.
-        db.task.updateMany({ where: { projectId: id, assigneeId: { not: null, notIn: keep } }, data: { assigneeId: null } }),
-      ]);
+        const members = await tx.projectMember.findMany({ where: { projectId: id }, select: { userId: true } });
+        await tx.task.updateMany({ where: { projectId: id, assigneeId: { not: null, notIn: members.map((m) => m.userId) } }, data: { assigneeId: null } });
+      });
     } else {
       // Los miembros siguen asignados; los administradores, además, con el proyecto elegido.
       const admins = await db.projectMember.findMany({ where: { projectId: id, user: { role: "ADMIN" } }, select: { userId: true } });
@@ -337,18 +349,27 @@ export async function removeProjectMember(projectId: string, userId: string) {
 
 /**
  * Proyectos de equipo en los que trabaja el administrador (salen en sus menús y selectores). Los privados de los
- * que es miembro aparecen siempre. Solo administradores; ids que no sean proyectos de equipo se ignoran.
+ * que es miembro aparecen siempre. Solo administradores; ids que no sean proyectos de equipo se ignoran. `seen`: los que
+ * se veían elegidos al marcar; solo se aplica lo que ha cambiado (otra ventana u otro administrador pudo elegir otros).
  */
-export async function setMyProjectPicks(projectIds: string[]) {
+export async function setMyProjectPicks(projectIds: string[], seen?: string[]) {
   return runAction({ name: "projects.setMyProjectPicks", args: [projectIds] }, async () => {
     const user = await requireUser();
     if (user.role !== "ADMIN") throw forbidden();
-    const ids = [...new Set(z.array(v.id).max(500).parse(projectIds))];
-    const valid = await db.project.findMany({ where: { id: { in: ids }, isPrivate: false }, select: { id: true } });
-    await db.$transaction([
-      db.adminProjectPick.deleteMany({ where: { userId: user.id } }),
-      db.adminProjectPick.createMany({ data: valid.map((p) => ({ projectId: p.id, userId: user.id })) }),
-    ]);
+    const list = z.array(v.id).max(500);
+    const asked = list.parse(projectIds);
+    const before = list.optional().parse(seen);
+    // De una en una por persona: con doble clic, las dos borraban y volvían a crear las mismas filas y la segunda fallaba.
+    const valid = await inTurn(`picks:${user.id}`, async () => {
+      const now = before ? (await db.adminProjectPick.findMany({ where: { userId: user.id }, select: { projectId: true } })).map((p) => p.projectId) : [];
+      const ids = [...new Set(before ? mergeToggles(now, asked, before) : asked)];
+      const rows = await db.project.findMany({ where: { id: { in: ids }, isPrivate: false }, select: { id: true } });
+      await db.$transaction([
+        db.adminProjectPick.deleteMany({ where: { userId: user.id, projectId: { notIn: rows.map((p) => p.id) } } }),
+        db.adminProjectPick.createMany({ data: rows.map((p) => ({ projectId: p.id, userId: user.id })), skipDuplicates: true }),
+      ]);
+      return rows;
+    });
     describeAction("Eligió {n} proyecto(s) en los que trabaja", { n: valid.length });
     revalidatePath("/", "layout");
   });
@@ -478,15 +499,18 @@ async function findDeliverable(deliverableId: string) {
   return d;
 }
 
-export async function updateDeliverable(deliverableId: string, input: z.input<typeof deliverableSchema>) {
+/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. Devuelve cómo queda. */
+export async function updateDeliverable(deliverableId: string, input: Partial<z.input<typeof deliverableSchema>>) {
   return runAction({ name: "projects.updateDeliverable", args: [deliverableId, input] }, async () => {
     const d = await findDeliverable(deliverableId);
-    const data = deliverableSchema.parse(input);
-    await db.deliverable.update({
+    const { dueDate, ...data } = onlySent(deliverableSchema.partial().parse(input), input);
+    const row = await db.deliverable.update({
       where: { id: d.id },
-      data: { name: data.name, description: data.description, dueDate: data.dueDate ? isoToDate(data.dueDate) : null },
+      data: { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ? isoToDate(dueDate) : null } : {}) },
+      select: { id: true, name: true, description: true, dueDate: true },
     });
-    describeAction("Modificó el entregable «{name}»", { name: data.name });
+    describeAction("Modificó el entregable «{name}»", { name: row.name });
+    return { ...row, dueDate: dateToIso(row.dueDate) };
   });
 }
 

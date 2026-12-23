@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
@@ -103,6 +103,10 @@ async function insertUser(data: { name: string; email: string; role: "ADMIN" | "
     });
     if (projectId) await tx.projectMember.create({ data: { projectId, userId: user.id } });
     return user;
+  }).catch((err: unknown) => {
+    // Dos altas a la vez con el mismo email: el mismo aviso que cuando ya existía, no uno genérico.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new AppError("Ya existe un usuario con ese email.");
+    throw err;
   });
 }
 
@@ -312,6 +316,8 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
       if (data.role !== user.role && data.role === "ADMIN") {
         const rows = await tx.projectMember.findMany({ where: { userId: user.id, project: { isPrivate: false } }, select: { projectId: true } });
         await tx.adminProjectPick.createMany({ data: rows.map((r) => ({ projectId: r.projectId, userId: user.id })), skipDuplicates: true });
+        // Ya abre cualquier proyecto de equipo: lo que tuviera pedido no espera a nadie.
+        await tx.projectAccessRequest.deleteMany({ where: { userId: user.id, project: { isPrivate: false } } });
       } else if (data.role !== user.role) {
         const rows = await tx.adminProjectPick.findMany({ where: { userId: user.id }, select: { projectId: true } });
         await tx.projectMember.createMany({ data: rows.map((r) => ({ projectId: r.projectId, userId: user.id })), skipDuplicates: true });
@@ -372,8 +378,10 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
   return runAction({ name: "users.forcePasswordChange", args: [userId, !!opts?.copyLink] }, async () => {
     const admin = await requireAdmin();
     if (!rateLimit(`force-password:${admin.id}`, 20, 15 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
-    const user = await db.user.findUnique({ where: { id: v.id.parse(userId) }, select: { id: true, name: true, email: true, locale: true } });
+    const user = await db.user.findUnique({ where: { id: v.id.parse(userId) }, select: { id: true, name: true, email: true, locale: true, active: true } });
     if (!user) throw notFound();
+    // Con la cuenta desactivada no se puede entrar ni usar el enlace.
+    if (!user.active) throw new AppError("La cuenta está desactivada: actívala antes de forzar el cambio de contraseña.");
     if (user.id === admin.id) throw new AppError("Para cambiar tu propia contraseña usa «Mi perfil».");
     // Una invitación sin aceptar aún no tiene contraseña: se reenvía la invitación (la interfaz ya no ofrece forzarlo).
     if (await invitePending(user.id)) throw new AppError("Esta persona aún no ha aceptado la invitación: reenvíasela en lugar de forzar el cambio.");

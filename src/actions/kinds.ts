@@ -14,6 +14,7 @@ import { requireAdmin, requireUser, type CurrentUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
+import { onlySent } from "@/lib/changed-fields";
 import { lockKindScope } from "@/lib/kind-lock";
 
 const kindSchema = z.object({
@@ -122,17 +123,18 @@ export async function createKind(input: KindInput, projectId?: string | null) {
   });
 }
 
-export async function updateKind(kindId: string, input: KindInput) {
+/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. */
+export async function updateKind(kindId: string, input: Partial<KindInput>) {
   return runAction({ name: "kinds.updateKind", args: [kindId, input] }, async () => {
     const kind = await loadKind(kindId);
-    const data = kindSchema.parse(input);
+    const data = onlySent(kindSchema.partial().parse(input), input);
     await db.$transaction(async (tx) => {
       await lockKindScope(tx, kind.projectId);
-      const clashing = await assertUniqueName(data.name, kind.projectId, kind.id, tx, kind.user);
+      const clashing = data.name === undefined ? [] : await assertUniqueName(data.name, kind.projectId, kind.id, tx, kind.user);
       await tx.taskKind.update({ where: { id: kind.id }, data });
       await hideClashingGeneral(tx, kind.id, clashing);
     });
-    if (data.name !== kind.name) describeAction("Editó el tipo «{from}» (ahora «{to}»)", { from: kind.name, to: data.name });
+    if (data.name !== undefined && data.name !== kind.name) describeAction("Editó el tipo «{from}» (ahora «{to}»)", { from: kind.name, to: data.name });
     else describeAction("Editó el tipo «{name}»", { name: kind.name });
     revalidate(kind.projectId);
   });
@@ -162,6 +164,24 @@ export async function moveKind(kindId: string, direction: number) {
 }
 
 /**
+ * Con el candado de los tipos (dos a la vez no borran los dos últimos): al quitar este tipo, sigue habiendo alguno general
+ * y ningún proyecto se queda sin ninguno que usar (con los demás generales desactivados y sin tipos propios).
+ */
+async function assertKindsRemain(tx: Prisma.TransactionClient, kind: { id: string; projectId: string | null }) {
+  await lockKindScope(tx, kind.projectId);
+  if (kind.projectId !== null) {
+    const { projectId } = kind;
+    const left = await tx.taskKind.count({ where: { id: { not: kind.id }, OR: [{ projectId: null, hiddenIn: { none: { projectId } } }, { projectId }] } });
+    if (!left) throw new AppError("El proyecto debe tener al menos un tipo de tarea.");
+    return;
+  }
+  const generals = await tx.taskKind.findMany({ where: { projectId: null, id: { not: kind.id } }, select: { id: true } });
+  if (!generals.length) throw new AppError("Debe quedar al menos un tipo");
+  const stranded = await tx.project.count({ where: { kinds: { none: {} }, AND: generals.map((g) => ({ hiddenKinds: { some: { kindId: g.id } } })) } });
+  if (stranded) throw new AppError("Es el único tipo que usa algún proyecto: activa antes otro en ese proyecto.");
+}
+
+/**
  * Borra un tipo pasando sus tareas a otro. El de destino de un tipo general debe ser general
  * (siempre queda al menos uno); el de un tipo de proyecto, general o de ese mismo proyecto.
  */
@@ -172,7 +192,10 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     if (replacementId === null || replacementId === "") {
       // Sin destino: solo si no tiene tareas, comprobado al borrar (la clave ajena de Task impide borrarlo si se creó una).
       if (await db.task.count({ where: { kindId: kind.id } })) throw new AppError("Elige otro tipo para las tareas.");
-      await db.taskKind.delete({ where: { id: kind.id } });
+      await db.$transaction(async (tx) => {
+        await assertKindsRemain(tx, kind);
+        await tx.taskKind.delete({ where: { id: kind.id } });
+      });
       describeAction("Borró el tipo «{name}»", { name: kind.name });
       revalidate(kind.projectId);
       return;
@@ -188,10 +211,12 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
         : { kindId: replacement, project: { tasks: { some: { kindId: kind.id } } } };
       if (await db.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
     }
-    const [moved] = await db.$transaction([
-      db.task.updateMany({ where: { kindId: kind.id }, data: { kindId: replacement } }),
-      db.taskKind.delete({ where: { id: kind.id } }),
-    ]);
+    const moved = await db.$transaction(async (tx) => {
+      await assertKindsRemain(tx, kind);
+      const res = await tx.task.updateMany({ where: { kindId: kind.id }, data: { kindId: replacement } });
+      await tx.taskKind.delete({ where: { id: kind.id } });
+      return res;
+    });
     if (moved.count === 0) describeAction("Borró el tipo «{name}»", { name: kind.name });
     else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target.name, n: moved.count });
     revalidate(kind.projectId);

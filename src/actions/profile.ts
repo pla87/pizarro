@@ -20,6 +20,7 @@ import { disconnectGoogleAccount, googleEnabled } from "@/lib/google";
 import { rateLimit } from "@/lib/rate-limit";
 import * as v from "@/lib/validation";
 import { isReservedName } from "@/lib/reserved-names";
+import { onlySent } from "@/lib/changed-fields";
 import { sameName } from "@/lib/name-spaces";
 import { revokeSession as cutSessionStreams } from "@/lib/revoke";
 import { describeAction } from "@/lib/action-context";
@@ -78,12 +79,13 @@ async function ownTemplate(templateId: string) {
   return t;
 }
 
-export async function updateReleaseTemplate(templateId: string, input: { name: string; content: string }) {
+export async function updateReleaseTemplate(templateId: string, input: { name?: string; content?: string }) {
   return runAction({ name: "profile.updateReleaseTemplate", args: [templateId, input] }, async () => {
     const t = await ownTemplate(templateId);
-    const data = templateSchema.parse(input);
+    // Solo los campos que vienen: los que no se han tocado se quedan como estén (otra ventana pudo cambiarlos).
+    const data = onlySent(templateSchema.partial().parse(input), input);
     await db.releaseTemplate.update({ where: { id: t.id }, data });
-    if (data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
+    if (data.name !== undefined && data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
     else describeAction("Editó su plantilla «{name}» ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
   });
 }

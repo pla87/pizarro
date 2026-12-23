@@ -1,5 +1,6 @@
 // Traducciones al inglés (asignación de proyectos: pestaña Proyectos de administración, proyectos de trabajo, visibilidad Equipo/Privado). Clave: texto exacto en español.
 export const proyectos: Record<string, string> = {
+  "Es el único tipo que usa algún proyecto: activa antes otro en ese proyecto.": "It is the only type some project uses: turn on another one in that project first.",
   "No hay proyectos de equipo.": "There are no team projects.",
   "Quitar a {name}": "Remove {name}",
   "Quitar del proyecto": "Remove from project",

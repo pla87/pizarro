@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { describeAction, noteProject, noteTasks } from "@/lib/action-context";
 import { columnsLockName } from "@/lib/advisory-locks";
+import { lockProject } from "@/lib/caps";
 import { assertFitsProgramRole } from "@/lib/column-capacity";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
@@ -286,7 +287,12 @@ async function changeColumnRole<R = undefined>(
     // «Programa del curso»: como mucho PROGRAM_MAX_SESSIONS sesiones; con más tareas no se le da el rol (con la
     // columna bloqueada, para que nadie meta tareas a la vez: column-capacity.ts).
     if (value === "PROGRAM" && column.role !== "PROGRAM") await assertFitsProgramRole(tx, column);
-    if (enablesCost) await tx.project.update({ where: { id: column.projectId }, data: { taskFields: normalizeTaskFields([...project!.taskFields, "cost"]) } });
+    // Con el proyecto bloqueado y leído otra vez: quien desactiva el coste a la vez (setTaskFields) espera o ya cuenta.
+    if (project) {
+      await lockProject(tx, column.projectId);
+      const { taskFields } = await tx.project.findUniqueOrThrow({ where: { id: column.projectId }, select: { taskFields: true } });
+      if (!taskFields.includes("cost")) await tx.project.update({ where: { id: column.projectId }, data: { taskFields: normalizeTaskFields([...taskFields, "cost"]) } });
+    }
     // Solo NEXT_RELEASE e IN_PRODUCTION son únicos; WAITING, WEEKLY_PLAN y BUDGET se pueden repetir.
     if (isUniqueColumnRole(value)) {
       await tx.column.updateMany({ where: { projectId: column.projectId, role: value }, data: { role: "NONE" } });

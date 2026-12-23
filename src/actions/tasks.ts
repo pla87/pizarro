@@ -199,6 +199,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
     try {
       created = await db.$transaction(async (tx) => {
       await assertTaskCapacity(tx, data.projectId);
+      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
       // Al final de la columna, con la columna bloqueada: dos altas a la vez no comparten posición.
       await lockColumns(tx, [data.columnId]);
       // Columna «Programa del curso»: como mucho PROGRAM_MAX_SESSIONS sesiones (column-capacity.ts).
@@ -346,6 +347,7 @@ export async function createTasks(input: z.input<typeof createManySchema>) {
     const { ids, assigneeId } = await db.$transaction(async (tx) => {
       // Todo o nada: si el lote no cabe, no se crea ninguna.
       await assertTaskCapacity(tx, data.projectId, data.tasks.length);
+      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
       await lockColumns(tx, [data.columnId]);
       const room = await assertColumnRoom(tx, data.columnId, data.tasks.length);
       // Columna «Asignación a persona»: todas nacen de su persona (y, sin fecha, con la del plazo).
@@ -447,7 +449,7 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
       if (evergreen) {
         // Solo la columna de la release y las de plan de trabajo para IA tienen panel de fijas (como makeEvergreen).
         const column = await tx.column.findFirst({ where: { id: columnId, projectId, role: { in: [...EVERGREEN_COLUMN_ROLES] } }, select: { id: true } });
-        if (!column) throw new AppError("Solo pueden ser fijas las tareas de la columna de la release o de un plan de trabajo para IA.");
+        if (!column) throw new AppError(EVERGREEN_ONLY);
       }
       await lockColumns(tx, [columnId]);
       const room = await assertColumnRoom(tx, columnId, 1);
@@ -737,6 +739,8 @@ function kindSubtasksEvent(removed: string[], added: string[]): Label {
   return { k: "Cambió las subtareas del tipo: quitó {removed}; añadió {added}", p: { removed: r, added: a } };
 }
 
+const EVERGREEN_ONLY = "Solo pueden ser fijas las tareas de la columna de la release o de un plan de trabajo para IA.";
+
 /**
  * El cuerpo de updateTask (permiso, validaciones, conflicto de texto, escritura, deshacer, historial y avisos), para
  * usarlo también desde pasteTaskJson dentro de su misma acción (una sola entrada de deshacer).
@@ -783,7 +787,7 @@ async function applyTaskUpdate(
       data.blockedById ? assertCanBlock(id, data.blockedById, projectId) : null,
       // Evergreen solo tiene sentido en la columna de la release o en una de plan de trabajo para IA.
       data.evergreen ? db.column.count({ where: { id: task.columnId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } }).then((ok) => {
-        if (!ok) throw new AppError("Solo pueden ser fijas las tareas de la columna de la release o de un plan de trabajo para IA.");
+        if (!ok) throw new AppError(EVERGREEN_ONLY);
       }) : null,
     ]);
     for (const c of checks) if (c.status === "rejected") throw c.reason;
@@ -830,6 +834,7 @@ async function applyTaskUpdate(
     if (!labelDelta) addUndo(taskSetOp(task as typeof loaded, changed, labels));
     const prev = task;
     const newMentions = await db.$transaction(async (tx) => {
+      if (data.assigneeId) await assertAssignable(projectId, data.assigneeId, tx);
       // Bloqueo: la comprobación de antes vale para el mensaje rápido, pero la definitiva va aquí, con el candado del
       // proyecto, junto a la escritura (dos bloqueos A → B y B → A a la vez no pueden cerrar un ciclo).
       if (data.blockedById) {
@@ -841,6 +846,12 @@ async function applyTaskUpdate(
       // Con la misma fila bloqueada se repite la comprobación de conflicto: dos guardados casi a la vez pasan los dos
       // la de fuera, pero aquí el segundo ya ve el texto del primero y recibe el 409.
       let added: string[] = [];
+      if (data.evergreen) {
+        // Otra vez con la fila bloqueada: si otra persona la ha sacado entretanto de su columna, quedaba fija donde no puede
+        // (y sin salir en el tablero).
+        await lockTaskRow(tx, taskId);
+        if (!(await tx.task.count({ where: { id: taskId, column: { role: { in: [...EVERGREEN_COLUMN_ROLES] } } } }))) throw new AppError(EVERGREEN_ONLY);
+      }
       if (data.description !== undefined || checkConflict) {
         const description = editsDescription ? Prisma.sql`, "description"` : Prisma.empty;
         const [before] = await tx.$queryRaw<{ title: string; description?: string; contentUpdatedAt: Date | null; contentUpdatedById: string | null }[]>`SELECT "title"${description}, "contentUpdatedAt", "contentUpdatedById" FROM "Task" WHERE "id" = ${taskId} FOR UPDATE`;
@@ -1093,7 +1104,7 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
         where: target ? { id: target, projectId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } : { projectId, role: "NEXT_RELEASE" },
         select: { id: true, role: true },
       });
-      if (!column) throw new AppError(target ? "Solo pueden ser fijas las tareas de la columna de la release o de un plan de trabajo para IA." : "El proyecto no tiene columna de release.");
+      if (!column) throw new AppError(target ? EVERGREEN_ONLY : "El proyecto no tiene columna de release.");
       await lockColumns(tx, [column.id]);
       const position = positionBetween(await lastPositionIn(tx, column.id, taskId), null);
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (quedaría

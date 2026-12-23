@@ -4,7 +4,9 @@ import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, T
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
+import { changedFields } from "@/lib/changed-fields";
 import { sameName } from "@/lib/name-spaces";
+import { useDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
 import {
   createDeliverable, createLabel, deleteDeliverable, deleteLabel, addProjectMember, deleteProject, removeProjectMember, setProjectVisibility, setAttachmentLimits, setGoogleShareMode, setTaskFields, updateDeliverable, updateLabel, updateProject,
@@ -109,8 +111,8 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const toast = useToast();
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
-  const [name, setName] = useState(project.name);
-  const [description, setDescription] = useState(project.description);
+  const name = useDraft(project.name);
+  const description = useDraft(project.description);
   const [zipMb, setZipMb] = useState(String(project.releaseZipMaxMb));
   const [taskMb, setTaskMb] = useState(String(project.taskAttachMaxMb));
   const [shareMode, setShareMode] = useState<GoogleShareMode>(project.googleShareMode);
@@ -150,16 +152,16 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              run(async () => updateProject(project.id, { name, description }), t("Proyecto actualizado"));
+              run(async () => updateProject(project.id, { ...(name.changed ? { name: name.value } : {}), ...(description.changed ? { description: description.value } : {}) }), t("Proyecto actualizado"));
             }}
           >
             <div>
               <label className="label" htmlFor="p-name">{t("Nombre")}</label>
-              <input id="p-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+              <input id="p-name" className="input" value={name.value} onChange={(e) => name.set(e.target.value)} maxLength={80} required />
             </div>
             <div>
               <label className="label" htmlFor="p-desc">{t("Descripción")}</label>
-              <textarea id="p-desc" className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
+              <textarea id="p-desc" className="input" rows={2} value={description.value} onChange={(e) => description.set(e.target.value)} maxLength={2000} />
             </div>
             <button className="btn-primary" disabled={pending}>{t("Guardar")}</button>
           </form>
@@ -291,7 +293,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             type="button"
             className="btn-primary mt-3"
             disabled={pending || (taskFields.length === project.taskFields.length && taskFields.every((f) => project.taskFields.includes(f)))}
-            onClick={() => run(async () => setTaskFields(project.id, taskFields), t("Proyecto actualizado"))}
+            onClick={() => run(async () => setTaskFields(project.id, taskFields, project.taskFields), t("Proyecto actualizado"))}
           >
             {t("Guardar")}
           </button>
@@ -775,7 +777,7 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
     return (
       <li className="flex items-center gap-2">
         <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
-        <button className="btn-icon ml-auto h-7 w-7" onClick={() => setEditing(true)} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
+        <button className="btn-icon ml-auto h-7 w-7" onClick={() => { setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
         <button
           className="btn-icon h-7 w-7 hover:text-red-600"
           aria-label={t("Borrar {name}", { name: label.name })}
@@ -858,9 +860,11 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
   const [form, setForm] = useState({ name: "", description: "", dueDate: "" });
   const [pending, start] = useActionTransition();
 
+  const opened = useRef(form);
   const open = (d?: DeliverableRow) => {
     setEditing(d?.id ?? "");
-    setForm(d ? { name: d.name, description: d.description, dueDate: d.dueDate ?? "" } : { name: "", description: "", dueDate: "" });
+    opened.current = d ? { name: d.name, description: d.description, dueDate: d.dueDate ?? "" } : { name: "", description: "", dueDate: "" };
+    setForm(opened.current);
   };
 
   const submit = (e: React.FormEvent) => {
@@ -868,9 +872,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
     const input = { name: form.name, description: form.description, dueDate: form.dueDate || null };
     start(async () => {
       if (editing) {
-        const res = await updateDeliverable(editing, input);
+        const { dueDate, ...rest } = changedFields(form, opened.current);
+        const res = await updateDeliverable(editing, { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}) });
         if (!res.ok) return toast(res.error, "error");
-        setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...input, name: input.name.trim() } : d)));
+        setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...res.data } : d)));
         toast(t("Entregable actualizado"));
       } else {
         const res = await createDeliverable(projectId, input);

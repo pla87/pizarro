@@ -315,9 +315,8 @@ describe("«Avisos por email» de Mi perfil", () => {
     expectOk(await updateEmailPrefs({ ...all, notifyAdminEmail: false }));
     assert.equal((await db.user.findUniqueOrThrow({ where: { id: admin.id } })).notifyAdminEmail, false);
     await loginAs(u);
-    // Faltar una casilla (un navegador con la página de antes) o traer otra cosa no guarda nada a medias.
-    const { notifyEmail: _omit, ...partial } = all;
-    expectFail(await updateEmailPrefs(partial as typeof all));
+    // Lo que no viene se queda como está (solo se manda lo que se ha tocado); traer otra cosa no guarda nada a medias.
+    expectOk(await updateEmailPrefs({}));
     expectFail(await updateEmailPrefs({ ...all, notifyEmail: true, role: "ADMIN" } as typeof all));
     assert.deepEqual(await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { ...select, role: true } }), { ...all, role: "MEMBER" });
   });
