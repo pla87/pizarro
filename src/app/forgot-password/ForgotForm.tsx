@@ -41,7 +41,7 @@ export function ForgotForm() {
         <label className="label" htmlFor="fp-email">Email</label>
         <input id="fp-email" type="email" autoComplete="username" required className="input" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <button type="submit" className="btn-primary w-full" disabled={pending}>
         {pending && <Loader2 size={16} className="animate-spin" />}
         {t("Enviar enlace")}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -230,6 +231,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     onClose();
     return true;
   };
+  useUnsavedChangesGuard(!!text.trim(), () => !!text.trim(), requestClose);
 
   const label = !lines.length
     ? t("Crear tareas")

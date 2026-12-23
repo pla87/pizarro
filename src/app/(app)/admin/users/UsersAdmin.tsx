@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { KeyRound, Link as LinkIcon, Link2, Link2Off, MailPlus, MoreHorizontal, Pencil, ShieldOff, Trash2, TriangleAlert, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -253,6 +254,8 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
   const [active, setActive] = useState(user?.active ?? true);
   const [locale, setLocale] = useState<UserLocale>(defaultLocale);
   const confirm = useConfirm();
+  // Reintentar tras un corte (la cuenta pudo crearse sin que llegara la respuesta) devuelve la misma, con su enlace.
+  const [retry] = useState(retryKeys);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -267,8 +270,9 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
         toast(t("Usuario actualizado"));
       } else {
         // La cuenta se crea siempre como invitación; sin email, o si el email no sale, se muestra el enlace.
-        const res = await createUser({ name, email, role, locale });
+        const res = await createUser({ name, email, role, locale }, retry.keyFor([name, email, role, locale]));
         if (!res.ok) return toast(res.error, "error");
+        retry.done();
         if (res.data.mailFailed) toast(t("Invitación creada, pero no se pudo enviar el email: pásale el enlace."), "error");
         else toast(res.data.emailed ? t("Usuario creado: le hemos enviado una invitación por email") : t("Usuario creado"));
         if (res.data.link) onInviteLink?.(res.data.name, res.data.link);
@@ -369,7 +373,8 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
     );
   }
   return (
-    <Modal open onClose={onClose} title={t("Forzar cambio de contraseña de {name}", { name: user.name })} size="sm">
+    // Mientras se genera no se cierra: el enlace solo se muestra una vez y se perdía.
+    <Modal open onClose={pending ? () => {} : onClose} title={t("Forzar cambio de contraseña de {name}", { name: user.name })} size="sm">
       <form
         className="space-y-3 text-sm"
         onSubmit={(e) => {

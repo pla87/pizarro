@@ -10,6 +10,7 @@ import { LIVE_PATCH_MAX } from "@/components/board/livePatch";
 import { saveTaskEvents } from "./task-events";
 import { discardUndo, saveUndo, type UndoOp } from "./undo";
 import { encodeLabel, type Label } from "./undo-label";
+import { once } from "./once";
 import { requestContext } from "./request-context";
 import { getCurrentUser, getPendingUser } from "./session";
 import { toLocale, translate } from "@/i18n/core";
@@ -47,6 +48,8 @@ type ActionResult<T = undefined> = { ok: true; data: T; cid?: string } | { ok: f
 interface ActionMeta {
   name: string;
   args?: ArrayLike<unknown>;
+  /** Clave de reintento de un alta (la manda la pantalla, ver retry-key.ts): repetida, devuelve el resultado de la primera. */
+  once?: string;
 }
 
 /**
@@ -79,12 +82,19 @@ function invalidDataMessage(err: unknown): string | null {
   return codes.some((c) => c === "22008" || c === "22007" || c === "22009") ? "Fecha no válida." : "El texto contiene caracteres no válidos.";
 }
 
+const RETRY_KEY = /^[0-9a-f-]{36}$/i;
+
 /** Ejecuta una acción, la registra en los logs y convierte los errores en un resultado serializable. */
 export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>>;
 export async function runAction<T>(meta: ActionMeta, fn: () => Promise<T>): Promise<ActionResult<T>>;
 export async function runAction<T>(a: ActionMeta | (() => Promise<T>), b?: () => Promise<T>): Promise<ActionResult<T>> {
   const meta = typeof a === "function" ? null : a;
   const fn = typeof a === "function" ? a : b!;
+  if (meta && typeof meta.once === "string" && RETRY_KEY.test(meta.once)) {
+    const { once: key, ...rest } = meta;
+    const user = await getCurrentUser().catch(() => null);
+    if (user) return once(`${user.id}:${meta.name}:${key}`, () => runAction(rest, fn));
+  }
   const start = performance.now();
   let result: ActionResult<T>;
   let level: "info" | "warn" | "error" = "info";

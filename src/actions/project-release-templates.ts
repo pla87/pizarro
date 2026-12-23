@@ -24,8 +24,8 @@ const templateSchema = z.object({
  * Cabeceras y pies de release del proyecto (y, con PLAN_HEADER y PLAN_FOOTER, los del plan de trabajo para IA). Los gestiona cualquiera con acceso al proyecto (miembros y administradores
  * que lo ven); «Generar release» los ofrece tras las plantillas del usuario.
  */
-export async function createProjectReleaseTemplate(projectId: string, kind: TemplateKindValue, input: { name: string; content: string }) {
-  return runAction({ name: "projectReleaseTemplates.create", args: [projectId, kind, input] }, async () => {
+export async function createProjectReleaseTemplate(projectId: string, kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) {
+  return runAction({ name: "projectReleaseTemplates.create", args: [projectId, kind, input], once: requestKey }, async () => {
     const user = await requireUser();
     const k = z.enum(TEMPLATE_KINDS).parse(kind);
     const data = templateSchema.parse(input);

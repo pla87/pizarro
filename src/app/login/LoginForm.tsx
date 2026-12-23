@@ -60,7 +60,7 @@ export function LoginForm({ next: nextPath, google, password, emergency, notice,
         <label className="label" htmlFor="password">{t("Contraseña")}</label>
         <PasswordInput id="password" name="password" autoComplete="current-password" required className="input" />
       </div>
-      {state.error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{state.error}</p>}
+      {state.error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{state.error}</p>}
       <button type="submit" className="btn-primary w-full" disabled={pending}>
         {pending && <Loader2 size={16} className="animate-spin" />}
         {t("Entrar")}

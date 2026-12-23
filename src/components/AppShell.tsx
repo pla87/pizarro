@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { useFocusRingScroll } from "@/components/ui/useFocusRingScroll";
 import {
@@ -625,11 +626,15 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
       autoName.current = "";
     }
   };
+  // Reintentar tras un corte (el proyecto pudo crearse sin que llegara la respuesta) lleva al mismo, no crea otro.
+  const [retry] = useState(retryKeys);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const res = await createProject(name, { templateId: template ? template.id : null, withExamples: examples, isPrivate });
+      const options = { templateId: template ? template.id : null, withExamples: examples, isPrivate };
+      const res = await createProject(name, options, retry.keyFor([name, options]));
       if (!res.ok) return toast(res.error, "error");
+      retry.done();
       // Con una plantilla, al tablero: ya trae columnas, tipos y etiquetas, y lo siguiente es crear tareas (antes se abrían
       // siempre los ajustes). En blanco, a los ajustes, para adaptar las columnas por defecto y los tipos.
       // Con una plantilla, el tablero enseña la descripción del proyecto una vez (ProjectIntroNotice).
@@ -640,7 +645,7 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
     });
   };
   return (
-    <Modal open onClose={importBusy ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
+    <Modal open onClose={importBusy || pending ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
       {importing ? (
         <ImportProjectPanel
           isPrivate={isPrivate}

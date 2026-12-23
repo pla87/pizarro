@@ -735,7 +735,15 @@ function ColumnMenu({ column, index, total, empty, cardCount, openDialog: setDia
     const message = column.share?.state === "active" ? `${question} ${t("La web compartida dejará de funcionar y no vuelve al deshacer.")}` : question;
     const ok = await confirm({ title: t("Borrar columna"), message, confirmLabel: t("Borrar"), danger: true });
     if (!ok) return;
-    run(() => deleteColumn(column.id), () => setColumns((cols) => cols.filter((c) => c.id !== column.id)));
+    run(() => deleteColumn(column.id), () => {
+      // El foco pasa a la columna de al lado (el menú que lo tenía desaparece con esta).
+      const me = document.querySelector(`[data-column-id="${CSS.escape(column.id)}"]`);
+      const all = [...document.querySelectorAll<HTMLElement>("[data-column-id]")];
+      const i = me ? all.indexOf(me as HTMLElement) : -1;
+      const near = all[i + 1] ?? all[i - 1];
+      setColumns((cols) => cols.filter((c) => c.id !== column.id));
+      setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) near?.querySelector<HTMLElement>("[data-column-handle]")?.focus(); }, 100);
+    });
   };
 
   return (

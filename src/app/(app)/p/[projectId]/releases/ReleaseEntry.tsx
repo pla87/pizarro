@@ -2,7 +2,7 @@
 
 import { appTimeZone } from "@/lib/format";
 import { ChevronDown, ClipboardCopy, Download, FileArchive, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deleteRelease, deleteReleaseAttachments, getReleaseContent } from "@/actions/releases";
 import { copyText, downloadText } from "@/components/ui/clipboard";
 import { startDownload } from "@/components/board/attachments-zip";
@@ -138,6 +138,7 @@ export function ReleaseEntry({ release, query = "", autoOpen = false }: Props) {
     }
   };
 
+  const root = useRef<HTMLElement>(null);
   const remove = async () => {
     if (!(await confirm({ title: t("Borrar release"), message: t("¿Borrar la release «{title}» del histórico? Se borran también sus adjuntos. No se puede deshacer. Las tareas no cambian: conservan su código R{number} y la siguiente release no reutilizará ese número.", { title: release.title, number: release.number }), confirmLabel: t("Borrar"), danger: true }))) return;
     setBusy(true);
@@ -145,6 +146,11 @@ export function ReleaseEntry({ release, query = "", autoOpen = false }: Props) {
     const res = await deleteRelease(release.id).catch((e) => actionThrowResult(e, t));
     setBusy(false);
     if (!res.ok) return toast(res.error, "error");
+    // El foco pasa a la release de al lado (el menú que lo tenía desaparece con esta).
+    const all = [...document.querySelectorAll<HTMLElement>("article h2 button")];
+    const i = all.findIndex((b) => root.current?.contains(b));
+    const near = i < 0 ? undefined : (all[i + 1] ?? all[i - 1]);
+    setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) near?.focus(); }, 100);
     setRemoved(true);
     toast(t("Release borrada"));
     safeRefresh();
@@ -163,7 +169,7 @@ export function ReleaseEntry({ release, query = "", autoOpen = false }: Props) {
 
   if (removed) return null;
   return (
-    <article className="card">
+    <article ref={root} className="card">
       {/* El título es un <h2> con el botón dentro (un botón no puede contener un título). El botón cubre toda la cabecera
           con su ::after, así que se abre pulsando en cualquier parte de ella, como antes. */}
       <div className="relative flex w-full items-center gap-3 px-4 py-3">

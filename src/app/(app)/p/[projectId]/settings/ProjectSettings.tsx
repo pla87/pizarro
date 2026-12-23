@@ -1,9 +1,10 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, Trash2, Users as UsersIcon, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
@@ -81,7 +82,7 @@ interface Props {
 }
 
 const PROJECT_TEMPLATE_ACTIONS = (projectId: string) => ({
-  create: (kind: TemplateKindValue, input: { name: string; content: string }) => createProjectReleaseTemplate(projectId, kind, input),
+  create: (kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) => createProjectReleaseTemplate(projectId, kind, input, requestKey),
   update: updateProjectReleaseTemplate,
   move: moveProjectReleaseTemplate,
   remove: deleteProjectReleaseTemplate,
@@ -123,6 +124,12 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const [labels, setLabels] = useState(initialLabels);
   const [taskFields, setTaskFieldsDraft] = useState<TaskFieldKey[]>(project.taskFields);
   const [confirmName, setConfirmName] = useState("");
+  // Nombre, descripción o topes escritos sin guardar: se avisa antes de salir de la página o de esta pestaña.
+  useUnsavedChangesGuard(
+    true,
+    () => name.changed || description.changed || fileMb.changed || taskMb.changed || zipMb.changed,
+    () => confirm({ title: t("Cambios sin guardar"), message: t("Has cambiado los ajustes del proyecto y no los has guardado. ¿Salir y descartar los cambios?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }),
+  );
   // Los miembros de un proyecto privado lo gestionan aunque no sean administradores.
   const isPrivateProject = project.visibility === "PRIVATE";
   // Al pasar a privado siguen con acceso los asignados (quien lo creó, entre ellos) y quien lo cambia: lo dice la confirmación.
@@ -606,7 +613,8 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                 title={lastOne ? t("Eres el último miembro: si ya no lo necesitas, borra el proyecto.") : undefined}
                 // Varios «Quitar» seguidos: el lector de pantalla dice a quién quita cada uno.
                 aria-label={isMe ? undefined : t("Quitar a {name}", { name: m.name })}
-                onClick={async () => {
+                onClick={async (e) => {
+                  const button = e.currentTarget;
                   if (asking.current) return;
                   asking.current = true;
                   const warning = await personDutiesWarning(t, m.id, projectId, isMe);
@@ -615,6 +623,7 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                     const question = t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir.");
                     if (!(await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true }))) return;
                   } else if (warning && !(await confirm({ title: t("Quitar a {name}", { name: m.name }), message: warning, confirmLabel: t("Quitar"), danger: true }))) return;
+                  if (!isMe) keepFocusNear(button);
                   run(
                     () => removeProjectMember(projectId, m.id),
                     isMe ? t("Has salido del proyecto") : t("Miembro quitado"),
@@ -779,9 +788,15 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
   const [saving, setSaving] = useState(false);
   // Al terminar de editar, el foco vuelve al lápiz (el botón que tenía el foco ya no existe).
   const pencil = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (editing || !back.current) return;
+    back.current = false;
+    pencil.current?.focus();
+  }, [editing]);
   const close = () => {
+    back.current = true;
     setEditing(false);
-    window.setTimeout(() => pencil.current?.focus(), 0);
   };
 
   if (!editing) {
@@ -840,6 +855,7 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
   const toast = useToast();
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(PALETTE[9]);
+  const [retry] = useState(retryKeys);
   const [saving, setSaving] = useState(false);
   return (
     <form
@@ -849,7 +865,7 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
         // Doble Intro o doble clic: una sola alta (la segunda decía «Ya existe» con la primera recién creada).
         if (saving) return;
         setSaving(true);
-        const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }).catch((e) => actionThrowResult(e, t));
+        const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }, retry.keyFor([name, color])).catch((e) => actionThrowResult(e, t));
         setSaving(false);
         if (!res.ok) return toast(res.error, "error");
         onCreated(res.data);
@@ -920,6 +936,7 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
     return true;
   };
   useUnsavedChangesGuard(editing !== null, dirty, close);
+  const [retry] = useState(retryKeys);
   // Cada apertura del formulario es la suya: la respuesta de un guardado no cierra el que se ha abierto después.
   const session = useRef(0);
 
@@ -935,9 +952,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...res.data } : d)));
         toast(t("Entregable actualizado"));
       } else {
-        const res = await createDeliverable(projectId, input);
+        const res = await createDeliverable(projectId, input, retry.keyFor(input));
         if (!res.ok) return toast(res.error, "error");
-        setRows((r) => [...r, { ...res.data, taskCount: 0 }]);
+        retry.done();
+        setRows((r) => (r.some((d) => d.id === res.data.id) ? r : [...r, { ...res.data, taskCount: 0 }]));
         toast(t("Entregable creado"));
       }
       if (session.current === mine) setEditing(null);

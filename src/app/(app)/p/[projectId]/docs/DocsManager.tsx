@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { AlertCircle, ArrowLeft, Code2, Download, Eye, File as FileIcon, FileCode, FileImage, FileText, FileType, Loader2, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, Search, StickyNote, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -198,16 +199,18 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     return k === "TEXT" ? t("Texto") : k === "MARKDOWN" ? "Markdown" : k === "PDF" ? "PDF" : k === "IMAGE" ? t("Imagen") : k === "HTML" ? "HTML" : t("Otro");
   };
 
+  const [noteRetry] = useState(retryKeys);
   async function newNote() {
     if (creating) return;
     setCreating(true);
     let res: Awaited<ReturnType<typeof createNote>>;
     try {
-      res = await createNote(projectId).catch((e: unknown) => actionThrowResult(e, t));
+      res = await createNote(projectId, noteRetry.keyFor(projectId)).catch((e: unknown) => actionThrowResult(e, t));
     } finally {
       setCreating(false);
     }
     if (!res.ok) return toast(res.error, "error");
+    noteRetry.done();
     setShowTrash(false);
     setCreated(res.data);
     setFreshId(res.data.id);
@@ -732,7 +735,8 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       mobileAdd
       title={
         editing ? (
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
+          // Escape deja el nombre como estaba; sin cerrar el visor.
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(false); setDraft(name); } }}>
             <input className="input" value={draft} maxLength={120} autoFocus aria-label={t("Nombre del documento")} onChange={(e) => setDraft(e.target.value)} />
             <button type="submit" className="btn-primary" disabled={busy}>{t("Guardar")}</button>
             <button type="button" className="btn-secondary" onClick={() => { setEditing(false); setDraft(name); }}>{t("Cancelar")}</button>

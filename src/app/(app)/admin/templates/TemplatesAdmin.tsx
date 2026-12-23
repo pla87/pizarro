@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { ArrowDown, ArrowUp, Check, Copy, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -236,6 +237,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
     releaseTemplates: (tpl.releaseTemplates ?? []).map((r) => withKey({ kind: r.kind, name: r.name, content: r.content ?? "" })),
   });
 
+  const [retry] = useState(retryKeys);
   const save = () => {
     if (!editing) return;
     // Un nombre vacío (o solo espacios) en una columna, un tipo, una plantilla de release o una etiqueta: se dice cuál y se
@@ -262,6 +264,8 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
       bad.focus();
       return;
     }
+    // La respuesta de un guardado solo cierra su formulario, no el que se haya abierto después.
+    const mine = initialDraft.current;
     start(async () => {
       // Sin líneas vacías ni repetidas en las subtareas predefinidas.
       const d = editing.draft;
@@ -272,11 +276,12 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
         labels: withoutKeys(d.labels),
         releaseTemplates: withoutKeys(d.releaseTemplates),
       };
-      const res = await saveTemplate(body, editing.id, editing.version);
-      if (isEditConflict(res)) return setEditing((e) => (e ? { ...e, conflict: (e.conflict ?? 0) + 1 } : e));
+      const res = await saveTemplate(body, editing.id, editing.version, editing.id ? undefined : retry.keyFor(body));
+      if (isEditConflict(res)) return setEditing((e) => (e && initialDraft.current === mine ? { ...e, conflict: (e.conflict ?? 0) + 1 } : e));
       if (!res.ok) return toast(res.error, "error");
+      retry.done();
       toast(editing.id ? t("Plantilla actualizada") : t("Plantilla creada"));
-      setEditing(null);
+      if (initialDraft.current === mine) setEditing(null);
       router.refresh();
     });
   };

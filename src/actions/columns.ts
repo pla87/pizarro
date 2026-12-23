@@ -46,8 +46,8 @@ async function findColumn(columnId: string) {
  * «Organizar por personas»). Devuelve la nueva y las posiciones nuevas de las que se corren (`moved`); el deshacer la quita
  * y devuelve esas a su posición.
  */
-export async function createColumn(projectId: string, name: string) {
-  return runAction({ name: "columns.createColumn", args: [projectId, name] }, async (): Promise<BoardColumn & { moved: { id: string; position: number }[] }> => {
+export async function createColumn(projectId: string, name: string, requestKey?: string) {
+  return runAction({ name: "columns.createColumn", args: [projectId, name], once: requestKey }, async (): Promise<BoardColumn & { moved: { id: string; position: number }[] }> => {
     const user = await requireUser();
     await assertProjectAccess(user, v.id.parse(projectId));
     const colName = v.name.parse(name);

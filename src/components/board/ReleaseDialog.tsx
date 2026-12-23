@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { appTimeZone } from "@/lib/format";
 import { ArrowLeft, Check, ClipboardCopy, Download, FileArchive, FileText, Loader2, Rocket } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -228,6 +229,9 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     askingClose.current = false;
     return ok;
   };
+
+  // Y al recargar o cerrar la pestaña, el aviso del navegador.
+  useUnsavedChangesGuard(step === "edit", textEdited, confirmDiscard);
 
   const back = async () => {
     if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;

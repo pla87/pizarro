@@ -67,8 +67,8 @@ export async function listProjectStarts() {
  * administrador). Con `withExamples` y una plantilla de serie, añade unas pocas tarjetas de muestra con la etiqueta
  * «Ejemplo». Sin plantilla, las columnas por defecto.
  */
-export async function createProject(name: string, options?: { templateId?: string | null; isPrivate?: boolean; withExamples?: boolean }) {
-  return runAction({ name: "projects.createProject", args: [name, options] }, async () => {
+export async function createProject(name: string, options?: { templateId?: string | null; isPrivate?: boolean; withExamples?: boolean }, requestKey?: string) {
+  return runAction({ name: "projects.createProject", args: [name, options], once: requestKey }, async () => {
     const user = await requireUser();
     // Quien no es administrador solo puede crear proyectos privados.
     if (user.role !== "ADMIN" && !options?.isPrivate) throw forbidden();
@@ -427,8 +427,8 @@ export async function setAdminProjectPick(projectId: string, adminId: string, pi
 
 const labelSchema = z.object({ name: v.name.max(40, "Máximo 40 caracteres."), color: z.enum(PALETTE) });
 
-export async function createLabel(projectId: string, input: { name: string; color: string }) {
-  return runAction({ name: "projects.createLabel", args: [projectId, input] }, async (): Promise<LabelOption> => {
+export async function createLabel(projectId: string, input: { name: string; color: string }, requestKey?: string) {
+  return runAction({ name: "projects.createLabel", args: [projectId, input], once: requestKey }, async (): Promise<LabelOption> => {
     const user = await requireUser();
     await assertProjectAccess(user, v.id.parse(projectId));
     const data = labelSchema.parse(input);
@@ -489,8 +489,8 @@ const deliverableSchema = z.object({
   dueDate: v.dayIso.default(null),
 });
 
-export async function createDeliverable(projectId: string, input: z.input<typeof deliverableSchema>) {
-  return runAction({ name: "projects.createDeliverable", args: [projectId, input] }, async () => {
+export async function createDeliverable(projectId: string, input: z.input<typeof deliverableSchema>, requestKey?: string) {
+  return runAction({ name: "projects.createDeliverable", args: [projectId, input], once: requestKey }, async () => {
     const user = await requireUser();
     await assertProjectAccess(user, v.id.parse(projectId));
     const data = deliverableSchema.parse(input);

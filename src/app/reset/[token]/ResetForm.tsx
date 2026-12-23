@@ -5,6 +5,7 @@ import { useState } from "react";
 import { resetPassword } from "@/actions/auth";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useT } from "@/i18n/client";
+import { isOfflineMessage } from "@/lib/connection";
 import { useActionTransition } from "@/components/useActionTransition";
 
 /**
@@ -19,7 +20,12 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [pending, start] = useActionTransition(setError);
+  // Sin respuesta no se sabe si llegó a guardarse (el enlace sirve una sola vez): se dice, y se ofrece iniciar sesión.
+  const [unsure, setUnsure] = useState(false);
+  const [pending, start] = useActionTransition((message) => {
+    setError(message);
+    setUnsure(isOfflineMessage(message, t));
+  });
 
   if (done) {
     return (
@@ -45,6 +51,7 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
       onSubmit={(e) => {
         e.preventDefault();
         setError(null);
+        setUnsure(false);
         if (password !== repeat) return setError(t("Las contraseñas nuevas no coinciden."));
         start(async () => {
           const res = await resetPassword(token, password);
@@ -62,7 +69,13 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
         <label className="label" htmlFor="rs-repeat">{t("Repite la nueva")}</label>
         <PasswordInput id="rs-repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
       </div>
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {unsure && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          {t("Se ha cortado la conexión: puede que la contraseña ya haya cambiado. Prueba a iniciar sesión con la nueva y, si no vale, vuelve a guardarla aquí.")}{" "}
+          <a href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="font-medium text-brand-700 hover:underline dark:text-brand-300">{t("Iniciar sesión")}</a>
+        </p>
+      )}
       <button type="submit" className="btn-primary w-full" disabled={pending}>
         {pending && <Loader2 size={16} className="animate-spin" />}
         {t("Guardar contraseña")}

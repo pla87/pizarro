@@ -8,7 +8,7 @@ import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,profile,docs,ip,legal").split(",");
+const only = (process.env.PART || "admin,profile,docs,ip,legal,reintento,ajustes").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -158,6 +158,85 @@ if (only.includes("legal")) {
   await sleep(500);
   L.eq("LEGAL: /privacy sin errores de página", errors, []);
   await s.close();
+}
+
+// --- La respuesta se pierde (el servidor sí guarda) y la persona vuelve a pulsar: una sola alta (ronda 90) ----------
+if (only.includes("reintento")) {
+  L.scenario("reintento: la respuesta se pierde después de guardar");
+  const s = await L.session();
+  const { page, ctx } = s;
+  await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+  await L.q(`DELETE FROM "Column" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+  // Deja pasar la siguiente acción hasta el servidor y corta la vuelta.
+  const loseNext = async () => {
+    let lost = false;
+    await page.route("**/*", async (route) => {
+      if (lost || route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.fallback();
+      lost = true;
+      await route.fetch().catch(() => {});
+      await route.abort("connectionreset");
+    });
+  };
+  await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
+  await page.getByRole("button", { name: "Añadir entregable" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nombre").fill("r90-entrega");
+  await loseNext();
+  await dialog.getByRole("button", { name: "Añadir", exact: true }).click();
+  await L.eqEventually("REINTENTO: avisa de que no hay conexión", async () => (await bodyText(page)).includes(OFFLINE), true, { timeout: 10000 });
+  const count = async (table, name) => (await L.q(`SELECT count(*)::int n FROM "${table}" WHERE "projectId"=$1 AND name=$2`, [p.id, name]))[0].n;
+  L.eq("REINTENTO: el servidor sí lo había guardado", await count("Deliverable", "r90-entrega"), 1);
+  await page.unroute("**/*");
+  await dialog.getByRole("button", { name: "Añadir", exact: true }).click();
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("REINTENTO: al repetir, sigue habiendo un solo entregable", await count("Deliverable", "r90-entrega"), 1);
+  L.eq("REINTENTO: y sale una vez en la lista", await page.getByRole("button", { name: "Editar r90-entrega" }).count(), 1);
+  await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+  await ctx.close();
+}
+
+// --- Ajustes del proyecto: lo escrito no se pierde sin preguntar y el teclado no se queda sin sitio (ronda 90) ------
+if (only.includes("ajustes")) {
+  L.scenario("ajustes: cambios sin guardar, etiquetas con teclado y foco al borrar");
+  const s = await L.session();
+  const { page, ctx } = s;
+  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+  for (const n of ["r90-a", "r90-b"]) await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ($1,$2,$1,'#64748b')`, [n, p.id]);
+  await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
+  await page.getByRole("button", { name: "Editar r90-a", exact: true }).click();
+  // Otra persona le cambia el color mientras se escribe el nombre: guardar con Intro solo manda el nombre.
+  await L.q(`UPDATE "Label" SET color='#ef4444' WHERE id='r90-a'`);
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("r90-c");
+  await page.keyboard.press("Enter");
+  await L.eqEventually("AJUSTES: Intro guarda la etiqueta sin tocar el color que puso otra persona", async () => (await L.q(`SELECT name, color FROM "Label" WHERE id='r90-a'`)).map((r) => `${r.name} ${r.color}`)[0], "r90-c #ef4444", { timeout: 10000 });
+  await L.eqEventually("AJUSTES: el foco vuelve al lápiz", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Editar r90-c", { timeout: 5000 });
+  await page.getByRole("button", { name: "Borrar r90-c", exact: true }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
+  await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
+
+  await page.getByRole("button", { name: "Añadir entregable" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("r90-sin guardar");
+  await page.keyboard.press("Escape");
+  await page.getByText("Has cambiado este entregable. ¿Cerrar y descartar los cambios?").waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Seguir editando" }).click();
+  L.eq("AJUSTES: con «Seguir editando», lo escrito sigue", await page.locator("#dl-name").inputValue(), "r90-sin guardar");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Descartar cambios" }).click();
+  await L.eqEventually("AJUSTES: al descartar se cierra", async () => page.locator("#dl-name").count(), 0, { timeout: 5000 });
+
+  // «General» solo la ven los administradores en un proyecto de equipo.
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  await page.goto(`${L.BASE}/p/${p.id}/settings`);
+  await page.locator("#p-desc").fill("r90 texto sin guardar");
+  await page.getByRole("link", { name: "Ir al tablero" }).click();
+  await page.getByText("Has cambiado los ajustes del proyecto y no los has guardado.").waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Seguir editando" }).click();
+  L.eq("AJUSTES: la descripción escrita sigue ahí", await page.locator("#p-desc").inputValue(), "r90 texto sin guardar");
+  L.assertNoErrors("AJUSTES", [s]);
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
+  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND id LIKE 'r90-%'`, [p.id]);
+  await ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();

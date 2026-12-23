@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { ArchiveRestore, Loader2, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getArchivedTasks, restoreTask } from "@/actions/tasks";
@@ -185,7 +186,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
               </div>
-              <button className="btn-ghost shrink-0 py-1 text-xs" data-restore={task.id} disabled={busy.has(task.id)} onClick={() => restore(task.id)} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
+              <button className="btn-ghost shrink-0 py-1 text-xs" data-restore={task.id} disabled={busy.has(task.id)} onClick={(e) => { keepFocusNear(e.currentTarget); void restore(task.id); }} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
                 {busy.has(task.id) ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArchiveRestore size={14} aria-hidden />} {t("Restaurar")}
               </button>
             </li>

@@ -419,8 +419,8 @@ const duplicateTargetSchema = z
   .nullable()
   .default(null);
 
-export async function duplicateTask(taskId: string, target?: z.input<typeof duplicateTargetSchema>) {
-  return runAction({ name: "tasks.duplicateTask", args: [taskId, target] }, async () => {
+export async function duplicateTask(taskId: string, target?: z.input<typeof duplicateTargetSchema>, requestKey?: string) {
+  return runAction({ name: "tasks.duplicateTask", args: [taskId, target], once: requestKey }, async () => {
     const user = await requireUser();
     if (!rateLimit(`duplicate:${user.id}`, 60, 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
     const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true });
@@ -1501,8 +1501,8 @@ async function assertSubtaskAccess(subtaskId: string) {
   return row;
 }
 
-export async function addSubtask(taskId: string, title: string) {
-  return runAction({ name: "tasks.addSubtask", args: [taskId, title] }, async (): Promise<SubtaskInfo> => {
+export async function addSubtask(taskId: string, title: string, requestKey?: string) {
+  return runAction({ name: "tasks.addSubtask", args: [taskId, title], once: requestKey }, async (): Promise<SubtaskInfo> => {
     const user = await requireUser();
     assertNotArchivedRow(await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true }));
     const name = v.title.parse(title);

@@ -25,8 +25,8 @@ import { cutText } from "@/lib/graphemes";
  * Crea (sin templateId) o actualiza una plantilla. `since`: la versión (`updatedAt`) de la plantilla que se abrió; si
  * otro administrador la guardó, restableció o recuperó después, no se pisa (código `edit_conflict`).
  */
-export async function saveTemplate(input: TemplateInput, templateId?: string | null, since?: string) {
-  return runAction({ name: "templates.saveTemplate", args: [input, templateId] }, async () => {
+export async function saveTemplate(input: TemplateInput, templateId?: string | null, since?: string, requestKey?: string) {
+  return runAction({ name: "templates.saveTemplate", args: [input, templateId], once: requestKey }, async () => {
     await requireAdmin();
     const parsed = templateInputSchema.parse(input);
     // En inglés, una de serie sin tocar se edita con sus textos en inglés: guardarla igual no la convierte en modificada.

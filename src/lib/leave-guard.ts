@@ -9,8 +9,16 @@ function warn(e: BeforeUnloadEvent): void {
   e.returnValue = "";
 }
 
-/** ¿Hay algo en marcha que se perdería al salir de la página? */
-export const pageIsHeld = (): boolean => held > 0;
+/** Formularios de la página con algo escrito sin guardar (useUnsavedChangesGuard): cada uno dice si lo tiene ahora. */
+const drafts = new Set<() => boolean>();
+
+export function trackDraft(dirty: () => boolean): () => void {
+  drafts.add(dirty);
+  return () => void drafts.delete(dirty);
+}
+
+/** ¿Hay algo en marcha, o escrito sin guardar, que se perdería al salir de la página? */
+export const pageIsHeld = (): boolean => held > 0 || [...drafts].some((dirty) => dirty());
 
 /** Algo en marcha que se perdería al salir. Devuelve cómo soltarlo (llamarlo más de una vez no resta de más). */
 export function holdPage(): () => void {

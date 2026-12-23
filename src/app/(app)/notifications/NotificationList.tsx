@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { AtSign, Bell, CalendarClock, Check, CheckCheck, FolderInput, Link2Off, Mail, MailX, MessageCircle, MessageCircleQuestion, MessageSquare, Reply, Send, UserPlus, Hourglass } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -195,7 +196,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
           <button
             className="btn-secondary ml-auto"
             disabled={pending}
-            onClick={markAll}
+            onClick={(e) => { keepFocusNear(e.currentTarget); markAll(); }}
           >
             <CheckCheck size={16} /> {t("Marcar todo como leído")}
           </button>
@@ -255,7 +256,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
                   {!n.read && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-brand-600" aria-label={t("Sin leer")} />}
                 </button>
                 {!n.read && (
-                  <button className="btn-icon my-auto mr-2 shrink-0" onClick={() => markRead(n)} aria-label={t("Marcar como leído")} title={t("Marcar como leído")}>
+                  <button className="btn-icon my-auto mr-2 shrink-0" onClick={(e) => { keepFocusNear(e.currentTarget); markRead(n); }} aria-label={t("Marcar como leído")} title={t("Marcar como leído")}>
                     <Check size={16} />
                   </button>
                 )}

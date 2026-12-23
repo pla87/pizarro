@@ -4,6 +4,7 @@
 // falte» o «Cambiar a esta plantilla»); 2) solo al cambiar: emparejar columnas y tipos (con la sugerencia ya puesta);
 // 3) resumen y aplicar. El plan se calcula aquí con las mismas funciones que usa el servidor (template-apply-core.ts),
 // que lo vuelve a calcular al aplicar. Tras aplicar, «Deshacer el cambio de plantilla» durante TEMPLATE_UNDO_HOURS.
+import { loadWhenOnline } from "@/lib/connection";
 import { ArrowRight, LayoutTemplate, Loader2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -100,14 +101,11 @@ function ApplyWizard({ projectId, onClose, onApplied }: { projectId: string; onC
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // La lista se pide al abrir el asistente.
-  useEffect(() => {
-    let live = true;
-    listApplicableTemplates(projectId).then(
-      (res) => live && (res.ok ? setTemplates(res.data) : setLoadError(res.error)),
-      () => live && setLoadError(t("Sin conexión: no se ha guardado")),
-    );
-    return () => { live = false; };
-  }, [projectId, t]);
+  // Sin red, se dice y se vuelve a pedir al recuperarla.
+  useEffect(() => loadWhenOnline(() => listApplicableTemplates(projectId), (res) => {
+    setLoadError(res.ok ? null : res.error);
+    if (res.ok) setTemplates(res.data);
+  }), [projectId]);
   const chosen = templates?.find((x) => refKey(x.ref) === selected) ?? null;
 
   const next = () => {

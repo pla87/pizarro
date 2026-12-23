@@ -6,7 +6,9 @@ import { useState } from "react";
 import { beginEnrollment, confirmEnrollment, disableTwoFactor, regenerateRecoveryCodes } from "@/actions/two-factor";
 import { RecoveryCodes, TwoFactorEnroll } from "@/components/auth/TwoFactorEnroll";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
 
@@ -24,10 +26,15 @@ export function TwoFactorSection({ method, admin, emailAvailable, codesLeft }: P
   const t = useT();
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
   const [pending, start] = useActionTransition();
   const [mode, setMode] = useState<Mode | null>(null);
   const [password, setPassword] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
+
+  // Los códigos no vuelven a mostrarse: salir de la pantalla sin haber dicho que se han guardado pregunta antes.
+  useUnsavedChangesGuard(codes !== null, () => codes !== null, () =>
+    confirm({ title: t("Códigos sin guardar"), message: t("Los códigos de recuperación no volverán a mostrarse. ¿Salir sin haberlos guardado?"), confirmLabel: t("Salir"), cancelLabel: t("Volver a los códigos"), danger: true }));
 
   const reset = () => {
     setMode(null);

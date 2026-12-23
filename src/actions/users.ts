@@ -60,8 +60,8 @@ async function assertUserSlot(client: Prisma.TransactionClient | typeof db): Pro
  * creada), se devuelve el enlace para que el administrador se lo pase por otro canal. El administrador nunca conoce
  * la contraseña.
  */
-export async function createUser(input: z.input<typeof createSchema>) {
-  return runAction({ name: "users.createUser", args: [{ name: input.name, email: input.email, role: input.role, locale: input.locale }] }, async () => {
+export async function createUser(input: z.input<typeof createSchema>, requestKey?: string) {
+  return runAction({ name: "users.createUser", args: [{ name: input.name, email: input.email, role: input.role, locale: input.locale }], once: requestKey }, async () => {
     const admin = await requireAdmin();
     const data = createSchema.parse(input);
     const created = await insertUser(data);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { trackDraft } from "@/lib/leave-guard";
 import { afterModalHistory } from "./ui/useBackToClose";
 
 /** Enlace que, pulsado, cambia de página dentro de la app (no abre otra pestaña ni descarga, y no es un ancla de la misma). */
@@ -79,9 +80,11 @@ export function useUnsavedChangesGuard(active: boolean, dirty: () => boolean, as
         pass = null;
       });
     };
+    const untrack = trackDraft(() => latest.current.dirty());
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("click", onClick, true);
     return () => {
+      untrack();
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("click", onClick, true);
     };

@@ -42,7 +42,7 @@ export function ChangePasswordForm({ email, googleOnly = false, clearAllDraftsOn
         <label className="label" htmlFor="cp-repeat">{t("Repite la nueva")}</label>
         <PasswordInput id="cp-repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
       </div>
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <button type="submit" className="btn-primary w-full" disabled={pending}>
         {pending && <Loader2 size={16} className="animate-spin" />}
         {t("Guardar contraseña")}

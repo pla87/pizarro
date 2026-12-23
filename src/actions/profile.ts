@@ -51,8 +51,8 @@ const templateSchema = z.object({
  * Plantillas de cabecera y pie de release (HEADER, FOOTER) o del plan de trabajo para IA (PLAN_HEADER, PLAN_FOOTER): cada
  * usuario puede tener varias de cada tipo, hasta 40 de releases y otras 40 de planes.
  */
-export async function createReleaseTemplate(kind: TemplateKindValue, input: { name: string; content: string }) {
-  return runAction({ name: "profile.createReleaseTemplate", args: [kind, input] }, async () => {
+export async function createReleaseTemplate(kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) {
+  return runAction({ name: "profile.createReleaseTemplate", args: [kind, input], once: requestKey }, async () => {
     const user = await requireUser();
     const k = z.enum(TEMPLATE_KINDS).parse(kind);
     const data = templateSchema.parse(input);

@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { takePrefetchedTaskDetail } from "./taskDetailPrefetch";
 import { Archive, ArrowLeft, Check, ChevronDown, Copy, Download, ExternalLink, File as FileIcon, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, GripVertical, Loader2, Pencil, Plus, Presentation, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
@@ -2306,17 +2307,20 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   const update = (fn: (list: SubtaskInfo[]) => SubtaskInfo[]) =>
     setDetail((d) => (d ? { ...d, subtasks: fn(d.subtasks) } : d));
 
+  const [retry] = useState(retryKeys);
   const addNow = async (): Promise<boolean> => {
     const title = newTitle.trim();
     if (!title) return true;
     setNewTitle("");
-    const res = await board.track(addSubtask(taskId, title));
+    const res = await board.track(addSubtask(taskId, title, retry.keyFor([taskId, title])));
     if (!res.ok) {
       setNewTitle((cur) => cur || title);
       toast(res.error, "error");
       return false;
     }
-    update((l) => [...l, res.data]);
+    retry.done();
+    // Puede estar ya: se creó con la respuesta perdida y la lista se refrescó antes de reintentar.
+    update((l) => (l.some((s) => s.id === res.data.id) ? l : [...l, res.data]));
     return true;
   };
   const add = (e: React.FormEvent) => {
