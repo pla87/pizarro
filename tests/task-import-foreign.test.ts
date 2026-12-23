@@ -74,6 +74,21 @@ describe("Trello", () => {
     assert.equal(compactTrelloBoard("title\nA"), null);
   });
 
+  test("tarjetas con la fecha marcada como cumplida: entran con su fecha y un aviso dice cuántas son (sin las archivadas)", () => {
+    const card = (id: string, extra: object) => ({ id, idList: "l", name: id, due: "2026-01-15T10:00:00.000Z", ...extra });
+    const board = (...cards: object[]) => JSON.stringify({ name: "T", lists: [{ id: "l", name: "Lista" }], cards });
+    const text = board(card("a", { dueComplete: true }), card("b", { dueComplete: false }), card("c", { dueComplete: true }), card("d", { dueComplete: true, closed: true }), card("e", { dueComplete: true, due: null }));
+    const r = read(text);
+    assert.deepEqual(r.tasks.map((x) => x.task.dueDate), ["2026-01-15", "2026-01-15", "2026-01-15", undefined]);
+    const many = "2 tarjetas tenían la fecha marcada como cumplida en Trello: aquí pueden salir como vencidas. Revísalas.";
+    assert.ok(r.warnings.includes(many), r.warnings.join(" | "));
+    // Compactado (un tablero muy grande), igual.
+    assert.ok(read(compactTrelloBoard(text)!).warnings.includes(many));
+    const one = parseTasksText(board(card("a", { dueComplete: true })), { t: en }).warnings;
+    assert.deepEqual(one, ["1 card had its date marked as complete in Trello: it may show as overdue here. Check it."]);
+    assert.deepEqual(read(board(card("b", {}))).warnings, []);
+  });
+
   test("un tablero con un anidamiento muy profundo se lee (no se vuelve a convertir en texto) y compactarlo no lanza", () => {
     // JSON.parse lo lee, pero JSON.stringify agota la pila (RangeError): antes rompía el diálogo con «Algo ha fallado».
     const deep = `${"[".repeat(200_000)}${"]".repeat(200_000)}`;

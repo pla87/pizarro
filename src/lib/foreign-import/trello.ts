@@ -94,6 +94,7 @@ export function parseTrello(input: string | Obj, opts: TrelloOptions): ForeignBo
 
   let uploads = 0;
   let badDates = 0;
+  let metDates = 0;
   let extraComments = 0;
   let extraSubtasks = 0;
   let extraLabels = 0;
@@ -170,8 +171,11 @@ export function parseTrello(input: string | Obj, opts: TrelloOptions): ForeignBo
       if (!due) badDates++;
     }
 
+    const archived = c.closed === true || inClosedList;
+    if (due && c.dueComplete === true && !archived) metDates++;
+
     tasks.push({
-      title, description, column: columnOf.get(str(c.idList)) ?? null, archived: c.closed === true || inClosedList, due, labels, subtasks, comments, priority: null, assignees,
+      title, description, column: columnOf.get(str(c.idList)) ?? null, archived, due, labels, subtasks, comments, priority: null, assignees,
     });
   }
 
@@ -182,6 +186,8 @@ export function parseTrello(input: string | Obj, opts: TrelloOptions): ForeignBo
   if (clipped.n) warnings.push(clipped.n === 1 ? t("1 texto era más largo de lo permitido y se ha recortado.") : t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n }));
   if (uploads) warnings.push(uploads === 1 ? t("1 archivo adjunto subido a Trello no se ha importado (solo se importan los enlaces).") : t("{n} archivos adjuntos subidos a Trello no se han importado (solo se importan los enlaces).", { n: uploads }));
   if (badDates) warnings.push(badDates === 1 ? t("1 fecha límite no se pudo interpretar y se ha ignorado.") : t("{n} fechas límite no se pudieron interpretar y se han ignorado.", { n: badDates }));
+  // La fecha se conserva: solo se avisa, porque aquí no hay «cumplida» y una fecha pasada cuenta como retraso.
+  if (metDates) warnings.push(metDates === 1 ? t("1 tarjeta tenía la fecha marcada como cumplida en Trello: aquí puede salir como vencida. Revísala.") : t("{n} tarjetas tenían la fecha marcada como cumplida en Trello: aquí pueden salir como vencidas. Revísalas.", { n: metDates }));
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
   if (extraSubtasks) warnings.push(extraSubtasks === 1 ? t("1 elemento de checklist sobraba (máximo {max} subtareas por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.subtasksPerTask }) : t("{n} elementos de checklist sobraban (máximo {max} subtareas por tarea) y no se han importado.", { n: extraSubtasks, max: FOREIGN_LIMITS.subtasksPerTask }));
   if (extraComments) warnings.push(extraComments === 1 ? t("1 comentario antiguo no se ha importado: de cada tarjeta con más de {max} se guardan los {max} más recientes.", { max: FOREIGN_LIMITS.commentsPerTask }) : t("{n} comentarios antiguos no se han importado: de cada tarjeta con más de {max} se guardan los {max} más recientes.", { n: extraComments, max: FOREIGN_LIMITS.commentsPerTask }));

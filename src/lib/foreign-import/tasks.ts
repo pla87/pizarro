@@ -655,7 +655,7 @@ export function compactTrelloBoard(raw: string): string | null {
       checklists: objs(data.checklists).map((c) => ({ ...pick(c, ["idCard", "name", "pos"]), checkItems: objs(c.checkItems).map((i) => pick(i, ["name", "state", "pos"])) })),
       cards: objs(data.cards).map((c) => (c.closed === true
         ? pick(c, ["id", "idList", "name", "closed"])
-        : { ...pick(c, ["id", "idList", "name", "desc", "closed", "pos", "due", "idLabels", "labels", "idMembers", "shortUrl"]), attachments: objs(c.attachments).filter((a) => a.isUpload !== true).map((a) => pick(a, ["name", "url"])) })),
+        : { ...pick(c, ["id", "idList", "name", "desc", "closed", "pos", "due", "dueComplete", "idLabels", "labels", "idMembers", "shortUrl"]), attachments: objs(c.attachments).filter((a) => a.isUpload !== true).map((a) => pick(a, ["name", "url"])) })),
     });
   } catch {
     return null;
