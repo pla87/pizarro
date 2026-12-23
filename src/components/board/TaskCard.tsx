@@ -173,7 +173,7 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
   lazy?: boolean;
   handle?: React.ReactNode;
 }) {
-  const { project, users, labels, openTask, toggleSelected, columns, today, kindById, cardStyle, assignToMe, moveToAdjacentColumn, moveWithinColumn, extendSelection, setDueDate, renameTask, duplicateTask } = useBoard();
+  const { project, users, labels, openTask, toggleSelected, selectRangeTo, columns, today, kindById, cardStyle, assignToMe, moveToAdjacentColumn, moveWithinColumn, extendSelection, setDueDate, renameTask, duplicateTask } = useBoard();
   const locale = useIntlLocale();
   const t = useT();
   const column = columns.find((c) => c.id === task.columnId);
@@ -309,6 +309,12 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
           window.open(taskPath(project.id, task.id), "_blank", "noopener");
           return;
         }
+        // Mayús+clic: selecciona hasta esta tarjeta, como en una lista de escritorio.
+        if (!overlay && !pending && e.shiftKey) {
+          e.currentTarget.focus({ preventScroll: true });
+          selectRangeTo(task.id);
+          return;
+        }
         openTask(task.id);
       }}
       // Clic central: lo mismo, sin el desplazamiento automático del navegador.
@@ -318,7 +324,8 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
         window.open(taskPath(project.id, task.id), "_blank", "noopener");
       }}
       onMouseDown={(e) => {
-        if (e.button === 1) e.preventDefault();
+        // Mayús+clic, sin que el navegador marque el texto de la página entre los dos clics.
+        if (e.button === 1 || (e.button === 0 && e.shiftKey)) e.preventDefault();
       }}
       onKeyDown={onKeyDown}
       {...(overlay ? {} : fileDrop.handlers)}
@@ -354,7 +361,9 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
         <span
           onClick={(e) => {
             e.stopPropagation();
-            if (!pending) toggleSelected(task.id);
+            if (pending) return;
+            if (e.shiftKey) selectRangeTo(task.id);
+            else toggleSelected(task.id);
           }}
           onPointerDown={(e) => e.stopPropagation()}
           className={cn(

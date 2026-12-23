@@ -50,7 +50,7 @@ import { draggingCard } from "./nearCards";
 import { applyTaskPatch, LIVE_PATCH_MAX, liveTasksUrl, liveUpdatePlan, PATCH_JITTER_MAX_MS, patchRequestIds, withPatchedTasks } from "./livePatch";
 import { PENDING_COPY_PREFIX, isPendingCopy, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies, type BlockPlacement } from "./groupDrag";
 import { focusCard, restoreCardFocus } from "./shortcuts";
-import { extendRange, type SelectionRange } from "./rangeSelect";
+import { extendRange, rangeTo, type SelectionRange } from "./rangeSelect";
 import { createMoveTurns } from "./moveTurns";
 import { useReviewGuard } from "./reviewGuard";
 import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
@@ -1423,14 +1423,31 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             return next;
           });
       },
-      toggleSelected: (id) =>
+      selectRangeTo: (id) => {
+        const task = getTask(id);
+        if (!task || isPendingCopy(id)) return;
+        const step = rangeTo(withoutPendingCopies(latest.current.items[task.columnId] ?? []), selectionRange.current, id, stores.selection.get());
+        if (!step) return;
+        selectionRange.current = step.range;
         stores.selection.set((prev) => {
-          if (isPendingCopy(id)) return prev;
           const next = new Set(prev);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
+          for (const x of step.select) next.add(x);
+          for (const x of step.deselect) next.delete(x);
           return next;
-        }),
+        });
+      },
+      toggleSelected: (id) => {
+        if (isPendingCopy(id)) return;
+        const on = !stores.selection.get().has(id);
+        // La última que se marca es el ancla de Mayús+clic y de Mayús+flechas.
+        selectionRange.current = on ? { anchor: id, focus: id, added: new Set([id]) } : null;
+        stores.selection.set((prev) => {
+          const next = new Set(prev);
+          if (on) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+      },
       track,
       trackRaw,
       settle,

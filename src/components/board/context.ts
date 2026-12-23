@@ -52,6 +52,8 @@ export interface BoardApi {
   getSelected: () => ReadonlySet<string>;
   clearSelection: () => void;
   toggleSelected: (id: string) => void;
+  /** Mayús+clic en una tarjeta: selecciona desde la última marcada hasta ella (en su columna, las que se ven). */
+  selectRangeTo: (id: string) => void;
   /** Mayús+↓/↑ en una tarjeta: amplía (o, al volver, encoge) la selección hacia la siguiente/anterior de su columna y le pasa el foco. */
   extendSelection: (id: string, dir: -1 | 1) => void;
   /** Marca (o desmarca) de golpe varias tareas, p. ej. todas las de una columna. */

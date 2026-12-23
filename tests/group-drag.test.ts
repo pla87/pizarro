@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Announcements } from "@dnd-kit/core";
-import { PENDING_COPY_PREFIX, keyboardBlock, placeBlock, realPlacement, sameOrder, selectionGroup, withoutPendingCopies } from "../src/components/board/groupDrag";
+import { PENDING_COPY_PREFIX, keyboardBlock, placeBlock, realPlacement, sameOrder, selectionGroup, stepWithin, withoutPendingCopies } from "../src/components/board/groupDrag";
 import { boardDragA11y } from "../src/components/board/drag-a11y";
-import { extendRange, type RangeStep, type SelectionRange } from "../src/components/board/rangeSelect";
+import { extendRange, rangeTo, type RangeStep, type SelectionRange } from "../src/components/board/rangeSelect";
 import { blockNeedsRebalance, spreadPositions, POSITION_STEP } from "../src/lib/positions";
 import { esT, makeTWith } from "../src/i18n/shared";
 import { EN } from "../src/i18n/en";
@@ -62,6 +62,35 @@ describe("keyboardBlock", () => {
     assert.deepEqual(keyboardBlock({ todo: ["a", "b", "x"] }, ["todo"], ["a", "b"], "a", "up")?.list, ["a", "b", "x"]);
     // Separadas: se juntan al subir.
     assert.deepEqual(keyboardBlock({ todo: ["x", "a", "y", "b"] }, ["todo"], ["a", "b"], "b", "up")?.list, ["a", "b", "x", "y"]);
+  });
+  test("con un filtro, el puesto se cuenta entre las que se ven (las ocultas no cambian de orden)", () => {
+    const col = { todo: ["x", "h1", "a", "b", "h2", "h3", "y", "z"] };
+    const seen = new Set(["x", "a", "b", "y", "z"]);
+    assert.deepEqual(keyboardBlock(col, ["todo"], ["a", "b"], "b", "down", seen)?.list, ["x", "h1", "h2", "h3", "y", "a", "b", "z"]);
+    assert.deepEqual(keyboardBlock(col, ["todo"], ["a", "b"], "a", "up", seen)?.list, ["a", "b", "x", "h1", "h2", "h3", "y", "z"]);
+    // Sin ninguna a la vista en esa dirección, se queda donde está.
+    const lonely = { todo: ["h1", "a", "b", "h2"] };
+    assert.deepEqual(keyboardBlock(lonely, ["todo"], ["a", "b"], "a", "up", new Set(["a", "b"]))?.list, lonely.todo);
+    assert.deepEqual(keyboardBlock(lonely, ["todo"], ["a", "b"], "a", "down", new Set(["a", "b"]))?.list, lonely.todo);
+  });
+});
+
+describe("stepWithin (Alt+↑/↓ con una sola)", () => {
+  const L = ["a", "h1", "b", "h2", "h3", "c"];
+  test("sin filtro, se cruza con la de al lado", () => {
+    assert.deepEqual(stepWithin(L, "b", -1, null), { prevId: "a", nextId: "h1" });
+    assert.deepEqual(stepWithin(L, "b", 1, null), { prevId: "h2", nextId: "h3" });
+    assert.equal(stepWithin(L, "a", -1, null), null);
+    assert.equal(stepWithin(L, "c", 1, null), null);
+    assert.equal(stepWithin(L, "zz", 1, null), null);
+  });
+  test("con filtro, se cruza con la siguiente que se ve y las vecinas que se envían son las reales", () => {
+    const seen = new Set(["a", "b", "c"]);
+    assert.deepEqual(stepWithin(L, "b", -1, seen), { prevId: null, nextId: "a" });
+    assert.deepEqual(stepWithin(L, "b", 1, seen), { prevId: "c", nextId: null });
+    // Solo quedan ocultas en esa dirección: no se mueve.
+    assert.equal(stepWithin(["h1", "b", "h2"], "b", 1, new Set(["b"])), null);
+    assert.equal(stepWithin(["h1", "b", "h2"], "b", -1, new Set(["b"])), null);
   });
 });
 
@@ -195,5 +224,30 @@ describe("extendRange (Mayús+↓/↑)", () => {
   });
   test("una tarjeta que no está en la lista (oculta por el filtro) no hace nada", () => {
     assert.equal(extendRange(L, null, "x", 1, new Set()), null);
+  });
+});
+
+describe("rangeTo (Mayús+clic)", () => {
+  const L = ["a", "b", "c", "d", "e"];
+  const ticked = (id: string): SelectionRange => ({ anchor: id, focus: id, added: new Set([id]) });
+  test("desde la última marcada hasta la pulsada, en las dos direcciones", () => {
+    assert.deepEqual(rangeTo(L, ticked("b"), "d", new Set(["b"]))!.select, ["c", "d"]);
+    assert.deepEqual(rangeTo(L, ticked("d"), "a", new Set(["d"]))!.select, ["a", "b", "c"]);
+  });
+  test("otro Mayús+clic cambia el extremo: desmarca solo las que había marcado el rango", () => {
+    // «e» estaba marcada de antes.
+    const first = rangeTo(L, ticked("b"), "e", new Set(["b", "e"]))!;
+    assert.deepEqual(first.select, ["c", "d"]);
+    const second = rangeTo(L, first.range, "c", new Set(["b", "c", "d", "e"]))!;
+    assert.deepEqual([second.select, second.deselect], [[], ["d"]]);
+    const other = rangeTo(L, second.range, "a", new Set(["b", "c", "e"]))!;
+    assert.deepEqual([other.select, other.deselect, other.range.anchor], [["a"], ["c"], "b"]);
+  });
+  test("sin partida en la columna (nada marcado, desmarcada u otra columna) marca solo la pulsada", () => {
+    for (const [prev, sel] of [[null, []], [ticked("b"), []], [ticked("z"), ["z"]]] as [SelectionRange | null, string[]][]) {
+      const step = rangeTo(L, prev, "c", new Set(sel))!;
+      assert.deepEqual([step.select, step.deselect, step.range.anchor], [["c"], [], "c"]);
+    }
+    assert.equal(rangeTo(L, null, "z", new Set()), null);
   });
 });

@@ -227,6 +227,8 @@ export const board: Record<string, string> = {
   "Bajar la tarjeta dentro de su columna": "Move the card down within its column",
   "Seleccionar o deseleccionar la tarjeta": "Select or deselect the card",
   "Espacio": "Space",
+  "clic": "click",
+  "Seleccionar desde la última marcada hasta esa tarjeta de la columna": "Select from the last one ticked to that card in the column",
   "Mover a la columna anterior": "Move to the previous column",
   "Mover a la columna siguiente": "Move to the next column",
   "Fecha límite de la tarjeta": "Due date of the card",

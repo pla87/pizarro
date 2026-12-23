@@ -1,6 +1,7 @@
 "use client";
 
 import { useT } from "@/i18n/client";
+import type { T } from "@/i18n/core";
 import { Modal } from "../ui/Modal";
 import { shortcutLabel } from "./shortcuts";
 
@@ -33,6 +34,7 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
       { keys: "Alt+↓", label: "Bajar la tarjeta dentro de su columna" },
       { keys: "Espacio", label: "Seleccionar o deseleccionar la tarjeta" },
       { keys: "Shift+↑ ↓", label: "Ampliar la selección a la tarjeta de arriba o de abajo (al volver atrás, se reduce)" },
+      { keys: "Shift+clic", label: "Seleccionar desde la última marcada hasta esa tarjeta de la columna" },
       { keys: "Alt+← → ↑ ↓", label: "Con el foco en una de varias seleccionadas: moverlas todas juntas" },
       { keys: "Alt+D", label: "Fecha límite de la tarjeta" },
       { keys: "F2", label: "Renombrar la tarjeta" },
@@ -79,9 +81,8 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
               {g.items.map((it) => (
                 <li key={it.keys + it.label} className="grid grid-cols-[1fr_7rem_5rem] items-center gap-x-3 py-1.5 text-sm">
                   <span>{t(it.label)}</span>
-                  {/* «Espacio» es la única tecla con nombre: se traduce («Space»). */}
-                  <Keys>{it.keys === "Espacio" ? t("Espacio") : it.keys}</Keys>
-                  <Keys>{it.keys === "Espacio" ? t("Espacio") : shortcutLabel(it.keys, true)}</Keys>
+                  <Keys>{keysText(it.keys, false, t)}</Keys>
+                  <Keys>{keysText(it.keys, true, t)}</Keys>
                 </li>
               ))}
             </ul>
@@ -90,6 +91,11 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
       </div>
     </Modal>
   );
+}
+
+/** Tecla tal como se enseña; «Espacio» y «clic» son lo único con nombre y se traducen («Space», «click»). */
+function keysText(keys: string, mac: boolean, t: T): string {
+  return shortcutLabel(keys, mac).replace("Espacio", t("Espacio")).replace("clic", t("clic"));
 }
 
 function Keys({ children }: { children: string }) {
