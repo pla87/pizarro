@@ -11,12 +11,13 @@
 // dice «Cerrar sin guardar» (o «Descartar» si no cabe) en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
 // tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
 // como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
-// con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px:
+// con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
+// Ctrl+Z deshace una mención en Markdown:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -860,6 +861,85 @@ if (only.includes("ancho")) {
   L.check("ANCHO: la tabla se desplaza ella", await d.locator(".prose-md table").evaluate((x) => x.scrollWidth > x.clientWidth));
   L.assertNoErrors("ANCHO", [s]);
   await s.ctx.close();
+}
+
+// --- Menciones con «@» -----------------------------------------------------------------------------------------------------
+if (only.includes("arroba")) {
+  L.scenario("arroba: la lista de personas en el editor con barra, en Markdown y en los comentarios");
+  const [me] = await L.q(`SELECT id, name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const at = `@${me.name.split(" ")[0].slice(0, 3)}`;
+  const token = `@[${me.name}](user:${me.id})`;
+  const option = (page) => page.locator("[role=listbox] [role=option]").filter({ hasText: me.name }).first();
+  const lists = (page) => page.locator("[role=listbox]").count();
+  const [id] = await L.seedTasks(COL.backlog, ["Con menciones"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, Array.from({ length: 40 }, (_, i) => `Línea ${i + 1}`).join("\n\n")]);
+  const s = await L.session({ viewport: { width: 1200, height: 700 } });
+  const { page } = s;
+  await U.openTask(page, "Con menciones");
+  let d = U.dialog(page);
+  await openDesc(d);
+  await editor(d).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type(at);
+  await option(page).waitFor();
+  // La lista, pegada al «@» (debajo o encima), antes y después de desplazar el diálogo.
+  const place = () => page.evaluate(() => {
+    const l = document.querySelector("[role=listbox]").getBoundingClientRect();
+    const a = document.querySelector("[contenteditable=true] [data-decoration-id]").getBoundingClientRect();
+    return { at: Math.round(a.top), near: Math.min(Math.abs(l.top - a.bottom), Math.abs(a.top - l.bottom)) < 12 };
+  });
+  const before = await place();
+  await editor(d).evaluate((e) => {
+    let n = e;
+    while (n && !(/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 40)) n = n.parentElement;
+    n?.scrollBy(0, 40);
+  });
+  await frames(page);
+  const after = await place();
+  L.eq("ARROBA: al desplazar, la lista acompaña al texto", [before.near, after.near, before.at !== after.at], [true, true, true]);
+  await U.dialog(page).locator("textarea[aria-label='Título']").first().focus();
+  await L.eqEventually("ARROBA: al irse a otro campo, la lista se cierra", () => lists(page), 0);
+  await editor(d).focus();
+  await option(page).click();
+  L.eq("ARROBA: al volver se puede elegir con el ratón", [await editor(d).locator("[data-type=mention]").count(), await lists(page)], [1, 0]);
+  await saveDesc(d).click();
+  await L.eqEventually("ARROBA: y se guarda la mención", async () => (await row(id)).description.startsWith(token), true);
+
+  // Comentario: un pegado con una mención que no cabe entero entra hasta donde cabe.
+  const box = d.locator('textarea[aria-label="Nuevo comentario"]');
+  const max = await box.evaluate((el) => el.maxLength);
+  await box.fill("x".repeat(max - me.name.length - 6));
+  await box.evaluate((el, text) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, ` ${token} y algo más que no cabe`);
+  L.eq("ARROBA: un comentario pegado con mención entra hasta donde cabe", (await box.inputValue()).replace(/^x+/, ""), ` @${me.name} y a`);
+  await box.fill("");
+  await U.closeDialog(page);
+  L.assertNoErrors("ARROBA", [s]);
+  await s.ctx.close();
+
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  await L.seedTasks(COL.backlog, ["Mención en Markdown"]);
+  const m = await L.session();
+  await U.openTask(m.page, "Mención en Markdown");
+  d = U.dialog(m.page);
+  await openDesc(d);
+  const area = d.getByPlaceholder("Markdown · @persona · @docs / @sheets / @slides");
+  await area.click();
+  await m.page.keyboard.type(`Para ${at}`);
+  await option(m.page).click();
+  L.eq("ARROBA MD: la mención entra", await area.inputValue(), `Para ${token} `);
+  await m.page.keyboard.press("Control+z");
+  L.eq("ARROBA MD: Ctrl+Z la deshace y deja lo escrito", await area.inputValue(), `Para ${at}`);
+  await m.page.keyboard.press("Control+Shift+z");
+  L.eq("ARROBA MD: y rehacer la devuelve", await area.inputValue(), `Para ${token} `);
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
+  L.assertNoErrors("ARROBA MD", [m]);
+  await m.ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();

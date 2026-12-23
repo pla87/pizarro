@@ -5,7 +5,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
 import {
-  addMentions, applyTextChange, hasMentionIn, mentionSuffix, mentionTouching, modelFromRaw, modelToRaw, normalizeModel, redundantMentionSpace, replaceRange, sliceToRaw,
+  addMentions, applyTextChange, fitRaw, hasMentionIn, mentionSuffix, mentionTouching, modelFromRaw, modelToRaw, normalizeModel, redundantMentionSpace, replaceRange, sliceToRaw,
   type MentionModel, type MentionSpan,
 } from "@/lib/mention-edit";
 import { mentionRegex, mentionToken } from "@/lib/mentions";
@@ -16,6 +16,7 @@ import { Avatar } from "./Avatar";
 import { GOOGLE_COMMANDS as COMMANDS, GoogleFileIcon } from "./googleFiles";
 import { cn } from "./cn";
 import { textareaCaretRect } from "./editAnchorDom";
+import { applyTextareaEdit } from "./textarea-edit";
 import { scrollActiveOption, useSuggestionsStyle } from "./suggestionsPopup";
 
 export type MentionCommand = GoogleFileKind;
@@ -170,11 +171,11 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
       if (opt.kind === "command") onCommand?.(opt.id);
       return;
     }
-    const next = value.slice(0, query.start) + insert + value.slice(end);
-    onValueChange(next);
-    setQuery(null);
-    pendingCaret.current = query.start + insert.length + skip;
+    // Con el historial del navegador (Ctrl+Z), como los botones de formato del mismo campo.
+    const caret = query.start + insert.length + skip;
+    applyTextareaEdit(el, { value: el.value.slice(0, query.start) + insert + el.value.slice(end), start: caret, end: caret }, onValueChange);
     el.focus();
+    setQuery(null);
     if (opt.kind === "command") onCommand?.(opt.id);
   };
 
@@ -243,8 +244,9 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
           e.preventDefault();
           const el = e.currentTarget;
           const room = el.maxLength >= 0 ? el.maxLength - (el.value.length - (el.selectionEnd - el.selectionStart)) : Infinity;
-          if (modelFromRaw(raw).text.length > room) return;
-          replaceWith(el, el.selectionStart, el.selectionEnd, raw);
+          // Si no cabe entero, hasta donde quepa, como hace el navegador con un texto sin menciones (que no se parten).
+          const fits = fitRaw(raw, room);
+          if (fits) replaceWith(el, el.selectionStart, el.selectionEnd, fits);
         }}
         onCopy={(e) => {
           onCopy?.(e);

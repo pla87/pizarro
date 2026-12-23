@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import {
-  addMentions, applyTextChange, changedRange, mentionSuffix, mentionTouching, modelFromRaw, redundantMentionSpace, modelToRaw, normalizeModel, replaceRange, sliceToRaw,
+  addMentions, applyTextChange, changedRange, fitRaw, mentionSuffix, mentionTouching, modelFromRaw, redundantMentionSpace, modelToRaw, normalizeModel, replaceRange, sliceToRaw,
 } from "../src/lib/mention-edit";
 import { extractMentionIds, mentionToken } from "../src/lib/mentions";
 import { touchesComments } from "../src/components/board/remoteChange";
@@ -67,6 +67,16 @@ describe("menciones legibles mientras se escribe", () => {
     const m = modelFromRaw(`a ${juan} b ${ana} c`);
     assert.equal(sliceToRaw(m, 0, 9), `a ${juan} b`);
     assert.equal(sliceToRaw(m, 4, 20), `uan b ${ana}`);
+  });
+
+  test("un pegado que no cabe entra hasta donde cabe, sin partir una mención ni un emoji", () => {
+    const raw = `a ${juan} b 👨‍👩‍👧`; // a la vista: «a @Juan b 👨‍👩‍👧» (18)
+    assert.equal(fitRaw(raw, 18), raw);
+    assert.equal(fitRaw(raw, 17), `a ${juan} b `);
+    assert.equal(fitRaw(raw, 7), `a ${juan}`);
+    assert.equal(fitRaw(raw, 6), "a ");
+    assert.equal(fitRaw(raw, 0), "");
+    assert.equal(fitRaw(raw, -3), "");
   });
 
   test("Retroceso al final y Supr al principio encuentran la mención entera", () => {

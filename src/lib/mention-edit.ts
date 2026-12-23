@@ -1,6 +1,7 @@
 // Edición de texto con menciones «bonitas»: en la caja se ve «@Ana» y el id de la persona va aparte (en `mentions`),
 // así que el texto que se guarda sigue siendo el de siempre, @[Ana](user:ID). Funciones puras: las usa MentionTextarea
 // y se prueban sin navegador.
+import { cutText } from "./graphemes";
 import { mentionToken, splitMentions } from "./mentions";
 
 /** Mención dentro del texto visible: `text.slice(start, end)` es exactamente `@${name}`. */
@@ -49,6 +50,15 @@ export function sliceToRaw(model: MentionModel, start: number, end: number): str
     .filter((m) => m.start >= start && m.end <= end)
     .map((m) => ({ ...m, start: m.start - start, end: m.end - start }));
   return modelToRaw({ text: model.text.slice(start, end), mentions });
+}
+
+/** Principio de un texto en formato guardado que, a la vista, no pasa de `room`: sin partir una mención ni un emoji. */
+export function fitRaw(raw: string, room: number): string {
+  const model = modelFromRaw(raw);
+  if (model.text.length <= room) return raw;
+  let end = cutText(model.text, Math.max(0, room)).length;
+  for (const m of model.mentions) if (m.start < end && end < m.end) end = m.start;
+  return sliceToRaw(model, 0, end);
 }
 
 /** ¿Hay alguna mención entera dentro de [start, end)? */
