@@ -2,6 +2,8 @@
 // concurrencia limitada y reintentos educados. El servidor atiende 3 subidas a la vez (upload-slots; 1 por persona si
 // hay más de una activa: las demás esperan en su cola).
 
+import { abortableSleep } from "./abortable-sleep";
+
 /** Subidas simultáneas desde el navegador: las mismas que admite el servidor. */
 const UPLOAD_CONCURRENCY = 3;
 
@@ -218,20 +220,6 @@ const RETRY_MAX_WAIT_MS = 70_000;
 export function retryDelayMs(attempt: number, retryAfterSec?: number | null): number {
   if (retryAfterSec && retryAfterSec > 0) return Math.min(65_000, retryAfterSec * 1000);
   return Math.min(30_000, 2000 * 2 ** attempt);
-}
-
-/** Espera `ms`, o menos si se aborta `signal`. */
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (signal?.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
 }
 
 /**

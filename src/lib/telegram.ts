@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { makeT, toLocale, type Locale } from "../i18n/core";
+import { abortableSleep } from "./abortable-sleep";
 import { db } from "./db";
 import { labelledHmac, labelledHmacCandidates } from "./keyring";
 import { logEvent, logText } from "./log";
@@ -124,23 +125,10 @@ function stopPolling(): void {
   p.loop = null;
 }
 
-/** Espera `ms` o hasta que se aborte `signal` (parar el sondeo o apagar no esperan a que acabe la pausa). */
-const sleep = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
-
-/** Cada cuánto vuelve a leer de la BD la configuración el bucle de sondeo (cada vuelta dura unos 25 s). */
 /** Con la base caída, veces que se vuelve a pedir la misma actualización antes de darla por recibida, y cada cuánto. */
 const UPDATE_ATTEMPTS = 60;
 export const updateRetry = { delayMs: 5_000 };
+/** Cada cuánto vuelve a leer de la BD la configuración el bucle de sondeo (cada vuelta dura unos 25 s). */
 const POLL_CONFIG_MAX_AGE_MS = 10 * 60_000;
 
 const tokenKeyOf = (token: string) => labelledHmac("telegram-poll", token);
@@ -192,7 +180,7 @@ function startPolling(token: string): void {
             // Con la base caída no se da por recibida: un «/stop» se perdía y la persona seguía recibiendo mensajes.
             if (attempts < UPDATE_ATTEMPTS && !(await db.$queryRaw`SELECT 1`.then(() => true, () => false))) {
               attempts++;
-              await sleep(updateRetry.delayMs, abort.signal);
+              await abortableSleep(updateRetry.delayMs, abort.signal);
               break;
             }
           }
@@ -201,13 +189,13 @@ function startPolling(token: string): void {
           p.offset = Math.max(p.offset, u.update_id + 1);
         }
         // La espera larga contesta vacío a los 25 s; si contesta vacío al instante (un proxy por medio), se frena.
-        if (!updates.length && Date.now() - asked < 1000) await sleep(1000, abort.signal);
+        if (!updates.length && Date.now() - asked < 1000) await abortableSleep(1000, abort.signal);
       } catch (err) {
         if (gen !== p.gen || isShuttingDown()) break;
         p.lastError = scrubSecrets((err as Error).message, [cfg.telegram.token]);
         // 409: otro proceso pregunta con el mismo bot (o hay un webhook puesto): se espera más.
         backoff = err instanceof MessagingApiError && err.status === 409 ? 30_000 : Math.min(60_000, backoff ? backoff * 2 : 2_000);
-        await sleep(backoff, abort.signal);
+        await abortableSleep(backoff, abort.signal);
       }
     }
     // Al apagar: confirma a Telegram lo ya procesado (getUpdates con ese offset y sin espera). Si no, la instancia
