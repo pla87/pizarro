@@ -140,6 +140,9 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     if (!(await tx.user.count({ where: { id: { not: userId }, name: user.name } }))) {
       const assigned = (name: string | Label) => encodeLabel({ k: "Asignó la tarea a {name}", p: { name } });
       await tx.taskEvent.updateMany({ where: { label: assigned(user.name) }, data: { label: assigned({ k: "Usuario eliminado" }) } });
+      // Las mismas líneas guardadas para deshacer un borrado (o rehacer): al volver la tarea volvía con ellas el nombre.
+      const [from, to] = [assigned(user.name), assigned({ k: "Usuario eliminado" })].map((l) => JSON.stringify(l));
+      await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = replace("ops"::text, ${from}, ${to})::jsonb, "events" = replace("events"::text, ${from}, ${to})::jsonb WHERE strpos("ops"::text, ${from}) > 0 OR strpos("events"::text, ${from}) > 0`;
     }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).
     await tx.columnShare.updateMany({ where: { generatedById: userId }, data: { generatedById: null } });
