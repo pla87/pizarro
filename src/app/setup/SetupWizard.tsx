@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { startTransition, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { completeSetupAction, sendSetupTestEmail, verifySetupCodeAction } from "@/actions/setup";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { InfoTip } from "@/components/ui/InfoTip";
@@ -25,11 +25,15 @@ interface Props {
 
 const STEPS = 5;
 
-export function SetupWizard(props: Props) {
+export function SetupWizard({ initialLocale, ...props }: Props & { /** El del navegador: con él empieza el asistente. */ initialLocale: Locale }) {
   // El idioma elegido en el paso 2 cambia ya los textos del propio asistente. I18nProvider pinta siempre el mismo árbol,
   // así que el cambio no desmonta <Wizard> (antes volvía al paso 1 y se perdía lo escrito). En una transición: mientras
   // llega el diccionario de inglés se sigue viendo el asistente tal cual.
-  const [lang, setLangState] = useState<Locale>("es");
+  const [lang, setLangState] = useState<Locale>(initialLocale);
+  // El <html lang> lo pinta el layout al cargar: al elegir otro idioma en el paso 2 hay que cambiarlo aquí.
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const setLang = (l: Locale) => {
     if (l === "en") preloadEnglish().catch(() => {});
     startTransition(() => setLangState(l));

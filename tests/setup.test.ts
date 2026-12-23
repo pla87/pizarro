@@ -1,6 +1,10 @@
 // Lógica pura del asistente de primer arranque: cuándo está pendiente, código de un solo uso y ajustes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { NextRequest } from "next/server";
+import { proxy } from "../src/proxy";
+import { AUTH_LINK_HEADER } from "../src/lib/auth-link-path";
+import { setupLocale } from "../src/lib/landing-locale";
 import { envTimeZone, formatDate, resolveTimeZone, validTimeZone } from "../src/lib/format";
 import { parseInstance } from "../src/lib/instance-core";
 import {
@@ -167,5 +171,25 @@ describe("setupCodeSource (dónde ver el código del asistente)", () => {
     assert.equal(setupCodeSource({ RENDER_SERVICE_ID: "srv-x" }), "render");
     assert.equal(setupCodeSource({ FLY_APP_NAME: "pizarro", PIZARRO_LAUNCHER: "docker" }), "fly");
     assert.equal(setupCodeSource({ FLY_MACHINE_ID: "x" }), "fly");
+  });
+});
+
+describe("idioma del asistente de instalación", () => {
+  test("el del navegador: español si lo prefiere, inglés si prefiere otro", () => {
+    assert.equal(setupLocale("es-ES,es;q=0.9,en;q=0.8"), "es");
+    assert.equal(setupLocale("en-GB,en;q=0.9"), "en");
+    assert.equal(setupLocale("de-DE,de;q=0.9"), "en", "uno que Pizarro no tiene");
+    assert.equal(setupLocale("fr-FR,fr;q=0.9,es;q=0.5"), "es", "el primero que sí tiene");
+    assert.equal(setupLocale(null), "es");
+    assert.equal(setupLocale("*"), "es");
+  });
+
+  test("el proxy marca solo las peticiones a /setup (una marca que traiga el navegador no vale)", async () => {
+    const marked = async (path: string, extra: Record<string, string> = {}) => {
+      const res = await proxy(new NextRequest(`http://localhost${path}`, { headers: extra }));
+      return res.headers.get(`x-middleware-request-${AUTH_LINK_HEADER}`);
+    };
+    assert.equal(await marked("/setup"), "/setup");
+    assert.equal(await marked("/login", { [AUTH_LINK_HEADER]: "/setup" }), null);
   });
 });

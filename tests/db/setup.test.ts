@@ -1,7 +1,9 @@
 // Asistente de primer arranque contra PostgreSQL real: código en AppState, creación del administrador y bloqueo de una segunda ejecución.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { db } from "./helpers";
+import { db, logout } from "./helpers";
+import { getLocale } from "../../src/i18n/server";
+import { AUTH_LINK_HEADER } from "../../src/lib/auth-link-path";
 import { verifyPassword } from "../../src/lib/password";
 import { SETUP_CODE_KEY, announceSetup, checkSetupCode, completeSetup, isSetupPending, resetSetupCache, type SetupInput } from "../../src/lib/setup";
 import { parseStoredCode } from "../../src/lib/setup-core";
@@ -32,6 +34,28 @@ before(cleanup);
 after(cleanup);
 
 describe("asistente de primer arranque", () => {
+  test("sin usuarios, /setup sale en el idioma del navegador (textos, <html lang> y descripción salen de getLocale)", async () => {
+    const request = (globalThis as unknown as { __pzTestRequest: { headers?: Record<string, string> } }).__pzTestRequest;
+    logout();
+    // Con las variables SEED_ADMIN_* (las del .env de desarrollo) el asistente no está pendiente.
+    const { SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD } = process.env;
+    delete process.env.SEED_ADMIN_EMAIL;
+    delete process.env.SEED_ADMIN_PASSWORD;
+    try {
+      request.headers = { [AUTH_LINK_HEADER]: "/setup", "accept-language": "en-US,en;q=0.9" };
+      assert.equal(await getLocale(), "en");
+      request.headers = { [AUTH_LINK_HEADER]: "/setup", "accept-language": "es-ES" };
+      assert.equal(await getLocale(), "es");
+      // Fuera del asistente, el de la instalación.
+      request.headers = { "accept-language": "en-US" };
+      assert.equal(await getLocale(), "es");
+    } finally {
+      delete request.headers;
+      if (SEED_ADMIN_EMAIL !== undefined) process.env.SEED_ADMIN_EMAIL = SEED_ADMIN_EMAIL;
+      if (SEED_ADMIN_PASSWORD !== undefined) process.env.SEED_ADMIN_PASSWORD = SEED_ADMIN_PASSWORD;
+    }
+  });
+
   test("sin usuarios y sin SEED_ADMIN_* está pendiente; con SEED_ADMIN_* no", async () => {
     assert.equal(await isSetupPending(db, ENV), true);
     assert.equal(await isSetupPending(db, { ...ENV, SEED_ADMIN_EMAIL: "a@example.com", SEED_ADMIN_PASSWORD: "una-clave-larga" }), false);

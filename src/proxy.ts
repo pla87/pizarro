@@ -63,8 +63,9 @@ export function proxy(req: NextRequest) {
     headers.delete("x-pz-path");
     // Enlaces de email (elegir o confirmar contraseña, confirmar email): el servidor no conoce la ruta y la necesita para
     // pintar la pantalla en el idioma de la persona del enlace (ver getLocale). La que traiga el navegador no vale.
+    // En /setup, para que salga en el idioma del navegador.
     headers.delete(AUTH_LINK_HEADER);
-    if (pathname.startsWith("/reset/") || pathname.startsWith("/confirm/")) headers.set(AUTH_LINK_HEADER, pathname);
+    if (pathname === "/setup" || pathname.startsWith("/reset/") || pathname.startsWith("/confirm/")) headers.set(AUTH_LINK_HEADER, pathname);
     if (nonce && csp) {
       headers.set("x-nonce", nonce);
       headers.set("Content-Security-Policy", csp);
