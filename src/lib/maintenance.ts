@@ -240,7 +240,10 @@ async function runLocked(key: LockName, jobs: readonly JobDef[]): Promise<void> 
     const { withAdvisoryLock, runJob } = await import("@/lib/jobs");
     const lockKey = { maintenance: LOCK_MAINTENANCE, mail: LOCK_MAIL, releaseResume: LOCK_RELEASE_RESUME }[key];
     const res = await withAdvisoryLock(lockKey, async () => {
-      for (const job of jobs) await runJob(job);
+      for (const job of jobs) {
+        if (job.name === "backupExternal") await startUpload(job, runJob);
+        else await runJob(job);
+      }
     });
     if (!res.ran) console.info(`[maintenance] ${key}: otro proceso la está ejecutando; se omite esta pasada`);
   } catch (err) {
@@ -248,8 +251,30 @@ async function runLocked(key: LockName, jobs: readonly JobDef[]): Promise<void> 
   }
 }
 
+/** Lo más que espera la pasada a la subida externa antes de seguir (las pruebas lo acortan). */
+export const externalWait = { ms: 5 * 60_000 };
+
+/** La subida de una pasada anterior que aún no ha terminado. */
+let uploading: Promise<unknown> | null = null;
+
+/**
+ * La pasada solo espera un rato a la subida al destino externo (que tiene su propio bloqueo): con un destino que no
+ * contesta, seguir reteniendo el mantenimiento dejaría sin copia local a las horas siguientes. Mientras siga en marcha,
+ * no se lanza otra.
+ */
+async function startUpload(job: JobDef, run: (job: JobDef) => Promise<unknown>): Promise<void> {
+  uploading ??= run(job).finally(() => (uploading = null));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, externalWait.ms);
+    timer.unref?.();
+  });
+  await Promise.race([uploading, limit]);
+  clearTimeout(timer);
+}
+
 /** Una pasada de mantenimiento; nunca lanza. */
-function runMaintenance(): Promise<void> {
+export function runMaintenance(): Promise<void> {
   return runLocked("maintenance", MAINTENANCE_JOBS);
 }
 

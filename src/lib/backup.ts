@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { LOCK_BACKUP } from "./advisory-locks";
+import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
@@ -219,7 +219,8 @@ function requireDatabaseUrl(): string {
   return url;
 }
 
-// Evita que una copia manual, la programada y la subida externa se pisen.
+// Evita que dos copias (la manual y la programada) o dos subidas externas se pisen. Una copia y una subida sí pueden ir a
+// la vez: la subida solo lee copias ya terminadas, y un destino externo que no contesta no debe frenar la copia local.
 const lock = (globalThis as unknown as { __pzBackupBusy?: { busy: boolean; external: boolean } }).__pzBackupBusy ??= { busy: false, external: false };
 
 /** ¿Hay una subida a destino externo en curso en este proceso? */
@@ -278,8 +279,8 @@ const BUSY = "Ya hay una copia en curso.";
 
 /**
  * Crea una copia ahora (base de datos + ficheros, en el destino local). Nunca lanza (queda en status.json y en los
- * logs). Una sola a la vez en todo el servidor: además del cerrojo en memoria, el bloqueo LOCK_BACKUP de Postgres (lo
- * comparte la subida al destino externo), para que la copia programada y el botón de otro proceso no se pisen.
+ * logs). Una sola a la vez en todo el servidor: además del cerrojo en memoria, el bloqueo LOCK_BACKUP de Postgres, para
+ * que la copia programada y el botón de otro proceso no se pisen.
  */
 export async function createBackup(): Promise<BackupRun> {
   const key = backupKey();
@@ -519,8 +520,8 @@ const externalConfigMessage = (errors: string[]) => esText("Destino externo de c
 /**
  * Sube la última copia local a cada destino externo que aún no la tenga (o a todos con `force`), reanudando lo
  * que quedara a medias, y aplica allí la misma retención. Sin `force`, no sube a un destino cuya última copia es
- * mucho mayor (ver checkShrink): es un fallo. Devuelve un resultado por destino; nunca lanza. Con el mismo bloqueo
- * entre procesos que createBackup (LOCK_BACKUP): si otro proceso está copiando o subiendo, no hace nada.
+ * mucho mayor (ver checkShrink): es un fallo. Devuelve un resultado por destino; nunca lanza. Con su propio bloqueo
+ * entre procesos (LOCK_BACKUP_UPLOAD): si otro proceso está subiendo, no hace nada.
  */
 export async function syncExternal(opts: { force?: boolean; config?: ExternalConfig } = {}): Promise<ExternalRun[]> {
   const key = backupKey();
@@ -533,8 +534,8 @@ export async function syncExternal(opts: { force?: boolean; config?: ExternalCon
   try {
     // Sin nada que subir no se abre la conexión del bloqueo (23 de cada 24 pasadas).
     if (!opts.force && (await nothingToUpload(destinations))) return [];
-    const res = await withAdvisoryLock(LOCK_BACKUP, () => syncExternalLocked(key, destinations, opts));
-    if (!res.ran) console.info("[backup] destino externo: otro proceso está copiando; se omite esta pasada");
+    const res = await withAdvisoryLock(LOCK_BACKUP_UPLOAD, () => syncExternalLocked(key, destinations, opts));
+    if (!res.ran) console.info("[backup] destino externo: otro proceso está subiendo; se omite esta pasada");
     return res.ran ? res.value : [];
   } catch (err) {
     logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a destino externo: {error}", p: { error: logText(message(err)) } } });

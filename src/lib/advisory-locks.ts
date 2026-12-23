@@ -19,8 +19,10 @@ export const LOCK_RELEASE_RESUME = 741_031_002;
 export const LOCK_TRANSFER_CLAIM = 741_031_003;
 /** Correo programado (resúmenes y recordatorios), aparte del mantenimiento (maintenance.ts). Antes 741_031_003. */
 export const LOCK_MAIL = 741_031_004;
-/** Crear una copia de seguridad o subirla al destino externo: un solo proceso a la vez (backup.ts). */
+/** Crear una copia de seguridad: un solo proceso a la vez (backup.ts). */
 export const LOCK_BACKUP = 741_031_005;
+/** Subir la copia al destino externo: un solo proceso a la vez, aparte de crearla (un destino que no contesta no la frena). */
+export const LOCK_BACKUP_UPLOAD = 741_031_007;
 /**
  * Toda la vida del proceso del servidor, en una conexión propia: si otra copia de Pizarro ya lo tiene, hay dos usando la
  * misma base de datos (instance-lock.ts).
@@ -57,5 +59,6 @@ export const ADVISORY_LOCKS: Readonly<Record<string, number>> = {
   LOCK_MAIL,
   LOCK_BACKUP,
   LOCK_INSTANCE,
+  LOCK_BACKUP_UPLOAD,
   LOCK_PRISMA_MIGRATE,
 };
