@@ -456,7 +456,8 @@ export async function setDocumentPinnedRow(user: CurrentUser, documentId: string
 
 /**
  * Ids de las notas vivas del proyecto cuyo texto contiene `q` (sin distinguir mayúsculas ni tildes, con la misma
- * función `search_fold` que las releases). Sin índice: como mucho 200 documentos por proyecto. Quien llama comprueba el acceso.
+ * función `search_fold` que las releases, que solo conoce las letras con tilde compuestas: por eso `normalize`; un texto
+ * pegado desde un Mac puede traerlas descompuestas). Sin índice: como mucho 200 documentos por proyecto. Quien llama comprueba el acceso.
  */
 export async function searchNoteIds(projectId: string, q: string): Promise<string[]> {
   const needle = q.trim();
@@ -464,7 +465,7 @@ export async function searchNoteIds(projectId: string, q: string): Promise<strin
   if (needle.length < NOTE_SEARCH_MIN_CHARS) return [];
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT "id" FROM "ProjectDocument" WHERE "projectId" = ${projectId} AND "deletedAt" IS NULL AND "noteContent" IS NOT NULL
-      AND search_fold("noteContent") LIKE ${foldedContains(needle)}
+      AND search_fold(normalize("noteContent", NFC)) LIKE ${foldedContains(needle.normalize("NFC"))}
     LIMIT ${DOCUMENTS_MAX_PER_PROJECT + 50}`);
   return rows.map((r) => r.id);
 }
