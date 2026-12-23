@@ -1,4 +1,5 @@
 import { createECDH, createHmac, createCipheriv, createPrivateKey, generateKeyPairSync, randomBytes, sign, type JsonWebKey } from "node:crypto";
+import { cutText } from "./graphemes";
 
 // Avisos push del navegador (Web Push) sin dependencias, solo con node:crypto. Lógica pura, sin base de datos:
 // - VAPID (RFC 8292): el servidor se identifica ante el servicio push con un JWT ES256 firmado con su par P-256.
@@ -206,7 +207,7 @@ export function samePath(url: string, origin: string): string {
 
 const clip = (s: string, max: number): string => {
   const one = s.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+  return one.length > max ? `${cutText(one, max - 1).trimEnd()}…` : one;
 };
 
 /**

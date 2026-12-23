@@ -136,6 +136,9 @@ test("mensaje: ruta del mismo origen, textos recortados y sin saltos de línea",
   assert.equal(json.url, "/");
   assert.ok(json.title.length <= 200 && json.title.endsWith("…"));
   assert.ok(!json.title.includes("\n"));
+  // Un emoji justo en el corte no se parte (se veía un carácter roto en la pantalla del móvil).
+  const cut = JSON.parse(core.pushMessageJson({ title: `${"a".repeat(198)}😀 y más`, body: `${"b".repeat(150)}👨‍👩‍👧 y bastante más texto`, url: "/", tag: "n", icon: "" }).toString());
+  assert.deepEqual([cut.title, cut.body], [`${"a".repeat(198)}…`, `${"b".repeat(150)}👨‍👩‍👧…`]);
 });
 
 test("texto del aviso push: quién y qué tarea (o nota), el proyecto y la ruta; sin el comentario ni el párrafo", () => {
