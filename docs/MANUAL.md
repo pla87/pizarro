@@ -875,7 +875,7 @@ Consulta la tabla completa en el `README.md`. Las imprescindibles son `DATABASE_
 | `BACKUP_EXTERNAL_DIR` | Carpeta montada (disco USB, NAS…) como destino externo de las copias. Opcional. Tiene que existir: Pizarro no la crea. |
 | `BACKUP_LOCAL_FILES` | Sin definir: la copia local incluye los ficheros solo si no hay destino externo. `1`/`0` lo fuerzan. Ver 4.5. |
 | `BACKUP_PAUSE` | `1` detiene las tareas automáticas de copia (la diaria, la subida al destino externo y la prueba de restauración mensual), p. ej. mientras se restaura tras perder la base de datos o el volumen. Los botones de *Administración → Copias de seguridad* siguen funcionando. Quítala al terminar. |
-| `SETUP_TOKEN` | Solo instalación propia: código fijo que acepta el asistente web del primer arranque (`/setup`), además del que se imprime en el log. Sin uso si ya hay usuarios o con `SEED_ADMIN_*`. |
+| `SETUP_TOKEN` | Solo instalación propia: código fijo (8 caracteres o más) que acepta el asistente web del primer arranque (`/setup`), además del que se imprime en el log. Sin uso si ya hay usuarios o con `SEED_ADMIN_*`. |
 | `UPLOAD_QUOTA_MB_PER_PROJECT` | Cuota de adjuntos por proyecto en MB; si se define, manda sobre el ajuste de Administración (por defecto 10 GB). |
 | `UPLOAD_QUOTA_MB_TOTAL` | Cuota total de adjuntos del servidor en MB (opcional; vacío = sin límite). |
 | `LIVE_REFRESH_JITTER_MS` | Espera máxima (ms, al azar) con la que cada pestaña recarga el tablero tras un cambio de otra persona, para que no lo hagan todas a la vez. Por defecto 2000; `0` = al momento; como mucho 10000. |

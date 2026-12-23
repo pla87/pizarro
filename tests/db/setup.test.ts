@@ -85,6 +85,18 @@ describe("asistente de primer arranque", () => {
     assert.ok(lines.some((l) => l.includes(`Abre https://pizarro-production.up.railway.app/setup e introduce el código: ${code}`)), lines.join("\n"));
   });
 
+  test("SETUP_TOKEN: el log solo dice que vale si es así; con menos de 8 caracteres, avisa", async () => {
+    const boot = async (SETUP_TOKEN: string) => {
+      const lines: string[] = [];
+      await announceSetup(db, (m) => lines.push(m), { ...ENV, SETUP_TOKEN });
+      return lines.filter((l) => l.includes("SETUP_TOKEN"));
+    };
+    assert.deepEqual(await boot("abc123"), ["[setup] SETUP_TOKEN no se usa: tiene menos de 8 caracteres."]);
+    assert.equal(await checkSetupCode(db, "abc123", Date.now(), { ...ENV, SETUP_TOKEN: "abc123" }), false);
+    assert.deepEqual(await boot("abc12345"), ["[setup] También vale el valor de SETUP_TOKEN."]);
+    assert.equal(await checkSetupCode(db, "abc12345", Date.now(), { ...ENV, SETUP_TOKEN: "abc12345" }), true);
+  });
+
   test("un código incorrecto no crea nada", async () => {
     await assert.rejects(completeSetup(db, input("AAAA-AAAA"), ENV), /código/);
     assert.equal(await db.user.count(), 0);
