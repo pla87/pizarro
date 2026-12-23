@@ -1,5 +1,8 @@
 // Avisos de cambio de fecha agrupados (debounce): varios cambios seguidos → un único aviso con la fecha final.
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { updateTask } from "../../src/actions/tasks";
@@ -243,6 +246,30 @@ describe("avisos de cambio de fecha agrupados", () => {
     assert.ok((await db.pendingDueNotice.findFirstOrThrow({ where: { taskId: task.id } })).claimedAt);
     await queueDueChange({ taskId: task.id, recipientId: assignee.id, actorId: actor.id, from: "2026-11-15", to: "2026-11-18", now: due });
     assert.equal((await db.pendingDueNotice.findFirstOrThrow({ where: { taskId: task.id } })).claimedAt, null);
+  });
+});
+
+describe("fecha corregida poco después de avisar", () => {
+  test("la fecha buena también sale por email; el mismo cambio repetido, no", async () => {
+    const { actor, assignee, f, task } = await setup();
+    await db.user.update({ where: { id: assignee.id }, data: { notifyDueEmail: true } });
+    const dir = await mkdtemp(join(tmpdir(), "pz-fechas-"));
+    const prev = process.env.MAIL_OUTBOX_DIR;
+    process.env.MAIL_OUTBOX_DIR = dir;
+    try {
+      for (const d of ["2026-11-08", "2026-11-15", "2026-11-08"]) {
+        expectOk(await updateTask(task.id, { dueDate: d }));
+        assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 1);
+      }
+      await notifyTask({ type: "DUE_CHANGED", actorId: actor.id, taskId: task.id, projectId: f.project.id, recipientIds: [assignee.id], excerpt: "2026-11-08>2026-11-15", immediate: true });
+    } finally {
+      process.env.MAIL_OUTBOX_DIR = prev ?? "";
+      await rm(dir, { recursive: true, force: true });
+    }
+    const got = await db.notification.findMany({ where: { taskId: task.id, type: "DUE_CHANGED" }, orderBy: { createdAt: "asc" }, select: { excerpt: true, emailSentAt: true } });
+    assert.deepEqual(got.map((n) => [n.excerpt, !!n.emailSentAt]), [
+      ["2026-11-01>2026-11-08", true], ["2026-11-08>2026-11-15", true], ["2026-11-15>2026-11-08", true], ["2026-11-08>2026-11-15", false],
+    ]);
   });
 });
 

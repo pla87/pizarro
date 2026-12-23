@@ -578,7 +578,7 @@ export async function notifyTask(opts: {
   });
   const createdIds = created.map((c) => c.id);
   // Por email, Telegram o WhatsApp solo si la persona lo quiere para este tipo (lo decide deliver).
-  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, created.map((c) => c.userId), createdIds);
+  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.excerpt, created.map((c) => c.userId), createdIds);
   logEvent({
     category: "notify", action: `notify.${opts.type.toLowerCase()}`, label: { k: "{n} aviso(s) {type} creados ({external} con envío externo)", p: { n: createdIds.length, type: opts.type, external: external.size } },
     userId: opts.actorId ?? undefined, projectId: opts.projectId,
@@ -600,10 +600,10 @@ const MAX_EXTERNAL_PER_HOUR = 40;
 
 /**
  * Los avisos en la app se crean siempre; el email, Telegram y WhatsApp (que puede costar dinero)
- * se limitan: uno por persona y tarea cada 10 minutos y un tope por hora: por autor o, en los avisos del sistema,
+ * se limitan: uno por persona y tarea cada 10 minutos (con otra fecha límite, sale siempre) y un tope por hora: por autor o, en los avisos del sistema,
  * por destinatario; lo hecho desde «Compartir fuera», por enlace (el cubo de la acción, ActionContext.notifyBucket).
  */
-async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, recipientIds: string[], newIds: string[]): Promise<Set<string>> {
+async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, excerpt: string, recipientIds: string[], newIds: string[]): Promise<Set<string>> {
   const since = new Date(Date.now() - DEDUPE_MINUTES * 60_000);
   const recent = await db.notification.findMany({
     where: {
@@ -614,6 +614,9 @@ async function externalAllowed(actorId: string | null, type: NotificationKind, t
       // Cualquier aviso previo reciente del mismo tipo (enviado o en curso) basta: así dos comentarios seguidos no
       // duplican, pero un comentario no silencia el email de una asignación.
       id: { notIn: newIds },
+      // Otra fecha límite no es una repetición: si no saliera, fuera quedaría escrita la que se corrigió (due-notices.ts ya
+      // agrupa los cambios seguidos).
+      ...(type === "DUE_CHANGED" ? { excerpt } : {}),
     },
     select: { userId: true },
   });
