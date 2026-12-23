@@ -867,6 +867,31 @@ if (only.includes("det")) {
   L.eq("R43M2: archivos por nombre en Nueva tarea", await U.dialog(n.page).locator("[title$='.txt']").evaluateAll((els) => els.map((e) => e.getAttribute("title"))), ["A.txt", "b.txt"]);
   await n.page.keyboard.press("Alt+s");
   await L.eqEventually("R43: Nueva tarea crea una subtarea por línea pegada", async () => (await L.q(`SELECT s.title FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='Nueva R43' ORDER BY s.position`)).map((r) => r.title), ["uno", "dos", "tres"]);
+  // Subtarea escrita a mano: los 210 caracteres del campo entran enteros (antes se cortaba a 200, con un emoji partido).
+  await U.dialog(n.page).waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await n.page.keyboard.press("Alt+n");
+  await nt.waitFor();
+  await nt.fill("Nueva R91");
+  const items = U.dialog(n.page).getByRole("button", { name: /^Quitar la subtarea/ });
+  const long = `${"a".repeat(199)}😀fin del texto`.slice(0, 210);
+  await ns.fill(long);
+  await ns.press("Enter");
+  L.check("R91: una subtarea larga entra entera", await U.dialog(n.page).getByText(long, { exact: true }).waitFor({ timeout: 3000 }).then(() => true, () => false));
+  // Con las 50 que admite, la siguiente se queda en su campo y se dice; crear tampoco la descarta en silencio.
+  await n.page.evaluate(() => navigator.clipboard.writeText(Array.from({ length: 49 }, (_, i) => `- s${i + 1}`).join("\n")));
+  await ns.focus();
+  await n.page.keyboard.press("Control+v");
+  await L.eqEventually("R91: 50 subtareas en la lista", () => items.count(), 50);
+  await ns.fill("la que no cabe");
+  await ns.press("Enter");
+  L.check("R91: con 50, avisa", await n.page.getByText("Una tarea nueva admite como mucho 50 subtareas").first().waitFor({ timeout: 3000 }).then(() => true, () => false));
+  L.eq("R91: … y lo escrito se queda", [await ns.inputValue(), await items.count()], ["la que no cabe", 50]);
+  await n.page.keyboard.press("Alt+s");
+  await sleep(800);
+  L.eq("R91: crear no la descarta: sigue abierto", [await ns.inputValue(), (await L.q(`SELECT count(*)::int n FROM "Task" WHERE title='Nueva R91'`))[0].n], ["la que no cabe", 0]);
+  await ns.fill("");
+  await n.page.keyboard.press("Alt+s");
+  await L.eqEventually("R91: sin ella, crea la tarea con las 50", async () => (await L.q(`SELECT count(*)::int n FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='Nueva R91'`))[0].n, 50);
   L.assertNoErrors("R43 nueva tarea", [n]);
   await n.ctx.close();
 }

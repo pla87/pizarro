@@ -48,6 +48,7 @@ import { batchErrorMessage, formatBytes, isImageFile, skippedMessage, uploadBatc
 import { planUploads } from "@/lib/upload-queue";
 import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
+import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
 import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
@@ -517,10 +518,16 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (added.length < lines.length) toast(subtasksDidNotFit(t, added.length, lines.length - added.length, MAX_NEW_SUBTASKS), "error");
   };
 
+  // La subtarea a medio escribir también se guarda al crear y al copiar. Si no cabe, se dice y se queda en su campo.
+  const pendingSubtask = cutText(subtaskDraft.trim(), MAX_TITLE);
+  const subtasksFull = () => {
+    if (!pendingSubtask || subtasks.length < MAX_NEW_SUBTASKS) return false;
+    toast(t("Una tarea nueva admite como mucho {max} subtareas. La que estás escribiendo no cabe.", { max: MAX_NEW_SUBTASKS }), "error");
+    return true;
+  };
   const addSubtaskDraft = () => {
-    const text = subtaskDraft.trim();
-    if (!text) return;
-    setSubtaskItems((l) => (l.length >= MAX_NEW_SUBTASKS ? l : [...l, subtaskItem(text.slice(0, 200))]));
+    if (!pendingSubtask || subtasksFull()) return;
+    setSubtaskItems((l) => [...l, subtaskItem(pendingSubtask)]);
     setSubtaskDraft("");
   };
 
@@ -532,16 +539,14 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (description.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     const fieldsErr = fieldsError(fieldsForm, form.project.taskFields, dueDate, t);
     if (fieldsErr) return toast(fieldsErr, "error");
+    if (subtasksFull()) return;
     // Enlace: la misma normalización que el detalle («example.com/x» → https://…) y la misma regla que el servidor.
     const link = normalizeLinkUrl(linkUrl);
     if (link && (link.length > 2000 || !isHttpUrl(link))) return toast(t("El enlace debe empezar por http:// o https://"), "error");
     setBusy(true);
     busyRef.current = true;
-    // Una subtarea a medio escribir también se guarda al crear.
     // Un título más largo que el máximo no se rechaza: se crea recortado y se avisa.
     const sent = clampTitle(title.trim());
-    const pending = subtaskDraft.trim().slice(0, 200);
-    const subtaskTitles = pending && subtasks.length < MAX_NEW_SUBTASKS ? [...subtasks, pending] : subtasks;
     const payload = {
       projectId, columnId, title: sent.value, kindId, description,
       assigneeId: assigneeId || null, dueDate: dueDate || null, deliverableId: deliverableId || null,
@@ -549,7 +554,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
       recurrence, recurrenceDay,
       color: color as never, linkUrl: link || null,
       labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
-      subtasks: subtaskTitles,
+      subtasks: pendingSubtask ? [...subtasks, pendingSubtask] : subtasks,
       ...fieldsForCreate(fieldsForm, form.project.taskFields),
     };
     const res = await board.track(createTask({ ...payload, clientRequestId: retry.keyFor(payload) })).catch((e) => actionThrowResult(e, t));
@@ -593,9 +598,8 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   );
   /** Copia lo escrito como JSON de tarea (sin `info`: aún no es una tarea guardada). */
   const copyForm = async () => {
-    const pending = subtaskDraft.trim().slice(0, 200);
     const json = newTaskFormJson(
-      { title, kindId, description, columnId, assigneeId, dueDate, deliverableId, recurrence, recurrenceDay, subtasks: pending ? [...subtasks, pending] : subtasks, fields: fieldsForm, labelIds, color, linkUrl },
+      { title, kindId, description, columnId, assigneeId, dueDate, deliverableId, recurrence, recurrenceDay, subtasks: pendingSubtask ? [...subtasks, pendingSubtask] : subtasks, fields: fieldsForm, labelIds, color, linkUrl },
       formProject,
     );
     if (await copyText(stringifyTaskJson(json))) toast(t("Tarea copiada"));

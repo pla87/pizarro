@@ -32,6 +32,7 @@ export const detalle: Record<string, string> = {
   "1 subtarea añadida": "1 subtask added",
   "Se añadió 1 subtarea; 1 no cabe (máximo {max} por tarea).": "Added 1 subtask; 1 doesn't fit (maximum {max} per task).",
   "Se añadió 1 subtarea; {m} no caben (máximo {max} por tarea).": "Added 1 subtask; {m} don't fit (maximum {max} per task).",
+  "Una tarea nueva admite como mucho {max} subtareas. La que estás escribiendo no cabe.": "A new task can have at most {max} subtasks. The one you're typing doesn't fit.",
   "Se añadieron {n} subtareas; 1 no cabe (máximo {max} por tarea).": "Added {n} subtasks; 1 doesn't fit (maximum {max} per task).",
 
   // Título o enlace que no se pudieron guardar al cerrar el detalle
