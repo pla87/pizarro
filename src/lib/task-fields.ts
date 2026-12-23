@@ -24,6 +24,19 @@ export const PRIORITY_LABEL: Record<TaskPriorityValue, string> = { BAJA: "Baja",
 /** Fondo de la insignia (texto blanco encima: todos con 4,5:1 o más); URGENTE y ALTA llaman más la atención. */
 export const PRIORITY_COLOR: Record<TaskPriorityValue, string> = { BAJA: "#64748b", MEDIA: "#2563eb", ALTA: "#b45309", URGENTE: "#dc2626" };
 
+/** Nombres de cada prioridad en otras herramientas, en español e inglés: en minúsculas, sin tildes, espacios ni signos. */
+const PRIORITY_NAMES = new Map<string, TaskPriorityValue>([
+  ...["urgente", "urgent", "critica", "critico", "critical", "bloqueante", "blocker", "maxima", "masalta", "muyalta", "highest", "veryhigh"].map((n) => [n, "URGENTE"] as const),
+  ...["alta", "high", "mayor", "major", "importante", "important"].map((n) => [n, "ALTA"] as const),
+  ...["media", "medium", "normal", "moderate"].map((n) => [n, "MEDIA"] as const),
+  ...["baja", "low", "menor", "minor", "minima", "trivial", "masbaja", "muybaja", "lowest", "verylow"].map((n) => [n, "BAJA"] as const),
+]);
+
+/** Prioridad por su nombre («Más alta», «highest», «Low»…), o undefined si no se reconoce. */
+export function priorityByName(raw: string): TaskPriorityValue | undefined {
+  return PRIORITY_NAMES.get(raw.slice(0, 100).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, ""));
+}
+
 export const MAX_CLIENT = 120;
 export const MAX_COST = 9_999_999_999.99;
 export const MAX_HOURS = 99_999.99;

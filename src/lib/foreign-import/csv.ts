@@ -20,7 +20,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import { labelKey } from "../name-spaces";
-import type { TaskPriorityValue } from "../task-fields";
+import { priorityByName, type TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay } from "./text";
 
@@ -192,18 +192,14 @@ function unreadColumnsWarning(rows: string[][], unread: number[], t: T): string 
   return t("{n} columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): {names}.", { n: lost.length, names: lost.length > UNREAD_NAMES ? `${names}… +${lost.length - UNREAD_NAMES}` : names });
 }
 
-const PRIORITIES: Record<string, TaskPriorityValue> = {
-  urgente: "URGENTE", urgent: "URGENTE", critical: "URGENTE", critica: "URGENTE", blocker: "URGENTE", bloqueante: "URGENTE", highest: "URGENTE", p0: "URGENTE", "3": "URGENTE", maxima: "URGENTE",
-  alta: "ALTA", high: "ALTA", major: "ALTA", mayor: "ALTA", p1: "ALTA", "2": "ALTA",
-  media: "MEDIA", medium: "MEDIA", normal: "MEDIA", moderate: "MEDIA", p2: "MEDIA", "1": "MEDIA",
-  baja: "BAJA", low: "BAJA", minor: "BAJA", menor: "BAJA", lowest: "BAJA", trivial: "BAJA", p3: "BAJA", p4: "BAJA", "0": "BAJA", minima: "BAJA",
-};
+/** Prioridades que son una cifra o un código (P0-P4, Kanboard 0-3): solo en un CSV, donde se sabe que la celda es una prioridad de otra herramienta. */
+const PRIORITY_CODES = new Map<string, TaskPriorityValue>([
+  ["p0", "URGENTE"], ["3", "URGENTE"], ["p1", "ALTA"], ["2", "ALTA"], ["p2", "MEDIA"], ["1", "MEDIA"], ["p3", "BAJA"], ["p4", "BAJA"], ["0", "BAJA"],
+]);
 
 /** Prioridad de un texto de otra herramienta (Urgent/High/Medium/Low, P0-P4, Kanboard 0-3…), o null si no se reconoce. */
 export function foreignPriority(raw: string): TaskPriorityValue | null {
-  const key = fold(raw);
-  // Object.hasOwn: «constructor» o «toString» no son prioridades (antes devolvían una función del prototipo).
-  return Object.hasOwn(PRIORITIES, key) ? PRIORITIES[key]! : null;
+  return priorityByName(raw) ?? PRIORITY_CODES.get(fold(raw)) ?? null;
 }
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;

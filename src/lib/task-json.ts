@@ -64,7 +64,7 @@ import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
-import { plainDecimal, TASK_PRIORITIES, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
+import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import { isObject, TASK_JSON_FORMAT, TASK_JSON_MAX_CHARS, TASKS_JSON_FORMAT, TASKS_TEXT_MAX_CHARS } from "./task-json-core";
 
 // Marcadores, topes y Ctrl+V estricto viven en task-json-core.ts (sin imports, para el código del navegador que no lee
@@ -313,15 +313,12 @@ function decimal(v: unknown): string | null | undefined {
   return /^\d+(\.\d+)?$/.test(s) ? s : undefined;
 }
 
-const PRIORITY_IN: Record<string, TaskPriorityValue> = {
-  baja: "BAJA", low: "BAJA", media: "MEDIA", medium: "MEDIA", normal: "MEDIA", alta: "ALTA", high: "ALTA", urgente: "URGENTE", urgent: "URGENTE", critical: "URGENTE", critica: "URGENTE",
-};
 function priority(v: unknown): TaskPriorityValue | null | undefined {
   if (v === null) return null;
   if (typeof v !== "string") return undefined;
   const k = foldKey(v);
   if (k === "" || k === "none" || k === "ninguna" || k === "sinprioridad") return null;
-  return PRIORITY_IN[k] ?? (TASK_PRIORITIES as readonly string[]).find((p) => p.toLowerCase() === k) as TaskPriorityValue | undefined;
+  return priorityByName(v);
 }
 
 const RULE_IN: Record<string, RecurrenceRule> = {

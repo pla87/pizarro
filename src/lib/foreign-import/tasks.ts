@@ -425,7 +425,6 @@ const CSV_RENAMES: [from: string, to: string][] = [
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
 const PEOPLE_HEADERS = new Set(["assignee", "assignees", "assigned to", "owner", "members", "responsable", "asignado", "asignados"]);
 const NO_PRIORITY = new Set(["no priority", "none", "sin prioridad", "ninguna", "-"]);
-const EXTRA_PRIORITY: Record<string, string> = { important: "high", importante: "alta" };
 const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lime|pink|black)(?:_light|_dark)?\)$/i;
 
 /**
@@ -476,11 +475,7 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
       if (trello && row[i] && LABEL_HEADERS.has(folded[i]!)) row[i] = row[i]!.split(",").map((p) => (p.length < 200 ? p.replace(TRELLO_COLOR_SUFFIX, "") : p)).join(",");
     }
     if (dueAt >= 0 && dueTextAt >= 0 && row[dueTextAt]?.trim() && !parseDay(row[dueAt] ?? "")) row[dueAt] = row[dueTextAt]!;
-    if (priorityAt >= 0 && row[priorityAt] !== undefined) {
-      const p = fold(row[priorityAt]!);
-      if (NO_PRIORITY.has(p)) row[priorityAt] = "";
-      else if (EXTRA_PRIORITY[p]) row[priorityAt] = EXTRA_PRIORITY[p]!;
-    }
+    if (priorityAt >= 0 && NO_PRIORITY.has(fold(row[priorityAt] ?? ""))) row[priorityAt] = "";
   }
   return { rows: out, warnings: jira.warnings };
 }

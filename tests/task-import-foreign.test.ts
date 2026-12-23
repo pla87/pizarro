@@ -293,6 +293,17 @@ describe("CSV", () => {
   test("foreignPriority: las del prototipo («constructor», «toString») no son prioridades", () => {
     assert.deepEqual(["constructor", "toString", "__proto__", "High", "p0"].map(foreignPriority), [null, null, null, "ALTA", "URGENTE"]);
   });
+
+  test("prioridades: los mismos nombres en un CSV y en el JSON de Pizarro; las cifras y P0-P4, solo en el CSV", () => {
+    const json = (priority: string) => tasks(JSON.stringify({ title: "A", priority }))[0]!.priority;
+    const names: [string, string][] = [
+      ["Más alta", "URGENTE"], ["Muy alta", "URGENTE"], ["highest", "URGENTE"], ["Crítico", "URGENTE"], ["Bloqueante", "URGENTE"], ["Very high", "URGENTE"], ["Important", "ALTA"], ["Importante", "ALTA"],
+      ["Alta", "ALTA"], ["high", "ALTA"], ["Media", "MEDIA"], ["normal", "MEDIA"], ["Baja", "BAJA"], ["Más baja", "BAJA"], ["Muy baja", "BAJA"], ["lowest", "BAJA"], ["urgent", "URGENTE"],
+    ];
+    for (const [name, want] of names) assert.deepEqual([foreignPriority(name), json(name)], [want, want], name);
+    for (const [name, want] of [["0", "BAJA"], ["3", "URGENTE"], ["P1", "ALTA"], ["P4", "BAJA"]] as const) assert.deepEqual([foreignPriority(name), json(name)], [want, undefined], name);
+    for (const name of ["rarísima", "constructor", "toString"]) assert.deepEqual([foreignPriority(name), json(name)], [null, undefined], name);
+  });
 });
 
 describe("GitHub Issues", () => {
