@@ -47,7 +47,7 @@ interface PoolState {
   slots: Slot[];
   /** Ruta de bcryptjs para los hilos; null: no se encontró (todo en el hilo principal). undefined: aún sin buscar. */
   bcryptPath?: string | null;
-  /** Fallos de los hilos: a partir de unos pocos se deja de intentar (hilo principal). */
+  /** Fallos seguidos de los hilos: a partir de unos pocos se deja de intentar (hilo principal). Una respuesta los olvida. */
   failures: number;
   nextId: number;
 }
@@ -75,7 +75,7 @@ function bcryptPath(): string | null {
   return state.bcryptPath;
 }
 
-/** ¿Se usan hilos? (false: no se encontró bcryptjs, se desactivaron con BCRYPT_WORKERS=0 o fallaron varias veces). */
+/** ¿Se usan hilos? (false: no se encontró bcryptjs, se desactivaron con BCRYPT_WORKERS=0 o fallaron varias veces seguidas). */
 export function bcryptWorkersEnabled(): boolean {
   if (/^(0|false|off|no)$/i.test((process.env.BCRYPT_WORKERS ?? "").trim())) return false;
   return state.failures < MAX_FAILURES && bcryptPath() !== null;
@@ -127,6 +127,8 @@ function newSlot(file: string): Slot {
     const p = slot.pending;
     if (!p || p.id !== m.id) return;
     slot.pending = null;
+    // Contesta: los fallos sueltos de semanas atrás no deben sumar hasta apagar los hilos.
+    state.failures = 0;
     if (m.error !== undefined) p.reject(new Error(m.error));
     else p.resolve(m.value);
   });
