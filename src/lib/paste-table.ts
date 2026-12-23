@@ -412,6 +412,20 @@ export function markdownTablePlaceholder(md: string): string {
 }
 
 /**
+ * Markdown de una tabla copiada del propio editor (lo lleva en `data-md-table`): se pega tal cual, con su alineación y su
+ * formato. Leída por sus celdas, que enseñan el Markdown sin interpretar («**2**»), los asteriscos llegaban escapados. Solo si
+ * es una tabla entera y sus celdas son las que se ven; si no, null y se lee como cualquier otra.
+ */
+function ownTable(tokens: readonly Token[]): string | null {
+  const open = tokens[0];
+  const raw = open?.kind === "open" ? open.attrs["data-md-table"] : undefined;
+  if (!raw || !isMarkdownTable(raw)) return null;
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  const seen = tokens.map((t) => (t.kind === "text" ? t.text : "")).join("");
+  return bare(seen) === bare(tableRows(raw).flat().join("")) ? raw : null;
+}
+
+/**
  * Cambia cada tabla de primer nivel del HTML pegado por el marcador de su tabla Markdown; lo demás queda igual. Sin
  * tablas (o si ninguna se puede convertir, o el HTML pasa de MAX_TABLE_HTML) devuelve el mismo texto.
  */
@@ -431,7 +445,8 @@ export function replaceHtmlTables(html: string, toPlaceholder: (md: string) => s
       else if (t.kind === "close" && t.name === "table" && --depth === 0) break;
     }
     const end = j < tokens.length ? tokens[j]!.end : html.length;
-    const md = tableFromTokens(tokens.slice(i, j + 1));
+    const table = tokens.slice(i, j + 1);
+    const md = ownTable(table) ?? tableFromTokens(table);
     if (md) {
       out += html.slice(last, tok.start) + toPlaceholder(md);
       last = end;

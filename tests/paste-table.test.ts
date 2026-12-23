@@ -163,3 +163,16 @@ test("modo Markdown: solo se convierte un pegado que es solo tablas (Excel, Goog
   assert.equal(tablesOnlyMarkdown(fixture("web.html")), null);
   assert.equal(tablesOnlyMarkdown("<p>sin tablas</p>"), null);
 });
+
+test("una tabla copiada del propio editor se pega igual: su alineación, su formato y sus enlaces", () => {
+  const raw = '| a | b \\| c |\n|:-|-:|\n| `1` | **2** & "x" <i> |\n| [e](https://example.com) | |';
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  // Como la escribe renderHTML de MarkdownTable: el Markdown en el atributo y cada celda con su texto sin interpretar.
+  const copied = (attr: string, cells: string[][]) =>
+    `<table data-md-table="${esc(attr).replace(/"/g, "&quot;")}" class="md-table">${cells.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+  assert.equal(htmlTableToMarkdown(copied(raw, tableRows(raw))), raw);
+  assert.equal(tablesOnlyMarkdown(copied(raw, tableRows(raw))), raw);
+  // Si las celdas no son las del atributo, o este no es una tabla entera, valen las celdas.
+  assert.equal(htmlTableToMarkdown(copied(raw, [["x", "y"], ["1", "2"]])), "| x | y |\n| --- | --- |\n| 1 | 2 |");
+  assert.equal(htmlTableToMarkdown(copied("| x | y |\n@[Ana](user:u1)\n| 1 | 2 |", [["x", "y"], ["1", "2"]])), "| x | y |\n| --- | --- |\n| 1 | 2 |");
+});
