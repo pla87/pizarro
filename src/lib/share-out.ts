@@ -9,6 +9,7 @@ import { boardShareOf, isShareColumn, shareLinkState, wasRevoked, type BoardShar
 import { dateToIso, isoToDate } from "./dates";
 import { equalConstantTime } from "./constant-time";
 import { decryptSecret } from "./crypto";
+import { attachmentDownloadName } from "./document-kind";
 import { db } from "./db";
 import { AppError } from "./errors";
 import { getInstanceSettings } from "./instance";
@@ -322,7 +323,7 @@ export async function loadSharePage(share: ActiveShare, token: string, notice: S
         assignee: task.assignee ? firstName(task.assignee.name) : null,
         done: task.column.isDone,
         subtasks: task.subtasks,
-        attachments: task.attachments.map((a) => ({ id: a.id, name: a.isImage ? a.originalName.replace(/\.[^.]+$/, "") + ".webp" : a.originalName, size: a.size, isImage: a.isImage })),
+        attachments: task.attachments.map((a) => ({ id: a.id, name: attachmentDownloadName(a), size: a.size, isImage: a.isImage })),
         comments: task.comments.reverse().map((c) => ({ author: c.author ? firstName(c.author.name) : (c.authorName ?? t("Alguien")), body: c.body, createdAt: c.createdAt.toISOString() })),
         olderComments: Math.max(0, task._count.comments - task.comments.length),
       })),

@@ -2,6 +2,7 @@
 // y en los tests.
 
 import { formatDay, isoInZone } from "./dates";
+import { documentDownloadName } from "./document-kind";
 import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
@@ -259,7 +260,8 @@ function namedAttachmentFiles(prefix: string, attachments: ReleaseAttachmentInpu
   const taken = new Set<string>();
   return attachments.map((a) => {
     const isImage = a.isImage ?? true;
-    const base = a.originalName.replace(/\.[^.]+$/, "");
+    // De una imagen solo se quita una extensión de imagen («Plano v1.2 final» se queda entero); la suya (.webp) va abajo.
+    const base = isImage ? documentDownloadName(a.originalName, "IMAGE").slice(0, -".webp".length) : a.originalName.replace(/\.[^.]+$/, "");
     const cleaned = cutUtf8(`${prefix}${base}`.replace(/\s+/g, "_").replace(/[^\p{L}\p{N}._-]/gu, "_"), NAME_BASE_BYTES);
     // Sin puntos ni espacios al final: Windows los quita («informe.» chocaría con «informe»). Así «.» o «..», que serían
     // rutas especiales dentro del ZIP («adjuntos/03-x/..»), quedan vacíos y se sustituyen.

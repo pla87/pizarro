@@ -1,6 +1,8 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { attachmentDownloadName } from "@/lib/document-kind";
+import { contentDisposition } from "@/lib/file-name";
 import { logError, logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
@@ -88,11 +90,10 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
   // Los bytes cuentan en todas las variantes (HEAD no sirve nada).
   if (!head && !shareBytesAllowed(share, size)) return notServed(429, "Too many requests");
   // El nombre con el que se sirve (una imagen se guarda como WebP): el mismo que enseña la lista y el que anota Logs.
-  const name = meta.isImage ? meta.originalName.replace(/\.[^.]+$/, "") + ".webp" : meta.originalName;
+  const name = attachmentDownloadName(meta);
   if (counted) {
     logEvent({ category: "api", action: open ? "shareOut.view" : "shareOut.download", label: open ? { k: "Vista de «{name}» desde la web de «Compartir fuera»", p: { name } } : { k: "Descarga de «{name}» desde la web de «Compartir fuera»", p: { name } }, userName: await shareAuthorName(share), projectId: share.projectId, path: "/x/…", ip, details: { attachmentId: meta.id, taskId: meta.taskId, shareId: share.id, size } });
   }
-  const filename = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const headers = {
     ...shareResponseHeaders(),
     // Solo la miniatura se guarda en el navegador (una hora, sin compartirla): el resto, nunca.
@@ -100,7 +101,7 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
     "Content-Type": meta.isImage ? "image/webp" : safeDownloadMime(meta.mimeType),
     "Content-Length": String(size),
     [DECLARED_LENGTH_HEADER]: String(size),
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${filename}`,
+    "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", name),
     "Content-Security-Policy": SHARE_FILE_CSP,
   };
   if (head) return new Response(null, { headers });

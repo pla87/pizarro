@@ -213,7 +213,7 @@ export function documentMime(kind: DocumentKindName, clientMime: string): string
 }
 
 /** Extensiones de imagen que se quitan del nombre al descargar como WebP (las admitidas y otras habituales). */
-const IMAGE_NAME_EXT = new Set([...IMAGE_EXT, "bmp", "tif", "tiff", "heic", "heif"]);
+const IMAGE_NAME_EXT = new Set([...IMAGE_EXT, "jfif", "jpe", "bmp", "tif", "tiff", "heic", "heif"]);
 
 /** Extensiones de cada tipo (`add`: la que se pone si el nombre no trae ninguna de `known`). */
 const KIND_EXT: Partial<Record<DocumentKindName, { add: string; known: ReadonlySet<string> }>> = {
@@ -235,6 +235,9 @@ export function documentDownloadName(name: string, kind: DocumentKindName): stri
   const ext = KIND_EXT[kind];
   return ext && !ext.known.has(extensionOf(base)) ? `${base}.${ext.add}` : name;
 }
+
+/** Nombre de descarga de un adjunto de una tarea: las imágenes se guardan como WebP; lo demás, tal cual. */
+export const attachmentDownloadName = (a: { originalName: string; isImage: boolean }): string => (a.isImage ? documentDownloadName(a.originalName, "IMAGE") : a.originalName);
 
 /** ¿Se puede ver en el visor? (el resto: solo descarga). */
 export const isPreviewable = (kind: DocumentKindName): boolean => kind !== "OTHER";

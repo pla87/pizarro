@@ -277,6 +277,8 @@ test("nombres de adjuntos: extensión .webp, saneado y duplicados", () => {
     "F1_A_B_C-4.webp",
   ]);
   assert.deepEqual(attachmentFileNames("C2", [{ originalName: "informe.final.tar.png" }]), ["C2_informe.final.tar.webp"]);
+  // Un punto en el nombre no es una extensión.
+  assert.deepEqual(attachmentFileNames("F1", [{ originalName: "Plano v1.2 final" }, { originalName: "Factura nº 3.450" }, { originalName: "foto.JFIF" }]), ["F1_Plano_v1.2_final.webp", "F1_Factura_nº_3.450.webp", "F1_foto.webp"]);
 });
 
 test("nombres de adjuntos: los no imagen conservan su extensión", () => {

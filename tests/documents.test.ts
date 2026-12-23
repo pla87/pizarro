@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
+  attachmentDownloadName, confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
 } from "../src/lib/document-kind";
 import { classifyHtmlLink, htmlLinkTarget, resolveMarkdownUrl } from "../src/lib/html-doc-links";
 import { cleanOrphanFiles, parseUploadName } from "../src/lib/orphan-files";
@@ -118,6 +118,9 @@ test("documentMime / documentDownloadName / isPreviewable", () => {
   assert.equal(documentDownloadName("Plano v1.2 final", "IMAGE"), "Plano v1.2 final.webp");
   assert.equal(documentDownloadName("Plano v1.2 final.JPEG", "IMAGE"), "Plano v1.2 final.webp");
   assert.equal(documentDownloadName("foto.webp", "IMAGE"), "foto.webp");
+  assert.equal(attachmentDownloadName({ originalName: "Factura nº 3.450", isImage: true }), "Factura nº 3.450.webp");
+  assert.equal(attachmentDownloadName({ originalName: "foto.jfif", isImage: true }), "foto.webp");
+  assert.equal(attachmentDownloadName({ originalName: "Plano v1.2 final", isImage: false }), "Plano v1.2 final");
   assert.equal(documentDownloadName("Acta de noviembre", "PDF"), "Acta de noviembre.pdf");
   assert.equal(documentDownloadName("Acta 12.11", "PDF"), "Acta 12.11.pdf");
   assert.equal(documentDownloadName("acta.PDF", "PDF"), "acta.PDF");
