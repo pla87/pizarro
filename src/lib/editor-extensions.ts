@@ -1,4 +1,4 @@
-import { Extension, Node, mergeAttributes } from "@tiptap/core";
+import { Extension, Node, mergeAttributes, type Mark } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
@@ -26,6 +26,11 @@ const InlineCode = Code.extend({ excludes: "code" });
  * línea vacía dentro del bloque. Por lo demás, como el de TipTap (solo bloques con ``` o ~~~ y sangrados).
  */
 const TrimmedCodeBlock = CodeBlock.extend({
+  // El lenguaje de un código pegado (su clase `language-…`) no se ve en el editor: con corchetes o paréntesis no es un lenguaje.
+  addAttributes() {
+    const parent = this.parent?.() as { language: { parseHTML: (el: HTMLElement) => string | null } };
+    return { ...parent, language: { ...parent.language, parseHTML: (el: HTMLElement) => (/[[\]()<>]/.test(parent.language.parseHTML(el) ?? "") ? null : parent.language.parseHTML(el)) } };
+  },
   parseMarkdown: (token, helpers) => {
     const raw = token.raw;
     // Cercado también con 1 a 3 espacios delante de la valla (CommonMark): antes solo «```» o «~~~» en la columna 0, y un
@@ -151,10 +156,12 @@ function pastedImageRaw(raw: string | null): string {
   return raw && ONE_IMAGE.test(raw) ? raw : "";
 }
 
+const percent = (c: string) => encodeURIComponent(c).replace(/[()]/g, (p) => `%${p.charCodeAt(0).toString(16).toUpperCase()}`);
+
 /** `![texto](dirección)` con el texto escapado y la dirección sin espacios, paréntesis ni `<>` que cierren la imagen antes. */
 function imageMarkdownOf(alt: string, src: string): string {
   const text = alt.replace(/\s+/g, " ").replace(/[[\]\\]/g, "\\$&");
-  const href = src.replace(/[\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+  const href = src.replace(/[\s()<>]/g, percent);
   return `![${text}](${href})`;
 }
 
@@ -282,6 +289,37 @@ const CommonMarkOrderedList = OrderedList.extend({
   },
 });
 
+/** Dirección de un enlace que se puede escribir tal cual en Markdown: sin espacios ni `<>[]\\` y con los paréntesis por parejas. */
+function plainHref(href: string): boolean {
+  if (/[\s<>[\]\\]/.test(href)) return false;
+  let open = 0;
+  for (const c of href) {
+    if (c === "(") open++;
+    else if (c === ")" && --open < 0) return false;
+  }
+  return open === 0;
+}
+
+/**
+ * `[texto](dirección "título")` con la dirección y el título escapados cuando hace falta (el de TipTap los escribe tal
+ * cual): una dirección con un espacio o un «)» suelto, o un título con comillas, cerraban el enlace antes de tiempo y el resto
+ * quedaba en la descripción como texto. Lo que ya se escribía bien sale igual.
+ */
+function linkMarkdown(text: string, href: string, title: string): string {
+  const url = plainHref(href) ? href : href.replace(/[\s()<>]/g, percent).replace(/\\(?=[!-/:-@[-`{-~]|$)/g, "\\\\");
+  const label = title.replace(/\s*\n\s*/g, " ").replace(/["\\]|(?<=@)\[/g, "\\$&");
+  return label ? `[${text}](${url} "${label}")` : `[${text}](${url})`;
+}
+
+/** StarterKit con sus enlaces escritos por linkMarkdown. */
+const FormatKit = StarterKit.extend({
+  addExtensions() {
+    return this.parent!().map((e) =>
+      e.name === "link" ? (e as Mark).extend({ renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")) }) : e,
+    );
+  },
+});
+
 /** Etiqueta, cierre o comentario de HTML dentro de un párrafo, como los reconoce CommonMark. */
 const INLINE_HTML = /^<(?:!--[\s\S]*?-->|\/[a-zA-Z][\w-]*\s*>|[a-zA-Z][\w-]*(?:\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>)/;
 
@@ -320,7 +358,7 @@ export function formatExtensions() {
   return [
     // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
-    StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
+    FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
     HeadingListItem,
     TrimmedCodeBlock,
