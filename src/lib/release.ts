@@ -352,6 +352,14 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
  * va dentro de un bloque de código. `t`: idioma de quien lo descarga.
  */
 export function releaseDownloadText(text: string, files: ReadonlyMap<string, string>, t: T = esT): string {
+  /** Lo que se escribe en lugar de una imagen de Pizarro; null si es de otro sitio (no cambia). */
+  const appImage = (alt: string, dest: string): string | null => {
+    const appId = APP_ATTACHMENT.exec(dest.startsWith("<") ? dest.slice(1, -1) : dest)?.[1];
+    if (!appId) return null;
+    const file = files.get(appId);
+    const label = alt.replace(/\\(.)/g, "$1").trim();
+    return file ? `![${alt}](${file})` : label ? `[${t("imagen")}: ${label}]` : `[${t("imagen")}]`;
+  };
   const code = fenceTracker();
   const out: string[] = [];
   for (const line of withoutCitedAttachments(text.split("\n"), files, t)) {
@@ -362,11 +370,8 @@ export function releaseDownloadText(text: string, files: ReadonlyMap<string, str
     // Una imagen que es un enlace ([![a](…)](…)) tampoco se saca de su línea: el enlace se partiría.
     if (KEEPS_LINE.test(line) || /\[\s*!\[/.test(line)) {
       out.push(line.replace(MD_IMAGE, (whole: string, alt: string, dest: string, at: number) => {
-        const appId = APP_ATTACHMENT.exec(dest.startsWith("<") ? dest.slice(1, -1) : dest)?.[1] ?? "";
-        if (!appId) return whole;
-        const file = files.get(appId);
-        const label = alt.replace(/\\(.)/g, "$1").trim();
-        const image = file ? `![${alt}](${file})` : label ? `[${t("imagen")}: ${label}]` : `[${t("imagen")}]`;
+        const image = appImage(alt, dest);
+        if (image === null) return whole;
         return at > 0 && !/[\s[]/.test(line[at - 1]!) ? ` ${image}` : image;
       }));
       continue;
@@ -379,18 +384,10 @@ export function releaseDownloadText(text: string, files: ReadonlyMap<string, str
     for (;;) {
       MD_IMAGE.lastIndex = 0;
       let found: RegExpExecArray | null = null;
-      let appId = "";
-      while ((found = MD_IMAGE.exec(rest))) {
-        const dest = found[2]!;
-        appId = APP_ATTACHMENT.exec(dest.startsWith("<") ? dest.slice(1, -1) : dest)?.[1] ?? "";
-        if (appId) break;
-      }
-      if (!found || !appId) break;
+      let image: string | null = null;
+      while (image === null && (found = MD_IMAGE.exec(rest))) image = appImage(found[1]!, found[2]!);
+      if (!found || image === null) break;
       changed = true;
-      const alt = found[1]!;
-      const file = files.get(appId);
-      const label = alt.replace(/\\(.)/g, "$1").trim();
-      const image = file ? `![${alt}](${file})` : label ? `[${t("imagen")}: ${label}]` : `[${t("imagen")}]`;
       const before = rest.slice(0, found.index).trimEnd();
       if (before.trim()) pieces.push(before, "");
       pieces.push(`${indent}${image.trimStart()}`, "");
