@@ -18,7 +18,7 @@ import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
 const APP = process.env.APP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha,arch").split(",");
+const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha,arch,filtro").split(",");
 
 await L.prepareUsers();
 
@@ -1800,6 +1800,32 @@ if (only.includes("arch")) {
   L.check("ARCH: con sus valores", text.includes(name) && text.includes("20 nov") && text.includes("Alta") && text.includes("https://example.com/x"), text);
   await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
   L.assertNoErrors("ARCH", [s]);
+  await s.ctx.close();
+}
+
+// --- Crear una tarea que el buscador oculta: el aviso y el tablero dicen lo mismo ------------------------------------------
+if (only.includes("filtro")) {
+  L.scenario("FILTRO: al crear con el buscador puesto, «oculta por el filtro» solo si no se ve en el tablero");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Zanahoria uno", "Pepino"]);
+  const s = await L.session();
+  const { page: p } = s;
+  await p.locator("input[aria-label='Filtrar tarjetas']:visible").first().fill("zanahoria");
+  await L.eqEventually("FILTRO: el buscador deja una", () => p.locator("[data-task-card]").count(), 1);
+  const create = async (title) => {
+    await L.colLoc(p, COL.backlog).getByRole("button", { name: `Añadir tarea en ${COL.backlog}` }).first().click();
+    await p.locator('input[id$="-title"]').first().fill(title);
+    await p.keyboard.press("Alt+s");
+    await U.dialog(p).waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  };
+  const said = (text) => p.locator("[data-toasts] > div").getByText(text, { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+  await create("Calabaza");
+  L.check("FILTRO: la que no coincide: «oculta por el filtro»", await said("Tarea creada (oculta por el filtro)"));
+  L.eq("FILTRO: … y no se ve", await L.cardLoc(p, "Calabaza").count(), 0);
+  await create("Zanahoria dos");
+  L.check("FILTRO: la que coincide: «Tarea creada»", await said("Tarea creada"));
+  await L.eqEventually("FILTRO: … y se ve", () => L.cardLoc(p, "Zanahoria dos").count(), 1);
+  L.assertNoErrors("FILTRO", [s]);
   await s.ctx.close();
 }
 

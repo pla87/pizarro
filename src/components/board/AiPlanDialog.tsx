@@ -15,7 +15,6 @@ import { actionThrowResult } from "@/lib/stale-action";
 import { PRIORITY_LABEL } from "@/lib/task-fields";
 import type { BoardColumn, BoardTask, TemplateOption } from "@/lib/types";
 import { downloadText } from "../ui/clipboard";
-import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { downloadAttachmentsZip } from "./attachments-zip";
@@ -56,7 +55,6 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const locale = useLocale();
   const intlLocale = useIntlLocale();
   const toast = useToast();
-  const confirm = useConfirm();
   const router = useRouter();
   const [tasks] = useState(() => columnTasks(board.getTasks(), column.id));
   const fixedIds = useMemo(() => tasks.filter((x) => x.evergreen).map((x) => x.id), [tasks]);

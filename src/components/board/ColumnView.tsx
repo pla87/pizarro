@@ -19,6 +19,7 @@ import { cn } from "../ui/cn";
 import { useToast } from "../ui/Toast";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { usePrompt } from "../ui/PromptDialog";
+import { useMediaQuery } from "../ui/useMediaQuery";
 import { Menu, MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { ColumnActionButton, ColumnActionMenu } from "./ColumnActionButton";
@@ -120,7 +121,7 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
   // La cabecera se arrastra para cambiar la columna de sitio (escritorio con ratón; si no, «Mover a la izquierda/derecha»
   // del menú o Alt+flechas sobre el nombre). No es un droppable: Board la reconoce por COLUMN_DRAG_PREFIX.
-  const dragEnabled = useColumnDragEnabled() && total > 1;
+  const dragEnabled = useMediaQuery(COLUMN_DRAG_QUERY) && total > 1;
   const { setNodeRef: setDragNode, listeners: dragListeners } = useDraggable({ id: COLUMN_DRAG_PREFIX + column.id, disabled: !dragEnabled });
   const moveColumnBy = useMoveColumn(column);
   // Tipo por defecto de la columna (si sigue entre los del proyecto): un punto de su color junto al recuento.
@@ -476,17 +477,6 @@ function useMoreBelow(listRef: RefObject<HTMLDivElement | null>, enabled: boolea
 
 /** Arrastrar cabeceras de columna: solo en escritorio con ratón (en el móvil hay pestañas; en táctil, el menú). */
 const COLUMN_DRAG_QUERY = "(min-width: 768px) and (pointer: fine)";
-function useColumnDragEnabled(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(COLUMN_DRAG_QUERY);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(COLUMN_DRAG_QUERY).matches,
-    () => false,
-  );
-}
 
 /**
  * Mueve la columna un puesto a la izquierda (-1) o a la derecha (+1): «Mover a la izquierda/derecha» del menú y Alt+flechas
