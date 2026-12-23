@@ -20,6 +20,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { downloadAttachmentsZip } from "./attachments-zip";
+import { showAssignedNotice } from "./assignNotice";
 import { useBoard } from "./context";
 import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftText } from "./DraftText";
 
@@ -95,6 +96,16 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const targets = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position).filter((c) => c.id !== column.id), [board.columns, column.id]);
   const [moveOn, setMoveOn] = useState(false);
   const [moveTo, setMoveTo] = useState(() => targets[targets.findIndex((c) => c.position > column.position)]?.id ?? targets[0]?.id ?? "");
+  // La columna de destino ya no existe (otra persona la ha borrado con el diálogo abierto): el desplegable enseñaba otra y
+  // al guardar no se movía nada, sin decirlo. Se pasa a la primera que haya y, si se iban a mover, se avisa.
+  const [lostTarget, setLostTarget] = useState<{ name: string } | null>(null);
+  if (moveTo && targets[0] && !targets.some((c) => c.id === moveTo)) {
+    setMoveTo(targets[0].id);
+    if (moveOn) setLostTarget({ name: targets[0].name });
+  }
+  useEffect(() => {
+    if (lostTarget) toast(t("La columna elegida ya no existe. Las tareas se moverán a «{name}».", { name: lostTarget.name }), "error");
+  }, [lostTarget, toast, t]);
 
   useEffect(() => loadWhenOnline(() => getAiPlanSetup({ projectId: board.project.id, columnId: column.id }), (res) => {
     if (!res.ok) {
@@ -302,6 +313,8 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       moved.data.spawned.forEach(board.upsertTask);
       if (moved.data.spawnNotice) toast(moved.data.spawnNotice, "error");
       for (const a of moved.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
+      // Columna «Asignación a persona»: a quién se han asignado, como en las demás formas de mover tarjetas.
+      showAssignedNotice(moved.data.assigned, moved.data.undo.id, { users: board.users, today: board.today, locale: intlLocale, t, toast, track: board.track, refresh: board.refresh }, moved.data.moved.length);
     }
     setBusy(false);
     toast(t("Guardado en Documentación como «{name}».", { name }), "success", openDocs);

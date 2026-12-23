@@ -1,6 +1,7 @@
 // Traducciones al inglés (board). Clave: texto exacto en español.
 export const board: Record<string, string> = {
   "Ya no está en el proyecto lo que habías elegido en: {what}. Revísalo antes de crear.": "What you had chosen is no longer in the project: {what}. Check it before creating.",
+  "La columna elegida ya no existe. Las tareas se moverán a «{name}».": "The chosen column no longer exists. The tasks will be moved to “{name}”.",
   "La columna elegida ya no existe. Las tareas se crearán en «{name}».": "The chosen column no longer exists. The tasks will be created in “{name}”.",
   // Board
   "{moved} a «{name}»": "{moved} to “{name}”",
