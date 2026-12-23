@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { resetPassword } from "@/actions/auth";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useT } from "@/i18n/client";
 import { isOfflineMessage } from "@/lib/connection";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -30,7 +31,7 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
   if (done) {
     return (
       <div className="space-y-4 text-sm">
-        <p>
+        <p role="status" tabIndex={-1} ref={focusOnMount} className="outline-none">
           {googleOnly
             ? invite
               ? t("Contraseña guardada. En este servidor se entra con Google: pulsa «Iniciar sesión con Google» con {email}.", { email })
