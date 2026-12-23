@@ -3,6 +3,7 @@ import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma, TransferStatus } from "@/generated/prisma/client";
 import { makeT, toLocale, type T } from "@/i18n/core";
+import { visibleProjectsWhere } from "./access";
 import { LOCK_TRANSFER_CLAIM } from "./advisory-locks";
 import { db } from "./db";
 import { assertDiskRoom, isNoSpaceError, NO_SPACE_MESSAGE, releaseDisk, reserveDisk } from "./disk-space";
@@ -118,8 +119,16 @@ interface TransferViewer {
 /** Solo la persona que lo pidió (ni siquiera un administrador). Los demás no saben ni que existe. */
 export async function getJobFor(viewer: TransferViewer, id: string): Promise<JobRow> {
   const job = await db.projectTransferJob.findUnique({ where: { id } });
-  if (!job || job.userId !== viewer.id) throw new AppError("No encontrado o sin acceso.", 404);
+  if (!job || job.userId !== viewer.id || !(await seenJobs(viewer, [job])).length) throw new AppError("No encontrado o sin acceso.", 404);
   return job;
+}
+
+/** Sin las exportaciones de proyectos que esa persona ya no ve (la sacaron, se hizo privado): dirían su nombre de ahora y su tamaño. */
+export async function seenJobs(viewer: TransferViewer, jobs: JobRow[]): Promise<JobRow[]> {
+  const ids = [...new Set(jobs.flatMap((j) => (j.kind === "EXPORT" && j.projectId ? [j.projectId] : [])))];
+  if (!ids.length) return jobs;
+  const seen = new Set((await db.project.findMany({ where: { id: { in: ids }, ...visibleProjectsWhere(viewer) }, select: { id: true } })).map((p) => p.id));
+  return jobs.filter((j) => j.kind !== "EXPORT" || !j.projectId || seen.has(j.projectId));
 }
 
 export interface TransferJobView {
@@ -367,6 +376,13 @@ export async function dropPreviousExports(job: { id: string; userId: string; pro
 /** Temporal del intento actual de una exportación (junto al archivo final, para renombrarlo sin salir del sistema de ficheros). */
 const exportTmpFile = (job: { id: string; attempts: number }) => path.join(exportsDir(), `${job.id}.${job.attempts}.tmp`);
 
+/** Quien pidió la exportación sigue pudiendo hacerla (las mismas reglas que al pedirla y al descargarla). */
+async function assertStillExports(userId: string, projectId: string): Promise<void> {
+  const now = await db.user.findFirst({ where: { id: userId, active: true }, select: { id: true, role: true } });
+  const project = now && (await db.project.findFirst({ where: { id: projectId, ...visibleProjectsWhere(now) }, select: { isPrivate: true } }));
+  if (!now || !project || (now.role !== "ADMIN" && !project.isPrivate)) throw new AppError("No encontrado o sin acceso.", 404);
+}
+
 async function runExport(job: JobRow, user: { id: string; role: "ADMIN" | "MEMBER" }, progress: ReturnType<typeof progressWriter>): Promise<ExportJobResult> {
   const options = job.options as unknown as ExportOptions;
   if (!job.projectId) throw new AppError("No encontrado o sin acceso.", 404);
@@ -374,6 +390,7 @@ async function runExport(job: JobRow, user: { id: string; role: "ADMIN" | "MEMBE
   progress.set({ phase: "datos" });
   const project = await db.project.findUnique({ where: { id: job.projectId }, select: { id: true, name: true } });
   if (!project) throw new AppError("El proyecto ya no existe.", 404);
+  await assertStillExports(job.userId, project.id);
   // La fase «datos» incluye leer y resumir cada adjunto: avanza por ficheros (el total sale de los recuentos previos).
   const total = options.attachments ? (await estimateProjectExport(project.id, options)).attachments : 0;
   let seen = 0;
@@ -397,6 +414,11 @@ async function runExport(job: JobRow, user: { id: string; role: "ADMIN" | "MEMBE
     if (isNoSpaceError(err)) throw new AppError(NO_SPACE_MESSAGE, 507, "disk_full");
     throw err;
   }
+  // Si perdió el acceso mientras se hacía, no queda nada.
+  await assertStillExports(job.userId, project.id).catch(async (err) => {
+    await rm(dest, { force: true }).catch(() => {});
+    throw err;
+  });
   const u = await db.user.findUnique({ where: { id: job.userId }, select: { name: true } });
   logEvent({
     category: "api", action: "projects.export",

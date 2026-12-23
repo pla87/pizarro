@@ -307,6 +307,25 @@ describe("permisos de estado y descarga", () => {
     assert.equal((await downloadRoute(get(), ctx(job2.id))).status, 404);
   });
 
+  test("quien sale del proyecto antes de que se haga su exportación: no se hace, no queda en su lista y no ve el nombre nuevo", async () => {
+    const m = await makeUser();
+    const f = await makeProject({ visibility: "PRIVATE", owner: await makeUser(), members: [m] });
+    await makeTask(f);
+    const done = await createExportJob(m.id, f.project.id, { attachments: false, scope: "all" });
+    assert.equal(await runNextTransferJob(), done.id);
+    const queued = await createExportJob(m.id, f.project.id, { attachments: false, scope: "all" });
+    await db.projectMember.deleteMany({ where: { projectId: f.project.id, userId: m.id } });
+    await db.project.update({ where: { id: f.project.id }, data: { name: "Nombre de después" } });
+    assert.equal(await runNextTransferJob(), queued.id);
+    const row = await db.projectTransferJob.findUniqueOrThrow({ where: { id: queued.id } });
+    assert.equal(row.status, "FAILED");
+    assert.equal(row.result, null);
+    assert.equal(await exists(path.join(exportsDir(), `${queued.id}.pizarro.zip`)), false);
+    await loginAs(m);
+    assert.deepEqual((await (await listRoute(get("http://localhost/api/transfer-jobs"))).json()).jobs, []);
+    for (const id of [done.id, queued.id]) assert.equal((await statusRoute(get(), ctx(id))).status, 404);
+  });
+
   test("la lista es solo la propia, con filtro de tipo y de proyecto; el aviso se marca como visto una vez", async () => {
     const a = await makeUser({ role: "ADMIN" });
     const b = await makeUser({ role: "ADMIN" });
