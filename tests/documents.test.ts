@@ -7,7 +7,7 @@ import { test } from "node:test";
 import {
   confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
 } from "../src/lib/document-kind";
-import { classifyHtmlLink, htmlLinkTarget } from "../src/lib/html-doc-links";
+import { classifyHtmlLink, htmlLinkTarget, resolveMarkdownUrl } from "../src/lib/html-doc-links";
 import { cleanOrphanFiles, parseUploadName } from "../src/lib/orphan-files";
 import { documentPath } from "../src/lib/uploads";
 import { documentFailuresMessage } from "../src/components/docs/uploadDocuments";
@@ -255,6 +255,20 @@ test("decodeDocumentText: BOM, charset declarado, UTF-8 y Windows-1252", () => {
   // En texto y Markdown no se mira el meta.
   assert.equal(decodeDocumentText(Buffer.from("<meta charset=shift_jis>ñ", "latin1"), "TEXT"), "<meta charset=shift_jis>ñ");
   assert.equal(decodeDocumentText(new Uint8Array(0), "HTML"), "");
+});
+
+test("resolveMarkdownUrl: enlaces e imágenes de un .md a otros documentos, como en un HTML", () => {
+  const docs = [{ id: "d1", name: "guía.md", kind: "MARKDOWN" }, { id: "d2", name: "otra guía.md", kind: "MARKDOWN" }, { id: "i1", name: "plano.png", kind: "IMAGE" }];
+  const to = (url: string, kind: "href" | "src" = "href") => resolveMarkdownUrl(url, kind, { projectId: "p1", docs, selfId: "d1" });
+  assert.equal(to("./otra%20gu%C3%ADa.md#Pasos"), "/p/p1/docs?doc=d2#Pasos");
+  assert.equal(to("plano.png"), "/p/p1/docs?doc=i1");
+  assert.equal(to("img/plano.png", "src"), "/api/documents/i1");
+  // Una imagen solo puede ser una imagen; si no está, se queda como venía (sale «[imagen: …]»).
+  assert.equal(to("otra guía.md", "src"), "otra guía.md");
+  assert.equal(to("guía.md#fin"), "#fin");
+  assert.equal(to("guía.md"), "#");
+  assert.equal(to("no-está.md"), "#pz-missing");
+  for (const same of ["#fin", "#u", "https://example.com/plano.png", "mailto:a@example.com", "/p/p1/docs?doc=d2", "/api/attachments/x"]) assert.equal(to(same), same);
 });
 
 test("classifyHtmlLink: enlaces entre documentos de la misma Documentación", () => {

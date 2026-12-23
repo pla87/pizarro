@@ -16,7 +16,8 @@ test("StaticMarkdown es un componente de servidor y comparte los elementos con M
     const src = read(f);
     assert.match(src, /markdownComponents\(t\)/, f);
     assert.match(src, /markdownSource\(children\)/, f);
-    assert.match(src, /urlTransform=\{safeMarkdownUrl\}/, f);
+    // Toda dirección pasa por safeMarkdownUrl, también la que cambia la Documentación (`resolveUrl`).
+    assert.match(src, /urlTransform=\{(?:safeMarkdownUrl|resolveUrl \? \(url, key\) => \(key === "href" \|\| key === "src" \? safeMarkdownUrl\(resolveUrl\(url, key\)\) : safeMarkdownUrl\(url\)\) : safeMarkdownUrl)\}/, f);
     assert.match(src, /remarkPlugins=\{\[remarkGfm\]\}/, f);
   }
   assert.doesNotMatch(read("src/components/ui/markdown-parts.tsx"), /^["']use client["']/m);

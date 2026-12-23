@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, ArrowLeft, Code2, Download, Eye, File as FileIcon, FileCode, FileImage, FileText, FileType, Loader2, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, Search, StickyNote, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createNote, deleteDocument, deleteDocumentForever, renameDocument, restoreDocument, searchNotes, setDocumentPinned } from "@/actions/documents";
 import { filesFrom, formatBytes, useFileDrop } from "@/components/board/upload";
@@ -23,6 +23,7 @@ import type { DocumentRow, TrashedDocumentRow } from "@/lib/documents";
 import type { EditorModeValue, UserOption } from "@/lib/types";
 import { formatDate } from "@/lib/format";
 import { headingIdForHash } from "@/lib/heading-ids";
+import { resolveMarkdownUrl } from "@/lib/html-doc-links";
 import { refreshWhenOnline, reportOffline } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
 import { newRetryKey } from "@/lib/retry-key";
@@ -214,11 +215,23 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     safeRefresh();
   }
 
+  /** Ya se ha dicho que este está en la papelera (al ir a renombrarlo, fijarlo o enviarlo): no se repite al cerrar el visor. */
+  const movedId = useRef<string | null>(null);
+  /**
+   * No se ha podido: se dice y se vuelve a pedir la lista. Aquí no llegan los cambios en vivo, y lo más corriente es que otra
+   * persona se haya adelantado (lo ha borrado o restaurado): la pantalla seguía enseñando lo que ya no había.
+   */
+  function failed(id: string, res: { error: string; code?: string }) {
+    toast(res.error, "error");
+    if (res.code === "document_moved") movedId.current = id;
+    safeRefresh();
+  }
+
   async function togglePin(d: DocumentRow) {
     setBusyId(d.id);
     const res = await setDocumentPinned(d.id, !d.pinnedAt).catch((e: unknown) => actionThrowResult(e, t));
     setBusyId(null);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) return failed(d.id, res);
     toast(d.pinnedAt ? t("Quitado de «Notas generales»") : t("Fijado en «Notas generales»"));
     safeRefresh();
   }
@@ -315,26 +328,23 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const open = documents.find((d) => d.id === openId) ?? null;
   const openTrashed = trashed.find((d) => d.id === openId) ?? null;
   const full = documents.length >= maxCount;
-  // Nota abierta que otra persona (o este mismo editor al enterarse) manda a la papelera: tras el refresco desaparece de la lista
-  // y el visor se cerraría sin decir nada. Quien la cierra o la envía desde el visor pone antes openId a null, así que no
-  // pasa por aquí. Lo escrito sin guardar queda en el borrador local (NoteEditor lo escribe al cerrarse) y, al restaurarla y
-  // abrirla, se recupera (el borrador dura 7 días, lo mismo que la papelera).
-  const openNote = useRef<string | null>(null);
+  // Documento abierto que otra persona manda a la papelera, o borra del todo: tras el refresco desaparece de la lista y el
+  // visor se cerraría (o pasaría al de la papelera) sin decir nada. Quien lo cierra o lo envía desde el visor pone antes openId
+  // a null, así que no pasa por aquí. En una nota, lo escrito sin guardar queda en el borrador local (NoteEditor lo escribe
+  // al cerrarse) y, al restaurarla y abrirla, se recupera (el borrador dura 7 días, lo mismo que la papelera).
+  const lastOpen = useRef<{ id: string; name: string; note: boolean; live: boolean } | null>(null);
   useEffect(() => {
-    if (open) {
-      openNote.current = open.note ? open.id : null;
-      return;
-    }
-    if (!openId || openNote.current !== openId) {
-      openNote.current = null;
-      return;
-    }
-    openNote.current = null;
-    if (!trashed.some((d) => d.id === openId)) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacciona a un cambio de la lista tras el refresco
+    const was = lastOpen.current;
+    const now = open ?? openTrashed;
+    lastOpen.current = now ? { id: now.id, name: now.name, note: now.note, live: !!open } : null;
+    if (!openId || was?.id !== openId || (now && (open || !was.live))) return;
+    lastOpen.current = null;
     setOpenId(null);
-    toast(t("Esta nota se ha enviado a la papelera (otra persona, u otra pestaña). Si estabas escribiendo, lo escrito se ha guardado en este navegador: restáurala desde la papelera y ábrela para recuperarlo."), "error");
-  }, [open, openId, trashed, toast, t]);
+    if (!now) toast(t("«{name}» ya no está en la Documentación: lo ha borrado otra persona, o ya no tienes acceso.", { name: was.name }), "error");
+    else if (was.note) toast(t("Esta nota se ha enviado a la papelera (otra persona, u otra pestaña). Si estabas escribiendo, lo escrito se ha guardado en este navegador: restáurala desde la papelera y ábrela para recuperarlo."), "error");
+    else if (movedId.current !== openId) toast(t("«{name}» se ha enviado a la papelera (otra persona, u otra pestaña).", { name: was.name }), "error");
+    movedId.current = null;
+  }, [open, openTrashed, openId, toast, t]);
 
   /** Envía a la papelera desde la lista, sin abrir el visor; mismo aviso con Deshacer que el botón Borrar del visor. */
   async function trashFromList(d: DocumentRow) {
@@ -348,7 +358,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     } finally {
       setBusyId(null);
     }
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) return failed(d.id, res);
     pendingFocus.current = { gone: d.id, next: neighbour?.id ?? null };
     toast(t("Documento enviado a la papelera"), "undo", {
       label: t("Deshacer"),
@@ -356,8 +366,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       independent: true,
       onClick: () => {
         void restoreDocument(d.id).catch((e: unknown) => actionThrowResult(e, t)).then((r) => {
-          if (!r.ok) return toast(r.error, "error");
-          toast(t("Documento restaurado"));
+          toast(r.ok ? t("Documento restaurado") : r.error, r.ok ? undefined : "error");
           safeRefresh();
         });
       },
@@ -369,7 +378,10 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     setBusyId(d.id);
     const res = await restoreDocument(d.id).catch((e: unknown) => actionThrowResult(e, t));
     setBusyId(null);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) {
+      if ("code" in res && res.code === "document_moved") setOpenId(null);
+      return failed(d.id, res);
+    }
     setOpenId(null);
     toast(t("Documento restaurado"));
     safeRefresh();
@@ -386,7 +398,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     setBusyId(d.id);
     const res = await deleteDocumentForever(d.id).catch((e: unknown) => actionThrowResult(e, t));
     setBusyId(null);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) return failed(d.id, res);
     setOpenId(null);
     toast(t("Documento borrado definitivamente"));
     safeRefresh();
@@ -627,6 +639,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           key={open.id} doc={open} docs={documents} fromLink={open.id === initialOpenId} projectId={projectId} currentUserId={currentUserId} editorMode={editorMode}
           second={second} users={users} fileMaxMb={fileMaxMb} isNew={open.id === freshId} onPin={() => void togglePin(open)} pinBusy={busyId === open.id} onClose={() => { setOpenId(null); setFreshId(null); }}
           onDiscarded={(id) => { setCreated((c) => (c?.id === id ? null : c)); safeRefresh(); }}
+          onMoved={(id) => { movedId.current = id; }}
         />
       )}
       {openTrashed && showTrash && (
@@ -641,9 +654,9 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
  * Visor en un modal: imagen, PDF del visor del navegador, texto plano, Markdown o HTML (aislado); el resto solo se descarga.
  * Una nota se ve y se edita aquí mismo (NoteEditor); `isNew`: recién creada, se abre ya en modo edición.
  */
-function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, second, users, fileMaxMb, isNew, onPin, pinBusy, onClose, onDiscarded }: {
+function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, second, users, fileMaxMb, isNew, onPin, pinBusy, onClose, onDiscarded, onMoved }: {
   doc: DocumentRow; docs: DocumentRow[]; fromLink: boolean; projectId: string; currentUserId: string; editorMode: EditorModeValue;
-  second: ReturnType<typeof useDocTaskDialogs>; users: UserOption[]; fileMaxMb: number; isNew: boolean; onPin: () => void; pinBusy: boolean; onClose: () => void; onDiscarded: (id: string) => void;
+  second: ReturnType<typeof useDocTaskDialogs>; users: UserOption[]; fileMaxMb: number; isNew: boolean; onPin: () => void; pinBusy: boolean; onClose: () => void; onDiscarded: (id: string) => void; onMoved: (id: string) => void;
 }) {
   const t = useT();
   const locale = useIntlLocale();
@@ -662,19 +675,26 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const forTask = { id: doc.id, name, kind: doc.kind, note: doc.note, viewerWidth: MODAL_SIZE_REM[big ? "2xl" : "xl"] };
   // PDF e imágenes: visor grande, casi a toda la altura; deja margen a los lados para los botones y el diálogo de al lado.
 
+  /** Otra persona se ha adelantado: se dice y, con la lista al día, el visor se cierra solo (ver `lastOpen`). */
+  function failed(res: { error: string; code?: string }) {
+    toast(res.error, "error");
+    if (res.code !== "document_moved") return;
+    onMoved(doc.id);
+    safeRefresh();
+  }
+
   async function remove() {
     setBusy(true);
     const res = await deleteDocument(doc.id).catch((e: unknown) => actionThrowResult(e, t));
     setBusy(false);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) return failed(res);
     toast(t("Documento enviado a la papelera"), "undo", {
       label: t("Deshacer"),
       // Devuelve ese documento de la papelera, haya pasado lo que haya pasado después (no es «lo último»).
       independent: true,
       onClick: () => {
         void restoreDocument(doc.id).catch((e: unknown) => actionThrowResult(e, t)).then((r) => {
-          if (!r.ok) return toast(r.error, "error");
-          toast(t("Documento restaurado"));
+          toast(r.ok ? t("Documento restaurado") : r.error, r.ok ? undefined : "error");
           safeRefresh();
         });
       },
@@ -689,7 +709,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
     setBusy(true);
     const res = await renameDocument(doc.id, next).catch((e: unknown) => actionThrowResult(e, t));
     setBusy(false);
-    if (!res.ok) return toast(res.error, "error");
+    if (!res.ok) return failed(res);
     setName(res.data.name);
     setEditing(false);
     safeRefresh();
@@ -812,7 +832,7 @@ function DocPreview({ doc, name, src, projectId, docs, fromLink }: { doc: Docume
     );
   }
   return doc.kind === "MARKDOWN" ? (
-    <MarkdownPreview text={loaded.text} fromLink={fromLink} />
+    <MarkdownPreview text={loaded.text} fromLink={fromLink} projectId={projectId} docs={docs} selfId={doc.id} />
   ) : (
     <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-3 font-mono text-xs dark:bg-slate-900" data-testid="doc-text">{loaded.text}</pre>
   );
@@ -822,8 +842,18 @@ function DocPreview({ doc, name, src, projectId, docs, fromLink }: { doc: Docume
  * Markdown de la Documentación con un `id` en cada título. Al llegar por un enlace «otro.md#apartado» (desde un HTML de la
  * misma Documentación) se desplaza a ese apartado, una vez.
  */
-function MarkdownPreview({ text, fromLink }: { text: string; fromLink?: boolean }) {
+function MarkdownPreview({ text, fromLink, projectId, docs, selfId }: { text: string; fromLink?: boolean; projectId: string; docs: DocumentRow[]; selfId: string }) {
   const box = useRef<HTMLDivElement>(null);
+  const resolveUrl = useCallback((url: string, kind: "href" | "src") => resolveMarkdownUrl(url, kind, { projectId, docs, selfId }), [projectId, docs, selfId]);
+  /** «#apartado» del propio documento: se desplaza hasta él (abría otra pestaña con la app). */
+  const onClick = (e: React.MouseEvent) => {
+    const href = (e.target as Element).closest("a")?.getAttribute("href");
+    if (!href?.startsWith("#")) return;
+    e.preventDefault();
+    const id = headingIdForHash(href);
+    const target = (id && box.current?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)) || (href === "#" ? box.current : null);
+    target?.scrollIntoView({ block: "start" });
+  };
   useEffect(() => {
     if (!fromLink) return;
     const id = headingIdForHash(window.location.hash);
@@ -842,7 +872,7 @@ function MarkdownPreview({ text, fromLink }: { text: string; fromLink?: boolean 
     watch.observe(el, { childList: true, subtree: true });
     return () => watch.disconnect();
   }, [fromLink]);
-  return <div ref={box} data-testid="doc-markdown"><LazyMarkdown headingIds>{text}</LazyMarkdown></div>;
+  return <div ref={box} data-testid="doc-markdown" onClick={onClick}><LazyMarkdown headingIds resolveUrl={resolveUrl}>{text}</LazyMarkdown></div>;
 }
 
 /** Vista previa de un documento de la papelera: solo se puede ver, descargar o restaurar. */

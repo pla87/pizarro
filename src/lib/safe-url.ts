@@ -16,3 +16,9 @@ export function safeMarkdownUrl(url: string): string {
   if (!scheme) return value;
   return SAFE_PROTOCOLS.has(`${scheme.toLowerCase()}:`) ? value : "";
 }
+
+/**
+ * Destino de un enlace de un Markdown a un archivo que no está en la Documentación (resolveMarkdownUrl): se pinta como
+ * texto, con su aviso (markdown-parts).
+ */
+export const MISSING_DOC_HREF = "#pz-missing";

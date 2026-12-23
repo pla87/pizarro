@@ -43,7 +43,10 @@ describe("papelera de documentos", () => {
     await saveDocumentFile(doc.id, Buffer.from("hola"));
     await asUser(m, async () => {
       expectOk(await deleteDocument(doc.id));
-      expectFail(await deleteDocument(doc.id), NOT_FOUND);
+      // Otra persona se adelantó: se dice (y la pantalla se pone al día), no «No encontrado o sin acceso».
+      const again = await deleteDocument(doc.id);
+      expectFail(again, /ya está en la papelera/);
+      assert.equal(!again.ok && again.code, "document_moved");
     });
     assert.equal((await listProjectDocumentsOf(f.project.id)).length, 0);
     const trash = await listTrashedDocumentsOf(f.project.id);
@@ -88,10 +91,10 @@ describe("papelera de documentos", () => {
     const doc = await db.projectDocument.create({ data: row(f.project.id, m.id) });
     await saveDocumentFile(doc.id, Buffer.from("hola"));
     await asUser(m, async () => {
-      expectFail(await deleteDocumentForever(doc.id), NOT_FOUND); // vivo: solo se envía a la papelera
-      expectFail(await restoreDocument(doc.id), NOT_FOUND); // vivo: nada que restaurar
+      expectFail(await deleteDocumentForever(doc.id), /ya no está en la papelera/); // vivo: solo se envía a la papelera
+      expectFail(await restoreDocument(doc.id), /ya no está en la papelera/); // vivo: nada que restaurar
       expectOk(await deleteDocument(doc.id));
-      expectFail(await renameDocument(doc.id, "otro.txt"), NOT_FOUND);
+      expectFail(await renameDocument(doc.id, "otro.txt"), /ya está en la papelera/);
       expectOk(await restoreDocument(doc.id));
     });
     const after = await db.projectDocument.findUniqueOrThrow({ where: { id: doc.id } });

@@ -312,8 +312,8 @@ describe("documentación: borrar y renombrar", () => {
       assert.equal(after.name, "nuevo_x_.md");
       assert.equal(after.kind, "TEXT"); // el tipo se decidió al subir y no cambia con el nombre
       expectOk(await deleteDocument(doc.id));
-      expectFail(await deleteDocument(doc.id), NOT_FOUND); // ya está en la papelera
-      expectFail(await renameDocument(doc.id, "otro.md"), NOT_FOUND); // y en la papelera no se renombra
+      expectFail(await deleteDocument(doc.id), /ya está en la papelera/);
+      expectFail(await renameDocument(doc.id, "otro.md"), /ya está en la papelera/); // en la papelera no se renombra
     });
     // Borrar envía a la papelera: la fila y el fichero siguen hasta la purga (ver documents-trash.test.ts).
     assert.ok((await db.projectDocument.findUniqueOrThrow({ where: { id: doc.id } })).deletedAt);
