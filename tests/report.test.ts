@@ -20,7 +20,6 @@ const base: ReportInput = {
   ],
   deliverables: [{ id: "d1", name: "Beta", description: "", dueDate: "2026-10-22" }],
   releases: [],
-  archivedCount: 3,
 };
 
 test("KPIs: terminadas por columna, vencidas solo si siguen pendientes", () => {
@@ -31,7 +30,6 @@ test("KPIs: terminadas por columna, vencidas solo si siguen pendientes", () => {
   );
   assert.equal(r.kpis.unassignedOpen, 1);
   assert.equal(r.kpis.withoutDueOpen, 1);
-  assert.equal(r.kpis.archived, 3);
   assert.deepEqual(r.overdue.map((t) => t.title), ["Vencida"]);
   assert.deepEqual(r.upcoming.map((t) => t.title), ["Próxima"]);
 });
@@ -85,15 +83,15 @@ test("estado de entregable", () => {
 
 test("columnas y personas", () => {
   const r = buildReport(base);
-  assert.deepEqual(r.columns.map((c) => [c.name, c.count, c.overdue]), [["Backlog", 3, 1], ["Cerrado", 1, 0]]);
+  assert.deepEqual(r.columns.map((c) => [c.name, c.count]), [["Backlog", 3], ["Cerrado", 1]]);
   const ana = r.people.find((p) => p.name === "Ana")!;
-  assert.deepEqual([ana.open, ana.done, ana.overdue], [2, 1, 1]);
+  assert.deepEqual([ana.open, ana.overdue], [2, 1]);
   assert.ok(r.people.some((p) => p.name === "Sin responsable"));
 });
 
 test("desglose por tipo usa los nombres configurados", () => {
   const r = buildReport(base);
-  assert.deepEqual(r.types.map((t) => [t.label, t.open, t.done]), [["Funcionalidad", 2, 1], ["Corrección", 1, 0]]);
+  assert.deepEqual(r.types, [{ label: "Funcionalidad", open: 2 }, { label: "Corrección", open: 1 }]);
 });
 
 test("terminadas recientes y hora", () => {
@@ -158,9 +156,9 @@ test("recuentos de todas las tareas: avance, vencidas, columnas, tipos y persona
     { total: r.kpis.total, done: r.kpis.done, open: r.kpis.open, pct: r.kpis.progressPct, overdue: r.kpis.overdue, soon: r.kpis.dueSoon, unassigned: r.kpis.unassignedOpen, noDue: r.kpis.withoutDueOpen, fixed: r.kpis.fixed },
     { total: 3000, done: 500, open: 2500, pct: 17, overdue: 350, soon: 100, unassigned: 1000, noDue: 1100, fixed: 2 },
   );
-  assert.deepEqual(r.columns.map((c) => [c.name, c.count, c.overdue]), [["Backlog", 2500, 350], ["Cerrado", 500, 0]]);
-  assert.deepEqual(r.people, [{ name: "Ana", open: 1500, done: 500, overdue: 300 }, { name: "Sin responsable", open: 1000, done: 0, overdue: 50 }]);
-  assert.deepEqual(r.types, [{ label: "Funcionalidad", open: 1000, done: 500 }, { label: "Corrección", open: 1500, done: 0 }]);
+  assert.deepEqual(r.columns.map((c) => [c.name, c.count]), [["Backlog", 2500], ["Cerrado", 500]]);
+  assert.deepEqual(r.people, [{ name: "Ana", open: 1500, overdue: 300 }, { name: "Sin responsable", open: 1000, overdue: 50 }]);
+  assert.deepEqual(r.types, [{ label: "Funcionalidad", open: 1000 }, { label: "Corrección", open: 1500 }]);
   // Se listan 4 de 3.002 (con las fijas).
   assert.equal(r.omittedTasks, 2998);
   // Las listas siguen siendo las de las tareas leídas.

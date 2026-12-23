@@ -180,7 +180,7 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
   if (!project) return null;
 
   const today = todayIso(appTimeZone());
-  const [columns, tasks, deliverables, releases, archivedCount, kinds, [doneEvents, released], counts, subtaskGroups] = await Promise.all([
+  const [columns, tasks, deliverables, releases, kinds, [doneEvents, released], counts, subtaskGroups] = await Promise.all([
     // «Compartir fuera»: solo el estado del enlace (SHARE_BOARD_SELECT no lleva el token ni nada que lo revele).
     db.column.findMany({ where: { projectId }, orderBy: COLUMN_ORDER, select: { id: true, name: true, isDone: true, role: true, assigneeId: true, assignDueDays: true, ...(project.shareOutEnabled ? { share: { select: SHARE_BOARD_SELECT } } : {}) } }),
     db.task.findMany({
@@ -202,7 +202,6 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
     }),
     db.deliverable.findMany({ where: { projectId }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { position: "asc" }], select: { id: true, name: true, description: true, dueDate: true } }),
     db.release.findMany({ where: { projectId }, orderBy: { deployedAt: "desc" }, take: 5, select: { id: true, number: true, title: true, deployedAt: true } }).then(withReleaseTaskCounts),
-    db.task.count({ where: { projectId, archivedAt: { not: null } } }),
     listKinds(projectId),
     // Cuándo pasó cada tarea por última vez a una columna terminada: «terminadas recientemente» no depende de
     // la última edición (corregir una errata en una tarea cerrada hace meses no la vuelve reciente).
@@ -265,7 +264,6 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
     })),
     deliverables: deliverables.map((d) => ({ ...d, dueDate: dateToIso(d.dueDate), progress: progress.get(d.id) })),
     releases: releases.map((r) => ({ number: r.number, title: r.title, day: todayIso(appTimeZone(), r.deployedAt), taskCount: r.taskCount })),
-    archivedCount,
     taskFields: normalizeTaskFields(project.taskFields),
     counts,
     listLimit: opts.listLimit,

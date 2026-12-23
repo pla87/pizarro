@@ -109,7 +109,7 @@ test("filtros por prioridad y cliente", () => {
 const reportBase = (over: Partial<ReportInput>): ReportInput => ({
   project: { name: "P", description: "" }, generatedBy: "Yo", today: "2026-10-22",
   columns: [{ id: "c1", name: "Presupuesto", isDone: false }], kinds: ["Tarea"],
-  tasks: [], deliverables: [], releases: [], archivedCount: 0, ...over,
+  tasks: [], deliverables: [], releases: [], ...over,
 });
 const rt = (id: string, fields: Partial<NonNullable<ReportInput["tasks"][number]["fields"]>>) => ({
   id, title: id, kind: "Tarea", columnId: "c1", assigneeName: null, dueDate: null, deliverableId: null, subtaskTotal: 0, subtaskDone: 0,

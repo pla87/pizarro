@@ -77,7 +77,6 @@ describe("PDF generado", () => {
       ],
       deliverables: [],
       releases: [],
-      archivedCount: 0,
     };
     const runs = pdfRuns(await renderInWorker({ kind: "report", locale: "en", input: buildReport(input) }));
     assert.ok(runs.includes("Assignee") && runs.includes("Pending") && runs.includes("Overdue"));
@@ -100,7 +99,6 @@ describe("informe con más tareas de las que se listan", () => {
       tasks: [{ id: "a", title: "Una", kind: "Funcionalidad", columnId: "todo", assigneeName: "Ana", dueDate: null, deliverableId: null, subtaskTotal: 0, subtaskDone: 0 }],
       deliverables: [],
       releases: [],
-      archivedCount: 0,
       counts: {
         rows: [
           { columnId: "todo", assigneeName: "Ana", kind: "Funcionalidad", count: 3000, overdue: 0, dueSoon: 0, withoutDue: 3000 },
@@ -126,7 +124,6 @@ describe("informe: números con el separador de miles del idioma", () => {
     tasks: [{ id: "a", title: "Una", kind: "Funcionalidad", columnId: "todo", assigneeName: "Ana", dueDate: null, deliverableId: null, subtaskTotal: 0, subtaskDone: 0 }],
     deliverables: [],
     releases: [],
-    archivedCount: 0,
     counts: {
       rows: [
         { columnId: "todo", assigneeName: "Ana", kind: "Funcionalidad", count: 12345, overdue: 0, dueSoon: 0, withoutDue: 12345 },
@@ -181,7 +178,6 @@ describe("informe: etiquetas de estado de los entregables legibles (blanco sobre
       tasks: [{ id: "a", title: "Una", kind: "Funcionalidad", columnId: "todo", assigneeName: "Ana", dueDate: null, deliverableId: "d1", subtaskTotal: 0, subtaskDone: 0 }],
       deliverables: [{ id: "d1", name: "Beta", description: "", dueDate: "2026-10-20" }, { id: "d2", name: "Gamma", description: "", dueDate: "2026-10-30" }],
       releases: [],
-      archivedCount: 0,
     });
     assert.deepEqual(report.deliverables.map((d) => d.status), ["En riesgo", "Sin tareas"]);
     const used = fills(await renderInWorker({ kind: "report", locale: "es", input: report }));
@@ -199,7 +195,6 @@ describe("informe: etiquetas de estado de los entregables legibles (blanco sobre
       tasks: [],
       deliverables: [{ id: "d1", name: "Lejano", description: "", dueDate: "2030-03-05" }],
       releases: [],
-      archivedCount: 0,
     });
     const pdf = await renderInWorker({ kind: "report", locale: "en", input: report });
     const used = fills(pdf);

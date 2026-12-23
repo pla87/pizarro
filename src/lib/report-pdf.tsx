@@ -404,12 +404,12 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
   const pendingColumns = r.columns.filter((c) => !c.isDone && c.count > 0);
   // Columnas «Compartir fuera» (con su estado; sin la dirección), también las que no tienen tareas pendientes.
   const shared = r.columns.filter((c) => c.share);
-  const people = r.people.filter((p) => p.open > 0);
+  const people = r.people;
   const attention = [
     k.unassignedOpen ? t("{n} sin responsable", { n: num(k.unassignedOpen) }) : null,
     k.withoutDueOpen ? t("{n} sin plazo", { n: num(k.withoutDueOpen) }) : null,
   ].filter(Boolean);
-  const pendingTypes = r.types.filter((t) => t.open > 0).map((t) => `${t.label} ${num(t.open)}`).join(" · ");
+  const pendingTypes = r.types.map((t) => `${t.label} ${num(t.open)}`).join(" · ");
   const planned = [...r.overdue, ...r.upcoming];
   const h2 = (text: string) => <Text style={s.h2} minPresenceAhead={70}>{text}</Text>;
   /** Una sección «título + tabla»; si la tabla se trocea, el título va solo con el primer trozo. */

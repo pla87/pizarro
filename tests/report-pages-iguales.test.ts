@@ -23,7 +23,7 @@ describe("PDF largos en tramos: mismas páginas que en un solo <Page>", () => {
       assigneeName: i % 5 ? `Persona ${i % 6}` : null, dueDate: i % 4 ? `2026-${i % 2 ? "11" : "12"}-${String(1 + (i % 28)).padStart(2, "0")}` : null,
       deliverableId: null, subtaskTotal: i % 3, subtaskDone: i % 2, updatedAt: "2026-11-15T10:00:00.000Z", doneAt: null,
     }));
-    const report = buildReport({ project: { name: "Proyecto", description: "" }, generatedBy: "Ana", today: "2026-11-20", columns, kinds: ["Funcionalidad", "Error"], tasks, deliverables: [], releases: [], archivedCount: 0 });
+    const report = buildReport({ project: { name: "Proyecto", description: "" }, generatedBy: "Ana", today: "2026-11-20", columns, kinds: ["Funcionalidad", "Error"], tasks, deliverables: [], releases: [] });
     await assertSamePages({ kind: "report", locale: "es", input: report }, 10);
   });
 
