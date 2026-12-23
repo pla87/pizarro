@@ -1,32 +1,17 @@
 "use client";
 
-import { Check, Copy, Download } from "lucide-react";
-import { useState } from "react";
-import { useToast } from "@/components/ui/Toast";
+import { Download } from "lucide-react";
 import { useT } from "@/i18n/client";
 import type { GoogleSettingsView } from "@/lib/google-config";
+import { CopyButton } from "./CopyButton";
 
 /** Fila con un valor y su botón «Copiar» (direcciones, dominio…). */
 export function CopyRow({ label, value }: { label: string; value: string }) {
-  const t = useT();
-  const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast(t("No se pudo copiar. Selecciónala y cópiala a mano."), "error");
-    }
-  };
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="w-40 shrink-0 text-xs text-slate-500">{label}</span>
       <code className="min-w-0 flex-1 break-all rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{value}</code>
-      <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={copy} aria-label={t("Copiar") + " " + label}>
-        {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? t("Copiada") : t("Copiar")}
-      </button>
+      <CopyButton label={label} value={value} />
     </div>
   );
 }

@@ -100,6 +100,13 @@ if (only.includes("admin")) {
       await askMail.getByRole("button", { name: "Cancelar" }).click();
       await L.eqEventually("INTEGRATIONS: «Desactivar el envío de emails» pregunta; al cancelar se cierra…", () => askMail.count(), 0);
       L.eq("INTEGRATIONS: …y el servidor sigue guardado", await stateOf("mail.host"), "smtp.example.com");
+      // Sin navigator.clipboard (la app abierta por http en una red local), «Copiar» también copia.
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+        for (const d of document.querySelectorAll("section#mensajeria details")) d.open = true;
+      });
+      await page.getByRole("button", { name: "Copiar Español (es)" }).click();
+      await L.eqEventually("INTEGRATIONS: sin https, «Copiar» funciona", () => page.getByRole("button", { name: "Copiar Español (es)" }).innerText().then((x) => x.trim()), "Copiada");
       await setState("google.workspaceDomain", "otra-persona.example");
       await google.locator("input[type=email]").fill("nuevo-contacto@example.com");
       await google.getByRole("button", { name: "Guardar", exact: true }).click();
