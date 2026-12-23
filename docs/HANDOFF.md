@@ -274,13 +274,17 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`. Sin migraciones.
 - **Ronda 86 (en `main`, sin publicar; PR #128):** lo aprobado de la ronda 84 (1 a 8; la 9, no) y las mejoras 1 a 10 de
   `BUGS-300.md`. Lleva dos migraciones (`20261223100000_indice_busqueda_logs` y `20261223110000_clave_reintento_adjuntos`), que solo
-  añaden. Al publicar las dos rondas: versión, `changelog.json` y pasar el título de `docs/PRUEBAS.md` §36 a «Novedades de la v…».
+  añaden. Al publicar las rondas 85 a 87: versión, `changelog.json` y pasar el título de `docs/PRUEBAS.md` §36 a «Novedades de la v…».
+- **Ronda 87 («R76» del propietario; en `main`, sin publicar):** «Compartir → Pizarro» en el último proyecto usado y la columna de
+  la última tarea, y botones «Archivo» y «Cámara» iguales en todas partes, con «Archivo» directo a los archivos en Android. Lleva
+  la migración `20261223120000_ultima_columna`, que solo añade una columna nula.
 
-**Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y una dirección de contacto que no sea personal
-(`SALES_EMAIL`), los dos en `src/lib/product.ts`. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
+**Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
+los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
+`docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
 comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
 
-**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 85 y 86»: qué pasar, dónde y
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 85 a 87»: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
 build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
 `npx knip@5` (clasificador de permisos): pasarlo en local.

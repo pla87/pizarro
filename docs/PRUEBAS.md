@@ -1169,7 +1169,9 @@ correo ni Google configurados).
 13. En *Administración → Logs*, tras editar un usuario (por ejemplo, su rol), la línea dice qué cambió sin mostrar su email.
 
 
-## 36. Ronda 86 (sin publicar)
+## 36. Rondas 86 y 87 (sin publicar)
+
+Del 1 al 12, la ronda 86; del 13 al 15, la 87 (con un teléfono Android y la app instalada).
 
 1. En una columna con cinco tarjetas, marca la casilla de la segunda y haz **Mayús+clic** en la cuarta: quedan marcadas las tres,
    sin abrirse la tarea ni marcarse texto de la página. Mayús+clic en la tercera: se desmarca la cuarta. Mayús+clic en una de
@@ -1196,3 +1198,11 @@ correo ni Google configurados).
     necesitan la clave de antes.
 12. *Mi perfil → Email*: pide el cambio seis veces en el mismo día (esperando 15 minutos tras la quinta): la sexta dice que lo
     intentes mañana. En la descripción de una tarea, `[prueba](javascript:alert(1))` se lee como texto y no se puede pulsar.
+13. En el ordenador, abre un proyecto distinto del último que viste en el móvil y crea una tarea en su tercera columna. En el
+    móvil, *Compartir → Pizarro* con una captura: *Nueva tarea* sale en ese proyecto y en esa columna. Cambia de proyecto en el
+    selector: la columna pasa a ser la de tu última tarea en él. *Cancelar* no crea nada.
+14. En el móvil, los botones de adjuntos salen como **Archivo** y **Cámara**, en ese orden, en *Nueva tarea* y en el detalle de una
+    tarea.
+15. Pulsa **Archivo** en los dos sitios y *Documentación → Subir archivos*: se abren los archivos del teléfono, sin la pregunta
+    «Selecciona una acción». Comprueba que se pueden elegir una foto, un PDF y varios a la vez. **Cámara** abre la cámara. Si algún
+    archivo sale en gris, apunta la versión de Chrome (*chrome://version*).

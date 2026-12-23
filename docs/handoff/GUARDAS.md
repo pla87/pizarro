@@ -314,6 +314,14 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   de una persona activa (`user-activity.ts`, en memoria, la anota `querySessionUser`) cada una tiene uno. Las rutas de
   subida envuelven su `POST` con `withUploadCapHeader` (cabecera `X-Pizarro-Upload-Per-User`) y el navegador ajusta la cola
   (`uploadCap`, `uploadGate` y `runQueue({ limit })` en `upload-queue.ts`). Una ruta de subida nueva debe hacer lo mismo.
+- (Ronda 87) Proyecto y columna que propone «Compartir → Pizarro»: salen del servidor (`ProjectVisit.visitedAt` y
+  `lastColumnId`, `src/lib/project-visit.ts`), no de la cookie `tablon_last_project`, que es de cada navegador y solo desempata
+  por debajo de 30 s. Toda acción nueva que cree tareas a mano llama a `noteTaskCreated`. `lastColumnId` no tiene clave ajena:
+  `lastTaskColumn` comprueba que siga en el proyecto y descarta las de «Compartir fuera». Los administradores pueden venir de un
+  proyecto fuera de su lista (`outside` en `ShareTarget`).
+- (Ronda 87) «Archivo» y «Cámara» salen siempre de `FileButtons`. Todo `<input type="file">` sin límite de tipos lleva
+  `onClick={openFilesDirectly}` (`src/lib/file-picker.ts`): sin `accept`, Chrome de Android pregunta antes con qué app, cámara
+  incluida. El tipo genérico solo desde la 131: antes restringía lo que se podía elegir.
 - «Compartir → Pizarro» (ronda 57): el manifiesto declara `share_target` (POST multipart a `/api/share`, fuera del proxy
   como las demás subidas). La ruta solo guarda lo compartido en `UPLOAD_DIR/shared/<usuario>/<envío>/`
   (`src/lib/share-inbox.ts`: 30 min, 3 envíos por persona, fuera de las copias, limpieza en el mantenimiento

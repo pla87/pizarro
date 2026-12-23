@@ -14,6 +14,12 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 87 («R76» del propietario; sin publicar, sesión en la nube):** al compartir con Pizarro se propone el último proyecto usado
+en cualquier dispositivo y la columna de la última tarea de esa persona en él (antes, el último abierto en ese teléfono y siempre la
+primera columna); una columna de «Compartir fuera» no se propone sola, porque publicaría la tarea. Adjuntos: «Archivo» y «Cámara»
+con el mismo orden y nombre en todas partes, y «Archivo» directo a los archivos en Chrome de Android. Contacto de venta elegido:
+hello@getpizarro.com, pendiente de crear.
+
 **Ronda 86 (sin publicar; sesión en la nube):** respuestas del propietario a la ronda 84 («Del 1 al 8 sí, 9 no») y las 10
 mejoras primeras de la ronda 85. De la 84: 5 cambios de email al día por persona; Alt+↑/↓ entre las tarjetas que se ven; en
 Archivadas, las menciones se buscan como se leen y por el nombre actual (sin cambiar el índice: el que había también las
