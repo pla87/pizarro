@@ -48,7 +48,7 @@ export function proxy(req: NextRequest) {
     // firmado del enlace es la credencial; los gestores de correo hacen el POST sin sesión.
     /^\/unsubscribe\/[A-Za-z0-9_.-]+$/.test(pathname) || /^\/api\/unsubscribe\/[A-Za-z0-9_.-]+$/.test(pathname) ||
     // Suscripción al calendario (.ics vivo): la dirección con su token larga es la credencial (la ruta limita el ritmo y lo comprueba).
-    (req.method === "GET" && /^\/api\/calendar\/[A-Za-z0-9_-]+\.ics$/.test(pathname));
+    ((req.method === "GET" || req.method === "HEAD") && /^\/api\/calendar\/[A-Za-z0-9_-]+\.ics$/.test(pathname));
   const token = req.cookies.get(sessionCookieName())?.value;
   // Opcional (LANDING_AT_ROOT=1): quien no tiene sesión ve la presentación en «/» en vez de ir al acceso (sin redirigir; la dirección no cambia).
   const landingAtRoot = process.env.LANDING_AT_ROOT === "1" && pathname === "/" && !token && req.method === "GET";

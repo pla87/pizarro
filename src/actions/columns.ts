@@ -172,7 +172,12 @@ export async function renameColumn(columnId: string, name: string) {
   return runAction({ name: "columns.renameColumn", args: [columnId, name] }, async () => {
     const column = await findColumn(columnId);
     addUndo({ t: "column.set", id: column.id, data: { name: column.name } });
-    await db.column.update({ where: { id: columnId }, data: { name: v.name.parse(name) } });
+    await db.$transaction([
+      db.column.update({ where: { id: columnId }, data: { name: v.name.parse(name) } }),
+      // El calendario suscrito dice la columna de cada tarea: sin tocar el proyecto, sus eventos no subían de versión y
+      // algunos calendarios seguían con el nombre de antes (calendar-feed.ts).
+      db.project.update({ where: { id: column.projectId }, data: { updatedAt: new Date() }, select: { id: true } }),
+    ]);
     describeAction("Renombró la columna «{from}» a «{to}»", { from: column.name, to: v.name.parse(name) });
   });
 }
