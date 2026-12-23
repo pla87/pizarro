@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
+  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, readOneTask, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
   TASKS_TEXT_MAX_CHARS, tasksExportFileName, type TaskJsonSource, actionTextFits,
 } from "../src/lib/task-json";
 import { importPreview } from "../src/lib/task-json-form";
@@ -365,13 +365,15 @@ test("los diálogos que importan tareas leen con la zona horaria de la aplicaci�
   const { readFileSync } = await import("node:fs");
   for (const file of ["NewTaskDialog.tsx", "TaskDialog.tsx", "ImportTasksDialog.tsx"]) {
     const src = readFileSync(new URL(`../src/components/board/${file}`, import.meta.url), "utf8");
-    const calls = src.match(/parseTasksText\([^;]*?\}\)/g) ?? [];
+    const calls = src.match(/(?:parseTasksText|readOneTask)\([^;]*?\}\)/g) ?? [];
     assert.ok(calls.length > 0, file);
     for (const call of calls) assert.match(call, /, \{ t, timeZone: appTimeZone\(\), locale(?:: uiLocale)? \}\)$/, `${file}: ${call}`);
   }
-  // Y el error de un formato reconocido que no se puede leer se enseña (no «No hay ninguna tarea en JSON.»).
-  const form = readFileSync(new URL("../src/components/board/NewTaskDialog.tsx", import.meta.url), "utf8");
-  assert.match(form, /if \(read\.error\) \{\s*toast\(read\.error, "error"\);/);
+  // Y el error de un formato reconocido que no se puede leer se enseña (no «No hay ninguna tarea en JSON.»; ver readOneTask).
+  for (const file of ["NewTaskDialog.tsx", "TaskDialog.tsx"]) {
+    const form = readFileSync(new URL(`../src/components/board/${file}`, import.meta.url), "utf8");
+    assert.match(form, /if \("error" in read\) \{\s*toast\(read\.error, "error"\);/, file);
+  }
 });
 
 test("fechas con barras: un solo orden día/mes para todo el texto, decidido por las fechas y, si todas son ambiguas, por el idioma", () => {
@@ -457,4 +459,18 @@ test("subtareas copiadas por Pizarro: el texto va tal cual, aunque empiece por �
   const own = [{ text: "- 3 grados", done: false }, { text: "[x] revisar", done: false }, { text: "* nota", done: true }];
   assert.deepEqual(read(own), own);
   assert.deepEqual(read([{ text: "- [x] Uno" }, "- [ ] Dos", "* Tres"]), [{ text: "Uno", done: true }, { text: "Dos", done: false }, { text: "Tres", done: false }]);
+});
+
+test("readOneTask: la única tarea del texto o el aviso de por qué no", () => {
+  const one = (raw: string) => { const r = readOneTask(raw, { t: esT }); return "error" in r ? r.error : r.task.task.title; };
+  assert.equal(one('Mira esto: {"title":"Uno"}'), "Uno");
+  assert.equal(one('[{"title":"Uno"},{"title":"Dos"}]'), "Hay 2 tareas. Para importar varias, usa «Importar» en el tablero.");
+  assert.equal(one(JSON.stringify(Array.from({ length: TASKS_JSON_MAX + 5 }, () => ({ title: "x" })))), `Hay ${TASKS_JSON_MAX + 5} tareas. Para importar varias, usa «Importar» en el tablero.`);
+  assert.equal(one("[1]"), "El JSON de la tarea no es válido.");
+  assert.equal(one("x".repeat(TASKS_TEXT_MAX_CHARS + 1)), "El JSON de la tarea no es válido.");
+  assert.equal(one("hola"), "No hay ninguna tarea en JSON.");
+  // Un fichero reconocido de otra herramienta sin tareas: su propio aviso.
+  const empty = parseTasksText("Título,Descripción\n", { t: esT }).error;
+  assert.ok(empty);
+  assert.equal(one("Título,Descripción\n"), empty);
 });

@@ -807,6 +807,17 @@ export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; lo
   return out;
 }
 
+/** Lee un texto que debe traer UNA tarea (pegarla en el detalle o en «Nueva tarea»): la tarea o el aviso de por qué no. */
+export function readOneTask(raw: string, opts: { t: T; timeZone?: string; locale?: Locale }): { task: TasksTextParse["tasks"][number]; dateWarning?: string } | { error: string } {
+  const { t } = opts;
+  const read = parseTasksText(raw, opts);
+  if (read.error) return { error: read.error };
+  if (read.tasks.length > 1 || read.tooMany) return { error: t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }) };
+  const task = read.tasks[0];
+  if (!task) return { error: read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON.") };
+  return { task, dateWarning: read.dateWarning };
+}
+
 /**
  * ¿Cabe `text` como argumento de una acción de servidor? Se mide como va en la petición: escrito en JSON (comillas, barras,
  * saltos de línea y sustitutos sueltos escapados) y en UTF-8. Solo para textos que ya caben en TASK_JSON_MAX_CHARS.

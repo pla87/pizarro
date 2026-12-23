@@ -28,7 +28,7 @@ import { pasteAsOneLine } from "../ui/textarea-edit";
 import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { copyText } from "../ui/clipboard";
 import { appTimeZone, formatDate } from "@/lib/format";
-import { parseTasksText, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
+import { readOneTask, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
 import { labelNamed } from "@/lib/closest-name";
 import { fillNewTaskForm, newTaskFormJson, type FormProject } from "@/lib/task-json-form";
 import { acceptsPastedText, eventIsFor } from "./taskClipboard";
@@ -612,20 +612,12 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const importForm = async (text: string): Promise<boolean> => {
     // Con la zona horaria de la aplicación, como el resto de importaciones: la fecha límite de Trello (un instante UTC)
     // cae en su día de aquí, no en el de UTC.
-    const read = parseTasksText(text, { t, timeZone: appTimeZone(), locale: uiLocale });
-    if (read.error) {
+    const read = readOneTask(text, { t, timeZone: appTimeZone(), locale: uiLocale });
+    if ("error" in read) {
       toast(read.error, "error");
       return false;
     }
-    if (read.tasks.length > 1 || read.tooMany) {
-      toast(t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }), "error");
-      return false;
-    }
-    const one = read.tasks[0];
-    if (!one) {
-      toast(read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON."), "error");
-      return false;
-    }
+    const one = read.task;
     if (loading || busyRef.current) return false;
     if (isDirty() && !(await confirm({ title: t("Sustituir lo escrito"), message: t("La nueva tarea ya tiene contenido. ¿Sustituirlo por la tarea importada?"), confirmLabel: t("Sustituir"), danger: true }).catch(() => false))) return false;
     const { form: fill, notices } = fillNewTaskForm(one.task, one.problems, formProject, MAX_NEW_SUBTASKS, t);

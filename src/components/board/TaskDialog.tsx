@@ -36,7 +36,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { copyText } from "../ui/clipboard";
 import { pasteAsOneLine } from "../ui/textarea-edit";
 import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
-import { actionTextFits, parseTasksText, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
+import { actionTextFits, readOneTask, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { acceptsPastedText, copyTextLater, eventIsFor, hasTextSelection, isCopyKey } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
 import { isSessionExpiredMessage, useToast } from "../ui/Toast";
@@ -1057,20 +1057,12 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    * texto alrededor. Varias tareas no: eso es «Importar» del tablero. `true` si se pegó.
    */
   const pasteTask = async (text: string): Promise<boolean> => {
-    const read = parseTasksText(text, { t, timeZone: appTimeZone(), locale: uiLocale });
-    if (read.error) {
+    const read = readOneTask(text, { t, timeZone: appTimeZone(), locale: uiLocale });
+    if ("error" in read) {
       toast(read.error, "error");
       return false;
     }
-    if (read.tasks.length > 1 || read.tooMany) {
-      toast(t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }), "error");
-      return false;
-    }
-    const one = read.tasks[0];
-    if (!one) {
-      toast(read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON."), "error");
-      return false;
-    }
+    const one = read.task;
     // Pegar va por una acción de servidor (1 MB como mucho): uno más largo se rechaza aquí con el aviso de siempre.
     if (text.length > TASK_JSON_MAX_CHARS || !actionTextFits(text)) {
       toast(t("El JSON de la tarea es demasiado largo."), "error");
