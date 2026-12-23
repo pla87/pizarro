@@ -27,5 +27,6 @@ export const apariencia: Record<string, string> = {
   "Hasta {max} caracteres, para que el móvil no lo corte. Vacío, se usa el nombre de la organización (recortado si no cabe).": "Up to {max} characters, so the phone doesn't cut it off. Empty, the organization name is used (shortened if it doesn't fit).",
   "Se guardará «{name}».": "“{name}” will be saved.",
   "Nombre bajo el icono guardado.": "Name under the icon saved.",
+  "automático": "automatic",
   "Cambió el nombre bajo el icono de la app de «{from}» a «{to}»": "Changed the name under the app icon from “{from}” to “{to}”",
 };

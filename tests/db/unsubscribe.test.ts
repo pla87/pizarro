@@ -8,6 +8,7 @@ import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { saveReportSchedule } from "../../src/actions/report-schedule";
+import { flushLogs } from "../../src/lib/log";
 import { retargetReportSchedules } from "../../src/lib/report-recipient";
 import { deliver } from "../../src/lib/notify";
 import { sendDueDigests } from "../../src/lib/periodic-mail";
@@ -108,6 +109,10 @@ describe("baja en un clic", () => {
     assert.equal(res.headers.get("location"), `/unsubscribe/${token}`);
     const row = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { notifyDueEmail: true, dailyDigest: true } });
     assert.deepEqual(row, { notifyDueEmail: false, dailyDigest: true });
+    await flushLogs();
+    const log = await db.appLog.findFirstOrThrow({ where: { action: "notify.unsubscribed", userId: u.id } });
+    assert.match(log.message, /de los emails «Cambios de fecha límite y recordatorios»/);
+    assert.match(log.messageEn ?? "", /unsubscribed from “Due date changes and reminders” emails/);
   });
 
   test("resumen diario: el email lleva su baja, que apaga solo el resumen", async () => {

@@ -92,7 +92,7 @@ describe("ajustes de la instalación", () => {
     assert.equal(await getAppIcon(), "forest");
     await flushLogs();
     const log = await db.appLog.findFirst({ where: { action: "settings.saveAppIcon", userId: admin.id, message: { startsWith: "Cambió" } }, orderBy: { createdAt: "desc" } });
-    assert.equal(log?.message, "Cambió el color del icono de la app de blue a forest");
+    assert.deepEqual([log?.message, log?.messageEn], ["Cambió el color del icono de la app de Azul a Verde bosque", "Changed the app icon color from Blue to Forest green"]);
     // Un valor guardado que ya no existe (o estropeado) vuelve al azul.
     await db.appState.update({ where: { key: APP_ICON_KEY }, data: { value: "morado" } });
     assert.equal(await getAppIcon(Date.now() + 60_000), "blue"); // pasada la memoria de 30 s
@@ -124,6 +124,9 @@ describe("ajustes de la instalación", () => {
     const saved = expectOk(await saveAppShortName("  Pruebas   de IT y más ", opened));
     assert.equal(saved.shortName, "Pruebas de I");
     assert.equal(await getAppShortName(), "Pruebas de I");
+    await flushLogs();
+    const log = await db.appLog.findFirst({ where: { action: "settings.saveAppShortName", message: { startsWith: "Cambió" } }, orderBy: { createdAt: "desc" } });
+    assert.equal(log?.messageEn, "Changed the name under the app icon from “automatic” to “Pruebas de I”");
     // Otro administrador con la página abierta desde antes: aviso, sin cambios.
     const other = await saveAppShortName("Otra", opened);
     assert.equal(other.ok, false);

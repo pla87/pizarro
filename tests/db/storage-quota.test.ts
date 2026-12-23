@@ -9,6 +9,7 @@ import { asUser, db, expectFail, expectOk, FORBIDDEN, makeProject, makeTask, mak
 import {
   deleteStorageItem, previewStorageCleanup, refreshProjectStorage, runStorageCleanup, saveStorageQuotas, setProjectStorageQuota,
 } from "../../src/actions/storage";
+import { flushLogs } from "../../src/lib/log";
 import { createAttachmentWithinLimit } from "../../src/lib/attachment-limit";
 import { createDocumentWithinLimit } from "../../src/lib/documents";
 import { DEFAULT_PROJECT_QUOTA_MB } from "../../src/lib/quota";
@@ -167,6 +168,9 @@ describe("liberar espacio del proyecto", () => {
       assert.deepEqual(prev, { count: 2, bytes: 5 * MB });
       const res = expectOk(await runStorageCleanup(f.project.id, "archivedTasks", 90, 2));
       assert.deepEqual(res, { count: 2, bytes: 5 * MB });
+      await flushLogs();
+      const log = await db.appLog.findFirstOrThrow({ where: { action: "storage.cleanup", projectId: f.project.id }, orderBy: { createdAt: "desc" } });
+      assert.equal(log.messageEn, "Permanently deleted 2 attachments of archived tasks (5 MB freed)");
     });
     assert.equal(await exists(attachmentPath(oldImg, "full")), false);
     assert.equal(await exists(attachmentPath(oldImg, "thumb")), false);

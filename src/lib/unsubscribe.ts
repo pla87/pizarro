@@ -26,6 +26,17 @@ export interface UnsubscribeTarget {
   locale: string | null;
 }
 
+/** Nombre de cada email para Logs: el de su casilla en Mi perfil → Avisos (se traduce al leerlo). */
+const KIND_NAMES = {
+  mention: "Menciones en tareas y notas",
+  note: "Menciones en tareas y notas",
+  assigned: "Tareas que me asignan",
+  due: "Cambios de fecha límite y recordatorios",
+  comment: "Comentarios y respuestas en tareas que sigo",
+  admin: "Avisos de administración",
+  digest: "Resumen diario",
+} as const satisfies Record<Exclude<UnsubscribeKind, "report">, string>;
+
 /** Comprueba el token (forma y firma contra el email actual) y dice qué apaga, o null si no vale. */
 export async function resolveUnsubscribe(token: string): Promise<UnsubscribeTarget | null> {
   const parsed = parseUnsubscribeToken(token);
@@ -90,7 +101,7 @@ export async function applyUnsubscribe(token: string, via: "one-click" | "page",
       category: "notify", action: "notify.unsubscribed",
       label: target.kind === "report"
         ? { k: "Informe semanal de «{project}» dado de baja por su destinatario ({to}) desde el enlace del email", p: { project: String(target.projectName), to: maskEmail(target.email) } }
-        : { k: "{name} se ha dado de baja de los emails «{kind}» desde el enlace del email", p: { name: String(target.userName), kind: target.kind } },
+        : { k: "{name} se ha dado de baja de los emails «{kind}» desde el enlace del email", p: { name: String(target.userName), kind: { k: KIND_NAMES[target.kind] } } },
       ip,
       ...(target.kind === "report" ? { projectId: target.id } : { userId: target.id, userName: target.userName ?? undefined }),
       details: { kind: target.kind, via, to: maskEmail(target.email) },
