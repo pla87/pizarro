@@ -73,10 +73,10 @@ async function assertLabelsInProject(labelIds: string[], projectId: string) {
   if (count !== new Set(labelIds).size) throw new AppError("Etiqueta no válida.");
 }
 
-/** Título y columna actuales de una tarea, para los textos del registro de actividad. */
-async function taskLabel(taskId: string): Promise<{ title: string; column: string }> {
-  const t = await db.task.findUnique({ where: { id: taskId }, select: { title: true, column: { select: { name: true } } } });
-  return { title: t ? mentionsToPlain(t.title) : "(tarea)", column: t?.column.name ?? "?" };
+/** Título actual de una tarea, para los textos del registro de actividad de quien no la tiene leída. */
+async function taskLabel(taskId: string): Promise<string> {
+  const t = await db.task.findUnique({ where: { id: taskId }, select: { title: true } });
+  return t ? mentionsToPlain(t.title) : "(tarea)";
 }
 
 /** Texto de la cadencia de una tarea fija, para el historial. */
@@ -1107,7 +1107,7 @@ export async function moveTasks(taskIds: string[], columnId: string, at?: { prev
 export async function makeEvergreen(taskId: string, columnId?: string) {
   return runAction({ name: "tasks.makeEvergreen", args: [taskId, columnId] }, async () => {
     const user = await requireUser();
-    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true });
+    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
     assertNotArchivedRow(task);
     const { projectId } = task;
     const target = columnId === undefined ? undefined : v.id.parse(columnId);
@@ -1127,7 +1127,7 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
       if (!count) throw await inactiveTaskError(tx, taskId);
       return { columnId: column.id, position, plan: column.role === "AI_PLAN" };
     });
-    describeAction(result.plan ? "Marcó «{title}» como fija en el plan" : "Marcó «{title}» como fija en la release", { title: (await taskLabel(taskId)).title }, { taskId, columnId: result.columnId });
+    describeAction(result.plan ? "Marcó «{title}» como fija en el plan" : "Marcó «{title}» como fija en la release", { title: mentionsToPlain(task.title) }, { taskId, columnId: result.columnId });
     return { columnId: result.columnId, position: result.position };
   });
 }
@@ -1135,9 +1135,9 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
 export async function archiveTask(taskId: string) {
   return runAction({ name: "tasks.archiveTask", args: [taskId] }, async () => {
     const user = await requireUser();
-    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true });
+    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
     assertNotArchivedRow(task);
-    describeAction("Archivó «{title}»", { title: (await taskLabel(taskId)).title }, { taskId });
+    describeAction("Archivó «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
     addUndo(...(await captureTasks([taskId], ARCHIVE_FIELDS)));
     // La columna de origen, la que tiene al archivarla (como archiveTasks): si otra persona la mueve a la vez, la leída
     // antes ya no vale. Y solo si sigue activa (archivada a la vez desde otra pestaña).
@@ -1347,7 +1347,7 @@ export async function deleteTask(taskId: string) {
   return runAction({ name: "tasks.deleteTask", args: [taskId] }, async () => {
     const user = await requireUser();
     await assertTaskAccess(user, v.id.parse(taskId));
-    describeAction("Borró la tarea «{title}»", { title: (await taskLabel(taskId)).title }, { taskId });
+    describeAction("Borró la tarea «{title}»", { title: await taskLabel(taskId) }, { taskId });
     // Los ficheros de sus adjuntos se conservan mientras se pueda deshacer (ver undo.ts). La base de datos quita el
     // bloqueo de las que dependían de ella (SetNull): dependentLinkOps se lo devuelve al deshacer, si siguen sin otro.
     // Filas bloqueadas antes del DELETE (ver lockTaskRowsForDelete): si otra persona la mueve a la vez, espera en vez de 40P01.
@@ -1455,7 +1455,7 @@ export async function setTaskFollowing(taskId: string, follow: boolean) {
       create: { taskId, userId: user.id, muted },
       update: { muted },
     });
-    describeAction(muted ? "Dejó de seguir «{title}»" : "Empezó a seguir «{title}»", { title: (await taskLabel(taskId)).title }, { taskId });
+    describeAction(muted ? "Dejó de seguir «{title}»" : "Empezó a seguir «{title}»", { title: await taskLabel(taskId) }, { taskId });
     skipTaskEvents();
   });
 }
@@ -1509,7 +1509,8 @@ async function assertSubtaskAccess(subtaskId: string) {
 export async function addSubtask(taskId: string, title: string, requestKey?: string) {
   return runAction({ name: "tasks.addSubtask", args: [taskId, title], once: requestKey }, async (): Promise<SubtaskInfo> => {
     const user = await requireUser();
-    assertNotArchivedRow(await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true }));
+    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
+    assertNotArchivedRow(task);
     const name = v.title.parse(title);
     if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
     // Recuento, última posición y alta con la tarea bloqueada: dos altas a la vez no pasan del tope ni comparten posición.
@@ -1523,7 +1524,7 @@ export async function addSubtask(taskId: string, title: string, requestKey?: str
       });
     });
     addUndo({ t: "subtask.remove", id: sub.id });
-    describeAction("Añadió la subtarea «{subtask}» en «{task}»", { subtask: sub.title, task: (await taskLabel(taskId)).title }, { taskId });
+    describeAction("Añadió la subtarea «{subtask}» en «{task}»", { subtask: sub.title, task: mentionsToPlain(task.title) }, { taskId });
     return sub;
   });
 }
@@ -1536,7 +1537,8 @@ export async function addSubtask(taskId: string, title: string, requestKey?: str
 export async function addSubtasks(taskId: string, titles: string[]) {
   return runAction({ name: "tasks.addSubtasks", args: [taskId, titles] }, async (): Promise<{ created: SubtaskInfo[]; skipped: number; undo: { id?: string } }> => {
     const user = await requireUser();
-    assertNotArchivedRow(await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true }));
+    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
+    assertNotArchivedRow(task);
     const names = z.array(v.title).min(1).max(MAX_SUBTASKS).parse(titles);
     if (!rateLimit(`subtask:${user.id}`, 60, 60_000)) throw new AppError("Demasiadas subtareas seguidas. Espera un momento.");
     const { created, skipped } = await db.$transaction(async (tx) => {
@@ -1552,9 +1554,8 @@ export async function addSubtasks(taskId: string, titles: string[]) {
       return { created, skipped: Math.max(0, names.length - room) };
     });
     addUndo(...created.map((s) => ({ t: "subtask.remove" as const, id: s.id })));
-    const task = (await taskLabel(taskId)).title;
-    if (created.length === 1) describeAction("Añadió la subtarea «{subtask}» en «{task}»", { subtask: created[0]!.title, task }, { taskId });
-    else describeAction("Añadió {subs} en «{task}»", { subs: subtasksN(created.length), task }, { taskId });
+    if (created.length === 1) describeAction("Añadió la subtarea «{subtask}» en «{task}»", { subtask: created[0]!.title, task: mentionsToPlain(task.title) }, { taskId });
+    else describeAction("Añadió {subs} en «{task}»", { subs: subtasksN(created.length), task: mentionsToPlain(task.title) }, { taskId });
     // Id de la entrada de deshacer: el aviso «Deshacer» quita justo estas subtareas.
     return { created, skipped, undo: trackUndoEntry() };
   });
@@ -1645,7 +1646,7 @@ export async function deleteAttachment(attachmentId: string) {
     noteProject(task.projectId);
     noteTask(att.taskId);
     await assertNotArchived(att.taskId);
-    describeAction("Borró el adjunto «{name}» de «{task}»", { name: att.originalName, task: (await taskLabel(att.taskId)).title }, { attachmentId: att.id });
+    describeAction("Borró el adjunto «{name}» de «{task}»", { name: att.originalName, task: await taskLabel(att.taskId) }, { attachmentId: att.id });
     // El fichero se conserva mientras se pueda deshacer (ver undo.ts).
     addUndo({ t: "attachment.restore", row: { ...att, createdAt: att.createdAt.toISOString() } });
     await db.$transaction(async (tx) => {
@@ -2005,7 +2006,7 @@ export async function restoreTask(taskId: string) {
       return assignOnEnter(tx, room, [taskId]);
     });
     addUndo(...undo, ...assignUndoOps(assigned));
-    describeAction("Restauró «{title}» en «{col}»", { title: (await taskLabel(taskId)).title, col: column.name }, { taskId });
+    describeAction("Restauró «{title}» en «{col}»", { title: await taskLabel(taskId), col: column.name }, { taskId });
     await finishAssignOnEnter(assigned, user.id, { undo: false });
     return { task: await loadBoardTask(taskId), columnName: column.name };
   });
@@ -2073,7 +2074,7 @@ const commentBody = z.string().trim().min(1, "El comentario está vacío.").max(
 export async function addComment(taskId: string, body: string, parentId?: string | null, clientRequestId?: string) {
   return runAction({ name: "tasks.addComment", args: [taskId, body, parentId, clientRequestId] }, async (): Promise<CommentInfo> => {
     const user = await requireUser();
-    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true });
+    const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
     assertNotArchivedRow(task);
     const { projectId } = task;
     // Reintento de un envío que ya llegó: se devuelve el comentario de la primera vez, sin crear otro ni avisar de nuevo.
@@ -2128,7 +2129,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
     }
     const followers = await taskFollowerIds(taskId, notified);
     if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(text), commentId: comment.id });
-    describeAction(parent ? "Respondió a un comentario en «{title}»" : "Comentó en «{title}»", { title: (await taskLabel(taskId)).title }, { taskId });
+    describeAction(parent ? "Respondió a un comentario en «{title}»" : "Comentó en «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
     return toCommentInfo(comment);
   });
 }
