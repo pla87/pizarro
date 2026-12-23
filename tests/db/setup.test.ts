@@ -61,6 +61,26 @@ describe("asistente de primer arranque", () => {
     assert.equal(await isSetupPending(db, { ...ENV, SEED_ADMIN_EMAIL: "a@example.com", SEED_ADMIN_PASSWORD: "una-clave-larga" }), false);
   });
 
+  test("SEED_ADMIN_* pide lo mismo que el asistente: con un email o una contraseña que no valen, el arranque lo dice y no crea la cuenta", async () => {
+    const saved = { ...process.env };
+    const run = (email: string, password: string) => {
+      Object.assign(process.env, { SEED_ADMIN_EMAIL: email, SEED_ADMIN_PASSWORD: password });
+      return seed(db, () => {});
+    };
+    try {
+      await assert.rejects(run("ana", "una-clave-larga"), /SEED_ADMIN_EMAIL no es un email válido/);
+      await assert.rejects(run("ana@example.com", "corta"), /SEED_ADMIN_PASSWORD no vale: .*al menos 10/);
+      await assert.rejects(run("ana@example.com", "x".repeat(250)), /SEED_ADMIN_PASSWORD no vale: .*demasiado larga/);
+      assert.equal(await db.user.count(), 0);
+      // Entre comillas (docker --env-file), vale igual.
+      await run('"Ana@Example.com"', "una-clave-larga");
+      assert.deepEqual((await db.user.findMany({ select: { email: true } })).map((u) => u.email), ["ana@example.com"]);
+    } finally {
+      for (const k of ["SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+      await cleanup();
+    }
+  });
+
   test("el arranque imprime el código, lo guarda con hash y lo regenera cada vez", async () => {
     const lines: string[] = [];
     const code1 = await announceSetup(db, (m) => lines.push(m), ENV);
