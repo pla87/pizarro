@@ -633,6 +633,23 @@ if (only.includes("borrador")) {
   await s.page.waitForTimeout(5600);
   await U.closeDialog(s.page);
   L.check("BORRADOR: abrir y cerrar otra tarea no lo borra", (await stored()).includes("no quiero perder"), await stored());
+  // Uno por tarea: escribir también en la otra no pisa el de A (antes había uno por proyecto).
+  await s.page.goto("about:blank");
+  await s.page.goto(link(b));
+  d = U.dialog(s.page);
+  await d.waitFor();
+  await openDesc(d);
+  await editor(d).click();
+  await s.page.keyboard.type("lo de la otra tarea");
+  await L.eqEventually("BORRADOR: cada tarea guarda el suyo", async () => ["no quiero perder", "lo de la otra tarea"].map((x) => stored().then((v) => v.includes(x))).reduce(async (a, b) => (await a) && (await b), true), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await s.page.goto(link(b));
+  d = U.dialog(s.page);
+  await editor(d).waitFor({ timeout: 10000 }).catch(() => {});
+  L.eq("BORRADOR: el de B, por su enlace", (await editor(d).innerText().catch(() => "(cerrado)")).trim(), "lo de la otra tarea");
+  await saveDesc(d).click();
+  await L.eqEventually("BORRADOR: B guardada", async () => (await row(b)).description, "lo de la otra tarea");
+  await U.closeDialog(s.page);
   await s.page.goto(`${L.BASE}/p/${proj.id}`);
   d = U.dialog(s.page);
   await editor(d).waitFor({ timeout: 10000 }).catch(() => {});

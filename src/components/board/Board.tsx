@@ -72,7 +72,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { draftKey, readDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readDraft, readEditDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -509,14 +509,14 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // Borradores locales: si la página se cerró con una tarea abierta o a medio crear, se reabre.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      const edit = readDraft<EditTaskDraft>(draftKey("edit", data.currentUserId, data.project.id));
-      // Solo reabre un borrador con título o descripción sin guardar (el detalle no guarda otros) y de una tarea que siga en
-      // el tablero: lo leído de localStorage puede venir incompleto o de otra tarea.
-      if (edit && (edit.title !== undefined || edit.description !== undefined) && (!initialTaskId || initialTaskId === edit.taskId) && data.tasks.some((t) => t.id === edit.taskId)) {
+      // El de la tarea de la dirección o, sin ella, el último guardado de una tarea que siga en el tablero. Los demás se
+      // recuperan al abrir su tarea.
+      const edit = latestEditDraft(data.currentUserId, data.project.id, (id) => (!initialTaskId || initialTaskId === id) && data.tasks.some((t) => t.id === id));
+      if (edit) {
         setEditDraft(edit);
         setOpenTaskId(edit.taskId);
       }
-      const created = readDraft<NewTaskDraft>(draftKey("new", data.currentUserId, data.project.id));
+      const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
     });
     return () => cancelAnimationFrame(frame);
@@ -1364,8 +1364,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         prefetchTaskDetail(id);
         // Un borrador guardado de ESTA tarea (archivar o borrar desde el detalle lo cierra al momento; si falla, sin red,
         // lo escrito y sin guardar queda en el borrador): se recupera al volver a abrirla, como al recargar la página.
-        const edit = readDraft<EditTaskDraft>(draftKey("edit", data.currentUserId, project.id));
-        setEditDraft(edit && edit.taskId === id && (edit.title !== undefined || edit.description !== undefined) ? edit : null);
+        setEditDraft(readEditDraft(data.currentUserId, project.id, id));
         setOpenTaskId(id);
       },
       openNewTask: (columnId, evergreen, files) => setNewTask({ columnId, evergreen, files }),

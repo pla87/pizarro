@@ -67,7 +67,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { draftKey, readCommentDraft, readDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
@@ -108,8 +108,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [draftUsed, setDraftUsed] = useState(false);
   // Borrador local cada 5 s: al volver tras cerrar la página, la tarea se reabre con lo escrito.
   // Solo hay borrador si queda algo sin guardar; si no, se borra (no se reabre una tarea ya cerrada).
-  const ownsDraft = () => (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId ?? task.id) === task.id;
-  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null | undefined => {
+  const discardDraft = useDraftAutosave(editDraftKey(board.currentUserId, board.project.id, task.id), (): EditTaskDraft | null | undefined => {
     const desc = descDraft.current;
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
     // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
@@ -118,18 +117,11 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // pisaba sin avisar lo que otra persona hubiera escrito entretanto.
     const base = detail ? { base: detail.textVersion } : draft && "base" in draft ? { base: draft.base } : {};
     return { taskId: task.id, ...base, ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
-  }, ownsDraft);
+  });
   const onClose = () => {
     discardDraft();
     forgetTaskReturn();
     close();
-  };
-  /**
-   * Tras archivar o borrar (el diálogo ya se cerró al pulsar): el borrador se quita solo si sigue siendo el de esta tarea.
-   * Con la red lenta, entretanto se puede haber abierto otra y su borrador ocupa ya el mismo sitio.
-   */
-  const discardOwnDraft = () => {
-    if (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId === task.id) discardDraft();
   };
   // Subtarea nueva a medio escribir (la comunica la lista de subtareas): cerrar con ella pide confirmación.
   const subtaskDraftPending = useRef<(() => boolean) | null>(null);
@@ -861,7 +853,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       if (!isOfflineMessage(res.error, t)) toast(res.error, "error");
       return;
     }
-    discardOwnDraft();
+    discardDraft();
     toast(t("Tarea borrada"));
   };
 
@@ -878,7 +870,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     res.data.spawned.forEach(board.upsertTask);
-    discardOwnDraft();
+    discardDraft();
     toast(t("Tarea archivada"));
   };
 
