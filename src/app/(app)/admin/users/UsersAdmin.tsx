@@ -230,7 +230,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
         })}
       </ul>
       {creating && <UserForm emailAvailable={emailAvailable} defaultLocale={defaultLocale} onClose={() => setCreating(false)} onInviteLink={(name, link) => setInviteLink({ name, link, fresh: true })} />}
-      {editing && <UserForm user={editing} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
+      {editing && <UserForm user={editing} emailAvailable={emailAvailable} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
       {resetting && <ForcePasswordChange user={resetting} emailAvailable={emailAvailable} onClose={() => setResetting(null)} />}
       {resetting2fa && <ResetTwoFactor user={resetting2fa} onClose={() => setResetting2fa(null)} />}
       {deleting && <DeleteUser user={deleting} onClose={() => setDeleting(null)} />}

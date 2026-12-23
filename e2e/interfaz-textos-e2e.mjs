@@ -100,6 +100,18 @@ if (only.includes("admin")) {
       await askMail.getByRole("button", { name: "Cancelar" }).click();
       await L.eqEventually("INTEGRATIONS: «Desactivar el envío de emails» pregunta; al cancelar se cierra…", () => askMail.count(), 0);
       L.eq("INTEGRATIONS: …y el servidor sigue guardado", await stateOf("mail.host"), "smtp.example.com");
+      // Con email configurado, al cambiar el de otra persona se dice que se avisará a la dirección antigua.
+      await page.goto(`${L.BASE}/admin/users`);
+      await page.getByRole("button", { name: "Editar Segunda Persona" }).click();
+      const edit = page.getByRole("dialog", { name: "Editar usuario" });
+      const oldAddress = edit.getByText("Se avisará por email a la dirección antigua del cambio.");
+      await edit.locator("#u-email").waitFor({ timeout: 10000 });
+      L.eq("USERS: sin cambiar el email, sin aviso", await oldAddress.count(), 0);
+      await edit.locator("#u-email").fill("otra-direccion@example.com");
+      await L.eqEventually("USERS: al cambiar el email de otra persona se dice que se avisará a la antigua", () => oldAddress.count(), 1);
+      await edit.getByRole("button", { name: "Cancelar" }).click();
+      await page.goto(`${L.BASE}/admin/integrations`);
+      await google.waitFor({ timeout: 20000 });
       // Sin navigator.clipboard (la app abierta por http en una red local), «Copiar» también copia.
       await page.evaluate(() => {
         Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
