@@ -445,15 +445,7 @@ export async function notifyNoteMentions(opts: { actorId: string; documentId: st
     userId: opts.actorId, projectId: opts.projectId,
     details: { documentId: opts.documentId, recipients: created.map((c) => c.userId), skippedRecent: [...skip] },
   });
-  if (toDeliver.length) {
-    const send = () => deliver(toDeliver).catch((err) => console.error("[notify] envío", err));
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      // Fuera de una petición (pruebas, tareas de fondo) no hay `after`: se envía aquí mismo.
-      await send();
-    }
-  }
+  await deliverLater(toDeliver);
   return created.map((c) => c.userId);
 }
 
@@ -706,15 +698,7 @@ export async function notifyProjectsToTeam(projects: readonly { id: string }[], 
       projectId: p.id, details: { recipients: admins.map((a) => a.id), externalRecipients: created.filter((c) => c.projectId === p.id && toDeliver.includes(c.id)).map((c) => c.userId) },
     });
   }
-  if (toDeliver.length) {
-    const send = () => deliver(toDeliver).catch((err) => console.error("[notify] envío", err));
-    // Fuera de una petición no hay `after`: se envía aquí mismo.
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      await send();
-    }
-  }
+  await deliverLater(toDeliver);
   return created.map((c) => c.id);
 }
 
@@ -770,15 +754,7 @@ async function notifyProjectPerson(type: "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED"
     category: "notify", action: log.action, label: { k: external ? log.labelExternal : log.label },
     projectId, details: { recipients: [person.id], externalRecipients: external ? [person.id] : [] },
   });
-  if (external) {
-    const send = () => deliver([created.id]).catch((err) => console.error("[notify] envío", err));
-    // Fuera de una petición no hay `after`: se envía aquí mismo.
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      await send();
-    }
-  }
+  if (external) await deliverLater([created.id]);
   return created.id;
 }
 
