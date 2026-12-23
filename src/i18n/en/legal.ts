@@ -31,6 +31,7 @@ export const legal: Record<string, string> = {
   "Cambió el responsable y el contacto de los textos legales": "Changed the controller and contact of the legal texts",
   "Página no válida.": "Invalid page.",
   "El texto es demasiado largo (máximo 50 000 caracteres).": "The text is too long (maximum 50,000 characters).",
+  "El texto es demasiado largo.": "The text is too long.",
   "El texto no es válido.": "The text is not valid.",
   "El nombre del responsable es demasiado largo (máximo 200 caracteres).": "The controller name is too long (maximum 200 characters).",
   "Privacidad": "Privacy",

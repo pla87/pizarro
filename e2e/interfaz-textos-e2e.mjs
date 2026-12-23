@@ -160,6 +160,12 @@ if (only.includes("admin")) {
     await fromDefault.click();
     await lose.getByRole("button", { name: "Descartar cambios" }).click();
     await L.eqEventually("LEGAL: al aceptar, pone el texto por defecto", () => fromDefault.isEnabled(), false);
+    // Un texto que no cabe se queda entero (antes se cortaba sin decirlo), avisa con el recuento y no se puede guardar.
+    await restore.click();
+    await legalBox.click();
+    await page.keyboard.insertText("a".repeat(50_001));
+    await L.eqEventually("LEGAL: un texto demasiado largo avisa con el recuento", async () => (await editor.getByTestId("too-long").count()) && /50\.001 \/ 50\.000/.test(await editor.getByTestId("too-long").innerText()), true);
+    L.eq("LEGAL: … y no se puede guardar", await editor.getByRole("button", { name: "Guardar" }).isEnabled(), false);
 
     // Móvil: la nota cabe en la pantalla.
     await m.page.goto(`${L.BASE}/admin/users`);

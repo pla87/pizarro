@@ -7,6 +7,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { LazyMarkdown } from "@/components/ui/LazyMarkdown";
 import { DescriptionField } from "@/components/ui/DescriptionField";
+import { TooLongNotice } from "@/components/ui/DescriptionTools";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
@@ -110,8 +111,10 @@ function LegalEditor({ kind, title, href, settings, editorMode, responsible, ema
   const [lang, setLang] = useState<Lang>("es");
   const [preview, setPreview] = useState(false);
   const dirty = text.es !== saved.es || text.en !== saved.en;
+  // El más largo de los dos idiomas: el que se pasa puede estar en la pestaña que no se ve.
+  const longest = text.en.length > text.es.length ? text.en : text.es;
   useEffect(() => onDirty(kind, dirty), [onDirty, kind, dirty]);
-  const set = (l: Lang, v: string) => setText((s) => ({ ...s, [l]: v.slice(0, LEGAL_MAX) }));
+  const set = (l: Lang, v: string) => setText((s) => ({ ...s, [l]: v }));
 
   // Cambiar todo el texto por otro: con uno propio sin guardar no hay vuelta atrás, así que se pregunta.
   const replaceWith = async (v: string) => {
@@ -182,8 +185,9 @@ function LegalEditor({ kind, title, href, settings, editorMode, responsible, ema
       )}
       {/* Lo que se copia: los dos idiomas, cada uno con su título, para no perder lo escrito en la pestaña que no se ve. */}
       {conflict && <EditConflictNotice draft={tabs.filter(([l]) => text[l].trim()).map(([l, label]) => `## ${label}\n\n${text[l]}`).join("\n\n")} />}
+      <TooLongNotice value={longest} max={LEGAL_MAX} text={t("El texto es demasiado largo.")} />
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-primary py-1.5" onClick={save} disabled={pending || !dirty}>
+        <button className="btn-primary py-1.5" onClick={save} disabled={pending || !dirty || longest.length > LEGAL_MAX}>
           {pending && <Loader2 size={15} className="animate-spin" />} {t("Guardar")}
         </button>
         <button className="btn-secondary py-1.5" onClick={() => setPreview((p) => !p)}>{preview ? t("Volver a editar") : t("Vista previa")}</button>
