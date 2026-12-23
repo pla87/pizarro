@@ -86,7 +86,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
-  /** Quien espera a que acabe el guardado en curso (flushNote). */
+  /** Quien espera a que acabe el guardado en curso (flushNote, «Listo»). */
   const waiting = useRef<(() => void)[]>([]);
   const callbacks = useRef({ onSaved, onUploaded, onTrashed, onDiscarded });
   const discardRef = useRef(discardIfEmpty);
@@ -98,6 +98,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   });
 
   const dirty = () => textRef.current !== savedRef.current;
+  const saveSettled = () => new Promise<void>((done) => waiting.current.push(done));
   // El guardado se vuelve a llamar a sí mismo (reintento, lo escrito mientras se guardaba): por aquí, siempre el último.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -224,7 +225,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   useEffect(() => registerOpenNote(docId, async () => {
     // Un guardado en curso puede llevar un texto anterior: se espera y se guarda otra vez lo que falte.
     for (let i = 0; i < 3 && dirty(); i++) {
-      if (inflight.current) await new Promise<void>((done) => waiting.current.push(done));
+      if (inflight.current) await saveSettled();
       else await saveRef.current();
       if (conflictRef.current || stopRef.current) break;
     }
@@ -361,6 +362,8 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   }
 
   async function finish() {
+    // Con un guardado en curso (puede llevar un texto anterior) save() vuelve en el acto: se espera a que acabe.
+    while (inflight.current) await saveSettled();
     await save();
     if (!conflictRef.current && !stopRef.current && !dirty()) setEditing(false);
   }
