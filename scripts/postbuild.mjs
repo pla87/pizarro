@@ -97,7 +97,7 @@ if (existsSync("public")) cpSync("public", ".next/standalone/public", { recursiv
 // servidor nunca escribe aquí (antes, con UPLOAD_DIR="./uploads", las subidas acababan en .next/standalone/uploads y
 // cada compilación las borraba).
 const standalone = ".next/standalone";
-const uploadRel = path.relative(process.cwd(), path.resolve(process.env.UPLOAD_DIR || "./uploads"));
+const uploadRel = path.relative(process.cwd(), path.resolve(process.env.UPLOAD_DIR?.trim() || "./uploads"));
 const unwanted = [
   ...readdirSync(standalone).filter((f) => f.startsWith(".env")),
   "uploads",

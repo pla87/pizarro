@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, mkdir, statfs } from "node:fs/promises";
+import { access, mkdir, stat, statfs } from "node:fs/promises";
 
 // Comprobaciones de /api/health: base de datos, carpeta de subidas escribible y espacio libre en su disco.
 // La respuesta solo lleva un motivo corto: nunca rutas, mensajes de error ni secretos. El disco casi lleno es un aviso
@@ -25,11 +25,12 @@ interface UploadsCheck {
   freeBytes: number | null;
 }
 
-/** ¿Se puede escribir en la carpeta y cuánto espacio libre queda? Si no existe, se crea (como al arrancar). */
+/** ¿Se puede escribir en la carpeta (y es una carpeta) y cuánto espacio libre queda? Si no existe, se crea (como al arrancar). */
 export async function checkUploads(dir: string): Promise<UploadsCheck> {
   let writable = true;
   try {
     await access(dir, constants.W_OK);
+    writable = (await stat(dir)).isDirectory();
   } catch (err) {
     writable = false;
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {

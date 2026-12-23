@@ -26,7 +26,7 @@ const official = isDev ? null : officialBuild(process.env, version);
 // seguridad y los .env con sus secretos. Si UPLOAD_DIR apunta a otra carpeta dentro del proyecto, también se excluye.
 // Esto cubre las rutas; lo que se escapa (el .env que Next copia por su cuenta y, con Turbopack, el trazado de
 // instrumentation.js, al que no se aplica) lo borra scripts/postbuild.mjs.
-const uploadRel = path.relative(process.cwd(), path.resolve(process.env.UPLOAD_DIR || "./uploads")).split(path.sep).join("/");
+const uploadRel = path.relative(process.cwd(), path.resolve(process.env.UPLOAD_DIR?.trim() || "./uploads")).split(path.sep).join("/");
 const tracingExcludes = [
   "./uploads/**",
   "./backups/**",

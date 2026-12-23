@@ -2,7 +2,9 @@
 # Punto de entrada del contenedor: migraciones, tareas de arranque y servidor.
 set -e
 
-UPLOAD_DIR="${UPLOAD_DIR:-/app/uploads}"
+# Sin los espacios ni las comillas que la rodeen (`docker --env-file` las deja dentro del valor); vacía, la de siempre.
+UPLOAD_DIR=$(printf '%s' "${UPLOAD_DIR:-}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/")
+export UPLOAD_DIR="${UPLOAD_DIR:-/app/uploads}"
 
 # Los volúmenes de Railway se montan como root: se ajusta el propietario y se
 # vuelve a ejecutar este script como el usuario sin privilegios "node".
