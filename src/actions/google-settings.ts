@@ -14,6 +14,8 @@ import { requireAdmin } from "@/lib/session";
 interface GoogleSettingsForm extends GoogleSettingsInput {
   /** Secreto de cliente nuevo; vacío o ausente = conservar el guardado. */
   secret?: string;
+  /** Versión de la configuración que se abrió (googleSettingsVersion). */
+  since?: string;
 }
 
 export async function saveGoogleSettings(form: GoogleSettingsForm) {
@@ -24,7 +26,7 @@ export async function saveGoogleSettings(form: GoogleSettingsForm) {
       const checked = validateGoogleSettings({ clientId: "", workspaceDomain: form.workspaceDomain, publicContactEmail: form.publicContactEmail });
       if (!checked.ok) throw new AppError(checked.error);
       const envDomain = Boolean(process.env.GOOGLE_WORKSPACE_DOMAIN?.trim());
-      const { before, after } = await saveGoogleExtras({ workspaceDomain: envDomain ? undefined : checked.value.workspaceDomain, publicContactEmail: checked.value.publicContactEmail });
+      const { before, after } = await saveGoogleExtras({ workspaceDomain: envDomain ? undefined : checked.value.workspaceDomain, publicContactEmail: checked.value.publicContactEmail }, form.since);
       describeAction("Cambió la configuración del acceso con Google", {
         enabled: true,
         was: true,
@@ -40,7 +42,7 @@ export async function saveGoogleSettings(form: GoogleSettingsForm) {
     if (!checked.ok) throw new AppError(checked.error);
     const secret = typeof form.secret === "string" ? form.secret.trim() : "";
     if (secret.length > 500 || /[\r\n]/.test(secret)) throw new AppError("El secreto de cliente no es válido.");
-    const { secretChange, before, after } = await persist(checked.value, { secret });
+    const { secretChange, before, after } = await persist(checked.value, { secret, since: form.since });
     // Sin ID ni secreto en el registro: solo qué cambió.
     describeAction("Cambió la configuración del acceso con Google", {
       enabled: Boolean(after.clientId),

@@ -1,9 +1,10 @@
 import "server-only";
 import { db } from "./db";
+import { assertVersion } from "./edit-conflict";
 import { AppError } from "./errors";
 import { decryptSecret, encryptSecret } from "./keyring";
 import {
-  appDomainInfo, detectUrlMismatch, EMPTY_GOOGLE_SETTINGS, envGoogleCredentials, GOOGLE_CLIENT_ID_KEY, GOOGLE_CONTACT_KEY, GOOGLE_DOMAIN_KEY, GOOGLE_KEYS, GOOGLE_SECRET_KEY, googleRedirectUris, isGoogleActive,
+  appDomainInfo, detectUrlMismatch, EMPTY_GOOGLE_SETTINGS, envGoogleCredentials, GOOGLE_CLIENT_ID_KEY, GOOGLE_CONTACT_KEY, GOOGLE_DOMAIN_KEY, GOOGLE_KEYS, GOOGLE_SECRET_KEY, googleRedirectUris, googleSettingsVersion, isGoogleActive,
   parseGoogleSettings, resolveGoogleConfig, type AppDomainInfo, type UrlMismatch, type GoogleConfig, type GoogleSettings, type GoogleSettingsInput,
 } from "./google-config-core";
 
@@ -119,12 +120,14 @@ export async function getGoogleSettingsView(currentOrigin?: string): Promise<Goo
 /**
  * Guarda los ajustes. `secret`: ""/undefined = conservar el guardado; con texto = sustituirlo. Sin ID de cliente se desactiva y se borra el secreto.
  * Si el ID de cliente cambia, hay que escribir el secreto de nuevo (no se reutiliza el anterior con otro cliente).
+ * `since`: versión que se abrió; si otra persona ha guardado después, no se guarda nada (assertVersion).
  */
 export async function saveGoogleSettings(
   input: GoogleSettingsInput,
-  opts: { secret?: string },
+  opts: { secret?: string; since?: unknown },
 ): Promise<{ secretChange: "set" | "cleared" | "unchanged"; before: GoogleSettings; after: GoogleSettings }> {
   const { settings: before } = await readSaved();
+  assertVersion(opts.since, googleSettingsVersion(before));
   const disabling = input.clientId === "";
   const secret = opts.secret ?? "";
   if (!disabling && secret === "") {
@@ -157,8 +160,9 @@ export async function saveGoogleSettings(
  * Con ID y secreto fijados por el servidor (GOOGLE_*) solo se pueden guardar el dominio de Workspace (si el servidor no
  * lo fija también) y el email de contacto público. `undefined` = no tocar ese valor; el ID y el secreto no se tocan nunca.
  */
-export async function saveGoogleExtras(input: { workspaceDomain?: string; publicContactEmail?: string }): Promise<{ before: GoogleSettings; after: GoogleSettings }> {
+export async function saveGoogleExtras(input: { workspaceDomain?: string; publicContactEmail?: string }, since?: unknown): Promise<{ before: GoogleSettings; after: GoogleSettings }> {
   const { settings: before } = await readSaved();
+  assertVersion(since, googleSettingsVersion(before));
   const entries: [string, string][] = [];
   if (input.workspaceDomain !== undefined) entries.push([GOOGLE_DOMAIN_KEY, input.workspaceDomain]);
   if (input.publicContactEmail !== undefined) entries.push([GOOGLE_CONTACT_KEY, input.publicContactEmail]);
