@@ -80,6 +80,8 @@ test("payload de WhatsApp: plantilla aviso_pizarro con 3 parámetros, en el idio
 
 test("teléfono E.164", () => {
   assert.equal(phoneE164.parse(" +34 600 11 12 22 "), "+34600111222");
+  assert.equal(phoneE164.parse("00 34 600-111-222"), "+34600111222");
+  assert.equal(phoneE164.safeParse("000111222333").success, false);
   assert.equal(phoneE164.parse(""), null);
   assert.equal(phoneE164.safeParse("600111222").success, false);
 });
