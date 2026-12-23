@@ -16,7 +16,7 @@ import { Avatar } from "./Avatar";
 import { GOOGLE_COMMANDS as COMMANDS, GoogleFileIcon } from "./googleFiles";
 import { cn } from "./cn";
 import { textareaCaretRect } from "./editAnchorDom";
-import { scrollActiveOption, suggestionsStyle } from "./suggestionsPopup";
+import { scrollActiveOption, useSuggestionsStyle } from "./suggestionsPopup";
 
 export type MentionCommand = GoogleFileKind;
 
@@ -195,35 +195,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
   // La lista va en un portal sobre <body>, junto al «@» (debajo o, si no cabe, encima): dentro del campo la cortaba el
   // borde del diálogo (comentarios al pie del detalle, descripción larga). Se recoloca al desplazar o cambiar el tamaño.
   const listOpen = !!query && options.length > 0;
-  const [listStyle, setListStyle] = useState<React.CSSProperties | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const placeList = useRef(() => {});
-  useLayoutEffect(() => {
-    placeList.current = () => {
-      const el = inner.current;
-      if (!el || !query) return;
-      const next = suggestionsStyle(textareaCaretRect(el, query.start), options);
-      // Sin cambios, el mismo objeto: no se vuelve a pintar el campo entero en cada evento de desplazamiento.
-      setListStyle((cur) => (cur && STYLE_KEYS.every((k) => cur[k] === next[k]) ? cur : next));
-    };
-    if (listOpen) placeList.current();
-  }, [listOpen, query, options, value]);
-  useEffect(() => {
-    if (!listOpen) return;
-    // El desplazamiento de la propia lista (rueda, o ↑↓ hasta una opción oculta) no mueve el «@»: no hace falta recolocarla.
-    const again = (e?: Event) => {
-      if (e?.type === "scroll" && e.target === listRef.current) return;
-      placeList.current();
-    };
-    window.addEventListener("scroll", again, true);
-    window.addEventListener("resize", again);
-    window.visualViewport?.addEventListener("resize", again);
-    return () => {
-      window.removeEventListener("scroll", again, true);
-      window.removeEventListener("resize", again);
-      window.visualViewport?.removeEventListener("resize", again);
-    };
-  }, [listOpen]);
+  const { style: listStyle, listRef } = useSuggestionsStyle(listOpen, options, () => (inner.current && query ? textareaCaretRect(inner.current, query.start) : null));
 
   /** Copiar o cortar un trozo con menciones: texto legible para otras aplicaciones y el formato guardado para Pizarro. */
   const copyMentions = (e: React.ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
@@ -383,9 +355,6 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
     </div>
   );
 });
-
-/** Lo que cambia del estilo de la lista de «@» al recolocarla (suggestionsStyle). */
-const STYLE_KEYS = ["top", "bottom", "left", "maxHeight"] as const;
 
 /** Contenido de la capa de resaltado: el texto tal cual (invisible) y cada mención con su fondo. */
 function backdropParts(model: MentionModel): React.ReactNode[] {

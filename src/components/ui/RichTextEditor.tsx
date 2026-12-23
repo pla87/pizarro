@@ -32,7 +32,7 @@ import { DictationButton, insertIntoEditor } from "./DictationButton";
 import { registerDragEditor } from "./dragMove";
 import { pastedFiles } from "./pasteFiles";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
-import { scrollActiveOption, suggestionsStyle } from "./suggestionsPopup";
+import { scrollActiveOption, useSuggestionsStyle } from "./suggestionsPopup";
 import type { MentionCommand } from "./MentionTextarea";
 
 type Option =
@@ -43,8 +43,9 @@ type Option =
 interface Popup {
   items: Option[];
   active: number;
-  rect: DOMRect | null;
 }
+
+const NO_OPTIONS: Option[] = [];
 
 interface Props {
   /** Markdown actual. El editor es la fuente de verdad mientras se escribe. */
@@ -158,8 +159,9 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
   const [popup, setPopup] = useState<Popup | null>(null);
   // Barra del enlace (dirección): se abre con el botón o con Ctrl+K.
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
-  // Espejo síncrono del popup para el manejo de teclado y clic.
-  const popupRef = useRef<{ popup: Popup; run: (o: Option) => void } | null>(null);
+  // Espejo síncrono del popup para el manejo de teclado y clic. Sigue aquí si la lista se esconde al salir del editor.
+  const popupRef = useRef<{ popup: Popup; run: (o: Option) => void; rect: () => DOMRect | null } | null>(null);
+  const { style: listStyle, listRef } = useSuggestionsStyle(!!popup, popup?.items ?? NO_OPTIONS, () => popupRef.current?.rect());
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -206,11 +208,11 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
             }
           },
           render: () => {
-            const sync = (p: { items: Option[]; clientRect?: (() => DOMRect | null) | null; command: (o: Option) => void }, keepActive: boolean) => {
+            const sync = (p: { editor: Editor; items: Option[]; clientRect?: (() => DOMRect | null) | null; command: (o: Option) => void }, keepActive: boolean) => {
               const active = keepActive ? Math.min(popupRef.current?.popup.active ?? 0, Math.max(p.items.length - 1, 0)) : 0;
-              const next: Popup = { items: p.items, active, rect: p.clientRect?.() ?? null };
-              popupRef.current = { popup: next, run: (o) => p.command(o) };
-              setPopup(p.items.length ? next : null);
+              const next: Popup = { items: p.items, active };
+              popupRef.current = { popup: next, run: (o) => p.command(o), rect: () => p.clientRect?.() ?? null };
+              setPopup(p.items.length && p.editor.view.hasFocus() ? next : null);
             };
             return {
               onStart: (p) => sync(p as never, false),
@@ -320,6 +322,9 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         return false;
       },
     },
+    // La lista de «@» se esconde al irse a otra cosa y vuelve con el foco (los botones de la lista no lo quitan).
+    onBlur: () => setPopup(null),
+    onFocus: () => setPopup(popupRef.current?.popup.items.length ? popupRef.current.popup : null),
     onUpdate: ({ editor: ed }) => {
       if (handlers.current.onEdit) return handlers.current.onEdit(ed);
       const md = normalizeEditorMarkdown(ed.getMarkdown());
@@ -474,12 +479,13 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         </div>
       )}
       <EditorContent editor={editor} />
-      {popup && popup.items.length > 0 && typeof document !== "undefined" &&
+      {popup && listStyle && typeof document !== "undefined" &&
         createPortal(
           <ul
+            ref={listRef}
             role="listbox"
             // Debajo del cursor o, si no cabe, encima (suggestionsStyle).
-            style={suggestionsStyle({ top: popup.rect?.top ?? 0, bottom: popup.rect?.bottom ?? 0, left: popup.rect?.left ?? 0 }, popup.items)}
+            style={listStyle}
             data-dictation-keep className="z-[100] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           >
             {popup.items.map((o, i) => (
