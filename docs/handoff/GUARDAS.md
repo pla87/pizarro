@@ -330,6 +330,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) En el `catch` final de una ruta de subida, `clientGone(req, err)` → 499 sin log: solo si `req.signal` está abortada o el error es `BodyCutError` (lo lanza `readBodyLimited` al cortarse la lectura). Un ECONNRESET posterior puede ser de la base y se registra.
 - (Ronda 85) Una subida puede tardar minutos: el acceso (`assertStillAllowed`) y que la tarea no esté archivada
   (`createAttachmentWithinLimit`) se vuelven a mirar con el archivo ya entero.
+- (Ronda 86) Una captura pegada sin red espera en memoria (`heldUploads.ts`) y se reenvía con la misma `X-Pizarro-Request-Key`
+  (`TaskAttachment.clientRequestId`, única), para no crear dos adjuntos si la primera sí llegó.
 
 ## Importar y exportar
 
@@ -373,6 +375,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   sin sesión que puede ir en otro idioma (`/reset`, `/confirm`, `/login/verify`, `/setup` → `/login`) es un `<a href>`
   con recarga completa, no un `Link`.
 - (Ronda 80) En inglés, comillas “…”, nunca «…», también en el bloque `en` de `changelog.json` (lo comprueba `tests/i18n.test.ts`).
+- (Ronda 86) `/setup` toma el idioma de `Accept-Language` (`setupLocale`) a través de `AUTH_LINK_HEADER`, que solo pone el proxy.
 
 ## Fechas y zona horaria
 
@@ -523,6 +526,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (`pz-push-hash`), nunca reactiva lo quitado. `badge` = `public/push-badge.png` (silueta, `scripts/push-badge.mjs`), fuera
   del matcher del proxy.
 - (Ronda 76) Las cuatro casillas de temas de avisos salen de `src/app/(app)/settings/notice-labels.ts` (email, dispositivo, Telegram/WhatsApp); en Telegram/WhatsApp `noticeLabels(t, { notes: false })` («Menciones en tareas»: las de notas no salen por ahí). `testPush` exige la huella del dispositivo.
+- (Ronda 86) Un envío que nadie espera pasa por `sendMailRetrying` o `sendMailInBackground`: un solo reintento, al minuto, y solo si
+  es seguro que el email no salió (4xx, o conexión o DNS antes de mandar el contenido, que se sabe por `watchContent`). Un corte
+  después del contenido no se repite.
 
 ## Tareas de fondo y copias
 
@@ -542,6 +548,12 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) Leer una copia línea a línea con `splitLines` (`backup-core.ts`): nunca acumular el texto pendiente y volver a buscar el salto desde el principio (con una fila de 85 MB eran minutos de CPU). Una prueba que deje filas enormes en la base las borra al terminar (las pruebas de un mismo proceso comparten base). Ninguna prueba lanza procesos externos lentos con `spawnSync` (bloquea el proceso y la prueba no puede ni avisar).
 - (Ronda 85) `syncBackup` busca otro fichero con el mismo contenido antes de dar uno por perdido, y al restaurar solo un error
   del propio objeto (404, no se descifra) se salta: los de red llevan `code` y paran.
+- (Ronda 86) La subida externa tiene su candado (`LOCK_BACKUP_UPLOAD`), aparte del de crear la copia, y la pasada de mantenimiento
+  la espera 5 minutos como mucho (`externalWait`). Por eso el aviso de «sin copia fuera» calla mientras haya una subida en marcha
+  sin intentos fallidos (`notifyBackupAlertIfDue`). Una prueba que llame a `runMaintenance()` debe borrar `JobRun` al acabar: la base
+  se comparte con otros ficheros.
+- (Ronda 86) La clave de una copia no va en su formato: `encryptedWithOtherKey` descifra los primeros bytes y busca la cabecera gzip.
+  Si el volcado deja de ir en gzip, la marca saldría en todas.
 
 ## Plantillas y tipos
 
