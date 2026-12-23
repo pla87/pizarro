@@ -1327,10 +1327,12 @@ export async function deleteTask(taskId: string) {
     describeAction("Borró la tarea «{title}»", { title: (await taskLabel(taskId)).title }, { taskId });
     // Los ficheros de sus adjuntos se conservan mientras se pueda deshacer (ver undo.ts). La base de datos quita el
     // bloqueo de las que dependían de ella (SetNull): dependentLinkOps se lo devuelve al deshacer, si siguen sin otro.
-    addUndo(...(await dependentLinkOps([taskId])), ...(await snapshotTasks([taskId])));
     // Filas bloqueadas antes del DELETE (ver lockTaskRowsForDelete): si otra persona la mueve a la vez, espera en vez de 40P01.
+    // La copia para deshacer se saca ya bloqueadas: la de antes se dejaba lo que otra persona guardaba justo entonces, y al
+    // deshacer volvía sin su cambio.
     await db.$transaction(async (tx) => {
       await lockTaskRowsForDelete(tx, [taskId]);
+      addUndo(...(await dependentLinkOps([taskId], tx)), ...(await snapshotTasks([taskId], tx)));
       await tx.task.delete({ where: { id: taskId } });
     });
     forgetTaskAttachments([taskId]);
@@ -1353,14 +1355,14 @@ export async function deleteTasks(taskIds: string[]) {
     if (new Set(tasks.map((t) => t.projectId)).size > 1) throw new AppError("Las tareas son de proyectos distintos.");
     noteProject(tasks[0]?.projectId);
     noteTasks(ids);
-    addUndo(...(await dependentLinkOps(ids)), ...(await snapshotTasks(ids)));
     const titles = await db.task.findMany({ where: { id: { in: ids } }, select: { title: true } });
     describeAction("Borró {count}: {titles}", { count: tasksN(ids.length), titles: cutText(titles.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: ids });
     // Filas bloqueadas en orden de id antes del DELETE (ver lockTaskRowsForDelete): borrar a la vez que otra persona las mueve no interbloquea (40P01).
     await db.$transaction(async (tx) => {
       await lockTaskRowsForDelete(tx, ids);
+      addUndo(...(await dependentLinkOps(ids, tx)), ...(await snapshotTasks(ids, tx)));
       await tx.task.deleteMany({ where: { id: { in: ids } } });
-    });
+    }, { timeout: 60_000 });
     forgetTaskAttachments(ids);
     return { deleted: ids.length };
   });

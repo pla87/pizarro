@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { assign, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
-import { addComment, archiveTask, createTask, deleteComment, deleteTask, deleteTasks, moveTask, updateTask } from "../../src/actions/tasks";
+import { addComment, archiveTask, createTask, deleteComment, deleteTask, deleteTaskLink, deleteTasks, moveTask, updateTask } from "../../src/actions/tasks";
 import { redoChecked, undoChecked, undoLast } from "../../src/actions/undo";
 import { removeProjectMember } from "../../src/actions/projects";
 import { applyUndo, fingerprintsOf, snapshotTasks, taskUpdateData, type UndoOp } from "../../src/lib/undo";
@@ -15,6 +15,81 @@ async function setup() {
 }
 
 const NOTHING = /No hay nada que deshacer/;
+
+describe("borrar y deshacer: lo que se va con la tarea (ronda 90)", () => {
+  test("vuelven el historial, quién la sigue o dejó de seguirla, los avisos y la fecha a la espera", async () => {
+    const { user, f } = await setup();
+    const other = await makeUser();
+    await assign(f, other);
+    const created = expectOk(await createTask({ projectId: f.project.id, columnId: f.columns.todo, title: "Con historia", kindId: f.kindId, assigneeId: other.id }));
+    const id = created.id;
+    await db.taskFollower.upsert({ where: { taskId_userId: { taskId: id, userId: other.id } }, create: { taskId: id, userId: other.id, muted: true }, update: { muted: true } });
+    await db.notification.create({ data: { userId: other.id, actorId: user.id, type: "MENTION", taskId: id, excerpt: "hola", readAt: new Date(), emailSentAt: new Date() } });
+    await db.pendingDueNotice.create({ data: { taskId: id, recipientId: other.id, actorId: user.id, fromDue: null, toDue: "2030-01-01", sendAfter: new Date(Date.now() + 3_600_000) } });
+    const around = async () => ({
+      events: await db.taskEvent.findMany({ where: { taskId: id }, orderBy: { id: "asc" } }),
+      followers: await db.taskFollower.findMany({ where: { taskId: id }, orderBy: { userId: "asc" } }),
+      notices: await db.notification.findMany({ where: { taskId: id }, orderBy: { id: "asc" } }),
+      due: await db.pendingDueNotice.findMany({ where: { taskId: id } }),
+    });
+    const before = await around();
+    assert.ok(before.events.length && before.followers.length && before.notices.length && before.due.length);
+    expectOk(await deleteTask(id));
+    expectApplied(await undoChecked(f.project.id));
+    assert.deepEqual(await around(), before);
+    // Rehacer (la vuelve a borrar) y deshacer otra vez: igual.
+    expectApplied(await redoChecked(f.project.id));
+    expectApplied(await undoChecked(f.project.id));
+    assert.deepEqual(await around(), before);
+  });
+
+  test("borrar a la vez una repetida y la tarea de la que salió: al deshacer siguen enlazadas", async () => {
+    const { user, f } = await setup();
+    const origin = await makeTask(f, { title: "Origen" });
+    const next = await makeTask(f, { title: "Siguiente" });
+    await db.task.update({ where: { id: next.id }, data: { recurrenceFromId: origin.id } });
+    for (const ids of [[origin.id, next.id], [next.id, origin.id]]) {
+      await db.taskFollower.createMany({ data: ids.map((taskId) => ({ taskId, userId: user.id, muted: true })), skipDuplicates: true });
+      expectOk(await deleteTasks(ids));
+      expectApplied(await undoChecked(f.project.id));
+      assert.equal(await db.taskFollower.count({ where: { taskId: { in: ids }, muted: true } }), 2);
+      assert.equal((await db.task.findUniqueOrThrow({ where: { id: next.id } })).recurrenceFromId, origin.id);
+    }
+  });
+
+  test("lo que otra persona guarda justo antes de borrarla vuelve al deshacer", async () => {
+    const { f } = await setup();
+    const task = await makeTask(f, { title: "Viejo" });
+    let saved!: () => void;
+    const locked = new Promise<void>((ok) => { saved = ok; });
+    let release!: () => void;
+    const hold = new Promise<void>((ok) => { release = ok; });
+    const edit = db.$transaction(async (tx) => {
+      await tx.task.update({ where: { id: task.id }, data: { title: "Nuevo" } });
+      saved();
+      await hold;
+    });
+    await locked;
+    const deleting = deleteTask(task.id);
+    await new Promise((ok) => setTimeout(ok, 300));
+    release();
+    await edit;
+    expectOk(await deleting);
+    expectApplied(await undoChecked(f.project.id));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Nuevo");
+  });
+
+  test("un enlace de Google quitado conserva su estado de compartido tras deshacer, rehacer y deshacer", async () => {
+    const { user, f } = await setup();
+    const task = await makeTask(f);
+    const link = await db.taskLink.create({ data: { taskId: task.id, kind: "GOOGLE_DOC", title: "Doc", url: "https://docs.google.com/x", createdById: user.id, shareStatus: "PARTIAL", shareFailed: 3 } });
+    expectOk(await deleteTaskLink(link.id));
+    expectApplied(await undoChecked(f.project.id));
+    expectApplied(await redoChecked(f.project.id));
+    expectApplied(await undoChecked(f.project.id));
+    assert.deepEqual(await db.taskLink.findUniqueOrThrow({ where: { id: link.id }, select: { shareStatus: true, shareFailed: true } }), { shareStatus: "PARTIAL", shareFailed: 3 });
+  });
+});
 
 describe("deshacer acciones propias", () => {
   test("crear una tarea con subtareas: deshacer la elimina con sus subtareas", async () => {

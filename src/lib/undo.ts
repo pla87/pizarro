@@ -100,6 +100,15 @@ interface TaskSnapshot {
   attachments: AttachmentRow[];
   links: LinkRow[];
   releaseTaskIds: string[];
+  /**
+   * Lo que se va con la tarea (borrado en cascada) y no se ve en ella: quién la sigue (y quién dejó de seguirla: sin su fila,
+   * volvía a recibir avisos), su historial, los avisos de la campana y el cambio de fecha a la espera de avisarse. Las entradas
+   * anteriores a la ronda 90 no lo llevan.
+   */
+  followers?: { userId: string; muted: boolean; createdAt: string }[];
+  events?: { id: string; userId: string | null; userName: string; code: string; label: string; createdAt: string }[];
+  notices?: Record<string, unknown>[];
+  pendingDue?: Record<string, unknown>[];
 }
 
 export type UndoOp =
@@ -220,10 +229,16 @@ export function taskSetOp(row: TaskRowFull & { id: string } & Partial<EnteredRow
   };
 }
 
-/** Instantánea completa de tareas que se van a borrar. */
-export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
+/** Fila tal cual, con las fechas como texto (el JSON de la entrada). */
+const plainRow = (row: object): Record<string, unknown> => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]));
+/** Lo contrario de plainRow: vuelven a ser fechas las columnas `…At`, `sendAfter`. */
+const rowDates = (row: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && (k.endsWith("At") || k === "sendAfter") ? new Date(v) : v]));
+
+/** Instantánea completa de tareas que se van a borrar. Con `tx`, dentro de la transacción que las borra y con sus filas ya bloqueadas. */
+export async function snapshotTasks(ids: string[], tx: Prisma.TransactionClient | typeof db = db): Promise<UndoOp[]> {
   if (!ids.length) return [];
-  const rows = await db.task.findMany({
+  const rows = await tx.task.findMany({
     where: { id: { in: ids } },
     select: {
       id: true, projectId: true, createdById: true, createdAt: true, ...ENTERED_SELECT, ...TASK_SELECT,
@@ -233,6 +248,10 @@ export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
       attachments: true,
       links: true,
       releases: { select: { id: true } },
+      followers: { select: { userId: true, muted: true, createdAt: true } },
+      events: { select: { id: true, userId: true, userName: true, code: true, label: true, createdAt: true } },
+      notifications: true,
+      pendingDueNotices: true,
     },
   });
   // En el orden pedido: findMany sin orderBy las devuelve en el orden físico de la tabla, que cambia de una vez a otra.
@@ -256,6 +275,10 @@ export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
       })),
       links: r.links.map((l) => ({ id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() })),
       releaseTaskIds: r.releases.map((x) => x.id),
+      followers: r.followers.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() })),
+      events: r.events.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
+      notices: r.notifications.map(plainRow),
+      pendingDue: r.pendingDueNotices.map(plainRow),
     },
   }));
 }
@@ -266,11 +289,11 @@ export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
  * a poner cuando vuelvan (`relink`). Van ANTES de las que recrean las tareas borradas (se aplican en orden inverso). Una
  * sola consulta.
  */
-export async function dependentLinkOps(ids: string[]): Promise<Extract<UndoOp, { t: "task.set" }>[]> {
+export async function dependentLinkOps(ids: string[], tx: Prisma.TransactionClient | typeof db = db): Promise<Extract<UndoOp, { t: "task.set" }>[]> {
   if (!ids.length) return [];
   // También la siguiente aparición de una repetida (recurrenceFromId, SetNull): sin el enlace, archivar o volver a
   // terminar la tarea que vuelve crearía otra siguiente y la serie quedaría duplicada.
-  const rows = await db.task.findMany({
+  const rows = await tx.task.findMany({
     where: { id: { notIn: ids }, OR: [{ blockedById: { in: ids } }, { recurrenceFromId: { in: ids } }] },
     select: { id: true, blockedById: true, recurrenceFromId: true },
     orderBy: { id: "asc" },
@@ -663,7 +686,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "link.remove": {
         const l = once(`link:${op.id}`) && (await db.taskLink.findFirst({ where: { id: op.id, ...inProject } }));
-        if (l) push({ t: "link.restore", row: { id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, createdAt: l.createdAt.toISOString() } });
+        if (l) push({ t: "link.restore", row: { id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() } });
         break;
       }
       case "link.restore":
@@ -743,6 +766,22 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
     }
   }
   return [...labelsFirst, ...out.flat(), ...labelsLast];
+}
+
+/** Repone lo que se fue con las tareas sin verse en ellas (ver TaskSnapshot): solo de quien sigue existiendo. Un alta por tabla. */
+async function restoreAround(tx: Prisma.TransactionClient, snaps: TaskSnapshot[], users: ReadonlySet<string>): Promise<void> {
+  const known = (id: unknown) => (typeof id === "string" && users.has(id) ? id : null);
+  const followers = snaps.flatMap((s) => (s.followers ?? []).filter((f) => users.has(f.userId)).map((f) => ({ taskId: s.task.id, userId: f.userId, muted: f.muted, createdAt: new Date(f.createdAt) })));
+  if (followers.length) await tx.taskFollower.createMany({ data: followers, skipDuplicates: true });
+  // De una cuenta borrada entretanto no vuelve el nombre (user-delete lo vacía en el historial).
+  const events = snaps.flatMap((s) => (s.events ?? []).map((e) => ({ ...e, userName: e.userId && !users.has(e.userId) ? "" : e.userName, taskId: s.task.id, projectId: s.task.projectId, createdAt: new Date(e.createdAt) })));
+  if (events.length) await tx.taskEvent.createMany({ data: events, skipDuplicates: true });
+  const rows = (of: (s: TaskSnapshot) => Record<string, unknown>[] | undefined, to: "userId" | "recipientId") =>
+    snaps.flatMap((s) => of(s) ?? []).filter((n) => users.has(n[to] as string)).map((n) => ({ ...rowDates(n), actorId: known(n.actorId) }));
+  const notices = rows((s) => s.notices, "userId");
+  if (notices.length) await tx.notification.createMany({ data: notices as unknown as Prisma.NotificationCreateManyInput[], skipDuplicates: true });
+  const due = rows((s) => s.pendingDue, "recipientId");
+  if (due.length) await tx.pendingDueNotice.createMany({ data: due as unknown as Prisma.PendingDueNoticeCreateManyInput[], skipDuplicates: true });
 }
 
 /** Una columna de presupuesto exige el campo Coste: si al deshacer vuelve una, se reactiva. */
@@ -927,6 +966,15 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   // espera aquí y se pone en cuanto vuelve la otra, con las mismas comprobaciones.
   const returningIds = new Set(ops.flatMap((op) => (op.t === "task.restore" ? [op.snap.task.id] : [])));
   const awaitingBlocker = new Map<string, string[]>();
+  /** Lo mismo con la siguiente aparición de una repetida (recurrenceFromId): origen → siguiente. */
+  const awaitingOrigin = new Map<string, string>();
+  const linkOrigins = async (originIds: string[]): Promise<void> => {
+    for (const originId of originIds) {
+      const nextId = awaitingOrigin.get(originId);
+      if (!nextId || (await db.task.count({ where: { recurrenceFromId: originId } }))) continue;
+      await db.task.updateMany({ where: { id: nextId, projectId, recurrenceFromId: null }, data: { recurrenceFromId: originId } }).catch(() => undefined);
+    }
+  };
   const linkAwaiting = async (blockerIds: string[]): Promise<void> => {
     for (const blockerId of blockerIds) {
       const waiting = awaitingBlocker.get(blockerId);
@@ -1067,12 +1115,16 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             await tx.taskAttachment.createMany({ data: s.attachments.map((a) => ({ ...a, createdById: known(a.createdById), createdAt: new Date(a.createdAt) })) });
             await tx.taskLink.createMany({ data: s.links.map((l) => ({ ...l, kind: l.kind as Prisma.TaskLinkCreateManyInput["kind"], createdById: known(l.createdById), createdAt: new Date(l.createdAt) })) });
             await tx.releaseTask.updateMany({ where: { id: { in: s.releaseTaskIds } }, data: { taskId: t.id } });
+            await restoreAround(tx, [s], existingIds);
             if (blockedById && !(await blockProblem(t.id, blockedById, projectId, tx))) {
               await tx.task.update({ where: { id: t.id }, data: { blockedById }, select: { id: true } });
               linked = true;
             }
           });
           placed.push(t.id);
+          // La tarea de origen de una repetida, si vuelve después en esta misma entrada: se enlaza entonces.
+          if (t.recurrenceFromId && !recurrenceFromId && returningIds.has(t.recurrenceFromId)) awaitingOrigin.set(t.recurrenceFromId, t.id);
+          if (awaitingOrigin.size) await linkOrigins([t.id]);
           if (blockedById && !linked && returningIds.has(blockedById)) awaitingBlocker.set(blockedById, [...(awaitingBlocker.get(blockedById) ?? []), t.id]);
           if (awaitingBlocker.size) await linkAwaiting([t.id]);
           break;
@@ -1424,10 +1476,12 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         await tx.taskComment.createMany({ data: ok.flatMap((x) => x.comments.map((c) => ({ ...c, authorId: known(c.authorId), createdAt: new Date(c.createdAt), editedAt: date(c.editedAt), deletedAt: date(c.deletedAt) }))) });
         await tx.taskAttachment.createMany({ data: ok.flatMap((x) => x.attachments.map((a) => ({ ...a, createdById: known(a.createdById), createdAt: new Date(a.createdAt) }))) });
         await tx.taskLink.createMany({ data: ok.flatMap((x) => x.links.map((l) => ({ ...l, kind: l.kind as Prisma.TaskLinkCreateManyInput["kind"], createdById: known(l.createdById), createdAt: new Date(l.createdAt) }))) });
+        await restoreAround(tx, ok, existingIds);
         for (const x of ok) if (x.releaseTaskIds.length) await tx.releaseTask.updateMany({ where: { id: { in: x.releaseTaskIds } }, data: { taskId: x.task.id } });
       });
       placed.push(...ok.map((x) => x.task.id));
       if (awaitingBlocker.size) await linkAwaiting(ok.map((x) => x.task.id));
+      if (awaitingOrigin.size) await linkOrigins(ok.map((x) => x.task.id));
     } catch (err) {
       console.error("[undo] lote task.restore: se repite una a una", err);
       s += await oneByOne(rows.map((r) => r.op));
