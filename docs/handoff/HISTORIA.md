@@ -14,13 +14,13 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
-**Ronda 87 («R76» del propietario; sin publicar, sesión en la nube):** al compartir con Pizarro se propone el último proyecto usado
+**Ronda 87 (ya aplicada, v1.85.0; «R76» del propietario, sesión en la nube):** al compartir con Pizarro se propone el último proyecto usado
 en cualquier dispositivo y la columna de la última tarea de esa persona en él (antes, el último abierto en ese teléfono y siempre la
 primera columna); una columna de «Compartir fuera» no se propone sola, porque publicaría la tarea. Adjuntos: «Archivo» y «Cámara»
 con el mismo orden y nombre en todas partes, y «Archivo» directo a los archivos en Chrome de Android. Contacto de venta elegido:
 hello@getpizarro.com, pendiente de crear.
 
-**Ronda 86 (sin publicar; sesión en la nube):** respuestas del propietario a la ronda 84 («Del 1 al 8 sí, 9 no») y las 10
+**Ronda 86 (ya aplicada, v1.85.0; sesión en la nube):** respuestas del propietario a la ronda 84 («Del 1 al 8 sí, 9 no») y las 10
 mejoras primeras de la ronda 85. De la 84: 5 cambios de email al día por persona; Alt+↑/↓ entre las tarjetas que se ven; en
 Archivadas, las menciones se buscan como se leen y por el nombre actual (sin cambiar el índice: el que había también las
 encuentra); un enlace no permitido sale como texto; índice trigram en Logs (con 200.000 registros realistas, de 150 ms a 2 ms por
@@ -32,7 +32,7 @@ necesitan la clave anterior, marcadas; destinatario del informe al importar; May
 local; reintento de la captura pegada sin red; y asistente en el idioma del navegador. El enlace de pago y la dirección de
 contacto (`BUY_URL` y `SALES_EMAIL`, `src/lib/product.ts`) esperan los datos del propietario.
 
-**Ronda 85 (aplicada en su rama, sin publicar; sesión en la nube):** caza de fallos con 689 comprobaciones ejecutadas,
+**Ronda 85 (ya aplicada, v1.85.0; sesión en la nube):** caza de fallos con 689 comprobaciones ejecutadas,
 cada una con su resultado en `docs/BUGS-300.md` (riesgos ordenados por daño, tabla y estado). Un arreglo por commit, con su
 prueba. Lo que podía costar datos o servicio: el migrador se recupera de un corte o un disco lleno a mitad de una migración;
 actualizar conserva los ficheros añadidos en `deploy/` y estrena el Caddyfile nuevo (el propio queda en `.anterior`); el

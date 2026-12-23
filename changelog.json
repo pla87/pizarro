@@ -1,6 +1,107 @@
 {
   "versions": [
     {
+      "version": "1.85.0",
+      "date": "2026-12-23",
+      "releasedAt": "2026-12-23T05:33:13+01:00",
+      "summary": "Compartir en tu último proyecto y columna, selección con Mayús+clic, un borrador por tarea, actualizaciones y copias más seguras, y casi 70 arreglos",
+      "changes": {
+        "nuevas": [
+          "Compartir → Pizarro abre «Nueva tarea» en el último proyecto que has usado, también si fue en otro dispositivo, y en la columna en la que creaste tu última tarea en ese proyecto. Al elegir otro proyecto, se propone su última columna. Una columna de «Compartir fuera» no se propone sola.",
+          "En el tablero, Mayús+clic selecciona todas las tarjetas desde la última marcada hasta la pulsada, dentro de la misma columna.",
+          "Al quitar de un proyecto, desactivar o borrar a una persona, Pizarro dice antes qué columnas de «Asignación a persona» e informes semanales dejarán de funcionar."
+        ],
+        "mejoras": [
+          "Adjuntos: los botones son «Archivo» y «Cámara», en ese orden, al crear una tarea y en su detalle. En Chrome de Android (131 o posterior), «Archivo» y «Subir archivos» van directamente a los archivos, sin preguntar antes por la cámara.",
+          "Borradores: cada tarea guarda el suyo, también si escribes en varias seguidas.",
+          "Pegar una captura en la descripción sin conexión: al volver la red se puede reintentar sin pegarla otra vez.",
+          "Alt+↑ y Alt+↓ con el buscador o un filtro puesto mueven la tarjeta entre las que se ven.",
+          "Archivadas: las menciones se buscan por el nombre actual de la persona, tal como se leen.",
+          "Al abrir demasiados tableros a la vez, la pestaña que se queda sin cambios al momento lo dice.",
+          "Una release demasiado larga pregunta antes de abrir el editor: puedes elegir menos tareas o abrirla para recortarla.",
+          "Emails: los avisos que fallan por un problema pasajero del servidor de correo se reintentan una vez.",
+          "Correo, Telegram y Google: cuando el servicio falla, tarda o está mal configurado, el mensaje dice qué ha pasado y qué revisar.",
+          "Copias de seguridad: las que necesitan una clave anterior salen marcadas, y un destino externo que no contesta ya no frena la copia local.",
+          "Restaurar desde la terminal: admite el nombre de la copia tal como sale en la lista, sigue con los demás ficheros si uno falta o está dañado y explica los fallos de base de datos, clave y disco lleno.",
+          "Asistente de instalación en el idioma del navegador desde el primer paso, y plantillas de proyecto incluidas en inglés cuando la cuenta está en inglés.",
+          "Instalador: avisa si ya hay otra instalación en el servidor, si faltan las claves de unos datos que ya existen o si se da una IP en vez de un dominio. Mientras Pizarro arranca, la página lo dice y se recarga sola.",
+          "Mi perfil → Email: como mucho cinco cambios al día. Licencia: «Quitar registro» pide confirmación."
+        ],
+        "correcciones": [
+          "Actualizar una instalación conserva los ficheros añadidos en deploy/ (por ejemplo, compose.override.yml) y aplica la configuración nueva de Caddy; la tuya queda guardada aparte.",
+          "Una actualización cortada a medias o con el disco lleno se recupera sola en el arranque siguiente, sin dejar la app parada.",
+          "Editor con barra: editar o pegar un texto con títulos, tablas, bloques de código, comentarios o etiquetas HTML ya no los borra ni los estropea.",
+          "Un borrador ya no se pierde al recargar una tarea abierta por enlace, al abrir la de otro aviso o al volver a ella antes de que cargue.",
+          "«Cerrar sin guardar» mientras se sube un adjunto pregunta antes, y una tarea que se archiva a mitad de la subida no recibe el archivo.",
+          "Deshacer cambios de columnas o de tareas repetidas que después ha tocado otra persona avisa antes, y rehacer ya no deja repeticiones duplicadas.",
+          "Soltar una tarjeta en el hueco de debajo de la última la deja al final de la columna, también en el móvil.",
+          "Release: volver a generarla tras el despliegue de otra persona ya no se queda bloqueada, el cambio de código de un tipo se detecta antes de desplegar y el ZIP de adjuntos avisa si falta alguno.",
+          "Importar: un CSV con unas comillas sin cerrar da error en vez de juntar filas, los archivos con caracteres no válidos dicen por qué se rechazan y el resumen avisa si el informe semanal cambia de destinatario. Exportar avisa de los adjuntos que faltan.",
+          "Coste: admite «1.234,56» y «1,234.56».",
+          "En el móvil, una dirección larga en una subtarea o una tabla ancha en la descripción ya no desplazan toda la tarea de lado.",
+          "Aprobar y rechazar a la vez la misma petición de acceso ya no da las dos por buenas.",
+          "Un enlace no permitido en una descripción se lee como texto.",
+          "«Comprar licencia» lleva al precio en getpizarro.com.",
+          "Historial y Logs en inglés: los tipos de tarea de serie salen traducidos.",
+          "Refuerzos de seguridad. Se recomienda actualizar."
+        ],
+        "tecnicos": [
+          "Tres migraciones que solo añaden: índice de búsqueda en Logs, clave de reintento de los adjuntos y última columna usada por persona y proyecto.",
+          "La búsqueda en Logs usa un índice: con 200.000 registros, de unos 150 ms a 2 ms por consulta.",
+          "Las copias comprueban que los ficheros que anuncian siguen en el almacén."
+        ]
+      },
+      "en": {
+        "summary": "Share to Pizarro in your last project and column, Shift+click selection, one draft per task, safer updates and backups, and nearly 70 fixes",
+        "changes": {
+          "nuevas": [
+            "Share → Pizarro opens “New task” in the last project you used, even if it was on another device, and in the column where you created your last task in that project. Choosing another project suggests its last column. A “Share outside” column is never suggested on its own.",
+            "On the board, Shift+click selects every card from the last one selected to the one clicked, within the same column.",
+            "Before you remove a person from a project, deactivate them or delete them, Pizarro tells you which “Assign to person” columns and weekly reports will stop working."
+          ],
+          "mejoras": [
+            "Attachments: the buttons are “File” and “Camera”, in that order, both when creating a task and in its details. In Chrome for Android (131 or later), “File” and “Upload files” go straight to your files, without asking about the camera first.",
+            "Drafts: each task keeps its own, even if you write in several in a row.",
+            "Pasting a screenshot into the description while offline: once the connection is back you can retry without pasting it again.",
+            "Alt+↑ and Alt+↓ with a search or filter on move the card among the visible ones.",
+            "Archived: mentions are searched by the person's current name, as you read them.",
+            "When too many boards are open at once, the tab that stops getting instant changes says so.",
+            "A release that is too long asks before opening the editor: you can choose fewer tasks or open it to shorten it.",
+            "Emails: notifications that fail because of a temporary mail server problem are retried once.",
+            "Email, Telegram and Google: when the service fails, is slow or is misconfigured, the message says what happened and what to check.",
+            "Backups: those that need a previous key are marked, and an external destination that does not respond no longer holds up the local backup.",
+            "Restoring from the terminal: it accepts the backup name as shown in the list, continues with the other files if one is missing or damaged, and explains database, key and full-disk failures.",
+            "The setup wizard uses the browser's language from the first step, and the built-in project templates are in English when the account is in English.",
+            "Installer: it warns you if there is already another installation on the server, if the keys for existing data are missing, or if you give an IP address instead of a domain. While Pizarro starts, the page says so and reloads itself.",
+            "My profile → Email: five changes a day at most. License: “Remove record” asks for confirmation."
+          ],
+          "correcciones": [
+            "Updating an installation keeps the files added to deploy/ (for example, compose.override.yml) and applies the new Caddy configuration; yours is kept separately.",
+            "An update that is cut short or runs out of disk space recovers on the next start, without leaving the app down.",
+            "Toolbar editor: editing or pasting text with headings, tables, code blocks, comments or HTML tags no longer deletes or breaks them.",
+            "A draft is no longer lost when you reload a task opened from a link, open the one from another notification or return to it before it loads.",
+            "“Close without saving” while an attachment is uploading asks first, and a task archived halfway through the upload does not receive the file.",
+            "Undoing changes to columns or recurring tasks that someone else has touched since warns you first, and redoing no longer leaves duplicate recurrences.",
+            "Dropping a card in the gap below the last one puts it at the end of the column, on mobile too.",
+            "Release: generating it again after someone else deploys no longer gets stuck, a changed type code is detected before deploying, and the attachments ZIP warns you if any are missing.",
+            "Import: a CSV with an unclosed quote gives an error instead of merging rows, files with invalid characters say why they are rejected, and the summary warns you if the weekly report changes recipient. Export warns you about missing attachments.",
+            "Cost: accepts “1.234,56” and “1,234.56”.",
+            "On mobile, a long address in a subtask or a wide table in the description no longer scrolls the whole task sideways.",
+            "Approving and rejecting the same access request at the same time no longer reports both as done.",
+            "A link that is not allowed in a description is shown as text.",
+            "“Buy a license” goes to the price on getpizarro.com.",
+            "History and Logs in English: built-in task types are translated.",
+            "Security hardening. Updating is recommended."
+          ],
+          "tecnicos": [
+            "Three migrations that only add: a search index for Logs, a retry key for attachments and the last column used per person and project.",
+            "Log search uses an index: with 200,000 entries, from about 150 ms to 2 ms per query.",
+            "Backups check that the files they list are still in storage."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.84.0",
       "date": "2026-12-10",
       "releasedAt": "2026-12-10T18:41:08+01:00",

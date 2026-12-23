@@ -2,6 +2,58 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.85.0 — 2026-12-23 05:33
+
+Compartir en tu último proyecto y columna, selección con Mayús+clic, un borrador por tarea, actualizaciones y copias más seguras, y casi 70 arreglos
+
+### Nuevas funcionalidades
+
+- Compartir → Pizarro abre «Nueva tarea» en el último proyecto que has usado, también si fue en otro dispositivo, y en la columna en la que creaste tu última tarea en ese proyecto. Al elegir otro proyecto, se propone su última columna. Una columna de «Compartir fuera» no se propone sola.
+- En el tablero, Mayús+clic selecciona todas las tarjetas desde la última marcada hasta la pulsada, dentro de la misma columna.
+- Al quitar de un proyecto, desactivar o borrar a una persona, Pizarro dice antes qué columnas de «Asignación a persona» e informes semanales dejarán de funcionar.
+
+### Mejoras
+
+- Adjuntos: los botones son «Archivo» y «Cámara», en ese orden, al crear una tarea y en su detalle. En Chrome de Android (131 o posterior), «Archivo» y «Subir archivos» van directamente a los archivos, sin preguntar antes por la cámara.
+- Borradores: cada tarea guarda el suyo, también si escribes en varias seguidas.
+- Pegar una captura en la descripción sin conexión: al volver la red se puede reintentar sin pegarla otra vez.
+- Alt+↑ y Alt+↓ con el buscador o un filtro puesto mueven la tarjeta entre las que se ven.
+- Archivadas: las menciones se buscan por el nombre actual de la persona, tal como se leen.
+- Al abrir demasiados tableros a la vez, la pestaña que se queda sin cambios al momento lo dice.
+- Una release demasiado larga pregunta antes de abrir el editor: puedes elegir menos tareas o abrirla para recortarla.
+- Emails: los avisos que fallan por un problema pasajero del servidor de correo se reintentan una vez.
+- Correo, Telegram y Google: cuando el servicio falla, tarda o está mal configurado, el mensaje dice qué ha pasado y qué revisar.
+- Copias de seguridad: las que necesitan una clave anterior salen marcadas, y un destino externo que no contesta ya no frena la copia local.
+- Restaurar desde la terminal: admite el nombre de la copia tal como sale en la lista, sigue con los demás ficheros si uno falta o está dañado y explica los fallos de base de datos, clave y disco lleno.
+- Asistente de instalación en el idioma del navegador desde el primer paso, y plantillas de proyecto incluidas en inglés cuando la cuenta está en inglés.
+- Instalador: avisa si ya hay otra instalación en el servidor, si faltan las claves de unos datos que ya existen o si se da una IP en vez de un dominio. Mientras Pizarro arranca, la página lo dice y se recarga sola.
+- Mi perfil → Email: como mucho cinco cambios al día. Licencia: «Quitar registro» pide confirmación.
+
+### Correcciones
+
+- Actualizar una instalación conserva los ficheros añadidos en deploy/ (por ejemplo, compose.override.yml) y aplica la configuración nueva de Caddy; la tuya queda guardada aparte.
+- Una actualización cortada a medias o con el disco lleno se recupera sola en el arranque siguiente, sin dejar la app parada.
+- Editor con barra: editar o pegar un texto con títulos, tablas, bloques de código, comentarios o etiquetas HTML ya no los borra ni los estropea.
+- Un borrador ya no se pierde al recargar una tarea abierta por enlace, al abrir la de otro aviso o al volver a ella antes de que cargue.
+- «Cerrar sin guardar» mientras se sube un adjunto pregunta antes, y una tarea que se archiva a mitad de la subida no recibe el archivo.
+- Deshacer cambios de columnas o de tareas repetidas que después ha tocado otra persona avisa antes, y rehacer ya no deja repeticiones duplicadas.
+- Soltar una tarjeta en el hueco de debajo de la última la deja al final de la columna, también en el móvil.
+- Release: volver a generarla tras el despliegue de otra persona ya no se queda bloqueada, el cambio de código de un tipo se detecta antes de desplegar y el ZIP de adjuntos avisa si falta alguno.
+- Importar: un CSV con unas comillas sin cerrar da error en vez de juntar filas, los archivos con caracteres no válidos dicen por qué se rechazan y el resumen avisa si el informe semanal cambia de destinatario. Exportar avisa de los adjuntos que faltan.
+- Coste: admite «1.234,56» y «1,234.56».
+- En el móvil, una dirección larga en una subtarea o una tabla ancha en la descripción ya no desplazan toda la tarea de lado.
+- Aprobar y rechazar a la vez la misma petición de acceso ya no da las dos por buenas.
+- Un enlace no permitido en una descripción se lee como texto.
+- «Comprar licencia» lleva al precio en getpizarro.com.
+- Historial y Logs en inglés: los tipos de tarea de serie salen traducidos.
+- Refuerzos de seguridad. Se recomienda actualizar.
+
+### Cambios técnicos / DB
+
+- Tres migraciones que solo añaden: índice de búsqueda en Logs, clave de reintento de los adjuntos y última columna usada por persona y proyecto.
+- La búsqueda en Logs usa un índice: con 200.000 registros, de unos 150 ms a 2 ms por consulta.
+- Las copias comprueban que los ficheros que anuncian siguen en el almacén.
+
 ## v1.84.0 — 2026-12-10 18:41
 
 Selección con Mayús+flechas, descripción antes que los adjuntos en la release, editor más cómodo al soltar archivos y al hacer clic a la derecha, y tres vueltas de caza de fallos
