@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FEED_LOG_EVERY_MS, feedHttpsUrl, feedLogDue, feedWebcalUrl, FEED_TOKEN_LENGTH, googleSubscribeUrl, hashFeedToken, isFeedTokenShape, newFeedToken, safeEqualHex, sequenceOf, snippet, tokenFromFilename } from "../src/lib/calendar-feed-core";
+import { FEED_LOG_EVERY_MS, feedHttpsUrl, feedLogDue, feedWebcalUrl, FEED_TOKEN_LENGTH, googleSubscribeUrl, hashFeedToken, isFeedTokenShape, newFeedToken, sequenceOf, snippet, tokenFromFilename } from "../src/lib/calendar-feed-core";
 import { buildIcs, escapeIcsText, foldIcsLine } from "../src/lib/ics";
 import { formatAgo, formatDate } from "../src/lib/format";
 
@@ -26,10 +26,7 @@ test("isFeedTokenShape descarta basura", () => {
   assert.equal(isFeedTokenShape("a".repeat(43)), true);
 });
 
-test("safeEqualHex y tokenFromFilename", () => {
-  assert.equal(safeEqualHex("abcd", "abcd"), true);
-  assert.equal(safeEqualHex("abcd", "abce"), false);
-  assert.equal(safeEqualHex("abcd", "abc"), false);
+test("tokenFromFilename", () => {
   assert.equal(tokenFromFilename("abc.ics"), "abc");
   assert.equal(tokenFromFilename("abc"), null);
   assert.equal(tokenFromFilename("abc.ics.txt"), null);

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { labelledHmac, labelledHmacCandidates } from "./keyring";
 
 // Parte pura del enlace de suscripción al calendario (.ics vivo): token, hash, ventana de fechas y direcciones.
@@ -31,13 +31,6 @@ export const feedTokenHashes = (token: string): string[] => labelledHmacCandidat
 
 /** ¿Tiene la forma de un token nuestro? Descarta basura sin tocar la base de datos. */
 export const isFeedTokenShape = (s: string): boolean => s.length === FEED_TOKEN_LENGTH && /^[A-Za-z0-9_-]+$/.test(s);
-
-/** Comparación en tiempo constante de dos hashes hexadecimales. */
-export function safeEqualHex(a: string, b: string): boolean {
-  const x = Buffer.from(a, "utf8");
-  const y = Buffer.from(b, "utf8");
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 /** Clave corta para el limitador (el token en claro no se guarda ni en memoria). */
 export const feedRateKey = (token: string): string => `calfeed:t:${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;

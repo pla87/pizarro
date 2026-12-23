@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { labelledHmac, labelledHmacCandidates } from "./keyring";
 import { isShareColumn } from "./share-out-board";
@@ -21,13 +21,6 @@ export const hashShareToken = (token: string, env?: Record<string, string | unde
 export const shareTokenHashes = (token: string): string[] => labelledHmacCandidates(SHARE_HMAC_LABEL, token);
 /** ¿Tiene la forma de un token nuestro? Descarta basura sin tocar la base de datos. */
 export const isShareTokenShape = (s: string): boolean => s.length === SHARE_TOKEN_LENGTH && /^[A-Za-z0-9_-]+$/.test(s);
-
-/** Comparación en tiempo constante de dos huellas hexadecimales. */
-export function sameHash(a: string, b: string): boolean {
-  const x = Buffer.from(a, "utf8");
-  const y = Buffer.from(b, "utf8");
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 /** Clave corta del enlace para el limitador y los registros (nunca el token en claro). */
 export const shareKeyOf = (token: string): string => createHash("sha256").update(`share-out:${token}`).digest("hex").slice(0, 16);

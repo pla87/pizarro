@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { visibleProjectsWhere, workingProjectsWhere } from "./access";
-import { FEED_CACHE_NAME, FEED_FUTURE_DAYS, FEED_MAX_DELIVERABLES, FEED_MAX_REPEATS, FEED_MAX_TASKS, FEED_PAST_DAYS, FEED_REFRESH_MINUTES, feedTokenHashes, isFeedTokenShape, safeEqualHex, sequenceOf, snippet } from "./calendar-feed-core";
+import { FEED_CACHE_NAME, FEED_FUTURE_DAYS, FEED_MAX_DELIVERABLES, FEED_MAX_REPEATS, FEED_MAX_TASKS, FEED_PAST_DAYS, FEED_REFRESH_MINUTES, feedTokenHashes, isFeedTokenShape, sequenceOf, snippet } from "./calendar-feed-core";
+import { equalConstantTime } from "./constant-time";
 import { appTimeZone } from "./board";
 import { addDaysIso, dateToIso, isoToDate, todayIso } from "./dates";
 import { db } from "./db";
@@ -37,11 +38,11 @@ export async function resolveFeedToken(token: string): Promise<{ feedId: string;
     where: { tokenHash: { in: candidates } },
     select: { id: true, scope: true, tokenHash: true, user: { select: { id: true, name: true, role: true, locale: true, active: true } } },
   });
-  if (!feed || !candidates.some((c) => safeEqualHex(c, feed.tokenHash)) || !feed.user.active) return null;
+  if (!feed || !candidates.some((c) => equalConstantTime(c, feed.tokenHash)) || !feed.user.active) return null;
   // Coincidió con la clave anterior (TOKEN_SECRET_PREVIOUS, durante una rotación): se guarda ya con la actual, así el enlace
   // sigue funcionando cuando se retire la anterior. Es una escritura rara (una vez por enlace y rotación).
   const current = candidates[0]!;
-  if (!safeEqualHex(current, feed.tokenHash)) {
+  if (!equalConstantTime(current, feed.tokenHash)) {
     await db.calendarFeed.updateMany({ where: { id: feed.id, tokenHash: feed.tokenHash }, data: { tokenHash: current } }).catch(() => {});
   }
   return { feedId: feed.id, tokenHash: current, scope: feed.scope, user: feed.user };

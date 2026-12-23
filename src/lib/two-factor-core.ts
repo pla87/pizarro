@@ -1,5 +1,6 @@
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { labelledHmac, labelledHmacCandidates } from "./auth-token-core";
+import { equalConstantTime } from "./constant-time";
 
 // Parte pura de la verificación en dos pasos (sin base de datos): base32, TOTP (RFC 6238, SHA-1),
 // URI otpauth://, códigos de recuperación y códigos por email.
@@ -65,11 +66,6 @@ export function totpAt(secretB32: string, nowMs: number, digits: number = TOTP_D
   return hotp(base32Decode(secretB32), totpStep(nowMs), digits);
 }
 
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
-
 /**
  * Comprueba un código con tolerancia de ±1 paso. Devuelve el paso aceptado o null. Con `lastStep` rechaza
  * pasos ya usados (un código solo sirve una vez). Recorre siempre todos los pasos: tiempo constante.
@@ -82,7 +78,7 @@ export function verifyTotp(secretB32: string, input: string, nowMs: number, opts
   const current = totpStep(nowMs);
   let found: number | null = null;
   for (let step = current - window; step <= current + window; step++) {
-    if (safeEqual(hotp(secret, step), code) && found === null && (opts.lastStep == null || step > opts.lastStep)) found = step;
+    if (equalConstantTime(hotp(secret, step), code) && found === null && (opts.lastStep == null || step > opts.lastStep)) found = step;
   }
   return found;
 }

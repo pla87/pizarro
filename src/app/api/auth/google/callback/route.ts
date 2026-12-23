@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { maskEmail } from "@/lib/mask-email";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { equalConstantTime } from "@/lib/constant-time";
 import { db } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
 import { GOOGLE_LOGIN_COOKIE } from "@/lib/google-id-token";
@@ -19,12 +19,6 @@ import type { Label } from "@/lib/undo-label";
 import { cookieSecure } from "@/lib/session-config";
 
 export const runtime = "nodejs";
-
-// Se comparan bytes, no caracteres: con multibyte las longitudes difieren y timingSafeEqual lanzaría.
-const safeEqual = (a: string, b: string) => {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-};
 
 /** Vuelta de Google: valida state, intercambia el código (PKCE), verifica el id_token y abre sesión con una cuenta EXISTENTE. */
 export async function GET(req: Request) {
@@ -49,7 +43,7 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const given = url.searchParams.get("state") ?? "";
-  if (!state || !nonce || !verifier || !given || !safeEqual(state, given)) return fail("google_state", "state no válido o caducado");
+  if (!state || !nonce || !verifier || !given || !equalConstantTime(state, given)) return fail("google_state", "state no válido o caducado");
   if (url.searchParams.get("error")) return fail("google_cancelled", "cancelado en Google");
   const code = url.searchParams.get("code");
   if (!code || code.length > 2000) return fail("google_failed", "sin código de autorización");
