@@ -1,7 +1,9 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PassThrough, type Readable } from "node:stream";
 import { after } from "next/server";
 import nodemailer from "nodemailer";
 import { resolveAppUrl } from "./app-url";
@@ -11,7 +13,7 @@ import { getInstanceSettings } from "./instance";
 import { loadMailConfig, peekMailConfig, savedMailEnabled } from "./mail-config";
 import { withSenderName, type MailConfig } from "./mail-settings-core";
 import { logMailError, maskEmailsIn } from "./mask-email";
-import { onShutdown, trackInFlight } from "./shutdown";
+import { detached, isShuttingDown, onShutdown, trackInFlight } from "./shutdown";
 
 // Envío de emails: SMTP con nodemailer. La configuración sale de las variables SMTP_* del servidor o, si no hay, de lo
 // que un administrador guarda en Administración → Integraciones (lib/mail-config.ts). Con MAIL_OUTBOX_DIR (solo desarrollo y
@@ -108,6 +110,11 @@ function mailer(c: MailConfig): Transport {
     connectionTimeout: 10_000,
     socketTimeout: 15_000,
   });
+  t.use("stream", (mail, done) => {
+    const content = (mail.data as { pzContent?: ContentState }).pzContent;
+    if (content) mail.message.processFunc((input: Readable) => watchContent(input, content));
+    done();
+  });
   // Un fallo de la conexión ya llega al envío que la usaba; esto solo evita un «error» sin escuchar.
   t.on("error", (err) => logMailError("[mail] conexión SMTP", err));
   return (mailState.current = { t, signature, sending: 0, retired: false });
@@ -165,12 +172,120 @@ function plainSenderOf(from: string): string {
   return address ? withSenderName(address, "Pizarro") : from;
 }
 
-/** Envía un email; lanza si falla. El apagado ordenado del servidor espera a los envíos en curso (lib/shutdown.ts). */
-export function sendMail(m: MailMessage): Promise<void> {
-  return trackInFlight(() => deliverMail(m));
+/** ¿Ha empezado a salir el contenido? Desde ahí, un corte no dice si el servidor se ha quedado con el email. */
+interface ContentState {
+  started: boolean;
 }
 
-async function deliverMail(m: MailMessage): Promise<void> {
+/** nodemailer solo lee el mensaje (`pipe`) cuando el servidor ha aceptado DATA: ahí se anota que el contenido sale. */
+function watchContent(input: Readable, content: ContentState): Readable {
+  const out = new PassThrough();
+  const pipe = out.pipe.bind(out);
+  out.pipe = <T extends NodeJS.WritableStream>(destination: T, options?: { end?: boolean }) => {
+    content.started = true;
+    return pipe(destination, options);
+  };
+  input.on("error", (err) => out.destroy(err));
+  input.pipe(out);
+  return out;
+}
+
+const CONNECTION_ERRORS = new Set(["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS"]);
+
+/**
+ * ¿Es un fallo pasajero que se puede repetir sin riesgo de mandar el email dos veces? Un 4xx (el servidor dice que no lo
+ * ha aceptado) o un fallo de conexión o DNS antes de mandar el contenido. Ni los 5xx ni las credenciales.
+ */
+function transientMailError(err: unknown, contentStarted: boolean): boolean {
+  const e = err as { code?: unknown; responseCode?: unknown } | null;
+  const code = String(e?.code ?? "");
+  if (code === "EAUTH") return false;
+  if (typeof e?.responseCode === "number" && e.responseCode > 0) return e.responseCode >= 400 && e.responseCode < 500;
+  return !contentStarted && CONNECTION_ERRORS.has(code);
+}
+
+/** Espera antes del único reintento (las pruebas la acortan). */
+export const mailRetry = { delayMs: 60_000 };
+/** Reintentos esperando a la vez, como mucho: con el correo caído no se acumulan sin fin. */
+const MAX_PENDING_RETRIES = 200;
+
+// En globalThis, como el transporte. Cada entrada da por fallido su reintento sin esperar más (al apagar).
+const pendingRetries = ((globalThis as unknown as { __pzMailRetries?: Set<() => void> }).__pzMailRetries ??= new Set<() => void>());
+onShutdown("mail-retry", () => {
+  for (const giveUp of [...pendingRetries]) giveUp();
+});
+
+/** Dentro de sendMailInBackground nadie espera la respuesta: sendMail aguarda al reintento antes de fallar. */
+const waitsForRetry = new AsyncLocalStorage<boolean>();
+
+interface RetryOptions {
+  /** Antes del reintento: si ya no debe salir (la persona perdió el acceso), se da por fallido con el primer error. */
+  stillWanted?: () => Promise<boolean>;
+}
+
+/** Resultado final de un envío: `error` null si ha salido; `deferred` si se sabe después de haber vuelto sendMailRetrying. */
+type Settle = (error: Error | null, deferred: boolean) => void | Promise<void>;
+
+/**
+ * Envía un email y, si el fallo es pasajero (transientMailError), lo intenta UNA vez más al cabo de `mailRetry.delayMs`,
+ * en memoria. Resuelve tras el primer intento, sin esperar al reintento; `settle` se llama una sola vez, con el resultado.
+ */
+export function sendMailRetrying(m: MailMessage, settle: Settle, options: RetryOptions = {}): Promise<void> {
+  return trackInFlight(async () => {
+    const content: ContentState = { started: false };
+    let error: Error | null = null;
+    try {
+      await deliverMail(m, content);
+    } catch (err) {
+      error = err as Error;
+      if (transientMailError(err, content.started) && !isShuttingDown() && pendingRetries.size < MAX_PENDING_RETRIES) {
+        logMailError("[mail] fallo pasajero, se reintentará", err);
+        scheduleRetry(m, error, settle, options);
+        return;
+      }
+    }
+    await settle(error, false);
+  });
+}
+
+function scheduleRetry(m: MailMessage, first: Error, settle: Settle, { stillWanted }: RetryOptions): void {
+  const finish = (retry: boolean) => {
+    pendingRetries.delete(giveUp);
+    clearTimeout(timer);
+    // Trabajo nuevo para el apagado: el envío que lo programó ya ha terminado.
+    void detached(() =>
+      trackInFlight(async () => {
+        let error: Error | null = first;
+        try {
+          if (retry && (!stillWanted || (await stillWanted()))) {
+            await deliverMail(m);
+            error = null;
+          }
+        } catch (err) {
+          error = err as Error;
+        }
+        await settle(error, true);
+      }),
+    ).catch((err) => console.error("[mail] reintento", err));
+  };
+  const giveUp = () => finish(false);
+  const timer = setTimeout(() => finish(true), mailRetry.delayMs);
+  timer.unref?.();
+  pendingRetries.add(giveUp);
+}
+
+/**
+ * Envía un email; lanza si falla (en segundo plano, después de reintentar lo pasajero). El apagado ordenado del servidor
+ * espera a los envíos en curso (lib/shutdown.ts).
+ */
+export function sendMail(m: MailMessage): Promise<void> {
+  if (!waitsForRetry.getStore()) return trackInFlight(() => deliverMail(m));
+  return new Promise<void>((resolve, reject) => {
+    sendMailRetrying(m, (error) => (error ? reject(error) : resolve())).catch(reject);
+  });
+}
+
+async function deliverMail(m: MailMessage, content?: ContentState): Promise<void> {
   const dir = outboxDir();
   // Con el buzón de pruebas no se toca la BD: solo se anota el remitente conocido.
   const config = dir ? peekMailConfig() : await loadMailConfig();
@@ -195,7 +310,8 @@ async function deliverMail(m: MailMessage): Promise<void> {
   const tr = mailer(config);
   tr.sending++;
   try {
-    await tr.t.sendMail({ from, ...message, headers: { ...AUTO_MAIL_HEADERS, ...m.headers } });
+    const data = { from, ...message, headers: { ...AUTO_MAIL_HEADERS, ...m.headers }, pzContent: content };
+    await tr.t.sendMail(data);
   } finally {
     tr.sending--;
     closeIfDone(tr);
@@ -210,7 +326,7 @@ export function sendMailInBackground(label: string, send: () => Promise<void>): 
   const run = () => trackInFlight(runSend);
   const runSend = async () => {
     try {
-      await send();
+      await waitsForRetry.run(true, send);
       logEvent({ category: "auth", action: "auth.emailSent", label: { k: "Email enviado: {what}", p: { what: logText(label) } } });
     } catch (err) {
       logMailError(`[mail] ${label}`, err);

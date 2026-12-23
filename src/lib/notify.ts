@@ -6,8 +6,9 @@ import { intlLocale, makeT, toLocale, type Locale, type T } from "../i18n/core";
 import { projectUsersWhere } from "./access";
 import { actionContext } from "./action-context";
 import { db } from "./db";
-import { appUrl, emailEnabled, escapeHtml, noReplyNote, sendMail, unsubscribeFooter } from "./mail";
+import { appUrl, emailEnabled, escapeHtml, noReplyNote, sendMailRetrying, unsubscribeFooter, type MailMessage } from "./mail";
 import { ellipsize } from "./graphemes";
+import type { Label } from "./undo-label";
 import { logEvent, logText } from "./log";
 import { maskEmail, maskEmailsIn } from "./mask-email";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain } from "./mentions";
@@ -217,17 +218,20 @@ export async function deliver(notificationIds: string[]): Promise<void> {
     });
     // «Te han dado acceso» solo sale en la app y por push: el email de «te han añadido» ya lo manda addMemberToProject.
     if (emailEnabled() && emailWanted(n.type, n.user) && !isAccessApproved(n.type, n.excerpt)) {
-      const t0 = performance.now();
-      try {
-        // Con su enlace de baja (solo este grupo de avisos) y las cabeceras de la baja en un clic.
-        const unsub = unsubscribeLinks(noticeEmailKind(n.type), n.user.id, n.user.email);
-        await sendMail({ to: n.user.email, ...mentionEmail(msg, t, { unsubscribeUrl: unsub.page }), headers: unsub.headers });
-        update.emailSentAt = new Date();
-        logEvent({ ...base, action: "notify.email", label: { k: "Email de aviso ({type}) enviado a {name}", p: { type: n.type, name: n.user.name } }, durationMs: performance.now() - t0, details: { notificationId: n.id, taskId, to: maskEmail(n.user.email) } });
-      } catch (err) {
-        errors.push(`email: ${(err as Error).message}`);
-        logEvent({ ...base, level: "error", action: "notify.emailFailed", label: { k: "Fallo al enviar email a {name}: {error}", p: { name: n.user.name, error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details: { notificationId: n.id, taskId, to: maskEmail(n.user.email) } });
-      }
+      // Con su enlace de baja (solo este grupo de avisos) y las cabeceras de la baja en un clic.
+      await sendNoticeEmail({
+        notificationId: n.id,
+        user: n.user,
+        project,
+        message: () => {
+          const unsub = unsubscribeLinks(noticeEmailKind(n.type), n.user.id, n.user.email);
+          return { to: n.user.email, ...mentionEmail(msg, t, { unsubscribeUrl: unsub.page }), headers: unsub.headers };
+        },
+        sent: { k: "Email de aviso ({type}) enviado a {name}", p: { type: n.type, name: n.user.name } },
+        details: { notificationId: n.id, taskId, to: maskEmail(n.user.email) },
+        update,
+        errors,
+      });
     }
     for (const ch of channelsFor(n.type, n.user.channels, messaging)) {
       const name = ch.channel === "TELEGRAM" ? "Telegram" : "WhatsApp";
@@ -284,6 +288,53 @@ export async function deliver(notificationIds: string[]): Promise<void> {
 }
 
 /**
+ * Email de un aviso. Un fallo pasajero del servidor de correo se reintenta una vez al rato (sendMailRetrying) y entonces
+ * nada se da por fallido hasta saber cómo ha ido: el resultado se guarda en la fila cuando llega.
+ */
+async function sendNoticeEmail(o: {
+  notificationId: string;
+  user: { id: string; name: string; email: string };
+  project: { id: string; isPrivate: boolean };
+  message: () => MailMessage;
+  sent: Label;
+  details: Record<string, unknown>;
+  update: { emailSentAt?: Date; deliveryError?: string };
+  errors: string[];
+}): Promise<void> {
+  const base = { category: "notify", userId: o.user.id, userName: o.user.name, projectId: o.project.id };
+  const t0 = performance.now();
+  const failed = (err: Error) =>
+    logEvent({ ...base, level: "error", action: "notify.emailFailed", label: { k: "Fallo al enviar email a {name}: {error}", p: { name: o.user.name, error: logText(maskEmailsIn(err.message)) } }, durationMs: performance.now() - t0, details: o.details });
+  const settle = async (error: Error | null, deferred: boolean) => {
+    if (error) failed(error);
+    else logEvent({ ...base, action: "notify.email", label: o.sent, durationMs: performance.now() - t0, details: o.details });
+    if (!deferred) {
+      if (error) o.errors.push(`email: ${error.message}`);
+      else o.update.emailSentAt = new Date();
+      return;
+    }
+    // La fila ya se guardó con el resto de canales: se completa sin pisar sus errores.
+    if (!error) {
+      await db.notification.updateMany({ where: { id: o.notificationId }, data: { emailSentAt: new Date() } });
+      return;
+    }
+    console.error("[notify]", o.notificationId, maskEmailsIn(`email: ${error.message}`));
+    const row = await db.notification.findUnique({ where: { id: o.notificationId }, select: { deliveryError: true } });
+    const deliveryError = [`email: ${error.message}`, row?.deliveryError].filter(Boolean).join(" | ").slice(0, 500);
+    await db.notification.updateMany({ where: { id: o.notificationId }, data: { deliveryError } });
+  };
+  // Al cabo del rato la persona puede haber perdido el acceso o cambiado de dirección: entonces no se reintenta.
+  const stillWanted = async () =>
+    (await db.user.count({ where: { AND: [mentionRecipientsWhere(o.project, [o.user.id], o.project.id), { email: o.user.email }] } })) > 0;
+  try {
+    await sendMailRetrying(o.message(), settle, { stillWanted });
+  } catch (err) {
+    failed(err as Error);
+    o.errors.push(`email: ${(err as Error).message}`);
+  }
+}
+
+/**
  * Aviso push a los dispositivos de la persona, si lo quiere para este tipo (pushWanted), con su tope por hora (como
  * Telegram). El texto lleva quién y qué tarea o nota, y el proyecto; nunca lo escrito (pushNoticeMessage).
  */
@@ -316,7 +367,7 @@ async function deliverPush(
  */
 async function deliverNoteMention(
   n: { id: string; type: NotificationKind; excerpt: string; actor: { name: string } | null; document: { id: string; name: string; deletedAt: Date | null }; user: { id: string; name: string; email: string } & EmailPrefs & Parameters<typeof pushWanted>[1] },
-  project: { id: string; name: string },
+  project: { id: string; name: string; isPrivate: boolean },
   locale: Locale,
   t: T,
 ): Promise<void> {
@@ -331,22 +382,24 @@ async function deliverNoteMention(
     excerpt: n.excerpt,
     url: `${appUrl()}/p/${project.id}/docs?doc=${n.document.id}`,
   };
-  const base = { category: "notify", userId: n.user.id, userName: n.user.name, projectId: project.id };
   const details = { notificationId: n.id, documentId: n.document.id, to: maskEmail(n.user.email) };
   const update: { emailSentAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
   const errors: string[] = [];
   const pushing = deliverPush({ id: n.id, type: n.type, user: n.user }, msg, t, project.id, null, update, errors);
   if (emailEnabled() && emailWanted("MENTION", n.user)) {
-    const t0 = performance.now();
-    try {
-      const unsub = unsubscribeLinks("mention", n.user.id, n.user.email);
-      await sendMail({ to: n.user.email, ...mentionEmail(msg, t, { unsubscribeUrl: unsub.page }), headers: unsub.headers });
-      update.emailSentAt = new Date();
-      logEvent({ ...base, action: "notify.email", label: { k: "Email de mención en una nota enviado a {name}", p: { name: n.user.name } }, durationMs: performance.now() - t0, details });
-    } catch (err) {
-      errors.push(`email: ${(err as Error).message}`);
-      logEvent({ ...base, level: "error", action: "notify.emailFailed", label: { k: "Fallo al enviar email a {name}: {error}", p: { name: n.user.name, error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details });
-    }
+    await sendNoticeEmail({
+      notificationId: n.id,
+      user: n.user,
+      project,
+      message: () => {
+        const unsub = unsubscribeLinks("mention", n.user.id, n.user.email);
+        return { to: n.user.email, ...mentionEmail(msg, t, { unsubscribeUrl: unsub.page }), headers: unsub.headers };
+      },
+      sent: { k: "Email de mención en una nota enviado a {name}", p: { name: n.user.name } },
+      details,
+      update,
+      errors,
+    });
   }
   await pushing.catch((err) => {
     errors.push(`push: ${(err as Error).message}`);
