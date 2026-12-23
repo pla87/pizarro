@@ -26,6 +26,15 @@ function buildCsp(nonce: string): string {
   ].join("; ");
 }
 
+function decodable(pathname: string): boolean {
+  try {
+    decodeURIComponent(pathname);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Comprobación rápida (sin BD) de que existe la cookie; la validación real se hace
 // en el servidor. También renueva la caducidad de la cookie al navegar y fija la CSP con nonce.
 export function proxy(req: NextRequest) {
@@ -33,6 +42,8 @@ export function proxy(req: NextRequest) {
   // Un NUL en la ruta (/p/%00) no es ningún recurso, y como id llegaba a PostgreSQL, que no lo admite en un texto:
   // error 22021 y página de error. Se responde 404 sin pasar por la página (los filtros de la URL lo quitan ellos).
   if (/%00|\u0000/i.test(pathname)) return new NextResponse("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  // Una dirección mal codificada (/x/%E0%A4%A) o un enlace de «Compartir fuera» con «%» (sus tokens no lo llevan): tampoco.
+  if (pathname.includes("%") && (pathname.startsWith("/x/") || !decodable(pathname))) return new NextResponse("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   // Opcional (CANONICAL_REDIRECT=1): las direcciones distintas de APP_URL redirigen (308) a ella.
   const canonical = canonicalRedirect({ enabled: process.env.CANONICAL_REDIRECT, appUrl: process.env.APP_URL, host: req.headers.get("host"), forwardedHost: req.headers.get("x-forwarded-host"), method: req.method, pathname, search });
   if (canonical) return NextResponse.redirect(canonical, 308);
@@ -51,7 +62,7 @@ export function proxy(req: NextRequest) {
     ((req.method === "GET" || req.method === "HEAD") && /^\/api\/calendar\/[A-Za-z0-9_-]+\.ics$/.test(pathname));
   const token = req.cookies.get(sessionCookieName())?.value;
   // Opcional (LANDING_AT_ROOT=1): quien no tiene sesión ve la presentación en «/» en vez de ir al acceso (sin redirigir; la dirección no cambia).
-  const landingAtRoot = process.env.LANDING_AT_ROOT === "1" && pathname === "/" && !token && req.method === "GET";
+  const landingAtRoot = process.env.LANDING_AT_ROOT === "1" && pathname === "/" && !token && (req.method === "GET" || req.method === "HEAD");
 
   // Nonce nuevo en cada petición de página (las API devuelven JSON/ficheros: sin CSP de documento).
   const nonce = isApi ? null : Buffer.from(crypto.randomUUID()).toString("base64");
@@ -132,5 +143,5 @@ export const config = {
   // y sus descargas (/x/<token>/a/<id>); el token de la dirección es la credencial y sus rutas ponen sus propias
   // cabeceras (CSP sin scripts, no-referrer, no-store, noindex). Solo esas: otra dirección bajo /x/ pasa por aquí como
   // cualquiera que no existe (CSP, cabeceras y «No encontrado»).
-  matcher: ["/((?!x/[^/]+$|x/[^/]+/t/[^/]+$|x/[^/]+/a/[^/]+$|api/auth/google/|api/telegram/webhook$|api/projects/import$|api/tasks/[^/]+/attachments$|api/projects/[^/]+/documents$|api/projects/[^/]+/import-tasks$|api/share$|api/health|_next/static|_next/image|favicon.ico|icon.svg|icon.png|app-icon/|apple-touch-icon.png|pizarro-logo-120.png|push-badge.png|sw.js|manifest.webmanifest|robots.txt$).*)"],
+  matcher: ["/((?!x/[^/%]+$|x/[^/%]+/t/[^/%]+$|x/[^/%]+/a/[^/%]+$|api/auth/google/|api/telegram/webhook$|api/projects/import$|api/tasks/[^/]+/attachments$|api/projects/[^/]+/documents$|api/projects/[^/]+/import-tasks$|api/share$|api/health|_next/static|_next/image|favicon.ico|icon.svg|icon.png|app-icon/|apple-touch-icon.png|pizarro-logo-120.png|push-badge.png|sw.js|manifest.webmanifest|robots.txt$).*)"],
 };

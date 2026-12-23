@@ -39,3 +39,12 @@ test("con x-forwarded-host se compara ese (el primero), no Host", () => {
   assert.equal(canonicalRedirect({ ...base, forwardedHost: "localhost:3000" }), null);
   assert.equal(canonicalRedirect({ ...base, forwardedHost: "" }), "https://pizarro.example.com/board/1?a=1&b=2");
 });
+
+test("el puerto por defecto o un punto final en el host son la misma dirección (antes redirigía sin fin a sí misma)", () => {
+  assert.equal(canonicalRedirect({ ...base, host: "pizarro.example.com:443" }), null);
+  assert.equal(canonicalRedirect({ ...base, host: "pizarro.example.com." }), null);
+  assert.equal(canonicalRedirect({ ...base, host: "interno", forwardedHost: "pizarro.example.com:443" }), null);
+  assert.equal(canonicalRedirect({ ...base, appUrl: "http://pizarro.example.com", host: "pizarro.example.com:80" }), null);
+  assert.equal(canonicalRedirect({ ...base, appUrl: "https://pizarro.example.com:8443", host: "pizarro.example.com:8443" }), null);
+  assert.equal(canonicalRedirect({ ...base, host: "pizarro.example.com:8443" }), "https://pizarro.example.com/board/1?a=1&b=2");
+});

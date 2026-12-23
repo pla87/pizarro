@@ -74,7 +74,8 @@ async function serveFeed(req: Request, file: string, ip: string, start: number):
   const tooMany = (key: string, cfg: { limit: number; windowMs: number }) => !rateLimit(key, cfg.limit, cfg.windowMs);
   const ipKey = `calfeed:ip:${rateIp(ip)}`;
   const tokenKey = feedRateKey(token ?? file);
-  if (tooMany(ipKey, PER_IP) || tooMany(tokenKey, PER_TOKEN)) {
+  const hit = tooMany(ipKey, PER_IP) ? ipKey : tooMany(tokenKey, PER_TOKEN) ? tokenKey : null;
+  if (hit) {
     const skipped = feedLogDue(feedLog, `429|${tokenKey}|${ipKey}`, Date.now(), RATE_LOG_EVERY_MS);
     if (skipped !== null) {
       logEvent({
@@ -82,7 +83,7 @@ async function serveFeed(req: Request, file: string, ip: string, start: number):
         path: "/api/calendar/…", ip, durationMs: performance.now() - start, details: { skipped },
       });
     }
-    return new Response("Too many requests", { status: 429, headers: { "Retry-After": String(rateLimitRetryAfterSec(tokenKey)), "Cache-Control": "no-store" } });
+    return new Response("Too many requests", { status: 429, headers: { "Retry-After": String(rateLimitRetryAfterSec(hit)), "Cache-Control": "no-store" } });
   }
   const shaped = !!token && isFeedTokenShape(token);
   const feed = shaped ? await resolveFeedToken(token) : null;
