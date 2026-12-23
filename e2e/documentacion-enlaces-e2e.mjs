@@ -446,7 +446,8 @@ if (only.includes("tareas")) {
   await closeViewer();
   await L.eqEventually("DOC: al cerrar el visor, «Varias tareas» sigue con lo escrito", () => dialogs.locator("textarea").inputValue(), "Una r89\nDos r89");
   await dialogs.getByRole("radio").first().click();
-  await page.locator("[role=dialog] button[type=submit]").click();
+  // Con Ctrl+Intro desde el texto, como en «Nueva tarea» (ronda 92).
+  await dialogs.locator("textarea").press("Control+Enter");
   await L.eqEventually("DOC: y se pueden crear", async () => (await L.dbOrder(L.COL.doing)).filter((x) => x.endsWith("r89")).length, 2);
   await openDoc(page, p.id, "tareas-r88.html");
   await button("Abrir otra tarea nueva al lado").click();
