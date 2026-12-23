@@ -273,6 +273,9 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   ronda 84 (1 a 8; la 9, no), las diez primeras mejoras de la 85 y la «R76» del propietario («Compartir → Pizarro» en el último
   proyecto y columna usados, y botones de adjuntos iguales en todas partes). Tres migraciones que solo añaden. 3961 e2e.
 
+- **Ronda 88 (sin publicar):** «Nueva tarea» y «Varias tareas» junto al visor de Documentación se abren en la columna de la última
+  tarea de la persona en el proyecto. Sin migraciones. 3966 e2e. Prueba en real: `docs/PRUEBAS.md` §37.
+
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
 `docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede

@@ -601,7 +601,7 @@ enlace interno dentro de un SVG se desplazan dentro del marco aislado, que sigue
 marco la página de la app y quedaba un error), y lo que se pinta no lleva `ping`. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-enlaces-e2e.mjs   # PART=enlaces,codificacion,propio,binario,indice
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-enlaces-e2e.mjs   # PART=enlaces,codificacion,propio,binario,indice,tareas
 ```
 
 ### Notas de Documentación
