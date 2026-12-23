@@ -597,9 +597,17 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
   useEffect(() => loadWhenOnline(listProjectStarts, (res) => res.ok && setStarts(res.data), () => {}), []);
   // Se cierra al llegar al proyecto nuevo, no antes: cerrar retira su entrada del historial
   // y eso cancelaría la navegación en curso.
+  // Mientras se crea o se abre no se puede cerrar («Cancelar» daba a entender que no se había creado); si tarda mucho en
+  // abrirse, sí.
+  const [from] = useState(pathname);
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (target && pathname === target) onClose();
-  }, [target, pathname, onClose]);
+    if (!target) return;
+    if (pathname !== from) return onClose();
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, [target, pathname, from, onClose]);
+  const creating = pending || (!!target && !slow);
   const builtins = starts.filter((tpl) => tpl.builtin);
   const own = starts.filter((tpl) => !tpl.builtin);
   const template = templateId ? starts.find((tpl) => tpl.id === templateId) : undefined;
@@ -645,7 +653,7 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
     });
   };
   return (
-    <Modal open onClose={importBusy || pending ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
+    <Modal open onClose={importBusy || creating ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
       {importing ? (
         <ImportProjectPanel
           isPrivate={isPrivate}
@@ -717,7 +725,7 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
             </button>
           )}
           <div className="ml-auto flex gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={creating}>{t("Cancelar")}</button>
             <button type="submit" className="btn-primary" disabled={pending || !!target || !name.trim()}>{t("Crear")}</button>
           </div>
         </div>

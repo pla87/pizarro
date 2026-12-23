@@ -298,9 +298,23 @@ if (only.includes("tipos")) {
     await nd.locator("#project-start").selectOption({ label: "Casa y familia" });
     await nd.locator("#project-name").fill(NAME);
     const from = new URL(page.url()).pathname;
+    // Con la creación en marcha (la acción, retenida) no se puede cancelar: el proyecto se va a crear igual.
+    let letGo;
+    const held = new Promise((r) => { letGo = r; });
+    const hold = async (r) => {
+      if (r.request().method() === "POST") await held;
+      await r.continue().catch(() => {});
+    };
+    await page.route("**/p/**", hold);
     await nd.getByRole("button", { name: "Crear", exact: true }).click();
+    await L.eqEventually("TIPOS: mientras se crea el proyecto, «Cancelar» está desactivado", () => nd.getByRole("button", { name: "Cancelar", exact: true }).isDisabled(), true);
+    await page.keyboard.press("Escape");
+    L.eq("TIPOS: y Escape no cierra el diálogo", await nd.count(), 1);
+    letGo();
     // Ya se estaba en un tablero: se espera a otro (el del proyecto nuevo) o a sus ajustes.
     await page.waitForURL((u) => u.pathname !== from && /^\/p\/[^/]+/.test(u.pathname), { timeout: 15000 });
+    await page.unroute("**/p/**", hold);
+    await L.eqEventually("TIPOS: al llegar al proyecto nuevo, el diálogo se cierra", () => nd.count(), 0);
     L.check("TIPOS: con una plantilla, al crear el proyecto se abre su tablero (no los ajustes)", !page.url().includes("/settings"), page.url());
     const [proj] = await L.q(`SELECT id, description FROM "Project" WHERE name=$1`, [NAME]);
     L.check("TIPOS: el proyecto toma la descripción de la plantilla", /^Compras, tareas de casa/.test(proj?.description ?? ""), proj?.description);
