@@ -78,3 +78,9 @@ test("con el ratón encima de la pila no se recorta (max sin tope) y al salir vu
   assert.deepEqual(ids(trimToasts(items, 1)), [1, 4, 5, 6]);
   assert.equal(trimToasts(items).length, MAX_TOASTS);
 });
+
+test("un aviso fijo (captura sin subir) no se quita para hacer sitio", () => {
+  let items: { id: number; pinned?: boolean }[] = [{ id: 1, pinned: true }];
+  for (let id = 2; id <= 8; id++) items = pushToast(items, { id });
+  assert.deepEqual(ids(items), [1, 6, 7, 8]);
+});

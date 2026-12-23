@@ -7,15 +7,15 @@ export const MAX_TOASTS = 4;
  * Añade un aviso al final y, si pasan de MAX_TOASTS, quita los más antiguos salvo `pinnedId` (el de sesión caducada:
  * es lo único que lleva a volver a entrar sin perder lo escrito, y su referencia sigue viva mientras dura).
  */
-export function pushToast<T extends { id: number }>(prev: readonly T[], item: T, pinnedId?: number | null, max = MAX_TOASTS): T[] {
+export function pushToast<T extends { id: number; pinned?: boolean }>(prev: readonly T[], item: T, pinnedId?: number | null, max = MAX_TOASTS): T[] {
   return trimToasts([...prev, item], pinnedId, max);
 }
 
-/** Quita los más antiguos (salvo `pinnedId`) hasta que queden `max`. Con el ratón encima de la pila no se recorta (Toast.tsx). */
-export function trimToasts<T extends { id: number }>(items: readonly T[], pinnedId?: number | null, max = MAX_TOASTS): T[] {
+/** Quita los más antiguos (salvo `pinnedId` y los `pinned`) hasta que queden `max`. Con el ratón encima de la pila no se recorta (Toast.tsx). */
+export function trimToasts<T extends { id: number; pinned?: boolean }>(items: readonly T[], pinnedId?: number | null, max = MAX_TOASTS): T[] {
   const next = [...items];
   while (next.length > max) {
-    const i = next.findIndex((x) => x.id !== pinnedId);
+    const i = next.findIndex((x) => x.id !== pinnedId && !x.pinned);
     if (i < 0) break;
     next.splice(i, 1);
   }
@@ -39,6 +39,8 @@ interface QueueItem {
   action?: { independent?: boolean };
   /** El botón ya no sirve: llegó después otro aviso con «Deshacer» (ver supersedeUndo). */
   stale?: boolean;
+  /** No se recorta para hacer sitio (sesión caducada, captura sin subir). */
+  pinned?: boolean;
   /** Avisos que se sustituyen unos a otros en su sitio (p. ej. mover una columna con Alt+flechas): ver placeToast. */
   group?: string;
 }

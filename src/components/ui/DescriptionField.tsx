@@ -65,7 +65,7 @@ interface Props {
    * subidas, que se insertan donde está el cursor (`![nombre](/api/attachments/<id>)`). Sin él, el pegado y el soltado
    * siguen su curso (el diálogo los adjunta). Lo pegado o soltado sin imágenes también.
    */
-  onFiles?: (files: File[]) => Promise<InlineImage[]>;
+  onFiles?: (files: File[], later: (images: InlineImage[]) => void) => Promise<InlineImage[]>;
   /**
    * Imágenes pegadas o soltadas que aún se están subiendo (0 al acabar, ya insertadas): quien pinta los botones del
    * editor dice «Subiendo imagen…» y puede esperar a que acaben para guardar.
@@ -168,7 +168,10 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
     const count = files.filter(isImage).length;
     pendingImages.current += count;
     uploadsRef.current?.(pendingImages.current);
-    void onFiles(files)
+    // `later`: las que no salen por falta de red y llegan después; solo se insertan si este campo sigue abierto.
+    void onFiles(files, (images) => {
+      if (alive.current) insertImages(images);
+    })
       .then(insertImages, () => undefined)
       .finally(() => {
         pendingImages.current -= count;

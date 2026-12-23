@@ -2,6 +2,7 @@
 // existe» (o «El proyecto ya no existe»), registrado como aviso y sin dejar el fichero en el disco. Antes, el alta de la
 // fila fallaba con la clave ajena (P2003 TaskAttachment_taskId_fkey) o con P2025 en la comprobación previa: 500 y error.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -222,4 +223,28 @@ describe("subida cortada por el cliente", () => {
       assert.equal(await lastLog("documents.uploadFailed", "projectId", f.project.id), undefined);
     });
   }
+});
+
+test("reintento con la misma clave (la respuesta se perdió): el mismo adjunto, sin otro fichero ni otra entrada de deshacer", async () => {
+  const { m, task, dir } = await setup();
+  const key = randomUUID();
+  const send = async (requestKey: string, target = task.id) => {
+    const req = await streamedUpload(`${ORIGIN}/api/tasks/${target}/attachments`, "f.bin");
+    req.headers.set("X-Pizarro-Request-Key", requestKey);
+    const res = await attachRoute(req, { params: Promise.resolve({ taskId: target }) });
+    assert.equal(res.status, 201);
+    return (await res.json()) as { id: string };
+  };
+  const first = await send(key);
+  const again = await send(key);
+  assert.equal(again.id, first.id);
+  // A la vez (el primer envío aún en curso cuando llega el reintento): gana uno y los dos responden con él.
+  const both = await Promise.all([send(randomUUID()), send(key)]);
+  assert.equal(both[1]!.id, first.id);
+  const twice = randomUUID();
+  const race = await Promise.all([send(twice), send(twice)]);
+  assert.equal(race[0]!.id, race[1]!.id);
+  assert.equal(await db.taskAttachment.count({ where: { taskId: task.id } }), 3);
+  assert.equal((await filesIn(dir)).length, 3);
+  assert.equal(await db.undoEntry.count({ where: { userId: m.id } }), 3);
 });

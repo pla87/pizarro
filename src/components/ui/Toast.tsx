@@ -14,7 +14,7 @@ interface ToastItem {
   kind: ToastKind;
   message: string;
   action?: ToastAction;
-  /** El de sesión caducada: en móvil no se oculta aunque lleguen otros. */
+  /** El de sesión caducada y los fijos (`sticky`): en móvil no se ocultan aunque lleguen otros. */
   pinned?: boolean;
   /** Su «Deshacer» ya no sirve: llegó otro aviso con «Deshacer» después (placeToast, toast-queue.ts). */
   stale?: boolean;
@@ -37,6 +37,8 @@ interface ToastAction {
  */
 interface ToastOptions {
   replace?: string;
+  /** No caduca: se queda hasta que se pulse su botón o lo sustituya otro de su grupo. */
+  sticky?: boolean;
 }
 type ShowToast = (message: string, kind?: ToastKind, action?: ToastAction, options?: ToastOptions) => void;
 
@@ -96,7 +98,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     tRef.current = t;
   });
   const [items, setItems] = useState<ToastItem[]>([]);
-  const last = useRef<{ message: string; kind: ToastKind; at: number; id: number; timer: ReturnType<typeof setTimeout>; ms: number } | null>(null);
+  const last = useRef<{ message: string; kind: ToastKind; at: number; id: number; timer: ReturnType<typeof setTimeout>; ms: number; group?: string } | null>(null);
   // Aviso de sesión caducada visible: cada acción que falla después no apila otro igual, solo alarga el que hay.
   const sessionToast = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   // Con el ratón encima de la pila, o el foco del teclado dentro, no se cierra ni se recoloca nada (se iba el aviso que se
@@ -198,7 +200,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     // Un aviso idéntico al anterior (mismo texto y tipo) y reciente no se repite: varias acciones seguidas con el mismo
     // resultado (o un doble clic) no apilan avisos iguales. Los que traen botón sí se muestran.
     const now = Date.now();
-    if (!action && last.current && last.current.message === message && last.current.kind === kind && now - last.current.at < 2000) {
+    if (!action && last.current && last.current.message === message && last.current.kind === kind && last.current.group === options?.replace && now - last.current.at < 2000) {
       // Se descarta el duplicado, pero el aviso visible vuelve a contar su tiempo.
       const cur = last.current;
       clearTimeout(cur.timer);
@@ -208,12 +210,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     }
     const id = nextId++;
     const ms = toastMs(kind, !!action);
-    const timer = setTimeout(() => expire(id), ms);
-    last.current = { message, kind, at: now, id, timer, ms };
+    if (!options?.sticky) {
+      const timer = setTimeout(() => expire(id), ms);
+      last.current = { message, kind, at: now, id, timer, ms, group: options?.replace };
+    }
     // Con muchos avisos seguidos se van los más antiguos, nunca el de sesión caducada (su temporizador sigue en marcha
     // y, si se quitara, durante 30 s no habría forma de volver a entrar).
     const pinned = sessionToast.current?.id ?? null;
-    setItems((prev) => placeToast(prev, { id, kind, message, action, group: options?.replace }, pinned, max));
+    setItems((prev) => placeToast(prev, { id, kind, message, action, group: options?.replace, pinned: options?.sticky }, pinned, max));
   }, [expire]);
   return (
     <ToastContext.Provider value={show}>

@@ -104,4 +104,10 @@ export const detalle: Record<string, string> = {
   // Ronda 69: detalle
   "Guardar y cerrar": "Save and close",
   "Guarda los cambios pendientes y cierra la tarea": "Saves the pending changes and closes the task",
+
+  // Capturas sin conexión: el reintento
+  "Reintentando la subida…": "Retrying the upload…",
+  "Captura adjuntada": "Screenshot attached",
+  "{n} capturas adjuntadas": "{n} screenshots attached",
+  "Captura sin subir descartada": "The screenshot that hadn't uploaded was discarded",
 };
