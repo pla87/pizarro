@@ -10,6 +10,7 @@ import { FEEDBACK_EMAIL } from "@/lib/product";
 import { formatSize } from "@/lib/format-size";
 import { copyText } from "../ui/clipboard";
 import { cn } from "../ui/cn";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { SESSION_EXPIRED } from "../ui/session-expired";
@@ -36,10 +37,13 @@ export function FeedbackDialog({ githubReason, version, email, onClose }: {
 }) {
   const t = useT();
   const toast = useToast();
+  const confirm = useConfirm();
   const { locale } = useContext(I18nContext);
   const ids = useId();
   const [kind, setKind] = useState<FeedbackKind>("bug");
   const [text, setText] = useState("");
+  // Lo que ya se ha llevado al programa de correo o al portapapeles: cerrar con ese mismo texto no pregunta.
+  const [taken, setTaken] = useState("");
   const [shot, setShot] = useState<Shot | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
@@ -79,6 +83,7 @@ export function FeedbackDialog({ githubReason, version, email, onClose }: {
   const errorText = (code: FeedbackError | undefined): string => {
     switch (code) {
       case "rate_user": return t("Ya has enviado {n} informes hoy. Vuelve a intentarlo mañana.", { n: FEEDBACK_LIMITS.user });
+      case "rate_tries": return t("Demasiados intentos. Espera unos minutos.");
       case "rate_install": return t("Desde esta instalación ya se han enviado muchos informes hoy. Vuelve a intentarlo mañana.");
       case "too_big": return t("La captura es demasiado grande. Quítala o inténtalo con la ventana más pequeña.");
       case "bad_image": return t("La captura no es una imagen válida. Quítala y vuelve a hacerla.");
@@ -121,6 +126,17 @@ export function FeedbackDialog({ githubReason, version, email, onClose }: {
     }
   };
 
+  // Escape, clic fuera, la X y «Cancelar»: lo escrito no se guarda en ningún sitio, así que se pregunta antes de perderlo.
+  const requestClose = async (): Promise<boolean> => {
+    if (sending) return false;
+    if (text.trim() && text !== taken) {
+      const ok = await confirm({ title: t("Descartar lo escrito"), message: t("Todavía no lo has enviado. ¿Cerrar y descartar lo que has escrito?"), confirmLabel: t("Descartar"), cancelLabel: t("Seguir editando"), danger: true });
+      if (!ok) return false;
+    }
+    onClose();
+    return true;
+  };
+
   const textId = `${ids}-text`;
   const githubHref = bugReportUrl(fields, kind, text);
   const mailtoHref = mailTo ? feedbackMailtoUrl(mailTo, kind, text, fields) : null;
@@ -142,20 +158,20 @@ export function FeedbackDialog({ githubReason, version, email, onClose }: {
   return (
     <Modal
       open
-      onClose={sending ? () => false : onClose}
+      onClose={requestClose}
       size="md"
       title={t("Informar de un error o enviar una sugerencia")}
       footer={
         <>
           {mailtoHref && githubLink(false)}
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={sending}>{t("Cancelar")}</button>
+          <button type="button" className="btn-secondary" onClick={() => void requestClose()} disabled={sending}>{t("Cancelar")}</button>
           {mail ? (
             <button type="submit" form={`${ids}-form`} className="btn-primary" disabled={sending || capturing || !text.trim()}>
               {sending && <Loader2 size={15} className="animate-spin" />} {sending ? t("Enviando…") : t("Enviar")}
             </button>
           ) : mailtoHref ? (
             // El diálogo no se cierra al pulsarlo: si el navegador no tiene programa de correo, no se pierde lo escrito.
-            <a href={mailtoHref} className={cn("btn-primary", empty && "pointer-events-none opacity-50")} aria-disabled={empty || undefined} onClick={(e) => { if (empty) e.preventDefault(); }}>
+            <a href={mailtoHref} className={cn("btn-primary", empty && "pointer-events-none opacity-50")} aria-disabled={empty || undefined} onClick={(e) => { if (empty) e.preventDefault(); else if (!truncated) setTaken(text); }}>
               <Mail size={15} /> {t("Enviar por email")}
             </a>
           ) : githubLink(true)}
@@ -256,7 +272,11 @@ export function FeedbackDialog({ githubReason, version, email, onClose }: {
             {truncated && (
               <div role="status" className="space-y-2 rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
                 <p>{mailTo ? t("El texto es largo: el email solo llevará el principio. Cópialo entero con este botón para pegarlo en él.") : t("El texto es largo: GitHub solo recibirá el principio. Cópialo entero con este botón para pegarlo allí.")}</p>
-                <button type="button" className="btn-secondary py-1 text-xs" onClick={async () => ((await copyText(text.trim())) ? toast(t("Texto copiado")) : toast(t("No se pudo copiar"), "error"))}>
+                <button type="button" className="btn-secondary py-1 text-xs" onClick={async () => {
+                  if (!(await copyText(text.trim()))) return toast(t("No se pudo copiar"), "error");
+                  setTaken(text);
+                  toast(t("Texto copiado"));
+                }}>
                   <Copy size={14} /> {t("Copiar el texto")}
                 </button>
               </div>

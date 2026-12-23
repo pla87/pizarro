@@ -46,6 +46,8 @@ export const soporte: Record<string, string> = {
   "Esta instalación ya no puede enviar informes por email.": "This installation can no longer send reports by email.",
   "Escribe qué ha pasado o qué te gustaría.": "Write what happened or what you would like.",
   "No se ha podido enviar. Inténtalo de nuevo más tarde.": "It could not be sent. Try again later.",
+  "Descartar lo escrito": "Discard what you wrote",
+  "Todavía no lo has enviado. ¿Cerrar y descartar lo que has escrito?": "You haven't sent it yet. Close and discard what you wrote?",
   "Sin conexión: no se ha enviado. Inténtalo de nuevo cuando vuelva la conexión.": "Offline: it was not sent. Try again when the connection is back.",
   // Informe de errores: el motivo de ir por GitHub, el texto largo recortado y el aviso de versión para quien no administra
   "El texto es largo: GitHub solo recibirá el principio. Cópialo entero con este botón para pegarlo allí.": "The text is long: GitHub will only receive the beginning. Copy all of it with this button to paste it there.",

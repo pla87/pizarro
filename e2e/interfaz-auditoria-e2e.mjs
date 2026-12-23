@@ -153,7 +153,15 @@ if (only.includes("feedback")) {
     L.eq("FEEDBACK: … y se descarga con ese nombre", download.suggestedFilename(), "captura-pizarro.jpg");
     await dlg.getByRole("button", { name: "Quitar la captura" }).click();
     L.eq("FEEDBACK: «Quitar la captura» la quita", [await preview.count(), await dlg.getByLabel("Incluir una captura de la pantalla").isChecked()], [0, false]);
+    // Con texto escrito, cerrar pregunta antes; lo ya copiado entero no se pierde y no pregunta.
+    const ask = s.page.getByRole("dialog", { name: "Descartar lo escrito" });
+    await s.page.keyboard.press("Escape");
+    await ask.waitFor({ timeout: 10000 });
+    await ask.getByRole("button", { name: "Seguir editando" }).click();
+    await ask.waitFor({ state: "detached" });
+    L.eq("FEEDBACK: Escape con texto escrito pregunta y «Seguir editando» lo conserva", await dlg.getByLabel("¿Qué te gustaría?").inputValue(), "Vista por semanas");
     await dlg.getByRole("button", { name: "Cancelar" }).click();
+    await ask.getByRole("button", { name: "Descartar" }).click();
     await dlg.waitFor({ state: "detached" });
     // Historial de versiones abre el mismo diálogo.
     await L.goto(s.page, `${L.BASE}/changelog`);
