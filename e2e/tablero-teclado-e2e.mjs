@@ -115,6 +115,20 @@ if (only.includes("foco")) {
   await L.checkEventually("cerrado", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
   await L.sleep(300);
   L.check("el foco que puso el usuario en otra tarjeta se respeta", await onCard("Foco A"));
+  // Archivadas (ronda 90): al restaurar con el teclado, el foco pasa al «Restaurar» de la siguiente; en la última, al buscador.
+  await L.q(`UPDATE "Task" SET "archivedAt"=NOW() - (CASE title WHEN 'Foco A' THEN 0 ELSE 60 END) * INTERVAL '1 second' WHERE title LIKE 'Foco %'`);
+  await L.reload(p);
+  await p.getByRole("button", { name: "Archivadas", exact: true }).click();
+  const archived = p.getByRole("dialog", { name: "Tareas archivadas" });
+  const rows = archived.getByRole("button", { name: /^Restaurar «/ });
+  await L.eqEventually("archivadas: dos filas", () => rows.count(), 2);
+  await rows.first().focus();
+  await p.keyboard.press("Enter");
+  await L.eqEventually("archivadas: restaurada la primera", () => rows.count(), 1);
+  await L.eqEventually("archivadas: el foco está en el «Restaurar» de la siguiente", () => p.evaluate(() => document.activeElement?.getAttribute("data-restore") ?? null), (await L.q(`SELECT id FROM "Task" WHERE title LIKE 'Foco %' AND "archivedAt" IS NOT NULL`))[0]?.id);
+  await p.keyboard.press("Enter");
+  await L.eqEventually("archivadas: restaurada la segunda", () => rows.count(), 0);
+  await L.eqEventually("archivadas: sin filas, el foco va al buscador", () => p.evaluate(() => document.activeElement?.tagName), "INPUT");
   L.assertNoErrors("foco", [s]);
   await s.ctx.close();
   await L.cleanBoard();

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
+import { onlySent } from "@/lib/changed-fields";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { appUrl } from "@/lib/mail";
@@ -353,11 +354,12 @@ export async function disconnectChannel(channel: "TELEGRAM" | "WHATSAPP") {
   });
 }
 
-export async function saveChannelPrefs(channel: "TELEGRAM" | "WHATSAPP", prefs: z.input<typeof prefsSchema>) {
+export async function saveChannelPrefs(channel: "TELEGRAM" | "WHATSAPP", prefs: Partial<z.input<typeof prefsSchema>>) {
   return runAction({ name: "profile.saveChannelPrefs", args: [channel, prefs] }, async () => {
     const user = await requireUser();
     const ch = channelSchema.parse(channel);
-    const data = prefsSchema.parse(prefs);
+    // Solo las casillas que vienen (las tocadas): otra pestaña o el móvil pueden haber cambiado las demás.
+    const data = onlySent(prefsSchema.partial().parse(prefs), prefs);
     const { count } = await db.userChannel.updateMany({ where: { userId: user.id, channel: ch }, data });
     if (!count) throw new AppError("Conecta primero este canal.");
     describeAction("Cambió sus avisos por {channel}", { channel: ch === "TELEGRAM" ? "Telegram" : "WhatsApp" });

@@ -10,7 +10,7 @@ import { updateTask } from "@/actions/tasks";
 import { BAND_DAYS, PERSON_UNASSIGNED, TOUCH_DRAG_DELAY_MS, bandsForWeek, outsideGrid, visibleBands, columnAt, dragRange, groupByDay, groupWeeks, isRange, pendingBandDrag, rangeBandsForWeek, shiftMonth, weekRangeEnds, type Band, type CalendarDay, type RangeDragMode } from "@/lib/calendar";
 import { kindBadgeStyle } from "@/lib/constants";
 import { addDaysIso, daysBetween, formatDay } from "@/lib/dates";
-import { deliverableStatus, type DeliverableStatus } from "@/lib/report";
+import { deliverableStatus, progressPct, type DeliverableStatus } from "@/lib/report";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { isTypingTarget } from "@/components/board/shortcuts";
 import { cn } from "@/components/ui/cn";
@@ -306,7 +306,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       deliverables
         .map((x) => {
           const d = { ...x, due: preview?.kind === "del" && preview.id === x.id ? preview.due : (delOverrides[x.id] ?? x.due) };
-          return { ...d, status: deliverableStatus(d.total, d.done, daysBetween(today, d.due)), pct: d.total ? Math.round((d.done / d.total) * 100) : 0 };
+          return { ...d, status: deliverableStatus(d.total, d.done, daysBetween(today, d.due)), pct: progressPct(d.done, d.total) };
         })
         .filter((d) => !(filters.hideDone && d.status === "Completado")),
     [deliverables, today, filters.hideDone, delOverrides, preview],

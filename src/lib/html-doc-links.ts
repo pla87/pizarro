@@ -1,5 +1,6 @@
-// Enlaces entre los HTML de una misma Documentación. Funciones puras (también las usa el visor, en el navegador).
+// Enlaces entre los HTML y los Markdown de una misma Documentación. Funciones puras (también las usa el visor, en el navegador).
 import { sanitizeDocumentName } from "./document-kind";
+import { MISSING_DOC_HREF } from "./safe-url";
 
 type HtmlLink =
   | { type: "internal"; hash: string } // «#apartado» (o el propio documento, «este.html#x»): se desplaza dentro de él
@@ -59,4 +60,17 @@ export function classifyHtmlLink(href: string, docs: readonly { id: string; name
  */
 export function htmlLinkTarget(link: HtmlLink): "_blank" | "_self" | null {
   return link.type === "internal" ? "_self" : link.type === "missing" ? null : "_blank";
+}
+
+/**
+ * Dirección de un enlace o de una imagen de un Markdown de la Documentación, con las mismas reglas que un HTML: otro
+ * documento, el visor de la app (y una imagen, su fichero); el propio documento, su «#apartado»; un archivo que no está,
+ * MISSING_DOC_HREF. Lo externo y lo que es una ruta de la app («/p/…») se queda como está.
+ */
+export function resolveMarkdownUrl(url: string, kind: "href" | "src", ctx: { projectId: string; docs: readonly { id: string; name: string; kind: string }[]; selfId: string }): string {
+  if (url.startsWith("#")) return url;
+  const link = classifyHtmlLink(url, kind === "src" ? ctx.docs.filter((d) => d.kind === "IMAGE") : ctx.docs, ctx.selfId);
+  if (link.type === "document") return kind === "src" ? `/api/documents/${link.id}` : `/p/${encodeURIComponent(ctx.projectId)}/docs?doc=${encodeURIComponent(link.id)}${link.hash}`;
+  if (kind === "src" || link.type === "external" || (link.type === "missing" && url.startsWith("/"))) return url;
+  return link.type === "internal" ? link.hash || "#" : MISSING_DOC_HREF;
 }

@@ -549,3 +549,18 @@ describe("borrar la cuenta sin contraseña conocida (entra con Google)", () => {
     assert.ok(await gone(g.id));
   });
 });
+
+test("borrar una cuenta quita su nombre de «Asignó la tarea a…», salvo que otra persona se llame igual", async () => {
+  const { encodeLabel } = await import("../../src/lib/undo-label");
+  const f = await makeProject();
+  const task = await makeTask(f);
+  const assigned = (name: string) => ({ taskId: task.id, projectId: f.project.id, userId: null, userName: "Otra", code: "update", label: encodeLabel({ k: "Asignó la tarea a {name}", p: { name } }) });
+  const only = await makeUser({ name: "Zutano Inconfundible" });
+  const twin = await makeUser({ name: "Nombre Repetido" });
+  await makeUser({ name: "Nombre Repetido" });
+  await db.taskEvent.createMany({ data: [assigned("Zutano Inconfundible"), assigned("Nombre Repetido")] });
+  await eraseUser(only.id, { self: true });
+  await eraseUser(twin.id, { self: true });
+  const labels = (await loadTaskHistory(task.id, makeT("es"))).map((h) => h.text).sort();
+  assert.deepEqual(labels, ["Asignó la tarea a Nombre Repetido", "Asignó la tarea a Usuario eliminado"]);
+});

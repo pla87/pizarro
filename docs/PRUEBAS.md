@@ -1227,3 +1227,22 @@ Del 13 al 15, con un teléfono Android y la app instalada.
    lo escrito.
 7. **Compartir desde el móvil:** comparte un vídeo que no quepa en el proyecto propuesto y elige otro que admita archivos mayores: el
    vídeo vuelve a la lista.
+
+## 39. Ronda 90 (sin publicar)
+
+1. **Subir sin red:** en el detalle de una tarea, corta la red y pega una captura y un PDF a la vez. El aviso dice cuáles no se han
+   subido; al volver la red se suben los dos. En *Documentación*, el archivo que falló tiene **Reintentar**. Con una subida en marcha,
+   recarga: el navegador pregunta.
+2. **Guías .md:** sube dos guías que se enlacen entre sí (`[Paso 2](paso-2.md)`) y una imagen. El enlace abre la otra guía y la imagen
+   se ve. Un enlace a una guía que no existe sale atenuado.
+3. **Ajustes del proyecto:** escribe en la descripción y pulsa *Ir al tablero*: pregunta antes de salir. Lo mismo con un entregable a
+   medio escribir (Escape, clic fuera y Atrás) y con tu nombre en *Mi perfil → Cuenta*.
+4. **Dos ventanas, Etiquetas:** en una cambia el color de una etiqueta; en la otra, abierta de antes, solo el nombre. Quedan los dos.
+5. **Doble clic** en *Duplicar*, en *Añadir* de una etiqueta y en *Crear* de un proyecto: sale uno solo.
+6. **Deshacer un borrado:** borra una tarea con historial, comentarios y seguidores y pulsa ↶: vuelve todo, también el historial.
+7. **Fecha deshecha:** cambia la fecha límite de una tarea de otra persona y deshazlo: esa persona recibe también el aviso de la vuelta.
+8. **Informe PDF** de un proyecto con mucho coste: los totales cuadran con el tablero, y el avance no dice 100% si falta una tarea.
+9. **CSV de Todoist o Excel:** importa uno con subtareas y dos tareas que se llamen igual: cada subtarea queda en la suya. La vista
+   previa dice qué columnas no se leen.
+10. **Código por email al entrar** con el correo mal configurado: la pantalla dice que no se ha podido enviar, no que se ha enviado.
+11. **Informe semanal y resumen diario** de esa semana: llegan una vez, también si el servidor se reinició a la hora del envío.

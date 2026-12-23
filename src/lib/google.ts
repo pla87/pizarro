@@ -94,12 +94,14 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
     (err as AppError & { googleError?: string }).googleError = json.error;
     throw err;
   }
+  // Un 200 que no es de Google (la página de un proxy): sin token no hay nada que guardar.
+  if (typeof json.access_token !== "string") throw googleDown();
   return json as TokenResponse;
 }
 
 export async function connectGoogleAccount(userId: string, code: string): Promise<string> {
   const tokens = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: googleRedirectUri() });
-  if (!tokens.scope.split(" ").includes("https://www.googleapis.com/auth/drive.file")) {
+  if (!String(tokens.scope ?? "").split(" ").includes("https://www.googleapis.com/auth/drive.file")) {
     throw new GoogleConnectError("No se concedió el permiso de Google Drive.", "scope");
   }
   // El id_token se verifica como en el login (firma con las claves de Google, emisor, audiencia,
@@ -215,7 +217,11 @@ export async function createDriveFile(userId: string, kind: GoogleFileKind, name
     if (res.status >= 500 || res.status === 429) throw googleDown();
     throw new AppError(res.status === 403 ? "Google ha denegado la creación del archivo (revisa que la API de Drive esté activada)." : "No se pudo crear el archivo en Google Drive.");
   }
-  const file = { id: String(json.id), name: String(json.name), url: String(json.webViewLink) };
+  if (typeof json.id !== "string" || typeof json.webViewLink !== "string") {
+    logEvent({ level: "error", category: "google", action: "google.createFileFailed", label: { k: "Google Drive no ha confirmado el archivo «{name}» (respuesta no válida)", p: { name } }, userId, details: { kind, status: res.status } });
+    throw googleDown();
+  }
+  const file = { id: json.id, name: String(json.name ?? name), url: json.webViewLink };
   logEvent({ category: "google", action: "google.createFile", label: { k: "Archivo de Google ({kind}) creado: «{name}»", p: { kind, name: file.name } }, userId, details: { kind, fileId: file.id } });
   const sharing = share ? await shareFile(token, file.id, share, role) : { status: "NOT_SHARED", failed: 0 } satisfies ShareOutcome;
   return { ...file, share: sharing };

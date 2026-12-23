@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createColumn, createPersonColumns } from "@/actions/columns";
@@ -97,13 +98,16 @@ export function NewColumnButton({ variant, onCreated }: { variant: "desktop" | "
     return () => window.removeEventListener(OPEN_PEOPLE_COLUMNS_EVENT, onOpen);
   }, []);
 
+  // Reintentar tras un corte (la columna pudo crearse sin que llegara la respuesta) no crea otra.
+  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || busy) return;
     setBusy(true);
-    const res = await track(createColumn(project.id, name));
+    const res = await track(createColumn(project.id, name, retry.keyFor(name)));
     setBusy(false);
     if (!res.ok) return toast(res.error, "error");
+    retry.done();
     // Va antes de «Hecho» (el servidor corre las de detrás: `moved`); el tablero las ordena por posición.
     const { moved, ...column } = res.data;
     const shifted = new Map(moved.map((m) => [m.id, m.position]));

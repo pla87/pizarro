@@ -98,17 +98,18 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   // --- Etiquetas: sin repetir (sin distinguir mayúsculas) y hasta el tope del proyecto.
   const labelIds = new Map<string, string>();
   const labelRows: Prisma.LabelCreateManyInput[] = [];
-  let droppedLabels = 0;
+  const droppedLabelNames = new Set<string>();
   for (const task of board.tasks) {
     for (const l of task.labels) {
       const key = l.name.toLowerCase();
       if (labelIds.has(key)) continue;
-      if (labelRows.length >= FOREIGN_LIMITS.labels) { droppedLabels++; continue; }
+      if (labelRows.length >= FOREIGN_LIMITS.labels) { droppedLabelNames.add(key); continue; }
       const id = newId();
       labelIds.set(key, id);
       labelRows.push({ id, projectId, name: l.name, color: l.color ?? AUTO_COLORS[labelRows.length % AUTO_COLORS.length]! });
     }
   }
+  const droppedLabels = droppedLabelNames.size;
   if (droppedLabels) warnings.push(droppedLabels === 1 ? t("1 etiqueta sobraba (máximo {max} por proyecto) y no se ha importado.", { max: FOREIGN_LIMITS.labels }) : t("{n} etiquetas sobraban (máximo {max} por proyecto) y no se han importado.", { n: droppedLabels, max: FOREIGN_LIMITS.labels }));
 
   // --- Tareas.

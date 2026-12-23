@@ -35,6 +35,40 @@ export async function queueDueChange(opts: { taskId: string; recipientId: string
   });
 }
 
+type DueState = Map<string, { due: string | null; assigneeId: string | null }>;
+
+/** Fecha límite y responsable de esas tareas ahora (antes de deshacer, para noticeUndoneDue). */
+export async function dueStateOf(taskIds: string[]): Promise<DueState> {
+  if (!taskIds.length) return new Map();
+  const rows = await db.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, dueDate: true, assigneeId: true } });
+  return new Map(rows.map((r) => [r.id, { due: r.dueDate ? r.dueDate.toISOString().slice(0, 10) : null, assigneeId: r.assigneeId }]));
+}
+
+/**
+ * Tras deshacer, rehacer o cancelar: si la fecha de una tarea vuelve a otra y a su responsable ya se le avisó de la que se
+ * deshace (después de `since`), o el aviso está en espera, se anota el cambio como cualquier otro. Si no se le había
+ * avisado (una columna que asigna y pone fecha no manda este aviso), tampoco se avisa de la vuelta. No lanza: lo deshecho ya está hecho.
+ */
+export async function noticeUndoneDue(before: DueState, actorId: string, since: Date): Promise<void> {
+  try {
+    const after = await dueStateOf([...before.keys()]);
+    const changed = [...before].flatMap(([taskId, was]) => {
+      const now = after.get(taskId);
+      return now?.assigneeId && now.assigneeId === was.assigneeId && now.due !== was.due ? [{ taskId, recipientId: now.assigneeId, from: was.due, to: now.due }] : [];
+    });
+    if (!changed.length) return;
+    const taskIds = changed.map((c) => c.taskId);
+    const [told, pending] = await Promise.all([
+      db.notification.findMany({ where: { type: "DUE_CHANGED", taskId: { in: taskIds }, actorId, createdAt: { gte: since } }, select: { taskId: true, userId: true } }),
+      db.pendingDueNotice.findMany({ where: { taskId: { in: taskIds } }, select: { taskId: true, recipientId: true } }),
+    ]);
+    const known = new Set([...told.map((n) => `${n.taskId} ${n.userId}`), ...pending.map((n) => `${n.taskId} ${n.recipientId}`)]);
+    for (const c of changed) if (known.has(`${c.taskId} ${c.recipientId}`)) await queueDueChange({ ...c, actorId });
+  } catch (err) {
+    console.error("[due-notices]", err);
+  }
+}
+
 /** Descarta los avisos de fecha pendientes de la tarea (salvo los de `exceptRecipientId`), p. ej. al cambiar de responsable. */
 export async function dropPendingDueChanges(taskId: string, exceptRecipientId?: string | null): Promise<void> {
   await db.pendingDueNotice.deleteMany({ where: { taskId, ...(exceptRecipientId ? { recipientId: { not: exceptRecipientId } } : {}) } });

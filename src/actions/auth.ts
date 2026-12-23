@@ -178,6 +178,8 @@ export async function requestPasswordReset(email: string) {
     if (!rateLimit(`reset:ip:${rateIp(ip)}`, 10, 15 * 60_000) || !rateLimit(`reset:email:${key}:${rateIp(ip)}`, 3, 15 * 60_000)) {
       throw new AppError("Demasiados intentos. Espera unos minutos.");
     }
+    // El envío va después de responder: sin base no saldría y la pantalla diría que sí. Igual para cualquier dirección.
+    await db.$queryRaw`SELECT 1`;
     // Sin la dirección ni si existe la cuenta: el envío, si sale, deja su propia línea (auth.resetRequested).
     describeAction("Se pidió restablecer una contraseña (si la cuenta existe, sale un email)");
     if (parsed.success) {

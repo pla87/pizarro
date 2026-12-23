@@ -2,6 +2,8 @@
 // preajustes y la regla de precedencia (las variables SMTP_* del servidor ganan a lo guardado en Administración).
 // La usan el cliente (preajuste de Gmail), el servidor y el script de rotación de claves.
 
+import { editVersion } from "./edit-conflict-core";
+
 export const MAIL_HOST_KEY = "mail.host";
 export const MAIL_PORT_KEY = "mail.port";
 export const MAIL_SECURE_KEY = "mail.secure";
@@ -28,6 +30,9 @@ export interface MailSettings {
   /** Opción de la pantalla; si no se guardó, se deduce del servidor (smtp.gmail.com = Gmail). */
   mode: MailMode;
 }
+
+/** Versión de lo guardado (edit-conflict-core.ts): el formulario manda la que abrió y no se pisa lo que otra persona guardó entretanto. */
+export const mailSettingsVersion = (s: MailSettings): string => editVersion([s.host, s.port, s.secure, s.user, s.fromName, s.fromAddress, s.hasPassword, s.mode]);
 
 export const GMAIL_PRESET = { host: "smtp.gmail.com", port: 465, secure: true } as const;
 

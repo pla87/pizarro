@@ -13,6 +13,7 @@ import { appUrl, emailEnabled, escapeHtml, noReplyNote, sendMail, unsubscribeFoo
 import { PROJECT_EMAIL_FIELDS } from "./unsubscribe-core";
 import { unsubscribeLinks } from "./unsubscribe-links";
 import { getInstanceSettings } from "./instance";
+import { claimMail, keepClaim, recoverClaims, returnClaim } from "./mail-claims";
 import { generateProjectReportPdf } from "./report-build";
 import { WEEKLY_REPORT_LIST_LIMIT } from "./report";
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "./report-render";
@@ -262,6 +263,7 @@ export async function sendDueDigests(now: Date = new Date()): Promise<number> {
   if (!emailEnabled()) return 0;
   // La zona horaria guardada en Ajustes (appTimeZone la lee de la copia en memoria que rellena getInstanceSettings).
   await getInstanceSettings();
+  await recoverClaims("digest", now);
   const tz = appTimeZone();
   const users = await db.user.findMany({
     // Casilla principal marcada y alguna de «Emails sobre proyectos»: sin ninguna no hay nada que traer.
@@ -292,12 +294,12 @@ type DigestUser = DigestPrefsUser & { name: string; email: string; locale: strin
  */
 async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean | { smtpDown: unknown }> {
   // Reserva del envío: si otro proceso se adelantó, no hace nada.
-  const claim = await db.user.updateMany({ where: { id: u.id, lastDigestAt: u.lastDigestAt }, data: { lastDigestAt: now } });
-  if (claim.count !== 1) return false;
+  if (!(await claimMail("digest", u.id, u.lastDigestAt, now))) return false;
   const t0 = performance.now();
   let sending = false;
   try {
     const digest = buildDigest(await gatherDigest(u, now, todayIso(tz, now), u.lastDigestAt));
+    await keepClaim("digest", u.id);
     if (digest.empty) return false; // sin novedades no se manda nada (el día queda reservado)
     const t: T = makeT(toLocale(u.locale));
     const unsub = unsubscribeLinks("digest", u.id, u.email);
@@ -316,7 +318,7 @@ async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean
       return false;
     }
     digestFailures.note(u.id, now);
-    await db.user.updateMany({ where: { id: u.id, lastDigestAt: now }, data: { lastDigestAt: u.lastDigestAt } });
+    await returnClaim("digest", u.id, u.lastDigestAt, now);
     logEvent({ level: "error", category: "notify", action: "digest.failed", label: { k: "Fallo al enviar el resumen diario a {name}: {error}", p: { name: u.name, error: logText(maskEmailsIn((err as Error).message)) } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
     return sending && smtpDown(err) ? { smtpDown: err } : false;
   }
@@ -428,6 +430,15 @@ export async function sendDueReports(now: Date = new Date(), opts: { generate?: 
 
 type Schedule = { projectId: string; recipient: string; lastSentAt: Date | null };
 
+/** El programa sigue activo hacia esa dirección, y quien lo configuró y el destinatario siguen teniendo acceso (como al empezar, sendDueReports). */
+async function reportStillStands(s: Schedule): Promise<boolean> {
+  const now = await db.reportSchedule.findUnique({ where: { projectId: s.projectId }, select: { enabled: true, recipient: true, createdById: true } });
+  if (!now?.enabled || now.recipient !== s.recipient || !now.createdById) return false;
+  const creator = await db.user.findFirst({ where: { id: now.createdById, active: true }, select: { id: true, role: true } });
+  if (!creator || !(await db.project.count({ where: { id: s.projectId, ...visibleProjectsWhere(creator as CurrentUser) } }))) return false;
+  return reportRecipientAllowed(s.projectId, s.recipient, creator.role);
+}
+
 /**
  * Informes reservados que aún no han empezado a enviarse (reuniendo datos o generando el PDF). Si llega un apagado y el
  * PDF tarda más que su plazo, el proceso saldría con la reserva puesta y el informe no saldría hasta la semana siguiente:
@@ -449,11 +460,10 @@ type Creator = { id: string; name: string; email: string; locale: string | null 
  * del destinatario si es una persona de Pizarro; a una dirección externa, en el de quien lo configuró.
  */
 async function sendReport(s: Schedule, creator: Creator, now: Date, generate: GenerateReport): Promise<boolean | { smtpDown: unknown }> {
-  const claim = await db.reportSchedule.updateMany({ where: { projectId: s.projectId, lastSentAt: s.lastSentAt }, data: { lastSentAt: now } });
-  if (claim.count !== 1) return false;
+  if (!(await claimMail("report", s.projectId, s.lastSentAt, now))) return false;
   // El apagado pudo empezar mientras se reservaba (su gancho ya pasó): se devuelve y lo manda el proceso nuevo.
   if (isShuttingDown()) {
-    await db.reportSchedule.updateMany({ where: { projectId: s.projectId, lastSentAt: now }, data: { lastSentAt: s.lastSentAt } });
+    await returnClaim("report", s.projectId, s.lastSentAt, now);
     return false;
   }
   pendingReports.set(s.projectId, { previous: s.lastSentAt, claimedAt: now });
@@ -475,6 +485,12 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
     // Apagado en marcha: su reserva ya se ha devuelto (o se devuelve en el catch); lo envía el proceso nuevo.
     pendingReports.delete(s.projectId);
     if (isShuttingDown()) throw new Error("apagado en curso: se enviará al volver a arrancar");
+    // El PDF tarda: justo antes de enviar se vuelve a mirar que siga en pie. Si no, se devuelve la reserva y la próxima pasada decide.
+    if (!(await reportStillStands(s))) {
+      await returnClaim("report", s.projectId, s.lastSentAt, now);
+      return false;
+    }
+    await keepClaim("report", s.projectId);
     sending = true;
     await sendMail({ to: s.recipient, ...mail, headers: unsub.headers, attachments: [{ filename: report.filename, content: Buffer.from(report.pdf), contentType: "application/pdf" }] });
     sending = false;
@@ -487,7 +503,7 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
     // Aplazado por un apagado (sin haber empezado a enviar): no es un fallo. La reserva se devuelve (si el gancho no lo
     // hizo ya) y el proceso nuevo lo manda; ni error en Logs ni el aviso de «demasiado grande».
     if (isShuttingDown() && !sending) {
-      await db.reportSchedule.updateMany({ where: { projectId: s.projectId, lastSentAt: now }, data: { lastSentAt: s.lastSentAt } });
+      await returnClaim("report", s.projectId, s.lastSentAt, now);
       logEvent({ ...base, action: "report.scheduledDeferred", label: { k: "Informe semanal a {to} aplazado por un reinicio: sale al volver a arrancar", p: { to: maskEmail(s.recipient) } }, details: { to: maskEmail(s.recipient) } });
       return false;
     }
@@ -495,6 +511,7 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
       // Sin memoria para el PDF: reintentarlo cada hora volvería a fallar y ocuparía la cola de PDF todo el día. Se deja
       // la reserva (ya no se intenta más hasta el próximo envío, tampoco en otro proceso) y se avisa una vez a quien lo
       // configuró.
+      await keepClaim("report", s.projectId).catch(() => {});
       clearReportFailure(s.projectId);
       logEvent({ ...base, level: "error", action: "report.scheduledTooLarge", label: { k: "Informe semanal no enviado a {to}: {error}. No se reintenta hasta el próximo envío; se avisa a quien lo configuró", p: { to: maskEmail(s.recipient), error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details: { to: maskEmail(s.recipient) } });
       await notifyReportTooLarge(s.projectId, creator, url);
@@ -509,7 +526,7 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
       return false;
     }
     noteReportFailure(s.projectId, now);
-    await db.reportSchedule.updateMany({ where: { projectId: s.projectId, lastSentAt: now }, data: { lastSentAt: s.lastSentAt } });
+    await returnClaim("report", s.projectId, s.lastSentAt, now);
     logEvent({ ...base, level: "error", action: "report.scheduledFailed", label: { k: "Fallo al enviar el informe semanal a {to}: {error}", p: { to: maskEmail(s.recipient), error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details: { to: maskEmail(s.recipient) } });
     return sending && smtpDown(err) ? { smtpDown: err } : false;
   }

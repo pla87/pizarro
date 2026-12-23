@@ -1,7 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "@/generated/prisma/client";
-import { DB_SESSION_OPTIONS, dbConnectErrorMessage, dbPoolConfig } from "./db-pool";
+import { closeWhenSilent, DB_SESSION_OPTIONS, dbConnectErrorMessage, dbPoolConfig } from "./db-pool";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
@@ -54,6 +54,7 @@ function createClient() {
     keepAlive: true,
     options: DB_SESSION_OPTIONS,
   });
+  pool.on("connect", (client) => closeWhenSilent(client));
   // disposeExternalPool: $disconnect() cierra el pool (las tareas de dist/*.mjs terminan al acabar, como antes).
   const adapter = new PrismaPg(pool, { disposeExternalPool: true });
   return new PrismaClient({ adapter });

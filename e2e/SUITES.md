@@ -867,10 +867,13 @@ Crear un usuario en *Administración → Usuarios* y guardar *Mi perfil* sin red
 no se ha guardado» y el aviso fijo, nunca «Algo ha fallado», y lo escrito sigue en el formulario; al volver la red se
 guarda. Deshacer «Enviar a la papelera» de un documento sin red. Con el servidor sin `TRUST_PROXY` (`npm start` o `next
 start`), unas cabeceras `X-Real-IP` / `X-Forwarded-For` inventadas no llegan a la sesión ni al registro. Privacidad,
-condiciones y licencia llegan pintadas sin JavaScript. Misma base y servidor:
+condiciones y licencia llegan pintadas sin JavaScript. Desde la ronda 90: `reintento` (la respuesta de un alta se pierde y
+al repetir no se crea dos veces) y `ajustes` (guardar una etiqueta no pisa el color que puso otra persona, el foco al
+editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Misma
+base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,profile,docs,ip,legal
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,profile,docs,ip,legal,reintento,ajustes
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)
@@ -887,6 +890,8 @@ en la descripción y el nombre accesible de los campos del detalle; y (caza de b
 sin red con la descripción a medio escribir: la tarjeta vuelve y, al abrirla otra vez, lo escrito sigue ahí y se puede
 guardar (antes se perdía). Partes sueltas con `PART=lazy,detail,borrador,…` (ver la cabecera del script). Misma base y servidor (por HTTP, sin TLS). Es la que más inicios de sesión hace: lánzala con el
 servidor recién arrancado.
+Desde la ronda 90 (`PART=subidas`): lo que se adjunta sin red sube solo al volver, un documento que falló se reintenta y
+recargar con archivos en cola pregunta.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs

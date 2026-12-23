@@ -921,9 +921,9 @@ describe("códigos de la verificación en dos pasos por email: tope por persona"
     const sent = await readChallenge();
     assert.ok(sent);
     assert.equal(await emailCodeStatus(sent), "sent");
-    // Sin tope, un desafío sin código no dice ni una cosa ni la otra.
+    // Sin tope y sin código: el envío falló (antes no decía nada y la pantalla daba por enviado un código que no llega).
     resetRateLimit(`2fa:send-user:${user.id}`);
     logout();
-    assert.equal(await emailCodeStatus({ userId: user.id, codeHash: null }), null);
+    assert.equal(await emailCodeStatus({ userId: user.id, codeHash: null }), "failed");
   });
 });

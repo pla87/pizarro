@@ -9,7 +9,9 @@ import { useToast } from "@/components/ui/Toast";
 import { useRadioGroup } from "@/components/ui/useRadioGroup";
 import { useT } from "@/i18n/client";
 import type { UrlMismatch } from "@/lib/google-config-core";
-import { detectMailPreset, GMAIL_PRESET, MAIL_PRESETS, type MailMode, type MailSettings } from "@/lib/mail-settings-core";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
+import { isEditConflict } from "@/lib/edit-conflict-core";
+import { detectMailPreset, GMAIL_PRESET, mailSettingsVersion, MAIL_PRESETS, type MailMode, type MailSettings } from "@/lib/mail-settings-core";
 import { actionThrowResult } from "@/lib/stale-action";
 
 interface EnvView {
@@ -43,6 +45,8 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
   const [replacing, setReplacing] = useState(!initial.hasPassword);
   const [clearPassword, setClearPassword] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
+  // Otro administrador guardó la configuración con esta página abierta.
+  const [conflict, setConflict] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   // En la opción de Gmail el servidor es siempre el de Gmail y la dirección es a la vez usuario y remitente.
@@ -71,12 +75,14 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
     setClearPassword(false);
     setReplacing(!s.hasPassword);
     setTestError(null);
+    setConflict(false);
   };
 
   const save = (disable = false) =>
     start(async () => {
       const payload = disable ? { host: "", port: 465, secure: true, user: "", fromName: "", fromAddress: "" } : effective;
-      const res = await saveMailSettings({ ...payload, mode, password: disable ? "" : password, clearPassword: disable ? true : clearPassword }).catch((e) => actionThrowResult(e, t));
+      const res = await saveMailSettings({ ...payload, mode, password: disable ? "" : password, clearPassword: disable ? true : clearPassword, since: mailSettingsVersion(saved) }).catch((e) => actionThrowResult(e, t));
+      if (isEditConflict(res)) return setConflict(true);
       if (!res.ok) return toast(res.error, "error");
       apply(res.data.settings);
       toast(res.data.settings.host ? t("Configuración de email guardada.") : t("Envío de emails desactivado."), "success");
@@ -192,6 +198,7 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
     <section id="avisos-email" className="card space-y-4 p-5">
       {header}
       {linksWarning}
+      {conflict && <EditConflictNotice />}
       {outbox && <p className="text-xs text-amber-600">{t("El buzón de pruebas (MAIL_OUTBOX_DIR) está activo: los emails se guardan en disco en vez de enviarse.")}</p>}
 
       <div {...modeGroup.groupProps} aria-label={t("Cómo se envían los emails")} className="grid gap-3 sm:grid-cols-2">

@@ -1,6 +1,7 @@
 // Documentación del proyecto contra PostgreSQL real: acceso (miembros, ajenos, privados), límites (número, cuota,
 // tamaño de archivo), subida por la ruta API, descarga y borrado (acción y borrado del proyecto).
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -33,6 +34,32 @@ function uploadReq(projectId: string, file: File | null, headers: Record<string,
   return new Request(`http://localhost/api/projects/${projectId}/documents`, { method: "POST", body, headers: { origin: "http://localhost", "content-length": "1", host: "localhost", ...headers } });
 }
 const params = (projectId: string) => ({ params: Promise.resolve({ projectId }) });
+
+describe("documentación: reintento de una subida", () => {
+  const KEY = "X-Pizarro-Request-Key";
+  const send = async (projectId: string, key: string) => {
+    const res = await uploadRoute(uploadReq(projectId, new File(["hola"], "acta.txt", { type: "text/plain" }), { [KEY]: key }), params(projectId));
+    return { status: res.status, id: ((await res.json()) as { id?: string }).id };
+  };
+
+  test("la misma clave no repite el documento, tampoco con dos envíos a la vez; otra clave u otra persona, sí crean el suyo", async () => {
+    const [a, b] = [await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [a, b] });
+    await loginAs(a);
+    const key = randomUUID();
+    const first = await send(f.project.id, key);
+    assert.equal(first.status, 201);
+    assert.deepEqual(await send(f.project.id, key), first);
+    const twin = randomUUID();
+    const [x, y] = await Promise.all([send(f.project.id, twin), send(f.project.id, twin)]);
+    assert.deepEqual([x.status, y.status, x.id], [201, 201, y.id]);
+    assert.equal(await db.projectDocument.count({ where: { projectId: f.project.id } }), 2);
+    assert.notEqual((await send(f.project.id, randomUUID())).id, first.id);
+    // La clave de otra persona no devuelve su documento.
+    await loginAs(b);
+    assert.equal((await send(f.project.id, key)).status, 409);
+  });
+});
 
 describe("documentación: acceso", () => {
   test("un ajeno al proyecto no puede listar, leer, subir, renombrar ni borrar", async () => {
@@ -285,8 +312,8 @@ describe("documentación: borrar y renombrar", () => {
       assert.equal(after.name, "nuevo_x_.md");
       assert.equal(after.kind, "TEXT"); // el tipo se decidió al subir y no cambia con el nombre
       expectOk(await deleteDocument(doc.id));
-      expectFail(await deleteDocument(doc.id), NOT_FOUND); // ya está en la papelera
-      expectFail(await renameDocument(doc.id, "otro.md"), NOT_FOUND); // y en la papelera no se renombra
+      expectFail(await deleteDocument(doc.id), /ya está en la papelera/);
+      expectFail(await renameDocument(doc.id, "otro.md"), /ya está en la papelera/); // en la papelera no se renombra
     });
     // Borrar envía a la papelera: la fila y el fichero siguen hasta la purga (ver documents-trash.test.ts).
     assert.ok((await db.projectDocument.findUniqueOrThrow({ where: { id: doc.id } })).deletedAt);

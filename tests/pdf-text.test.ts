@@ -209,3 +209,8 @@ describe("informe: etiquetas de estado de los entregables legibles (blanco sobre
     assert.match(text, /\(in 1,234 d\)/, text);
   });
 });
+
+test("las marcas invisibles de dirección (un teléfono copiado de Contactos) no salen como «?»", () => {
+  assert.equal(pdfSafeText("\u202a+34 600 000 000\u202c"), "+34 600 000 000");
+  assert.equal(pdfSafeText("\u2066ACME\u2069\u200e 2"), "ACME 2");
+});

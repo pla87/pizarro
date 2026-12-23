@@ -76,6 +76,8 @@ export const WEEKLY_REPORT_LIST_LIMIT = 15;
  */
 interface ReportCountRow {
   columnId: string;
+  /** Id de la persona: dos que se llaman igual son dos filas. Sin él, se agrupa por el nombre. */
+  assigneeId?: string | null;
   assigneeName: string | null;
   kind: string;
   count: number;
@@ -88,6 +90,8 @@ export interface ReportCounts {
   rows: ReportCountRow[];
   /** Tareas fijas activas. */
   fixed: number;
+  /** Coste (y lo pagado) y horas de todas las tareas activas, sumados en la BD: `tasks` puede ser solo las primeras. */
+  totals?: { cost: string; paid: string; estimatedHours: string; actualHours: string };
 }
 
 /** Una tarea con algún campo opcional relleno, para la tabla «Campos opcionales» del informe. */
@@ -111,7 +115,7 @@ interface ReportFields {
   totals: { cost: string; paid: string; pending: string; estimatedHours: string; actualHours: string };
 }
 
-/** Máximo de filas de la tabla de campos opcionales del PDF. */
+/** Máximo de filas de la tabla de campos opcionales del PDF (debajo, «… y N más»). */
 const MAX_FIELD_ROWS = 300;
 
 export type DeliverableStatus = "Completado" | "Retrasado" | "En riesgo" | "En plazo" | "Sin fecha" | "Sin tareas";
@@ -172,7 +176,9 @@ export interface Report {
 /** Máximo de tareas que lee el informe para sus listados (los recuentos se hacen en la BD sobre todas). */
 export const REPORT_MAX_TASKS = 2000;
 
-const pct = (part: number, total: number) => (total ? Math.round((part / total) * 100) : 0);
+/** Porcentaje de avance: 100 solo si está todo (2.090 de 2.100 salía como «100%»). */
+export const progressPct = (part: number, total: number) => (total ? (part < total ? Math.min(99, Math.round((part / total) * 100)) : 100) : 0);
+const pct = progressPct;
 
 export function deliverableStatus(total: number, done: number, daysLeft: number | null): DeliverableStatus {
   if (total === 0) return "Sin tareas";
@@ -263,7 +269,7 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
   const overdueShown = overdue.slice(0, limit);
   const upcomingShown = upcoming.slice(0, Math.max(0, limit - overdueShown.length));
   const fields = buildReportFields(fullInput, columnById);
-  const fieldRows = fields ? fields.rows.slice(0, limit) : [];
+  const fieldRows = fields ? fields.rows.slice(0, Math.min(limit, MAX_FIELD_ROWS)) : [];
 
   // Mismo criterio que el calendario: las archivadas cuentan como hechas y las fijas no cuentan (deliverableProgress).
   const deliverables = input.deliverables.map((d) => {
@@ -286,13 +292,14 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
   const peopleMap = new Map<string, { name: string; open: number; done: number; overdue: number }>();
   for (const r of counts.rows) {
     const name = r.assigneeName ?? tr("Sin responsable");
-    const p = peopleMap.get(name) ?? { name, open: 0, done: 0, overdue: 0 };
+    const key = r.assigneeId ?? name;
+    const p = peopleMap.get(key) ?? { name, open: 0, done: 0, overdue: 0 };
     if (rowDone(r)) p.done += r.count;
     else {
       p.open += r.count;
       p.overdue += r.overdue;
     }
-    peopleMap.set(name, p);
+    peopleMap.set(key, p);
   }
 
   return {
@@ -367,8 +374,14 @@ function buildReportFields(input: ReportInput, columnById: Map<string, { name: s
         actualHours: has("hours") ? f.actualHours : null,
       };
     })
-    .filter((r) => r.priority || r.client || r.startDate || r.cost !== null || r.estimatedHours !== null || r.actualHours !== null)
-    .slice(0, MAX_FIELD_ROWS);
+    .filter((r) => r.priority || r.client || r.startDate || r.cost !== null || r.estimatedHours !== null || r.actualHours !== null);
+  // Sumado en la BD si llega así: con más de REPORT_MAX_TASKS tareas, las leídas no son todas.
+  const all = input.counts?.totals;
+  if (all) {
+    const cents = (v: string, on: boolean) => (on ? sumCents([v]) : 0);
+    const [cost, paidAll] = [cents(all.cost, has("cost")), cents(all.paid, has("cost"))];
+    return { enabled, rows, totals: { cost: centsToAmount(cost), paid: centsToAmount(paidAll), pending: centsToAmount(cost - paidAll), estimatedHours: centsToAmount(cents(all.estimatedHours, has("hours"))), actualHours: centsToAmount(cents(all.actualHours, has("hours"))) } };
+  }
   return {
     enabled,
     rows,

@@ -68,6 +68,9 @@ interface DoctorOptions {
   now?: Date;
 }
 
+/** Lo que se espera a que conteste la base antes de seguir sin ella (muda, cada consulta esperaba hasta el corte). */
+const DB_PROBE_MS = 25_000;
+
 /** Informe completo, ya limpio. */
 export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<string, unknown>> {
   const now = opts.now ?? new Date();
@@ -77,8 +80,14 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     literals: [...secrets],
     paths: { [uploads]: "[UPLOAD_DIR]", ...(os.homedir().length > 1 ? { [os.homedir()]: "[HOME]" } : {}) },
   };
+  // Si la base no contesta, sus apartados lo dicen y el informe sale igual: con una muda, cada consulta esperaba por su cuenta.
+  const dbOk = await Promise.race([
+    db.$queryRaw`SELECT 1`.then(() => true, () => false),
+    new Promise<boolean>((resolve) => setTimeout(resolve, DB_PROBE_MS, false).unref()),
+  ]);
+  const dbSection: typeof section = (fn, c) => section(dbOk ? fn : async () => { throw new Error("La base de datos no contesta"); }, c);
   // Nombres y emails de las cuentas: se tachan de cualquier texto libre (errores de tareas, de copias…).
-  try {
+  if (dbOk) try {
     const people = await db.user.findMany({ select: { name: true, email: true } });
     for (const p of people) ctx.literals.push(p.email, p.name);
   } catch {
@@ -110,7 +119,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     warnings: configWarnings(),
   };
   // Email configurado en Administración → Integraciones (sin valores: solo si hay servidor y remitente guardados). Las variables SMTP_* mandan.
-  await section(async () => {
+  await dbSection(async () => {
     const rows = await db.appState.findMany({ where: { key: { in: ["mail.host", "mail.fromAddress"] } }, select: { key: true, value: true } });
     const emailInApp = ["mail.host", "mail.fromAddress"].every((k) => rows.some((r) => r.key === k && r.value.trim() !== ""));
     const features = report.features as Record<string, unknown>;
@@ -119,7 +128,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     features.emailSource = features.smtp ? "env" : emailInApp ? "app" : features.mailOutbox ? "outbox" : "none";
   }, ctx);
   // Google configurado en Administración → Integraciones (sin valores: solo si hay ID, secreto y dominio). Las variables GOOGLE_* mandan.
-  await section(async () => {
+  await dbSection(async () => {
     const rows = await db.appState.findMany({ where: { key: { in: ["google.clientId", "google.clientSecretEnc", "google.workspaceDomain"] } }, select: { key: true, value: true } });
     const has = (k: string) => rows.some((r) => r.key === k && r.value.trim() !== "");
     const inApp = has("google.clientId") && has("google.clientSecretEnc");
@@ -132,7 +141,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
 
   // Telegram y WhatsApp (Ajustes y variables WHATSAPP_*): sin tokens, teléfonos ni nombres de bot; solo si están activos,
   // de dónde sale cada dato y cuántas personas los han conectado.
-  await section(async () => {
+  await dbSection(async () => {
     const rows = await db.appState.findMany({ where: { key: { startsWith: "telegram." } }, select: { key: true, value: true } });
     const wa = await db.appState.findMany({ where: { key: { startsWith: "whatsapp." } }, select: { key: true, value: true } });
     const counts = await db.userChannel.groupBy({ by: ["channel"], _count: { _all: true } });
@@ -143,14 +152,14 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     Object.assign(report.features as Record<string, unknown>, flags);
   }, ctx);
 
-  report.health =await section(async () => {
-    const [dbOk, up] = await Promise.all([db.$queryRaw`SELECT 1`.then(() => true, () => false), checkUploads(uploads)]);
+  report.health = await section(async () => {
+    const up = await checkUploads(uploads);
     return { ...evaluateHealth({ dbOk, uploads: up, minFreeBytes: minFreeBytes() }), dbOk, uploadsWritable: up.writable };
   }, ctx);
 
   // ¿Otra copia de Pizarro con esta misma base de datos? (lib/instance-lock.ts). Desde la línea de órdenes no hay
   // comprobación en marcha: solo lo que dejó guardado la copia que avisa.
-  report.instance = await section(async () => {
+  report.instance = await dbSection(async () => {
     const local = opts.source === "app" ? instanceLockStatus() : null;
     const row = await db.appState.findUnique({ where: { key: INSTANCE_NOTICE_KEY }, select: { value: true } });
     const stored = parseStoredNotice(row?.value);
@@ -167,7 +176,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     return { totalMB: mb(total), freeMB: mb(free), usedMB: mb(total - Number(s.bfree) * Number(s.bsize)), minFreeMB: mb(minFreeBytes()) };
   }, ctx);
 
-  report.database = await section(async () => {
+  report.database = await dbSection(async () => {
     const size = (await db.$queryRaw<{ size: bigint }[]>`SELECT pg_database_size(current_database()) AS size`)[0]?.size ?? 0n;
     const version = (await db.$queryRaw<{ version: string }[]>`SELECT current_setting('server_version') AS version`)[0]?.version ?? null;
     const tables = await db.$queryRaw<{ table_name: string }[]>`
@@ -180,13 +189,13 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     return { sizeMB: mb(Number(size)), postgres: version, tables: tables.length, rowCounts };
   }, ctx);
 
-  report.migrations = await section(async () => {
+  report.migrations = await dbSection(async () => {
     const rows = await db.$queryRaw<{ migration_name: string; finished_at: Date | null; rolled_back_at: Date | null }[]>`
       SELECT migration_name, finished_at, rolled_back_at FROM _prisma_migrations`;
     return migrationStatus(await migrationFolder(), rows);
   }, ctx);
 
-  report.jobs = await section(async () => {
+  report.jobs = await dbSection(async () => {
     // Como en Administración → Copias de seguridad: una tarea omitida (p. ej. la copia diaria con una copia reciente) va
     // en `skipped`, no como error.
     const rows = (await db.jobRun.findMany({ orderBy: { name: "asc" } })).map(jobRunView);
@@ -211,7 +220,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     return { localCopies: files.length, newestLocalAt: newest?.toISOString() ?? null, status: scrubDeep(status, ctx) };
   }, ctx);
 
-  report.logs24h = await section(async () => {
+  report.logs24h = await dbSection(async () => {
     const since = new Date(now.getTime() - DAY_MS);
     const rows = await db.appLog.groupBy({ by: ["level", "action"], where: { createdAt: { gte: since }, level: { in: ["error", "warn"] } }, _count: { _all: true } });
     const grouped = groupLogCounts(rows);
@@ -233,7 +242,7 @@ export async function collectDiagnostics(opts: DoctorOptions): Promise<Record<st
     admins: await db.user.count({ where: { active: true, role: "ADMIN" } }),
   }), ctx);
 
-  report.lastBoot = await section(async () => {
+  report.lastBoot = await dbSection(async () => {
     const row = await db.appLog.findFirst({ where: { action: "system.boot" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
     return row ? { at: row.createdAt.toISOString(), secondsAgo: Math.round((now.getTime() - row.createdAt.getTime()) / 1000) } : null;
   }, ctx);

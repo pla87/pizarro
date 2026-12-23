@@ -278,3 +278,15 @@ export async function resolveColumnPositionTies(projectId: string, returning: st
     }
   });
 }
+
+/**
+ * Bloquea (en orden de id, como lockTaskRows) las tarjetas de unas personas antes de quitarles el acceso y desasignarlas:
+ * PRIMERO esto y después el proyecto o la persona. Quien mueve una de esas tarjetas la tiene ya bloqueada y pide después a
+ * su persona (lockAssignable): al revés, cada uno esperaría al otro (40P01).
+ */
+export async function lockTasksAssigned(tx: Tx, where: { projectId?: string; userId: string } | { projectId: string; notMembersNor: string }): Promise<void> {
+  const cond = "userId" in where
+    ? Prisma.sql`"assigneeId" = ${where.userId} ${where.projectId ? Prisma.sql`AND "projectId" = ${where.projectId}` : Prisma.empty}`
+    : Prisma.sql`"projectId" = ${where.projectId} AND "assigneeId" <> ${where.notMembersNor} AND NOT EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = "Task"."projectId" AND m."userId" = "Task"."assigneeId")`;
+  await tx.$queryRaw`SELECT "id" FROM "Task" WHERE ${cond} ORDER BY "id" FOR NO KEY UPDATE`;
+}

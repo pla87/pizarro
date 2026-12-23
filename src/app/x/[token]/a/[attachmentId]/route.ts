@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { logEvent } from "@/lib/log";
+import { logError, logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
 import { isRowId } from "@/lib/row-id";
@@ -36,6 +36,16 @@ export function HEAD(req: Request, ctx: Ctx) {
 }
 
 async function serve(req: Request, ctx: Ctx, head: boolean): Promise<Response> {
+  try {
+    return await serveFile(req, ctx, head);
+  } catch (err) {
+    // La base caída, casi siempre: 503 para que se pueda volver a intentar (antes, un 500 en blanco).
+    logEvent({ level: "error", category: "api", action: "shareOut.openFailed", label: { k: "Fallo al abrir la web de «Compartir fuera»: {error}", p: { error: logError(err) } }, path: "/x/…", ip: clientIp(req.headers) });
+    return fail(503, "Service unavailable");
+  }
+}
+
+async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Response> {
   const ip = clientIp(req.headers);
   if (!shareIpAllowed(ip)) return fail(429, "Too many requests");
   const { token, attachmentId } = await ctx.params;

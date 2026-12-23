@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
 import { useToast } from "../ui/Toast";
+import { useDropGone } from "./useDropGone";
 import { boardClients, useBoard, useTasks } from "./context";
 import { TypeSelector } from "./TaskDialog";
 import { ColumnAssignsNote, columnDefaultKind, columnPerson } from "./NewTaskDialog";
@@ -111,6 +113,27 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   useEffect(() => {
     if (lostColumn) toast(t("La columna elegida ya no existe. Las tareas se crearán en «{name}».", { name: lostColumn.name }), "error");
   }, [lostColumn, toast, t]);
+  const isKind = (id: string) => form.kinds.some((k) => k.id === id);
+  const lostOverrides = !loading && Object.values(overrides).some((id) => id && !isKind(id));
+  useDropGone(loading ? [] : [
+    { what: t("Tipo"), gone: (!!kindId && !isKind(kindId)) || lostOverrides, drop: () => {
+      if (kindId && !isKind(kindId)) setKindId(startKind(form, columnId));
+      if (lostOverrides) setOverrides((o) => Object.fromEntries(Object.entries(o).filter(([, id]) => isKind(id))));
+    } },
+    { what: t("Responsable"), gone: !!assigneeId && !form.users.some((u) => u.id === assigneeId), drop: () => setAssigneeId("") },
+    { what: t("Entregable"), gone: !!deliverableId && !form.deliverables.some((x) => x.id === deliverableId), drop: () => setDeliverableId("") },
+  ]);
+  /**
+   * Crear ha fallado: puede que otra persona haya quitado la columna, el tipo, la persona… con el diálogo abierto. Se piden
+   * otra vez las opciones: en el tablero, su refresco; de otro proyecto, las suyas. Lo que ya no esté se cambia solo.
+   */
+  const refreshForm = async () => {
+    if (projectId === board.project.id) return board.refresh();
+    const res = await getProjectFormData(projectId).catch(() => null);
+    if (!res?.ok || wantedProject.current !== projectId) return;
+    formCache.current.set(projectId, res.data);
+    setOther(res.data);
+  };
   const selectProject = async (id: string) => {
     if (id === projectId) return;
     setProjectId(id);
@@ -167,7 +190,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
         assigneeId: assigneeId || null,
         dueDate: dueDate || null,
         deliverableId: deliverableId || null,
-        labelIds,
+        labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
         applySubtaskTemplates: templated && withSubtasks,
         ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
         ...(clientOn && client.trim() ? { client: client.trim() } : {}),
@@ -175,6 +198,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     ).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
+      void refreshForm();
       return toast(res.error, "error");
     }
     // En otro proyecto las tarjetas no son de este tablero: no se añaden (se avisa con un enlace al proyecto).
@@ -207,6 +231,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     onClose();
     return true;
   };
+  useUnsavedChangesGuard(!!text.trim(), () => !!text.trim(), requestClose);
 
   const label = !lines.length
     ? t("Crear tareas")

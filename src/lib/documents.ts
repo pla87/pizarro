@@ -165,7 +165,7 @@ export async function createDocumentWithinLimit(data: {
   noteAutoName?: boolean;
   /** Clave de reintento del navegador (única): con una ya usada, el alta falla con P2002 y no queda nada a medias. */
   clientRequestId?: string;
-}, nameFor?: DocumentNameFor): Promise<DocumentCreateResult> {
+}, nameFor?: DocumentNameFor, /** Como en createAttachmentWithinLimit. */ user?: CurrentUser): Promise<DocumentCreateResult> {
   return db.$transaction(async (tx) => {
     // `nameFor` suele escribir en la fila del proyecto (la versión: UPDATE "Project"): se bloquea ANTES del candado común
     // de las subidas. Si no, esperando a otra transacción larga del proyecto (p. ej. «Aplicar plantilla») se tendría ese
@@ -177,12 +177,19 @@ export async function createDocumentWithinLimit(data: {
     // createAttachmentWithinLimit). Quien llama borra el fichero ya escrito.
     const alive = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Project" WHERE id = ${data.projectId} FOR KEY SHARE`;
     if (!alive.length) throw new AppError("El proyecto ya no existe.", 404, "project_gone");
+    if (user && !(await tx.project.count({ where: { id: data.projectId, ...visibleProjectsWhere(user) } }))) throw notFound();
     const problem = await documentLimitProblem(data.projectId, data.size, tx);
     if (problem) return { ok: false as const, ...problem };
     const name = nameFor ? sanitizeDocumentName(await nameFor(tx)) : data.name;
     const row = await tx.projectDocument.create({ data: { ...data, name }, select: SELECT });
     return { ok: true as const, document: toDocumentRow(row, data.noteContent != null) };
   });
+}
+
+/** El documento que creó `userId` en el proyecto con esa clave de reintento (ver lib/retry-key.ts), o null. */
+export async function documentByRequestKey(clientRequestId: string, projectId: string, userId: string): Promise<DocumentRow | null> {
+  const row = await db.projectDocument.findFirst({ where: { clientRequestId, projectId, createdById: userId }, select: SELECT });
+  return row && toDocumentRow(row, false);
 }
 
 /** Por qué no se guardó un documento generado: además de los de una subida, el tamaño máximo por archivo del proyecto. */
@@ -229,14 +236,23 @@ export async function saveGeneratedDocument(data: {
   return { ok: true, document: created.document };
 }
 
+/**
+ * El documento existe y se tiene acceso, pero no está donde se creía (otra persona lo envió a la papelera o lo restauró
+ * antes): se dice, en vez de «No encontrado o sin acceso», que hacía pensar en un problema de permisos. `code` para que la
+ * pantalla sepa que lo que enseña está atrasado.
+ */
+const alreadyTrashed = () => new AppError("Este documento ya está en la papelera: lo ha enviado otra persona, o tú desde otra pestaña.", 409, "document_moved");
+const notInTrash = () => new AppError("Este documento ya no está en la papelera: lo ha restaurado otra persona, o tú desde otra pestaña.", 409, "document_moved");
+
 /** Envía a la papelera un documento vivo al que el usuario tiene acceso (el fichero se conserva hasta la purga). */
 export async function trashDocumentRow(user: CurrentUser, documentId: string, now: Date = new Date()) {
   const doc = await findDocumentForUser(user, documentId);
-  if (!doc || doc.deletedAt) throw notFound();
+  if (!doc) throw notFound();
+  if (doc.deletedAt) throw alreadyTrashed();
   noteProject(doc.projectId);
   // updateMany con deletedAt null: si otra persona lo borró a la vez, no se pisa su fecha.
   const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { deletedAt: now, deletedById: user.id } });
-  if (!count) throw notFound();
+  if (!count) throw alreadyTrashed();
   return doc;
 }
 
@@ -246,7 +262,8 @@ export async function trashDocumentRow(user: CurrentUser, documentId: string, no
  */
 export async function restoreDocumentRow(user: CurrentUser, documentId: string) {
   const doc = await findDocumentForUser(user, documentId);
-  if (!doc || !doc.deletedAt) throw notFound();
+  if (!doc) throw notFound();
+  if (!doc.deletedAt) throw notInTrash();
   noteProject(doc.projectId);
   const res = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:attachment-quota'))::text`;
@@ -258,17 +275,18 @@ export async function restoreDocumentRow(user: CurrentUser, documentId: string) 
     return n ? ("ok" as const) : ("gone" as const);
   });
   if (res === "count") throw new AppError("No se puede restaurar: la documentación del proyecto ya tiene el máximo de documentos.");
-  if (res === "gone") throw notFound();
+  if (res === "gone") throw notInTrash();
   return doc;
 }
 
 /** Borra para siempre (fila y fichero) un documento que está en la papelera. Los vivos no se pueden borrar por aquí. */
 export async function deleteTrashedDocumentRow(user: CurrentUser, documentId: string) {
   const doc = await findDocumentForUser(user, documentId);
-  if (!doc || !doc.deletedAt) throw notFound();
+  if (!doc) throw notFound();
+  if (!doc.deletedAt) throw notInTrash();
   noteProject(doc.projectId);
   const { count } = await db.projectDocument.deleteMany({ where: { id: doc.id, deletedAt: { not: null } } });
-  if (!count) throw notFound();
+  if (!count) throw notInTrash();
   await removeDocumentFiles([doc.id]);
   return doc;
 }
@@ -292,11 +310,14 @@ export async function purgeTrashedDocuments(now: Date = new Date()): Promise<num
 
 export async function renameDocumentRow(user: CurrentUser, documentId: string, name: string) {
   const doc = await findDocumentForUser(user, documentId);
-  if (!doc || doc.deletedAt) throw notFound();
+  if (!doc) throw notFound();
+  if (doc.deletedAt) throw alreadyTrashed();
   noteProject(doc.projectId);
   if (!name) throw new AppError("El nombre no puede estar vacío.");
   // Una nota renombrada a mano ya no toma el nombre de su primera línea (saveNoteRow).
-  await db.projectDocument.update({ where: { id: doc.id }, data: { name, noteAutoName: false } });
+  // Solo si sigue fuera de la papelera: otra persona pudo moverlo entre la lectura y esto.
+  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, noteAutoName: false } });
+  if (!count) throw alreadyTrashed();
   return { ...doc, name };
 }
 
@@ -447,7 +468,8 @@ export async function saveNoteRow(user: CurrentUser, documentId: string, content
 /** Fija (o desfija) un documento vivo arriba en la lista de Documentación. */
 export async function setDocumentPinnedRow(user: CurrentUser, documentId: string, pinned: boolean, now: Date = new Date()) {
   const doc = await findDocumentForUser(user, documentId);
-  if (!doc || doc.deletedAt) throw notFound();
+  if (!doc) throw notFound();
+  if (doc.deletedAt) throw alreadyTrashed();
   noteProject(doc.projectId);
   // Fijar uno ya fijado no le cambia el sitio (se ordenan por cuándo se fijaron).
   if (pinned !== !!doc.pinnedAt) await db.projectDocument.update({ where: { id: doc.id }, data: { pinnedAt: pinned ? now : null } });

@@ -14,6 +14,14 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 90 (sin publicar; sesión en la nube):** las nueve mejoras con «Sí» del registro (17 a 25), más la 28, y otra caza de
+345 comprobaciones (`docs/BUGS-300.md`, 951 a 1295): 162 filas con fallo, todas arregladas menos una vista de dos formas (el
+reintento de un email que no sobrevive a un reinicio, mejora 42). El propietario: «Siguen saliendo muchos bugs». Se buscó donde casi
+no se había mirado: dos personas a la vez con el cruce forzado en la base, servicios que fallan a medias, la respuesta que se pierde
+tras guardar y datos raros al importar. Lo que más se repetía: comprobar al empezar y guardar después sin volver a mirar; altas que
+se duplican al reintentar; y marcas de «ya hecho» puestas antes de hacerlo. Hay fallos de permisos: contados al propietario en
+privado. Quedan apuntadas las mejoras 30 a 47.
+
 **Ronda 89 (sin publicar; sesión en la nube):** caza de fallos, 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950): 63 filas con
 fallo, todas arregladas, y 13 mejoras apuntadas (17 a 29). El patrón más repetido: un formulario abierto hace rato pisaba lo que
 otra persona había cambiado; ahora se manda y se guarda solo lo tocado. Las cuentas llevaban fallos de seguridad: contados al

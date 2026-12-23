@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { takePrefetchedTaskDetail } from "./taskDetailPrefetch";
 import { Archive, ArrowLeft, Check, ChevronDown, Copy, Download, ExternalLink, File as FileIcon, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, GripVertical, Loader2, Pencil, Plus, Presentation, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
@@ -753,7 +754,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // Sin tope de cantidad: solo el tamaño de cada archivo y lo que aún cabe en la tarea. Lo omitido se avisa de una vez.
     const used = (detail?.attachments ?? []).reduce((n, a) => n + a.size, 0);
     const { fileMaxMb, attachMaxMb } = board.project;
-    // Una captura que se reintenta ya pasó este filtro (y puede que su primer envío cuente ya en lo usado).
+    // Un archivo que se reintenta ya pasó este filtro (y puede que su primer envío cuente ya en lo usado).
     const { accepted, skipped } = from ? { accepted: list, skipped: [] } : planUploads(list, { fileMaxBytes: fileMaxMb * 1024 * 1024, remainingBytes: attachMaxMb * 1024 * 1024 - used });
     if (skipped.length) toast(skippedMessage(t, locale, skipped, fileMaxMb), "error");
     if (skipped.some((s) => s.reason === "total")) setTotalRejected(true);
@@ -774,7 +775,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       onOffline: (file, requestKey) => {
         // Con «Cerrar sin guardar» entretanto (cambia el controlador), se descarta.
         if (from ? signal.aborted : uploadAbort.current.signal !== signal) return;
-        holdUpload(task.id, from ?? { file, requestKey, insert }, { t, toast }, sendHeld);
+        holdUpload(task.id, from ?? { file, requestKey, insert: isImageFile(file) ? insert : undefined }, { t, toast }, sendHeld);
       },
       onUploaded: (att) => {
         // Libera un hueco de su clase (o del otro, si la imagen no lo era para el servidor o al revés).
@@ -800,7 +801,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     if (msg) toast(msg, "error");
     return uploaded;
   };
-  /** Sube una captura que esperaba a la red (heldUploads). */
+  /** Sube un archivo que esperaba a la red (heldUploads). */
   const sendHeld = async (item: HeldUpload) => {
     const [att] = await upload([item.file], { from: item });
     return att ? { id: att.id, name: att.originalName } : null;
@@ -2306,17 +2307,20 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   const update = (fn: (list: SubtaskInfo[]) => SubtaskInfo[]) =>
     setDetail((d) => (d ? { ...d, subtasks: fn(d.subtasks) } : d));
 
+  const [retry] = useState(retryKeys);
   const addNow = async (): Promise<boolean> => {
     const title = newTitle.trim();
     if (!title) return true;
     setNewTitle("");
-    const res = await board.track(addSubtask(taskId, title));
+    const res = await board.track(addSubtask(taskId, title, retry.keyFor([taskId, title])));
     if (!res.ok) {
       setNewTitle((cur) => cur || title);
       toast(res.error, "error");
       return false;
     }
-    update((l) => [...l, res.data]);
+    retry.done();
+    // Puede estar ya: se creó con la respuesta perdida y la lista se refrescó antes de reintentar.
+    update((l) => (l.some((s) => s.id === res.data.id) ? l : [...l, res.data]));
     return true;
   };
   const add = (e: React.FormEvent) => {

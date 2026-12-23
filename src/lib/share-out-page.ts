@@ -246,3 +246,12 @@ export function shareMessageHtml(kind: "expired" | "revoked" | "notFound" | "rat
   if (kind === "rate") return documentHtml(lang, t("Demasiados intentos"), `<div class="card"><p>${escapeHtml(t("Demasiados intentos. Espera unos minutos."))}</p></div>`);
   return documentHtml(lang, t("No encontrado"), `<div class="card"><h1>${escapeHtml(t("No encontrado"))}</h1><p>${escapeHtml(t("La página no existe o no tienes acceso."))}</p></div>`);
 }
+
+/**
+ * La base no contesta (503): se dice, en vez de una página en blanco. `comment`: el que se estaba enviando, para copiarlo y
+ * no perderlo. `retry`: la dirección de la lista.
+ */
+export function shareDownHtml(lang: "es" | "en", t: T, retry: string, comment?: string): string {
+  const text = comment?.trim() ? `<p>${escapeHtml(t("Tu comentario no se ha enviado. Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea>` : "";
+  return documentHtml(lang, t("No disponible ahora mismo"), `<div class="card"><h1>${escapeHtml(t("No disponible ahora mismo"))}</h1><p>${escapeHtml(t("No se ha podido abrir la lista. Vuelve a intentarlo en unos minutos."))}</p>${text}<p><a href="${escapeHtml(retry)}">${escapeHtml(t("Volver a intentarlo"))}</a></p></div>`);
+}

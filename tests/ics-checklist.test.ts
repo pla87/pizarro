@@ -94,3 +94,16 @@ test("missingSubtasksText cuenta y resume", () => {
   assert.equal(missingSubtasksText(["A", "B"], t), "Faltan 2 subtareas: A, B");
   assert.equal(missingSubtasksText(["1", "2", "3", "4", "5", "6", "7"], t), "Faltan 7 subtareas: 1, 2, 3, 4, 5 y 2 más");
 });
+
+test("checklistMarkdown escapa los títulos: se leen igual que en la tarjeta", () => {
+  const item = { ...items[0]!, title: "<input> *c* ~~t~~ a\\b", taskTitle: "[b](c)" };
+  const md = checklistMarkdown(groupChecklist([item], "card"), "card", "Mi <b>");
+  assert.equal(md, "# Mi \\<b>\n\n## \\[b\\](c)\n- [ ] \\<input> \\*c\\* \\~\\~t\\~\\~ a\\\\b\n");
+});
+
+test("markdownToPlain: bloques de código con cuatro acentos, con ~~~ y código en línea con dos", () => {
+  assert.equal(markdownToPlain("Antes\n\n````md\n```js\nx **y**\n```\n````\n\nFin").replace(/\n+/g, "\n"), "Antes\n```js\nx **y**\n```\nFin");
+  assert.equal(markdownToPlain("~~~bash\n# comentario\n~~~"), "# comentario");
+  assert.equal(markdownToPlain("usa ``a`b`` y `c`"), "usa a`b y c");
+  assert.equal(markdownToPlain("```\nsin cerrar **x**"), "sin cerrar **x**");
+});

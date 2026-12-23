@@ -1,5 +1,10 @@
 // Traducciones al inglés (documentación del proyecto: /p/[projectId]/docs). Clave: texto exacto en español.
 export const documentacion: Record<string, string> = {
+  "Este documento ya está en la papelera: lo ha enviado otra persona, o tú desde otra pestaña.": "This document is already in the trash: someone else moved it there, or you did in another tab.",
+  "Este documento ya no está en la papelera: lo ha restaurado otra persona, o tú desde otra pestaña.": "This document is no longer in the trash: someone else restored it, or you did in another tab.",
+  "«{name}» se ha enviado a la papelera (otra persona, u otra pestaña).": "“{name}” has been moved to the trash (by someone else, or in another tab).",
+  "«{name}» ya no está en la Documentación: lo ha borrado otra persona, o ya no tienes acceso.": "“{name}” is no longer in Documentation: someone else deleted it, or you no longer have access.",
+  "Reintentar «{name}»": "Retry “{name}”",
   "Documentación": "Documentation",
   "Subir archivos": "Upload files",
   "Documento subido": "Document uploaded",

@@ -8,7 +8,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { describeAction, noteProject } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
-import { assertProjectAccess, findManageableProject, visibleProjectsWhere } from "@/lib/access";
+import { assertProjectAccess, findManageableProject, lockProjectFor, visibleProjectsWhere } from "@/lib/access";
+import { lockTasksAssigned } from "@/lib/task-positions";
 import { defaultColumns, PALETTE } from "@/lib/constants";
 import { getLocale } from "@/i18n/server";
 import { AppError, forbidden, notFound } from "@/lib/errors";
@@ -66,8 +67,8 @@ export async function listProjectStarts() {
  * administrador). Con `withExamples` y una plantilla de serie, añade unas pocas tarjetas de muestra con la etiqueta
  * «Ejemplo». Sin plantilla, las columnas por defecto.
  */
-export async function createProject(name: string, options?: { templateId?: string | null; isPrivate?: boolean; withExamples?: boolean }) {
-  return runAction({ name: "projects.createProject", args: [name, options] }, async () => {
+export async function createProject(name: string, options?: { templateId?: string | null; isPrivate?: boolean; withExamples?: boolean }, requestKey?: string) {
+  return runAction({ name: "projects.createProject", args: [name, options], once: requestKey }, async () => {
     const user = await requireUser();
     // Quien no es administrador solo puede crear proyectos privados.
     if (user.role !== "ADMIN" && !options?.isPrivate) throw forbidden();
@@ -178,16 +179,21 @@ export async function setTaskFields(projectId: string, fields: string[], seen?: 
  * una tarea y el tamaño de cada paquete ZIP de una release. Solo deben cumplir archivo ≤ tarea y archivo ≤ ZIP: el total
  * de una tarea puede superar el paquete porque el reparto en ZIP es por archivo (los de una tarea pueden ir en paquetes distintos).
  */
-export async function setAttachmentLimits(projectId: string, fileMb: number, taskMb: number, zipMb: number) {
+export async function setAttachmentLimits(projectId: string, fileMb: number | null, taskMb: number | null, zipMb: number | null) {
   return runAction({ name: "projects.setAttachmentLimits", args: [projectId, fileMb, taskMb, zipMb] }, async () => {
     const user = await requireUser();
-    const file = v.fileMaxMb.parse(fileMb);
-    const task = v.attachLimitMb.parse(taskMb);
-    const zip = v.attachLimitMb.parse(zipMb);
-    if (task < file) throw new AppError("El máximo de adjuntos de una tarea no puede ser menor que el de un archivo.");
-    if (zip < file) throw new AppError("El paquete ZIP de una release no puede ser menor que el tamaño máximo de un adjunto.");
+    // `null`: no se ha tocado y se queda el que haya, aunque lo acabe de cambiar otra persona. Se comprueban como quedan los tres.
+    const asked = { file: v.fileMaxMb.nullable().parse(fileMb), task: v.attachLimitMb.nullable().parse(taskMb), zip: v.attachLimitMb.nullable().parse(zipMb) };
     await findManageableProject(user, projectId);
-    await db.project.update({ where: { id: projectId }, data: { fileMaxMb: file, taskAttachMaxMb: task, releaseZipMaxMb: zip } });
+    const { file, task, zip } = await db.$transaction(async (tx) => {
+      await lockProject(tx, projectId);
+      const now = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { fileMaxMb: true, taskAttachMaxMb: true, releaseZipMaxMb: true } });
+      const next = { file: asked.file ?? now.fileMaxMb, task: asked.task ?? now.taskAttachMaxMb, zip: asked.zip ?? now.releaseZipMaxMb };
+      if (next.task < next.file) throw new AppError("El máximo de adjuntos de una tarea no puede ser menor que el de un archivo.");
+      if (next.zip < next.file) throw new AppError("El paquete ZIP de una release no puede ser menor que el tamaño máximo de un adjunto.");
+      await tx.project.update({ where: { id: projectId }, data: { fileMaxMb: next.file, taskAttachMaxMb: next.task, releaseZipMaxMb: next.zip } });
+      return next;
+    });
     describeAction("Cambió el máximo por archivo a {file} MB, el de adjuntos por tarea a {task} MB y el de cada ZIP de release a {zip} MB", { file, task, zip });
     revalidatePath(`/p/${projectId}/settings`);
   });
@@ -234,7 +240,11 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
     }
     if (visibility === "PRIVATE") {
       await db.$transaction(async (tx) => {
-        // Primero el proyecto (queda bloqueado): quien asigna una tarjeta a la vez espera y comprueba el acceso con lo que queda (assertAssignable).
+        await lockTasksAssigned(tx, { projectId: id, notMembersNor: user.id });
+        // Sigue siendo de equipo y visible para quien lo pide: dos administradores a la vez no se pisan.
+        if ((await lockProjectFor(tx, user, id, { manage: true })).isPrivate) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+        // Los administradores que dejan de verlo, bloqueados: quien les asigna una tarjeta a la vez espera y comprueba el acceso con lo que queda (lockAssignable).
+        await tx.$queryRaw`SELECT u."id" FROM "User" u WHERE u."role" = 'ADMIN' AND NOT EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = ${id} AND m."userId" = u."id") ORDER BY u."id" FOR NO KEY UPDATE`;
         await tx.project.update({ where: { id }, data: { isPrivate: true, privateOwnerId: user.id } });
         // Los miembros siguen; quien lo marca como privado entra si no lo era.
         await tx.projectMember.createMany({ data: [{ projectId: id, userId: user.id }], skipDuplicates: true });
@@ -244,12 +254,13 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
         await tx.task.updateMany({ where: { projectId: id, assigneeId: { not: null, notIn: members.map((m) => m.userId) } }, data: { assigneeId: null } });
       });
     } else {
-      // Los miembros siguen asignados; los administradores, además, con el proyecto elegido.
-      const admins = await db.projectMember.findMany({ where: { projectId: id, user: { role: "ADMIN" } }, select: { userId: true } });
-      await db.$transaction([
-        db.project.update({ where: { id }, data: { isPrivate: false, privateOwnerId: null } }),
-        db.adminProjectPick.createMany({ data: admins.map((a) => ({ projectId: id, userId: a.userId })), skipDuplicates: true }),
-      ]);
+      await db.$transaction(async (tx) => {
+        await lockProjectFor(tx, user, id, { manage: true });
+        // Los miembros siguen asignados; los administradores, además, con el proyecto elegido.
+        const admins = await tx.projectMember.findMany({ where: { projectId: id, user: { role: "ADMIN" } }, select: { userId: true } });
+        await tx.project.update({ where: { id }, data: { isPrivate: false, privateOwnerId: null } });
+        await tx.adminProjectPick.createMany({ data: admins.map((a) => ({ projectId: id, userId: a.userId })), skipDuplicates: true });
+      });
     }
     revokeProject(id);
     describeAction(visibility === "TEAM" ? "Cambió la visibilidad del proyecto a equipo" : "Cambió la visibilidad del proyecto a privada");
@@ -316,24 +327,27 @@ export async function getPersonDuties(userId: string, projectId?: string) {
 export async function removeProjectMember(projectId: string, userId: string) {
   return runAction({ name: "projects.removeProjectMember", args: [projectId, userId] }, async () => {
     const user = await requireUser();
-    const project = await findManageableProject(user, projectId);
+    const found = await findManageableProject(user, projectId);
     const targetId = v.id.parse(userId);
     const member = await db.projectMember.findUnique({
-      where: { projectId_userId: { projectId: project.id, userId: targetId } },
-      select: { user: { select: { name: true, role: true } } },
+      where: { projectId_userId: { projectId: found.id, userId: targetId } },
+      select: { user: { select: { name: true } } },
     });
     if (!member) throw notFound();
-    // Un administrador que deja de estar asignado a uno de equipo sigue viéndolo (y conserva su elección y sus tarjetas).
-    const keepsAccess = !project.isPrivate && member.user.role === "ADMIN";
-    await db.$transaction(async (tx) => {
-      // Bloquea el proyecto: dos miembros que salen a la vez no pueden dejar un privado sin nadie.
-      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${project.id} FOR UPDATE`;
+    const { project, keepsAccess } = await db.$transaction(async (tx) => {
+      await lockTasksAssigned(tx, { projectId: found.id, userId: targetId });
+      // Bloquea el proyecto y lo vuelve a leer: dos cambios a la vez no pueden dejar un privado sin nadie.
+      const project = await lockProjectFor(tx, user, found.id, { manage: true });
+      // Un administrador que deja de estar asignado a uno de equipo sigue viéndolo (y conserva su elección y sus tarjetas).
+      const keepsAccess = !project.isPrivate && !!(await tx.user.count({ where: { id: targetId, role: "ADMIN" } }));
       if (project.isPrivate) {
         const others = await tx.projectMember.count({ where: { projectId: project.id, userId: { not: targetId }, user: { active: true } } });
         if (others === 0) throw new AppError("Eres el último miembro: no puedes salir del proyecto, bórralo si ya no lo necesitas.");
       }
-      await tx.projectMember.delete({ where: { projectId_userId: { projectId: project.id, userId: targetId } } });
+      const { count } = await tx.projectMember.deleteMany({ where: { projectId: project.id, userId: targetId } });
+      if (!count) throw notFound();
       if (!keepsAccess) await tx.task.updateMany({ where: { projectId: project.id, assigneeId: targetId }, data: { assigneeId: null } });
+      return { project, keepsAccess };
     });
     // Quien sale deja de ver el tablero en vivo al momento (los demás se reconectan solos).
     if (!keepsAccess) revokeProject(project.id);
@@ -413,8 +427,8 @@ export async function setAdminProjectPick(projectId: string, adminId: string, pi
 
 const labelSchema = z.object({ name: v.name.max(40, "Máximo 40 caracteres."), color: z.enum(PALETTE) });
 
-export async function createLabel(projectId: string, input: { name: string; color: string }) {
-  return runAction({ name: "projects.createLabel", args: [projectId, input] }, async (): Promise<LabelOption> => {
+export async function createLabel(projectId: string, input: { name: string; color: string }, requestKey?: string) {
+  return runAction({ name: "projects.createLabel", args: [projectId, input], once: requestKey }, async (): Promise<LabelOption> => {
     const user = await requireUser();
     await assertProjectAccess(user, v.id.parse(projectId));
     const data = labelSchema.parse(input);
@@ -423,6 +437,8 @@ export async function createLabel(projectId: string, input: { name: string; colo
     if (exists) throw new AppError("Ya existe una etiqueta con ese nombre.");
     return db.$transaction(async (tx) => {
       await assertLabelCapacity(tx, projectId);
+      // Otra vez con el proyecto bloqueado: dos altas a la vez con el mismo nombre (el índice único daba un error genérico).
+      if (await tx.label.count({ where: { projectId, name: data.name } })) throw new AppError("Ya existe una etiqueta con ese nombre.");
       return tx.label.create({ data: { projectId, ...data }, select: { id: true, name: true, color: true } });
     }).then((created) => {
       describeAction("Creó la etiqueta «{name}»", { name: created.name });
@@ -442,14 +458,18 @@ async function findLabel(labelId: string) {
   return label;
 }
 
-export async function updateLabel(labelId: string, input: { name: string; color: string }) {
-  return runAction({ name: "projects.updateLabel", args: [labelId, input] }, async () => {
+/** Solo se guardan los campos que vienen; devuelve la etiqueta como ha quedado. */
+export async function updateLabel(labelId: string, input: { name?: string; color?: string }) {
+  return runAction({ name: "projects.updateLabel", args: [labelId, input] }, async (): Promise<LabelOption> => {
     const label = await findLabel(labelId);
-    const data = labelSchema.parse(input);
-    const dup = await db.label.count({ where: { projectId: label.projectId, name: data.name, id: { not: label.id } } });
-    if (dup) throw new AppError("Ya existe una etiqueta con ese nombre.");
-    await db.label.update({ where: { id: label.id }, data });
-    describeAction(label.name === data.name ? "Modificó la etiqueta «{name}»" : "Cambió el nombre de la etiqueta «{from}» a «{name}»", { from: label.name, name: data.name });
+    const data = onlySent(labelSchema.partial().parse(input), input);
+    const saved = await db.$transaction(async (tx) => {
+      await lockProject(tx, label.projectId);
+      if (data.name !== undefined && (await tx.label.count({ where: { projectId: label.projectId, name: data.name, id: { not: label.id } } }))) throw new AppError("Ya existe una etiqueta con ese nombre.");
+      return tx.label.update({ where: { id: label.id }, data, select: { id: true, name: true, color: true } });
+    });
+    describeAction(data.name === undefined || label.name === data.name ? "Modificó la etiqueta «{name}»" : "Cambió el nombre de la etiqueta «{from}» a «{name}»", { from: label.name, name: saved.name });
+    return saved;
   });
 }
 
@@ -469,8 +489,8 @@ const deliverableSchema = z.object({
   dueDate: v.dayIso.default(null),
 });
 
-export async function createDeliverable(projectId: string, input: z.input<typeof deliverableSchema>) {
-  return runAction({ name: "projects.createDeliverable", args: [projectId, input] }, async () => {
+export async function createDeliverable(projectId: string, input: z.input<typeof deliverableSchema>, requestKey?: string) {
+  return runAction({ name: "projects.createDeliverable", args: [projectId, input], once: requestKey }, async () => {
     const user = await requireUser();
     await assertProjectAccess(user, v.id.parse(projectId));
     const data = deliverableSchema.parse(input);

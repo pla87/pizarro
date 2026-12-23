@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { ArchiveRestore, Loader2, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getArchivedTasks, restoreTask } from "@/actions/tasks";
@@ -96,6 +97,31 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
     setNext(res.data.nextCursor);
   };
 
+  // Al restaurar, su fila desaparece con el foco dentro: pasa al «Restaurar» de la siguiente (o la anterior, o al buscador),
+  // para seguir con el teclado sin volver a empezar desde arriba. Si la persona ya está en otro sitio, no se le quita.
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const id = focusNext.current;
+    if (id === undefined) return;
+    focusNext.current = undefined;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected && active.getAttribute("role") !== "dialog") return;
+    const box = listRef.current;
+    ((id && box?.querySelector<HTMLElement>(`[data-restore="${CSS.escape(id)}"]`)) || box?.querySelector<HTMLElement>("input"))?.focus();
+  }, [items]);
+  const removeRow = (id: string) => {
+    const at = items?.findIndex((it) => it.id === id) ?? -1;
+    if (at >= 0) focusNext.current = (items![at + 1] ?? items![at - 1])?.id ?? null;
+    setItems((prev) => prev?.filter((it) => it.id !== id) ?? prev);
+    setViewing((v) => (v?.id === id ? null : v));
+  };
+  // La lista puede haber cambiado mientras se restauraba (otra búsqueda, otra fila restaurada): la de ahora, no la del clic.
+  const removeRowRef = useRef(removeRow);
+  useEffect(() => {
+    removeRowRef.current = removeRow;
+  });
+
   const restore = async (id: string) => {
     if (busy.has(id)) return;
     setBusy((b) => new Set(b).add(id));
@@ -107,19 +133,18 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
     });
     if (!res.ok) {
       if (res.error === t("La tarea no está archivada.")) {
-        setItems((prev) => prev?.filter((it) => it.id !== id) ?? prev);
-        setViewing((v) => (v?.id === id ? null : v));
+        removeRowRef.current(id);
       }
       return toast(res.error, "error");
     }
     board.upsertTask(res.data.task);
-    setItems((prev) => prev?.filter((it) => it.id !== id) ?? prev);
-    setViewing((v) => (v?.id === id ? null : v));
+    removeRowRef.current(id);
     toast(t("Tarea restaurada en «{name}»", { name: res.data.columnName }));
   };
 
   return (
     <Modal open onClose={onClose} title={t("Tareas archivadas")} size="lg" panelClassName="sm:h-[40rem]">
+      <div ref={listRef}>
       <div className="relative mb-3">
         <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
         <input
@@ -161,7 +186,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
               </div>
-              <button className="btn-ghost shrink-0 py-1 text-xs" disabled={busy.has(task.id)} onClick={() => restore(task.id)} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
+              <button className="btn-ghost shrink-0 py-1 text-xs" data-restore={task.id} disabled={busy.has(task.id)} onClick={(e) => { keepFocusNear(e.currentTarget); void restore(task.id); }} aria-label={t("Restaurar «{name}»", { name: mentionsToPlain(task.title) })}>
                 {busy.has(task.id) ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArchiveRestore size={14} aria-hidden />} {t("Restaurar")}
               </button>
             </li>
@@ -175,6 +200,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       )}
+      </div>
       {viewing && <ArchivedTaskView task={viewing} onClose={() => setViewing(null)} onRestore={() => void restore(viewing.id)} restoring={busy.has(viewing.id)} />}
     </Modal>
   );

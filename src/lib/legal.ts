@@ -25,9 +25,24 @@ const KEYS = [
   ...LEGAL_KINDS.flatMap((k) => [legalTextKey(k, "es"), legalTextKey(k, "en"), legalUpdatedKey(k)]),
 ];
 
+let lastRead: LegalSettings | null = null;
+
+/**
+ * Para las páginas públicas: con la base caída, lo último que se leyó. Sin nada leído falla (página de error): enseñar el
+ * texto de serie en lugar del propio diría unas condiciones que no son las de esta instalación.
+ */
+export async function getPublicLegalSettings(): Promise<LegalSettings> {
+  try {
+    return (lastRead = await getLegalSettings());
+  } catch (err) {
+    if (lastRead) return lastRead;
+    throw err;
+  }
+}
+
 /** Lectura directa: son páginas poco visitadas y la pantalla de administración necesita el valor al día. */
 export async function getLegalSettings(): Promise<LegalSettings> {
-  const rows = await db.appState.findMany({ where: { key: { in: KEYS } }, select: { key: true, value: true } }).catch(() => []);
+  const rows = await db.appState.findMany({ where: { key: { in: KEYS } }, select: { key: true, value: true } });
   const get = (k: string) => rows.find((r) => r.key === k)?.value ?? "";
   const texts = (k: LegalKind): LegalTexts => ({ es: get(legalTextKey(k, "es")), en: get(legalTextKey(k, "en")) });
   return {

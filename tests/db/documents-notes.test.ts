@@ -339,7 +339,7 @@ describe("notas: descarga, papelera y búsqueda", () => {
     expectOk(await setDocumentPinned(note.id, false));
     assert.equal((await doc(note.id)).pinnedAt, null);
     expectOk(await deleteDocument(upload.id));
-    expectFail(await setDocumentPinned(upload.id, false), NOT_FOUND);
+    expectFail(await setDocumentPinned(upload.id, false), /ya está en la papelera/);
     await flushLogs();
     const logs = await db.appLog.findMany({ where: { action: "documents.setDocumentPinned", projectId: f.project.id } });
     assert.ok(logs.length >= 3);

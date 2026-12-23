@@ -572,3 +572,13 @@ test("títulos de tarea, de subtarea y de la tarea de la que depende: se leen ig
   // Las menciones, como antes.
   assert.match(buildAiPlanMarkdown(base()), /### 1\. Arreglar @Ana el login\n/);
 });
+
+test("código dentro de una lista: ni un cierre sin sangría ni uno que falta se tragan el resto del plan", () => {
+  // Cerrado sin sangría: el de la lista acaba ahí y el «```» abre otro, que se cierra.
+  assert.equal(planDescription("1. Ejecuta:\n   ```\n   npm i\n```"), "1. Ejecuta:\n   ```\n   npm i\n```\n```");
+  // Sin cerrar y con un párrafo después: el bloque ya acabó al salirse de la lista; antes se añadía un cierre que abría otro.
+  assert.equal(planDescription("- paso\n  ```\n  npm i\n\nun párrafo"), "- paso\n  ```\n  npm i\n\nun párrafo");
+  // Sin cerrar y al final: se cierra con su sangría, también si la marca va en la línea del punto o a más de 3 espacios.
+  assert.equal(planDescription("- ```sh\n  npm i"), "- ```sh\n  npm i\n  ```");
+  assert.equal(planDescription("10. paso\n    ```\n    # no es un título"), "10. paso\n    ```\n    # no es un título\n    ```");
+});

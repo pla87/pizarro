@@ -395,7 +395,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
     setUploading((n) => n + 1);
     try {
       for (const file of files.filter(isImage)) {
-        const res = await uploadDocument(projectId, file, t, fileMaxMb);
+        const res = await uploadDocument(projectId, file, t, { fileMaxMb });
         if (!res.ok) {
           toast(res.error, "error");
           continue;

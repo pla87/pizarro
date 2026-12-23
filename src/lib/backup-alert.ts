@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { sendBackupAlertMail } from "./auth-mail";
-import { backupAlertFor, backupAlertMailDue, type BackupAlert } from "./backup-alert-core";
+import { backupAlertFor, isPastTime, backupAlertMailDue, type BackupAlert } from "./backup-alert-core";
 import { BACKUP_ALERT_MEMO, backupDestinationsInfo, backupKeyState, externalCopyRunning, latestBackupTime, readStatus } from "./backup";
 import { stemDate } from "./backup-dest";
 import { db } from "./db";
@@ -18,13 +18,13 @@ const MAIL_STATE_KEY = "backupAlertMailAt";
 export async function computeBackupAlert(now: number = Date.now()): Promise<BackupAlert> {
   const keyOk = backupKeyState() === "ok";
   if (!keyOk) return backupAlertFor({ keyOk, lastOkAt: null, now });
-  const [status, latest] = await Promise.all([readStatus(), latestBackupTime()]);
-  const times = [status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : NaN, latest ?? NaN].filter(Number.isFinite);
+  const [status, latest] = await Promise.all([readStatus(), latestBackupTime(now)]);
+  const times = [status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : NaN, latest ?? NaN].filter((t) => isPastTime(t, now));
   // Destino externo: cuenta el que lleve más tiempo sin una subida correcta (una configuración incompleta cuenta como «nunca»).
   const ext = backupDestinationsInfo();
   const configured = ext.external.length > 0 || ext.errors.length > 0;
   const extTimes = ext.external.map((d) => Date.parse(status.external?.[d.id]?.lastOkAt ?? ""));
-  const extLast = !configured || ext.errors.length > 0 || extTimes.some((t) => !Number.isFinite(t)) ? null : Math.min(...extTimes);
+  const extLast = !configured || ext.errors.length > 0 || extTimes.some((t) => !isPastTime(t, now)) ? null : Math.min(...extTimes);
   const sh = status.shrink;
   const day = (stem: string) => stemDate(stem)?.toISOString() ?? null;
   const shrink = sh ? { what: sh.what, local: sh.local, remote: sh.remote, stem: sh.stem, goodStem: sh.goodStem, at: day(sh.stem), goodAt: day(sh.goodStem) } : null;
@@ -76,6 +76,12 @@ export async function notifyBackupAlertIfDue(now: number = Date.now()): Promise<
     } catch (err) {
       logMailError("[backup-alert] email", err);
     }
+  }
+  if (!sent && admins.length) {
+    // No ha salido ninguno (el servidor de correo caído): el turno se devuelve y lo intenta la pasada siguiente.
+    await db.appState.updateMany({ where: { key: MAIL_STATE_KEY, value: stamp }, data: { value: row?.value ?? new Date(0).toISOString() } });
+    logEvent({ level: "error", category: "system", action: "backup.alertMailFailed", label: { k: "El aviso de copia de seguridad atrasada no se pudo enviar a ningún administrador: se reintenta en la próxima pasada" }, details: { admins: admins.length, lastAt: alert.lastAt, reason: alert.reason } });
+    return 0;
   }
   logEvent({
     level: "warn", category: "system", action: "backup.alertMailed",

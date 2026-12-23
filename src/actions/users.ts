@@ -12,6 +12,7 @@ import { MAX_USERS } from "@/lib/limits";
 import { randomBytes } from "node:crypto";
 import { sendEmailChangedMail, sendGoogleUnlinkedMail, sendInviteMail, sendPasswordResetMail, sendProjectInviteMail, sendTwoFactorChangedMail } from "@/lib/auth-mail";
 import { findManageableProject } from "@/lib/access";
+import { lockTasksAssigned } from "@/lib/task-positions";
 import { inviteProjectId, nameFromEmail } from "@/lib/project-invite";
 import { issueAuthToken } from "@/lib/auth-token";
 import { appUrl, emailEnabled, sendMailInBackground } from "@/lib/mail";
@@ -59,8 +60,8 @@ async function assertUserSlot(client: Prisma.TransactionClient | typeof db): Pro
  * creada), se devuelve el enlace para que el administrador se lo pase por otro canal. El administrador nunca conoce
  * la contraseña.
  */
-export async function createUser(input: z.input<typeof createSchema>) {
-  return runAction({ name: "users.createUser", args: [{ name: input.name, email: input.email, role: input.role, locale: input.locale }] }, async () => {
+export async function createUser(input: z.input<typeof createSchema>, requestKey?: string) {
+  return runAction({ name: "users.createUser", args: [{ name: input.name, email: input.email, role: input.role, locale: input.locale }], once: requestKey }, async () => {
     const admin = await requireAdmin();
     const data = createSchema.parse(input);
     const created = await insertUser(data);
@@ -117,8 +118,8 @@ async function insertUser(data: { name: string; email: string; role: "ADMIN" | "
  * sin email, se devuelve el enlace para «Copiar enlace». El nombre sale del email y el idioma es el de quien invita; la
  * persona cambia ambos en su perfil.
  */
-export async function inviteToProject(projectId: string, email: string) {
-  return runAction({ name: "users.inviteToProject", args: [projectId] }, async () => {
+export async function inviteToProject(projectId: string, email: string, requestKey?: string) {
+  return runAction({ name: "users.inviteToProject", args: [projectId], once: requestKey }, async () => {
     const admin = await requireAdmin();
     const project = await findManageableProject(admin, projectId);
     if (!rateLimit(`project-invite:${admin.id}`, 20, 60 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
@@ -283,6 +284,8 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
       if ((changed.has("role") && wanted.role !== "ADMIN") || (changed.has("active") && !wanted.active)) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMINS_LOCK_NAME}))::text`;
       }
+      // Si puede perder el acceso a proyectos, antes sus tarjetas (ver lockTasksAssigned); quien le asigna una a la vez espera a su fila (lockAssignable).
+      if (changed.has("role") && wanted.role !== "ADMIN") await lockTasksAssigned(tx, { userId: id });
       // NO KEY UPDATE: no bloquea crear sesiones ni dispositivos de la persona (sus claves foráneas solo piden KEY SHARE).
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
       const user = await tx.user.findUnique({ where: { id }, select: { id: true, name: true, email: true, locale: true, role: true, active: true } });

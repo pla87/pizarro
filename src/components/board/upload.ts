@@ -8,6 +8,7 @@ import { isUntypedImage } from "@/lib/document-kind";
 import { pasteClaimed } from "../ui/pasteFiles";
 import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/connection";
 import { newRetryKey } from "@/lib/retry-key";
+import { holdPage } from "@/lib/leave-guard";
 
 /** Archivos (de cualquier tipo) de un FileList o de los items de un arrastre. Para pegar, ver ui/pasteFiles. */
 export function filesFrom(list: FileList | DataTransferItemList | null | undefined): File[] {
@@ -147,7 +148,7 @@ export async function uploadBatch(
     onCreate?: boolean; t?: T; track?: <R>(p: Promise<R>) => Promise<R>; onUploaded?: (a: UploadedAttachment) => void; onProgress?: (p: BatchProgress) => void; signal?: AbortSignal;
     /** La clave de una subida que se reintenta; si no, una nueva por archivo. */
     requestKey?: string;
-    /** Se queda con las imágenes que no han salido por falta de red (no cuentan como error). */
+    /** Se queda con los archivos que no han salido por falta de red (no cuentan como error). */
     onOffline?: (file: File, requestKey: string) => void;
   } = {},
 ): Promise<BatchResult> {
@@ -156,6 +157,8 @@ export async function uploadBatch(
   let done = 0;
   const report = () => opts.onProgress?.({ total: files.length, done, active: [...active.values()] });
   report();
+  // Recargar o cerrar la pestaña con la cola en marcha avisa antes (leave-guard).
+  const release = holdPage();
   if (files.length > 1) await uploadCap.refresh();
   const keys = files.map(() => opts.requestKey ?? newRetryKey());
   const results = await runQueue(
@@ -181,7 +184,7 @@ export async function uploadBatch(
       stopWhen: (reason) => reason instanceof UploadError && (reason.code === "task_total" || reason.code === "quota_total" || reason.code === "quota_project" || reason.code === "disk_full"),
       signal: opts.signal,
     },
-  );
+  ).finally(release);
   const uploaded: UploadedAttachment[] = [];
   const errors: string[] = [];
   let notSent = 0;
@@ -190,7 +193,7 @@ export async function uploadBatch(
     if (r.status === "fulfilled") uploaded.push(r.value);
     // Detenida o cancelada (cerrar el detalle, «Cerrar sin guardar»): no es un error que avisar.
     else if (r.reason instanceof QueueStopped || (r.reason as Error | null)?.name === "AbortError") notSent++;
-    else if (opts.onOffline && !(r.reason instanceof UploadError) && isImageFile(files[i]!) && isNetworkError(r.reason)) opts.onOffline(files[i]!, keys[i]!);
+    else if (opts.onOffline && !(r.reason instanceof UploadError) && isNetworkError(r.reason)) opts.onOffline(files[i]!, keys[i]!);
     else {
       if (r.reason instanceof UploadError && r.reason.code === "task_total") totalRejected = true;
       // Sin red, el navegador da su propio texto («Failed to fetch», «Load failed»): el aviso de siempre, en su idioma.

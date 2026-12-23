@@ -47,6 +47,9 @@ export interface BackupAlert {
 
 const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
+/** ¿Es una fecha creíble (no del futuro, con un margen de una hora por relojes que no coinciden)? */
+export const isPastTime = (t: number, now: number): boolean => Number.isFinite(t) && t <= now + 60 * 60_000;
+
 /**
  * ¿Hay que avisar? Solo con BACKUP_KEY válida (sin clave las copias están desactivadas a propósito y ya se avisa aparte).
  * `lastOkAt` es la fecha de la última copia correcta (la más reciente entre el estado y los ficheros), o null.

@@ -127,6 +127,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `history.back()` y `onPop` pone la que diga la entrada; sin ella salta a la primera.
 - (Ronda 89) Un `fetch` del tablero que falla por la red llama a `reportOffline()` **antes** de refrescar: el canal en vivo que lo
   provocó da el servidor por bueno 3 s y `router.refresh()` acababa en la página de error del navegador.
+- (Ronda 90) Tarea, subtarea, comentario, adjunto o enlace: `lockActiveTask(tx, id)` dentro de la transacción, no solo
+  `assertNotArchived` al empezar. Orden de candados: proyecto, columnas, `lockBlocking`, tareas, personas; quien quita el acceso a
+  alguien bloquea antes sus tareas (`lockTasksAssigned`). Lo que se cambia en una columna pasa por `lockColumnAsRead`.
 
 ## Navegador e interfaz
 
@@ -203,6 +206,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   formulario entero devuelve a su valor viejo lo que otra persona haya cambiado.
 - (Ronda 89) «Nueva tarea» junto al visor de Documentación lo monta la página (`DocsManager`), no el visor: al cerrarlo se perdía lo
   escrito. Antes de adjuntar una nota abierta se llama a `flushNote`.
+- (Ronda 90) Todo lo que da de alta algo manda clave de reintento: `retryKeys()` en el formulario y `once: requestKey` en `runAction`
+  (`src/lib/once.ts`). Un formulario que puede reabrirse antes de que llegue la respuesta lleva su propia sesión: la de un guardado
+  anterior no cierra el que se acaba de abrir.
+- (Ronda 90) Lo escrito sin guardar: `useUnsavedChangesGuard` (enlaces, recargar) o `trackDraft` (además, no recargar por versión
+  nueva). Al borrar una fila con el teclado, `keepFocusNear(botón)`.
 
 ## Logs
 
@@ -298,6 +306,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   verificó y puede devolver `false`.
 - (Ronda 89) Asignar a alguien: `assertAssignable(…, tx)` dentro de la transacción (bloquea el proyecto en `FOR SHARE`; quitar el acceso
   lo bloquea para escribir). Ajustes guardados en `AppState` por varias claves: `inTurn(nombre, …)`.
+- (Ronda 90) Una conexión abierta que deja de contestar se cierra sola (`closeWhenSilent`, `src/lib/db-pool.ts`): el aviso va con
+  `stream.on("timeout")`, porque `setTimeout(ms, fn)` solo salta una vez. Una espera legítima más larga que ese plazo la cortaría.
 
 ## PDF y descargas
 
@@ -321,6 +331,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `x-pz-content-length`, porque Next lo quita. Un paquete solo cuenta como descargado si llega entero.
 - (Ronda 63) Memoria: nunca `--max-old-space-size` en `NODE_OPTIONS` (anula el `resourceLimits` del worker de PDF): ni en Compose ni
   en `render.yaml`; Node ajusta su montón al límite del contenedor.
+- (Ronda 90) Informe PDF: los totales salen de la base (`report.ts`), nunca de las filas leídas, que tienen tope; el avance no llega a
+  100% si falta algo (`progressPct`), y las personas se agrupan por id, no por nombre.
 
 ## Subidas y Compartir
 
@@ -386,6 +398,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   filas pasa `openQuoteText(t)` para dar el error con la línea.
 - (Ronda 89) Nombres de un JSON de tarea → ids: siempre `sameNamed`/`labelNamed` (`src/lib/closest-name.ts`), primero el nombre exacto
   y luego sin mayúsculas ni tildes, igual en el navegador y en el servidor.
+- (Ronda 90) Las subtareas de un CSV se unen a su fila (`parentRows`), no al título. El HTML se quita solo fuera del código
+  (`stripHtmlOutsideCode`). Lo que sepa de bloques de código usa `fenceTracker()` (`src/lib/form-sections.ts`), que entiende los de
+  dentro de una lista: comparar con «```» a mano se traga lo que sigue. Una referencia a un documento en un texto se reescribe
+  también en las releases.
 
 ## i18n
 
@@ -411,6 +427,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (`src/components/useMidnightRefresh.ts`, regla pura `midnightStep` en `dates.ts`), en el Calendario y Mis tareas.
 - (Ronda 89) `.ics`: lo que se ve en un evento (fecha, título, columna) solo puede cambiar si sube `SEQUENCE`. Por eso renombrar una
   columna toca `Project.updatedAt` y las series vencidas cuentan desde la medianoche de la zona de la app.
+- (Ronda 90) Hay zonas sin medianoche algunos días (Santiago, Azores): el inicio del día se busca, no se calcula restando horas.
 
 ## Servidor, arranque y red
 
@@ -470,6 +487,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 79) `runAction`: 40P01/40001 → «Los datos han cambiado…», clase 22 de PostgreSQL → aviso claro (no «Error inesperado»), leídos con `pgErrorCodes` (`log-clean.ts`). Tras un error inesperado con proyecto, publica `full` para que las demás pestañas se pongan al día. `validTimeZone` exige nombre (no «+01:00»: PostgreSQL lo lee al revés que Intl); toda zona de `timeZoneOptions` debe existir en `pg_timezone_names` (prueba en `db-timezone`).
 - (Ronda 86) El tope de canales en vivo responde 200 con el evento `busy` y `retry: 60000`, no un 429: `EventSource` no deja ver el
   código ni las cabeceras de un error.
+- (Ronda 90) Las rutas de `/x/` contestan 503 con su propia página si la base no responde (`shareDownHtml`): esa página no puede
+  consultar la base, ni para el idioma.
 
 ## Seguridad y límites
 
@@ -556,6 +575,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 86) Un envío que nadie espera pasa por `sendMailRetrying` o `sendMailInBackground`: un solo reintento, al minuto, y solo si
   es seguro que el email no salió (4xx, o conexión o DNS antes de mandar el contenido, que se sabe por `watchContent`). Un corte
   después del contenido no se repite.
+- (Ronda 90) Correo periódico: el día se reserva con `claimMail`, se confirma con `keepClaim` y se devuelve con `returnClaim`;
+  `recoverClaims` recoge lo que dejó a medias un proceso muerto (`src/lib/mail-claims.ts`). Guardar «enviado hoy» antes de enviar
+  pierde la semana entera si algo se corta.
 
 ## Tareas de fondo y copias
 
@@ -581,6 +603,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   se comparte con otros ficheros.
 - (Ronda 86) La clave de una copia no va en su formato: `encryptedWithOtherKey` descifra los primeros bytes y busca la cabecera gzip.
   Si el volcado deja de ir en gzip, la marca saldría en todas.
+- (Ronda 90) Una marca de «última vez» del futuro (reloj adelantado y corregido) no cuenta: `isPastTime` (`backup-alert-core.ts`).
+  Compararla sin más paraba las copias o el correo hasta esa fecha.
 
 ## Plantillas y tipos
 
@@ -644,6 +668,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 89) `task.set` y la instantánea de una tarea llevan `entered` (`columnEnteredAt`, `waitingNotifiedAt`): una operación que
   devuelva la tarea a otra columna sin él reinicia los días de «Esperando». Un botón «Deshacer» propio usa `undoEntry(id)`, no
   `undoLast(proyecto, tarea)`, que deshace lo último de la tarea aunque sea otra cosa.
+- (Ronda 90) `column.set` lleva `entered` (`columnEntered`): sin él, deshacer un cambio de rol reinicia los días de «Esperando». La
+  tarea borrada vuelve con su historial, sus seguidores y sus avisos; un dato nuevo que cuelgue de la tarea se añade a la instantánea.
 
 ## Pruebas y código sin uso
 
@@ -750,3 +776,4 @@ las bases `pizarro_test_<hex>`, `rm -rf .next/types` y la prueba de PDF con la C
 - (Ronda 69) Miniaturas de adjuntos en la web de fuera: `?inline=thumb` (variante thumb, `Cache-Control: private,
   max-age=3600` solo para esa); `?inline=1` (imágenes de la descripción) sigue `no-store` y sin registrar; la descarga (sin
   `inline`) cuenta en el tope del enlace y en Logs. Las descargas y aperturas llevan «<columna> (fuera)» en Logs.
+- (Ronda 90) «Hecho» desde fuera se vuelve a mirar con la columna bloqueada: pulsado varias veces a la vez cuenta una.

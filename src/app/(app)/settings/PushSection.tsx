@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { formatDate } from "@/lib/format";
+import { changedFields } from "@/lib/changed-fields";
 import type { ChannelPrefs } from "@/lib/messaging-core";
 import { currentPushSubscription, keyBytes, notificationSettingsHint, pushSupport, pushWorkerReady, rememberPushHash, sameServerKey, sha256Hex, type PushSupport } from "@/lib/push-client";
 import { resyncPush } from "@/lib/push-sync";
@@ -149,9 +150,10 @@ export function PushSection({ initial }: { initial: PushView }) {
 
   const savePrefs = () =>
     run(async () => {
-      const res = await savePushPrefs(form);
+      const res = await savePushPrefs(changedFields(form, view.prefs));
       if (!res.ok) return toast(res.error, "error");
       setView((v) => ({ ...v, prefs: form }));
+      await refresh();
       toast(t("Preferencias guardadas"), "success");
     });
 

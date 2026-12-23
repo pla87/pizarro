@@ -145,19 +145,21 @@ export async function moveKind(kindId: string, direction: number) {
   return runAction({ name: "kinds.moveKind", args: [kindId, direction] }, async () => {
     const kind = await loadKind(kindId);
     const dir = z.union([z.literal(-1), z.literal(1)]).parse(direction);
-    const kinds = await db.taskKind.findMany({
-      where: { projectId: kind.projectId },
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-      select: { id: true },
+    // Lectura y escritura con el candado de los tipos: dos movimientos a la vez (o un borrado) no se pisan.
+    const target = await db.$transaction(async (tx) => {
+      await lockKindScope(tx, kind.projectId);
+      const kinds = await tx.taskKind.findMany({ where: { projectId: kind.projectId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
+      const idx = kinds.findIndex((k) => k.id === kind.id);
+      const to = idx + dir;
+      if (idx < 0 || to < 0 || to >= kinds.length) return null;
+      [kinds[idx], kinds[to]] = [kinds[to]!, kinds[idx]!];
+      for (const [i, k] of kinds.entries()) await tx.taskKind.update({ where: { id: k.id }, data: { position: (i + 1) * POSITION_STEP } });
+      return to;
     });
-    const idx = kinds.findIndex((k) => k.id === kind.id);
-    const target = idx + dir;
-    if (idx < 0 || target < 0 || target >= kinds.length) {
+    if (target === null) {
       describeAction(dir < 0 ? "El tipo «{name}» ya era el primero de la lista" : "El tipo «{name}» ya era el último de la lista", { name: kind.name });
       return;
     }
-    [kinds[idx], kinds[target]] = [kinds[target]!, kinds[idx]!];
-    await db.$transaction(kinds.map((k, i) => db.taskKind.update({ where: { id: k.id }, data: { position: (i + 1) * POSITION_STEP } })));
     describeAction("Movió el tipo «{name}» a la posición {n}", { name: kind.name, n: target + 1 });
     revalidate(kind.projectId);
   });
@@ -205,14 +207,20 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true, name: true } });
     if (!target || (target.projectId !== null && target.projectId !== kind.projectId)) throw new AppError("El tipo de destino no es válido.");
     // Un tipo general oculto no puede recibir tareas de un proyecto que lo oculta (luego no se podrían editar ni duplicar).
-    if (target.projectId === null) {
+    const assertShown = async (client: Prisma.TransactionClient) => {
+      if (target.projectId !== null) return;
       const hiddenWhere = kind.projectId
         ? { kindId: replacement, projectId: kind.projectId }
         : { kindId: replacement, project: { tasks: { some: { kindId: kind.id } } } };
-      if (await db.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
-    }
+      if (await client.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
+    };
+    await assertShown(db);
     const moved = await db.$transaction(async (tx) => {
       await assertKindsRemain(tx, kind);
+      await assertShown(tx); // otra vez con el candado: alguien pudo ocultarlo a la vez
+      // El tipo, bloqueado (quien crea a la vez una tarea con él espera), y sus tareas, en orden de id (sin cruzarse con las acciones en bloque, 40P01).
+      await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${kind.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "kindId" = ${kind.id} ORDER BY "id" FOR NO KEY UPDATE`;
       const res = await tx.task.updateMany({ where: { kindId: kind.id }, data: { kindId: replacement } });
       await tx.taskKind.delete({ where: { id: kind.id } });
       return res;

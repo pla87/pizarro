@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { Check, MessageCircleQuestion, X } from "lucide-react";
 import { useState } from "react";
 import { approveAccessRequest, rejectAccessRequest } from "@/actions/access-requests";
@@ -33,12 +34,13 @@ export function AccessRequestsPanel({ requests }: { requests: AccessRequestItem[
   const shown = requests.filter((r) => !gone.has(r.id));
   if (shown.length === 0) return null;
 
-  const resolve = (r: AccessRequestItem, approve: boolean) => {
+  const resolve = (r: AccessRequestItem, approve: boolean, button: HTMLElement) => {
     setBusy(r.id);
     run(async () => {
       try {
         const res = await (approve ? approveAccessRequest(r.id) : rejectAccessRequest(r.id));
         if (res.ok) {
+          keepFocusNear(button);
           setGone((s) => new Set(s).add(r.id));
           toast(approve ? t("{name} ya es miembro de «{project}»", { name: r.user.name, project: r.project.name }) : t("Petición rechazada"));
         } else {
@@ -68,10 +70,10 @@ export function AccessRequestsPanel({ requests }: { requests: AccessRequestItem[
               <p className="text-xs text-slate-500">{formatDate(r.createdAt, "dateTime", locale)}</p>
             </div>
             <div className="flex shrink-0 gap-2">
-              <button type="button" className="btn-primary" disabled={pending && busy === r.id} onClick={() => resolve(r, true)}>
+              <button type="button" className="btn-primary" disabled={pending && busy === r.id} onClick={(e) => resolve(r, true, e.currentTarget)}>
                 <Check size={15} /> {t("Aprobar")}
               </button>
-              <button type="button" className="btn-secondary" disabled={pending && busy === r.id} onClick={() => resolve(r, false)}>
+              <button type="button" className="btn-secondary" disabled={pending && busy === r.id} onClick={(e) => resolve(r, false, e.currentTarget)}>
                 <X size={15} /> {t("Rechazar")}
               </button>
             </div>

@@ -2,8 +2,9 @@ import { logError, logEvent } from "@/lib/log";
 import { appUrl } from "@/lib/mail";
 import { clientIp } from "@/lib/request";
 import { isRowId } from "@/lib/row-id";
-import { shareFormAllowed, shareResponseHeaders } from "@/lib/share-out-core";
-import { applyShareChange, noteShareUse, resolveShareToken, shareIpAllowed } from "@/lib/share-out";
+import { SHARE_PAGE_CSP, shareFormAllowed, shareResponseHeaders } from "@/lib/share-out-core";
+import { applyShareChange, noteShareUse, resolveShareToken, shareIpAllowed, shareLocaleOrDefault } from "@/lib/share-out";
+import { shareDownHtml } from "@/lib/share-out-page";
 import { readBodyLimited } from "@/lib/upload-slots";
 
 export const runtime = "nodejs";
@@ -21,9 +22,20 @@ const back = (token: string, query = "", hash = "") =>
   new Response(null, { status: 303, headers: { ...shareResponseHeaders(), Location: `/x/${encodeURIComponent(token)}${query}${hash}` } });
 const plain = (text: string, status: number) => new Response(text, { status, headers: { ...shareResponseHeaders(), "Content-Type": "text/plain; charset=utf-8" } });
 
+async function readForm(req: Request): Promise<FormData | URLSearchParams> {
+  const type = req.headers.get("content-type") ?? "";
+  return type.startsWith("multipart/form-data") ? readBodyLimited(req, MAX_BODY, "formData") : new URLSearchParams(await readBodyLimited(req, MAX_BODY, "text"));
+}
+
 /** Abrir la dirección del formulario: a la página. */
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
   return back((await ctx.params).token);
+}
+
+/** El servidor no puede ahora (la base caída): página que lo dice, con el comentario escrito para no perderlo. */
+async function down(token: string, comment?: string): Promise<Response> {
+  const { locale, t } = await shareLocaleOrDefault();
+  return new Response(shareDownHtml(locale, t, `/x/${encodeURIComponent(token)}`, comment), { status: 503, headers: { ...shareResponseHeaders(), "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SHARE_PAGE_CSP, "Retry-After": "30" } });
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ token: string; taskId: string }> }) {
@@ -32,7 +44,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   if (!shareIpAllowed(ip)) return back(token, "?m=rate");
   const allowed = shareFormAllowed({ secFetchSite: req.headers.get("sec-fetch-site"), origin: req.headers.get("origin"), host: req.headers.get("host") }, appUrl());
   if (!allowed) return plain("Forbidden", 403);
-  const resolved = await resolveShareToken(token);
+  // Aún no se ha leído el formulario: si la base no contesta, se lee solo para devolver el comentario.
+  let resolved: Awaited<ReturnType<typeof resolveShareToken>>;
+  try {
+    resolved = await resolveShareToken(token);
+  } catch (err) {
+    logEvent({ level: "error", category: "api", action: "shareOut.failed", label: { k: "Fallo de una acción de «Compartir fuera»: {error}", p: { error: logError(err) } }, path: "/x/…", ip });
+    const comment = await readForm(req).then((f) => f.get("body"), () => null);
+    return down(token, typeof comment === "string" ? comment : undefined);
+  }
   // Caducado, revocado o desconocido: la página lo dice.
   if (resolved?.kind !== "active") return back(token);
   if (!isRowId(taskId)) return back(token, "?m=gone");
@@ -45,10 +65,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   // TypeError) es un formulario que no vale, no un fallo del servidor: vuelve con «no se ha podido» y sin registrar nada.
   let form: FormData | URLSearchParams;
   try {
-    const type = req.headers.get("content-type") ?? "";
-    form = type.startsWith("multipart/form-data")
-      ? await readBodyLimited(req, MAX_BODY, "formData")
-      : new URLSearchParams(await readBodyLimited(req, MAX_BODY, "text"));
+    form = await readForm(req);
   } catch {
     return back(token, msg("invalid"), hash);
   }
@@ -64,7 +81,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
     // Una sola fila por fallo (applyShareChange no registra los suyos); la acción, solo si es una de las conocidas.
     const action = op === "done" || op === "due" || op === "comment" ? `shareOut.${op}Failed` : "shareOut.failed";
     logEvent({ level: "error", category: "api", action, label: { k: "Fallo de una acción de «Compartir fuera»: {error}", p: { error: logError(err) } }, projectId: resolved.share.projectId, path: "/x/…", ip, durationMs: performance.now() - start });
-    return plain("Internal error", 500);
+    return down(token, op === "comment" ? field("body") : undefined);
   }
   // Hacer algo en la página también es usarla (si no se puede apuntar, el cambio ya está hecho: no es un 500).
   await noteShareUse(resolved.share).catch((err) => console.error("[share-out] uso", err));

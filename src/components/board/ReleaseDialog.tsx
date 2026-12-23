@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { appTimeZone } from "@/lib/format";
 import { ArrowLeft, Check, ClipboardCopy, Download, FileArchive, FileText, Loader2, Rocket } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -229,6 +230,9 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     return ok;
   };
 
+  // Y al recargar o cerrar la pestaña, el aviso del navegador.
+  useUnsavedChangesGuard(step === "edit", textEdited, confirmDiscard);
+
   const back = async () => {
     if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;
     setStep("select");
@@ -393,7 +397,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       ) : (
         <div className="flex h-full flex-col gap-3">
           {templatePickers}
-          <TemplateSourceNote projectId={board.project.id} projectTab="releases" confirmLeave={() => (textEdited() ? confirmDiscard() : false)} />
+          <TemplateSourceNote projectId={board.project.id} projectTab="releases" />
           <DraftTextEditor draft={draft} label={t("Contenido de la release")} idPrefix="release" dataAttr="data-release-editor" onEscape={() => void requestClose()} />
           <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             <legend className="sr-only">{t("Al marcar como desplegado")}</legend>

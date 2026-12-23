@@ -155,7 +155,6 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
         ? db.column.findFirst({ where: { projectId: data.projectId, role: "IN_PRODUCTION" }, select: { id: true, name: true, isDone: true } })
         : null,
     ]);
-    addUndo(...undo);
     // Los tipos, para los códigos (el orden y el tipo de cada tarea se toman dentro de la transacción, ver `ordered`).
     // Con los nombres guardados de los tipos, no los traducidos al idioma de quien despliega: el código va en el título
     // de las tareas y debe ser el mismo para todo el equipo (el diálogo usa `codeName`, ver localizeGeneralKind).
@@ -169,12 +168,19 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       ? { items: data.attachments, allowed: tasks.map((t) => t.id), projectId: data.projectId, userId: user.id, userName: user.name }
       : null;
 
+    const refixed = new Set<string>();
     const result = await db.$transaction(async (tx) => {
       // Dos despliegues a la vez del mismo proyecto: el segundo espera aquí y ve el número del primero
       // (y recibe el aviso de abajo) en lugar de chocar con el índice único con un error genérico.
       await lockProject(tx, data.projectId);
       // La columna de destino se bloquea antes que las tareas, en el mismo orden que moveTask (columna → tarea).
-      if (target) await lockColumns(tx, [target.id]);
+      if (target) {
+        await lockColumns(tx, [target.id]);
+        // Con la columna ya bloqueada: si entretanto ha dejado de ser «En producción», las tareas no van a parar a una columna cualquiera.
+        const now = await tx.column.findFirst({ where: { id: target.id, projectId: data.projectId, role: "IN_PRODUCTION" }, select: { isDone: true } });
+        if (!now) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+        target.isDone = now.isDone;
+      }
       // Las tareas se leyeron fuera de la transacción: si alguien ha archivado (o borrado o movido) alguna entre
       // medias, la release la incluiría y la sacaría a producción sin quitarle archivedAt. Se bloquean aquí las que
       // siguen activas en el proyecto (un archivado en curso termina antes y deja de contar) y se repite el aviso. En
@@ -183,9 +189,16 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       // se generó el texto, no se despliega (con el título leído fuera, las notas dirían el viejo y el histórico el nuevo, o al revés).
       const ids = tasks.map((t) => t.id);
       const still = ids.length
-        ? await tx.$queryRaw<{ id: string; columnId: string; title: string; kindId: string }[]>`SELECT "id", "columnId", "title", "kindId" FROM "Task" WHERE "id" IN (${Prisma.join(ids)}) AND "projectId" = ${data.projectId} AND "archivedAt" IS NULL ORDER BY "id" FOR UPDATE`
+        ? await tx.$queryRaw<{ id: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>`SELECT "id", "columnId", "title", "kindId", "evergreen" FROM "Task" WHERE "id" IN (${Prisma.join(ids)}) AND "projectId" = ${data.projectId} AND "archivedAt" IS NULL ORDER BY "id" FOR UPDATE`
         : [];
       await assertNoneMissing(ids.length - still.length, movedCount(still, expectedColumns), renamedCount(still, expectedTitles), retypedCount(still, expectedKinds));
+      // Las que se acaban de fijar se quedan en su columna, y las que han dejado de serlo salen: lo de ahora, no lo leído antes.
+      const evergreenNow = new Map(still.map((r) => [r.id, r.evergreen]));
+      for (const t of tasks) {
+        const fixed = evergreenNow.get(t.id) ?? t.evergreen;
+        if (fixed !== t.evergreen) refixed.add(t.id);
+        t.evergreen = fixed;
+      }
       // Orden del diálogo y tipos de ahora (con la fila bloqueada) para que los códigos coincidan con los del texto.
       const kindNow = new Map(still.map((r) => [r.id, r.kindId]));
       const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -246,7 +259,8 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       }
       return { releaseId: release.id, moved, archived: target ? [] : tasks.filter((t) => !t.evergreen).map((t) => t.id) };
     });
-    addUndo({ t: "release.remove", id: result.releaseId });
+    // La que otra persona ha fijado (o soltado) justo entonces: deshacer no toca esa marca.
+    addUndo(...undo.map((op) => (op.t === "task.set" && refixed.has(op.id) ? { ...op, data: { ...op.data, evergreen: undefined } } : op)), { t: "release.remove", id: result.releaseId });
     // Recurrentes que salen terminadas (columna terminada de destino o archivo): nace su siguiente aparición.
     const spawned = !target || target.isDone ? await spawnRecurrences(tasks.filter((t) => !t.evergreen).map((t) => t.id), user.id, new Map(tasks.map((t) => [t.id, t.title])), { asDone: !target }) : [];
     const fixed = tasks.filter((t) => t.evergreen).length;

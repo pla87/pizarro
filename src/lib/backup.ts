@@ -1,4 +1,5 @@
 import "server-only";
+import { isPastTime } from "./backup-alert-core";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -211,9 +212,11 @@ async function localStemsByName(): Promise<StemInfo[]> {
 }
 
 /** Fecha (ms) de la copia local completa más reciente, o null si no hay ninguna (sin stat de cada copia). */
-export async function latestBackupTime(): Promise<number | null> {
-  const [latest] = await localStemsByName();
-  return latest ? (stemDate(latest.stem)?.getTime() ?? null) : null;
+export async function latestBackupTime(now: number = Date.now()): Promise<number | null> {
+  // Una fecha futura es de cuando el reloj del servidor iba adelantado: no dice que haya copia reciente (se contaba como la
+  // última y pasaban semanas sin copias ni aviso).
+  const times = (await localStemsByName()).map((s) => stemDate(s.stem)?.getTime() ?? NaN).filter((t) => isPastTime(t, now));
+  return times.length ? Math.max(...times) : null;
 }
 
 /** Ruta absoluta de la copia más reciente (para la descarga), o null. */
@@ -791,8 +794,9 @@ export async function dailyBackupJob(now: number = Date.now()): Promise<JobSkip 
   if (!backupKey()) return { skipped: "noKey" };
   if (backupPaused()) return { skipped: "paused" };
   const status = await readStatus();
-  const last = status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : 0;
-  const lastFile = (await latestBackupTime()) ?? 0;
+  const lastAt = status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : 0;
+  const last = isPastTime(lastAt, now) ? lastAt : 0;
+  const lastFile = (await latestBackupTime(now)) ?? 0;
   const failedSince = status.lastBackup?.ok === false && Date.parse(status.lastBackup.at) >= lastFile;
   // La pasada es cada hora: casi siempre ya hay copia de las últimas 23 h y no hay nada que hacer (se dice así en
   // Tareas de mantenimiento, en vez de un «Correcta» con una hora que no es la de la última copia).
@@ -814,6 +818,8 @@ export async function externalBackupJob(): Promise<JobSkip | void> {
   const config = externalDestinations();
   const { destinations, errors } = config;
   if (destinations.length === 0 && errors.length === 0) return { skipped: "noDestination" };
+  // Otra copia en marcha: esta pasada no ha hecho nada (salía «Correcta»); la siguiente sube lo que falte.
+  if (destinations.length > 0 && (lock.busy || lock.external)) return { skipped: "busy" };
   const runs = await syncExternal({ config });
   if (destinations.length === 0) throw new Error(externalConfigMessage(errors));
   const failed = runs.filter((r) => !r.ok);

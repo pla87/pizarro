@@ -103,6 +103,16 @@ describe("CSV", () => {
     ]);
   });
 
+  test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
+    const r = read("title,dueDate,type,cost,vacía\nMaquetar,2027-01-15,Mejora,120,\n");
+    assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15" }]);
+    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cost»."]);
+    // Con muchas, ocho nombres y cuántas más. La cabecera tal cual manda sobre la pegada.
+    const many = Array.from({ length: 11 }, (_, i) => `raro${i}`);
+    assert.match(read(`title,${many.join(",")}\nA,${many.join(",")}\n`).warnings[0]!, /^11 columnas .*«raro7»… \+3\.$/);
+    assert.equal(read("title,dueDate,due date\nA,2027-01-15,2027-02-16\n").tasks[0]!.task.dueDate, "2027-02-16");
+  });
+
   test("Jira: «Labels» repetidas se juntan, «Issue key» va como referencia, «Parent summary» hace subtareas y «No priority» no avisa", () => {
     const r = read(
       "Summary,Issue key,Issue Type,Status,Priority,Assignee,Due date,Labels,Labels,Parent summary,Description\n" +
@@ -114,7 +124,8 @@ describe("CSV", () => {
       title: "Arreglar el login", description: "Falla con SSO\n\n_Referencia original: WEB-1_", column: "In Progress", labels: ["auth", "urgente"], dueDate: "2027-02-01",
       priority: "URGENTE", assignee: { name: "Ana Ejemplo" }, subtasks: [{ text: "Probar en móvil", done: false }],
     }]);
-    assert.deepEqual(r.warnings, []);
+    // Lo que no tiene sitio en la tarea se dice por su nombre.
+    assert.deepEqual(r.warnings, ["1 columna del CSV no se ha leído (Pizarro no tiene ese campo o no reconoce su nombre): «Issue Type»."]);
   });
 
   test("Jira: las resueltas («Resolution» rellena o «Status Category» Done) no se importan; sus subtareas resueltas, solo bajo una abierta", () => {
@@ -135,7 +146,7 @@ describe("CSV", () => {
       // Pendiente aunque su madre esté resuelta: entra como tarea (con la nota «Subtarea de»).
       ["Paso pendiente de una arreglada", undefined],
     ]);
-    assert.deepEqual(r.warnings, ["4 incidencias resueltas no se importan."]);
+    assert.deepEqual(r.warnings, ["4 incidencias resueltas no se importan.", "1 columna del CSV no se ha leído (Pizarro no tiene ese campo o no reconoce su nombre): «Issue Type»."]);
     // Fuera de Jira, una columna «Resolution» no cambia nada.
     assert.deepEqual(titles("Title,Resolution\nUna,Fixed\n"), ["Una"]);
   });
@@ -152,7 +163,7 @@ describe("CSV", () => {
     assert.deepEqual(r.tasks.map((x) => x.task.title), ["Abierta", "Sin texto", "Otra abierta"]);
     // La clave va como referencia, como «Issue key».
     assert.match(r.tasks[0]!.task.description ?? "", /Referencia original: WEB-1/);
-    assert.deepEqual(r.warnings, ["1 incidencia resuelta no se importa."]);
+    assert.deepEqual(r.warnings, ["1 incidencia resuelta no se importa.", "1 columna del CSV no se ha leído (Pizarro no tiene ese campo o no reconoce su nombre): «Tipo de incidencia»."]);
     // Basta con una de las tres cabeceras.
     for (const head of ["Clave de incidencia", "Id de la incidencia", "Tipo de incidencia"]) {
       const one = read(`Resumen,${head},Resolución\nUna,X-1,\nOtra,X-2,Hecha\n`);
@@ -349,4 +360,14 @@ describe("CSV de una sola columna", () => {
     assert.equal(read("Una frase suelta").error, undefined);
     assert.deepEqual(titles('{"title":"Uno"}'), ["Uno"]);
   });
+});
+
+test("subtareas de dos tareas que se llaman igual: cada una con la suya (Todoist y CSV con «Parent task»)", () => {
+  const subs = (text: string) => read(text).tasks.map((x) => [x.task.title, (x.task.subtasks ?? []).map((s) => s.text)]);
+  const todoist = "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE\n" +
+    "section,Cliente A,,,,,,,,\ntask,Preparar reunión,,4,1,,,,es,\ntask,Reservar sala A,,4,2,,,,es,\n" +
+    "section,Cliente B,,,,,,,,\ntask,Preparar reunión,,4,1,,,,es,\ntask,Reservar sala B,,4,2,,,,es,\n";
+  const both = [["Preparar reunión", ["Reservar sala A"]], ["Preparar reunión", ["Reservar sala B"]]];
+  assert.deepEqual(subs(todoist), both);
+  assert.deepEqual(subs("Name,Parent task\nPreparar reunión,\nReservar sala A,Preparar reunión\nPreparar reunión,\nReservar sala B,Preparar reunión\n"), both);
 });

@@ -10,10 +10,24 @@ export interface PersonDuties {
   scheduled: string[];
   /** Hay algo más en proyectos privados que quien pregunta no ve (sin nombres). */
   hidden: boolean;
+  /** Proyectos privados en los que es la última persona activa: sin ella no puede entrar nadie. */
+  alone?: number;
 }
 
 /** El aviso, o null si no hay nada que avisar. `self`: es quien pregunta (sale de un proyecto). */
 export function dutiesWarning(t: T, duties: PersonDuties, self = false): string | null {
+  const alone = duties.alone ?? 0;
+  const parts = [
+    stops(t, duties, self),
+    alone === 1 ? t("Es la única persona activa de 1 proyecto privado: nadie podrá abrirlo mientras su cuenta y las de sus demás miembros sigan desactivadas.")
+      : alone > 1 ? t("Es la única persona activa de {n} proyectos privados: nadie podrá abrirlos mientras su cuenta y las de sus demás miembros sigan desactivadas.", { n: alone })
+      : null,
+  ].filter((x) => x !== null);
+  return parts.length ? parts.join(" ") : null;
+}
+
+/** Lo que deja de funcionar: columnas a su nombre e informes semanales. */
+function stops(t: T, duties: PersonDuties, self: boolean): string | null {
   const list = (items: string[]) => (items.length < 2 ? items.join("") : t("{a} y {b}", { a: items.slice(0, -1).join(", "), b: items[items.length - 1]! }));
   const columns = list(duties.columns.map((c) => t("«{column}» ({project})", c)));
   const projects = (names: string[]) => list(names.map((project) => t("«{project}»", { project })));

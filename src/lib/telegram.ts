@@ -138,6 +138,9 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /** Cada cuánto vuelve a leer de la BD la configuración el bucle de sondeo (cada vuelta dura unos 25 s). */
+/** Con la base caída, veces que se vuelve a pedir la misma actualización antes de darla por recibida, y cada cuánto. */
+const UPDATE_ATTEMPTS = 60;
+export const updateRetry = { delayMs: 5_000 };
 const POLL_CONFIG_MAX_AGE_MS = 10 * 60_000;
 
 const tokenKeyOf = (token: string) => labelledHmac("telegram-poll", token);
@@ -158,6 +161,7 @@ function startPolling(token: string): void {
   p.loop = (async () => {
     let backoff = 0;
     let last: MessagingConfig | null = null;
+    let attempts = 0;
     while (gen === p.gen && !isShuttingDown()) {
       // La copia en memoria (la rehace al momento guardar en Administración, que además reinicia o para este bucle);
       // de la BD, con su descifrado, solo cada POLL_CONFIG_MAX_AGE_MS y no en cada vuelta de la espera larga.
@@ -173,6 +177,7 @@ function startPolling(token: string): void {
         p.offset = 0;
       }
       const abort = (p.abort = new AbortController());
+      const asked = Date.now();
       try {
         const updates = await telegramCall<TelegramUpdate[]>(cfg.telegram.token, "getUpdates", { offset: p.offset || undefined, timeout: 25, allowed_updates: ALLOWED_UPDATES }, { timeoutMs: 40_000, signal: abort.signal });
         if (gen !== p.gen) break;
@@ -181,10 +186,22 @@ function startPolling(token: string): void {
         p.lastOkAt = Date.now();
         for (const u of updates) {
           if (gen !== p.gen) break;
+          const failure = await trackInFlight(() => handleTelegramUpdate(u, cfg)).then(() => null, (err: unknown) => err ?? new Error("error"));
+          if (failure) {
+            console.error("[telegram] actualización", scrubSecrets(String(failure), [cfg.telegram.token]));
+            // Con la base caída no se da por recibida: un «/stop» se perdía y la persona seguía recibiendo mensajes.
+            if (attempts < UPDATE_ATTEMPTS && !(await db.$queryRaw`SELECT 1`.then(() => true, () => false))) {
+              attempts++;
+              await sleep(updateRetry.delayMs, abort.signal);
+              break;
+            }
+          }
+          attempts = 0;
           // Se confirma aunque falle: una actualización que siempre falla no debe repetirse para siempre.
           p.offset = Math.max(p.offset, u.update_id + 1);
-          await trackInFlight(() => handleTelegramUpdate(u, cfg)).catch((err) => console.error("[telegram] actualización", scrubSecrets(String(err), [cfg.telegram.token])));
         }
+        // La espera larga contesta vacío a los 25 s; si contesta vacío al instante (un proxy por medio), se frena.
+        if (!updates.length && Date.now() - asked < 1000) await sleep(1000, abort.signal);
       } catch (err) {
         if (gen !== p.gen || isShuttingDown()) break;
         p.lastError = scrubSecrets((err as Error).message, [cfg.telegram.token]);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { updateTask } from "../../src/actions/tasks";
+import { redoChecked, undoLast } from "../../src/actions/undo";
 import { DUE_NOTICE_CLAIM_MS, DUE_NOTICE_GIVE_UP_MS, DUE_NOTIFY_DELAY_MS, deliverDueNotices, queueDueChange } from "../../src/lib/due-notices";
 import { flushLogs } from "../../src/lib/log";
 import { notifyTask } from "../../src/lib/notify";
@@ -95,6 +96,30 @@ describe("avisos de cambio de fecha agrupados", () => {
     await db.task.update({ where: { id: b.task.id }, data: { columnId: b.f.columns.doing } });
     assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 1);
     assert.equal((await dueNotices(b.task.id)).length, 1);
+  });
+
+  test("deshacer un cambio ya avisado avisa de la vuelta; sin haber avisado, o en espera, no", async () => {
+    const { assignee, f, task } = await setup();
+    expectOk(await updateTask(task.id, { dueDate: "2026-11-09" }));
+    // Aún en espera: se deshace y no sale nada.
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 0);
+    // Ya avisado: la vuelta también, y rehacerlo.
+    expectOk(await updateTask(task.id, { dueDate: "2026-11-12" }));
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 1);
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 1);
+    expectOk(await redoChecked(f.project.id));
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 1);
+    const got = await db.notification.findMany({ where: { taskId: task.id, type: "DUE_CHANGED" }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(got.map((n) => n.excerpt), ["2026-11-01>2026-11-12", "2026-11-12>2026-11-01", "2026-11-01>2026-11-12"]);
+    assert.ok(got.every((n) => n.userId === assignee.id));
+    // Sin que nadie se lo haya contado (p. ej. una columna que asigna y pone fecha), la vuelta tampoco avisa.
+    expectOk(await updateTask(task.id, { dueDate: "2026-11-20" }));
+    await db.notification.deleteMany({ where: { taskId: task.id } });
+    await db.pendingDueNotice.deleteMany({ where: { taskId: task.id } });
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 0);
   });
 
   test("desasignada o reasignada: no se avisa a quien dejó de ser responsable", async () => {

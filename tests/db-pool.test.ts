@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import pg from "pg";
-import { dbConnectErrorMessage, dbPoolConfig, dbTarget, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_POOL_SIZE } from "../src/lib/db-pool";
+import { closeWhenSilent, dbConnectErrorMessage, dbPoolConfig, dbTarget, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_POOL_SIZE } from "../src/lib/db-pool";
 
 test("sin variables: 10 conexiones y 20 s de tope para conectar", () => {
   assert.deepEqual(dbPoolConfig({}), { max: DEFAULT_POOL_SIZE, connectionTimeoutMillis: DEFAULT_CONNECT_TIMEOUT_MS, warnings: [] });
@@ -56,6 +56,42 @@ test("con ese tope, un servidor que acepta la conexión y no contesta da error e
     assert.ok(performance.now() - start < 5000);
   } finally {
     await pool.end().catch(() => undefined);
+    for (const s of sockets) s.destroy();
+    server.close();
+  }
+});
+
+test("conexión muda: con una consulta en marcha se cierra y falla; sin nada en marcha, no se toca", async () => {
+  // Servidor que acepta la sesión y contesta a la primera consulta; a las demás no contesta nunca (la red cortada sin avisar).
+  const msg = (type: string, body: Buffer) => Buffer.concat([Buffer.from(type), Buffer.from(Uint32Array.of(0).buffer), body]);
+  const framed = (type: string, body = Buffer.alloc(0)) => { const m = msg(type, body); m.writeUInt32BE(body.length + 4, 1); return m; };
+  const ready = framed("Z", Buffer.from("I"));
+  let queries = 0;
+  const sockets: Socket[] = [];
+  const server = createServer((sock) => {
+    sockets.push(sock);
+    let started = false;
+    sock.on("error", () => {});
+    sock.on("data", () => {
+      if (!started) { started = true; sock.write(Buffer.concat([framed("R", Buffer.alloc(4)), ready])); return; }
+      if (++queries === 1) sock.write(Buffer.concat([framed("C", Buffer.from("SELECT 0\0")), ready]));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const client = new pg.Client({ host: "127.0.0.1", port: (server.address() as { port: number }).port, user: "u", database: "d", ssl: false });
+  let closed = false;
+  client.on("error", () => {});
+  client.on("end", () => { closed = true; });
+  try {
+    await client.connect();
+    closeWhenSilent(client as unknown as pg.PoolClient, 150);
+    await client.query("SELECT 1");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(closed, false, "una conexión sin nada en marcha sigue abierta");
+    const t0 = Date.now();
+    await assert.rejects(() => client.query("SELECT 2"));
+    assert.ok(Date.now() - t0 < 3000);
+  } finally {
     for (const s of sockets) s.destroy();
     server.close();
   }

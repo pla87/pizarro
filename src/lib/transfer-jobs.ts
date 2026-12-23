@@ -287,14 +287,16 @@ export async function executeJob(job: JobRow): Promise<void> {
     if (job.kind === "IMPORT") await rm(String((job.options as { tempFile?: string }).tempFile ?? ""), { force: true }).catch(() => {});
   }
   const now = new Date();
-  const finished = await db.projectTransferJob
+  // Con la base cortada justo aquí, una importación terminada salía como «interrumpida» y repetirla duplicaba el proyecto:
+  // se reintenta un rato antes de darlo por perdido (con el latido puesto, para que nadie lo dé por muerto).
+  const finished = await retryWrite(() => db.projectTransferJob
     .updateMany({
       // Con el mismo startedAt que reservó este trabajador: un duplicado rezagado (el trabajo ya se retomó) no pisa al vigente.
       where: { id: job.id, status: "RUNNING", startedAt: job.startedAt },
       data: error === null
         ? { status: "DONE", finishedAt: now, expiresAt: new Date(now.getTime() + TRANSFER_TTL_MS), result: result as Prisma.InputJsonValue, projectId, error: null, progress: { phase: job.kind === "EXPORT" ? "comprimir" : "base de datos", done: 1, total: 1 } }
         : { status: "FAILED", finishedAt: now, expiresAt: new Date(now.getTime() + TRANSFER_TTL_MS), error },
-    })
+    }))
     .catch((err) => { console.error("[transfer] no se pudo anotar el final", err); return null; });
   if (finished?.count && error === null && job.kind === "EXPORT") await dropPreviousExports(job);
   // Exportación terminada cuya fila ya no existe (se borró el proyecto mientras se exportaba): nadie la descargará.
@@ -608,4 +610,19 @@ export function startTransferWorker(): void {
     setInterval(sweep, SWEEP_EVERY_MS).unref?.();
   }, SWEEP_EVERY_MS).unref?.();
   kickTransferWorker();
+}
+
+const RETRY_WAITS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
+
+/** Repite una escritura que falla (la base se ha cortado un momento), cada vez más espaciado; al final lanza el último error. */
+async function retryWrite<T>(write: () => Promise<T>): Promise<T> {
+  for (const wait of RETRY_WAITS_MS) {
+    try {
+      return await write();
+    } catch (err) {
+      console.error("[transfer] no se pudo anotar el final; se reintenta", err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  return write();
 }

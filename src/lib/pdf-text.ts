@@ -32,6 +32,8 @@ export function pdfSafeText(text: string): string {
   // «Hecho ya», «🎉 Hecho» → «Hecho»). ©, ® y ™ también son «pictográficos», pero WinAnsi los tiene: se quedan.
   const noEmoji = text
     .normalize("NFC")
+    // Marcas invisibles de dirección (un teléfono copiado de Contactos las lleva): no se ven, así que tampoco un «?».
+    .replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
     .replace(EMOJI, (m) => [...m].filter(isWinAnsi).join("") || "\u0000")
     .replace(/( ?)\u0000(?: *\u0000)*( ?)/g, (m: string, a: string, b: string, at: number, all: string) =>
       at === 0 || at + m.length === all.length ? "" : a && b ? " " : a || b,

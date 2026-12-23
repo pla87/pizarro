@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { useEffect, useMemo, useRef } from "react";
 import { duplicateTask, moveTask, updateTask } from "@/actions/tasks";
 import { MAX_TITLE } from "@/lib/constants";
@@ -102,6 +103,8 @@ export function useCardActions(deps: Deps) {
       return true;
     };
 
+    const duplicating = new Set<string>();
+    const copyRetry = retryKeys();
     return {
       /** Cadencia de una tarea fija (1 = todas, 2 = cada dos, 3 = cada tres releases). */
       setEvergreenEvery: async (id: string, every: number) => {
@@ -193,8 +196,12 @@ export function useCardActions(deps: Deps) {
       duplicateTask: async (id: string) => {
         if (isPendingCopy(id)) return;
         const { upsertTask, track, toast, t } = ref.current;
-        const res = await track(duplicateTask(id));
+        // Un segundo clic mientras se crea la copia no hace otra; reintentar tras un corte, tampoco.
+        if (duplicating.has(id)) return;
+        duplicating.add(id);
+        const res = await track(duplicateTask(id, undefined, copyRetry.keyFor(id))).finally(() => duplicating.delete(id));
         if (!res.ok) return toast(res.error, "error");
+        copyRetry.done();
         const { copyNotice, repeatDropped, ...copy } = res.data;
         upsertTask(copy);
         toast(duplicatedMessage({ repeatDropped }, t), "undo");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { ArrowLeft, Bot, Check, ClipboardCopy, Download, FileArchive, FileText, FolderInput, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -224,6 +225,9 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
     return ok;
   };
 
+  // Y al recargar o cerrar la pestaña, el aviso del navegador.
+  useUnsavedChangesGuard(step === "edit", textEdited, confirmDiscard);
+
   const back = async () => {
     if (textEdited() && !(await confirm({ title: t("Volver a la selección"), message: t("Se perderán los cambios que has hecho en el texto. ¿Continuar?"), confirmLabel: t("Continuar"), danger: true }))) return;
     setStep("select");
@@ -373,7 +377,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       ) : (
         <div className="flex h-full flex-col gap-3" data-plan-step="edit">
           {pickers}
-          <TemplateSourceNote projectId={board.project.id} projectTab="releases" confirmLeave={() => (textEdited() ? confirmDiscard() : false)} />
+          <TemplateSourceNote projectId={board.project.id} projectTab="releases" />
           <DraftTextEditor draft={draft} label={t("Texto del plan de trabajo")} idPrefix="plan" dataAttr="data-plan-editor" onEscape={() => void requestClose()} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <label className="flex items-center gap-1.5">

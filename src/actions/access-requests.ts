@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { describeAction, noteOutsider, noteProject } from "@/lib/action-context";
 import { runAction } from "@/lib/action";
-import { visibleProjectsWhere } from "@/lib/access";
+import { lockProjectFor, visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { addMemberToProject, REQUEST_ALREADY_RESOLVED } from "@/lib/project-member-add";
@@ -35,10 +35,15 @@ export async function requestProjectAccess(projectId: string, taskId?: string | 
     const previous = await db.projectAccessRequest.findUnique({ where: { projectId_userId: { projectId: project.id, userId: user.id } }, select: { createdAt: true, rejectedAt: true } });
     const recent = (d: Date | null | undefined) => !!d && Date.now() - d.getTime() < ACCESS_REQUEST_RENEW_MS;
     const silent = recent(previous?.createdAt) || recent(previous?.rejectedAt);
-    await db.projectAccessRequest.upsert({
-      where: { projectId_userId: { projectId: project.id, userId: user.id } },
-      create: { projectId: project.id, userId: user.id, taskId: task },
-      update: { taskId: task, createdAt: new Date(), rejectedAt: null },
+    await db.$transaction(async (tx) => {
+      // Si justo entonces la añaden, no queda una petición pendiente de quien ya ha entrado.
+      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${project.id} FOR SHARE`;
+      if (await tx.project.count({ where: { id: project.id, ...visibleProjectsWhere(user) } })) throw new AppError("Ya tienes acceso a este proyecto.");
+      await tx.projectAccessRequest.upsert({
+        where: { projectId_userId: { projectId: project.id, userId: user.id } },
+        create: { projectId: project.id, userId: user.id, taskId: task },
+        update: { taskId: task, createdAt: new Date(), rejectedAt: null },
+      });
     });
     // Sin repetir: los avisos de una petición anterior de esta persona se retiran antes de crear los nuevos. Un fallo al
     // avisar no deshace la petición (ya guardada) ni la da por fallida.
@@ -96,6 +101,7 @@ export async function rejectAccessRequest(requestId: string) {
     const user = await requireUser();
     const request = await resolvable(user, requestId);
     await db.$transaction(async (tx) => {
+      await lockProjectFor(tx, user, request.projectId);
       // Si otra persona la acaba de aprobar, la petición ya no está: no se dice «rechazada» de quien ya ha entrado.
       const { count } = await tx.projectAccessRequest.updateMany({ where: { id: request.id, rejectedAt: null }, data: { rejectedAt: new Date() } });
       if (!count) throw new AppError(REQUEST_ALREADY_RESOLVED);

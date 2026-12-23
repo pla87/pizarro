@@ -1,0 +1,86 @@
+// Dos personas (o la misma en dos pestañas) con los mismos ajustes abiertos: cada una guarda solo lo que ha tocado, así
+// que la segunda no devuelve lo que la primera acaba de cambiar.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
+import { saveMailSettings } from "../../src/actions/mail-settings";
+import { saveChannelPrefs } from "../../src/actions/messaging";
+import { createLabel, setAttachmentLimits, updateLabel } from "../../src/actions/projects";
+import { savePushPrefs } from "../../src/actions/push";
+import { saveReportSchedule } from "../../src/actions/report-schedule";
+import { getMailSettingsView, refreshMailConfig } from "../../src/lib/mail-config";
+import { mailSettingsVersion } from "../../src/lib/mail-settings-core";
+
+describe("ajustes abiertos por dos personas a la vez", () => {
+  test("etiqueta: cambiar el color no devuelve el nombre de antes, y la respuesta trae la guardada", async () => {
+    const u = await makeUser();
+    const f = await makeProject({ members: [u] });
+    await loginAs(u);
+    const label = expectOk(await createLabel(f.project.id, { name: "Uno", color: "#64748b" }));
+    expectOk(await updateLabel(label.id, { name: "Dos" }));
+    assert.deepEqual(expectOk(await updateLabel(label.id, { color: "#ef4444" })), { id: label.id, name: "Dos", color: "#ef4444" });
+    const other = expectOk(await createLabel(f.project.id, { name: "Tres", color: "#64748b" }));
+    expectFail(await updateLabel(other.id, { name: "Dos" }), /Ya existe/);
+  });
+
+  test("topes de adjuntos: el que no se toca se queda como lo dejó la otra persona, y se comprueban juntos", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const { project } = await makeProject();
+    const read = () => db.project.findUniqueOrThrow({ where: { id: project.id }, select: { fileMaxMb: true, taskAttachMaxMb: true, releaseZipMaxMb: true } });
+    expectOk(await setAttachmentLimits(project.id, 20, 80, 90));
+    expectOk(await setAttachmentLimits(project.id, 30, null, null));
+    expectOk(await setAttachmentLimits(project.id, null, null, 100));
+    assert.deepEqual(await read(), { fileMaxMb: 30, taskAttachMaxMb: 80, releaseZipMaxMb: 100 });
+    expectFail(await setAttachmentLimits(project.id, null, 25, null), /no puede ser menor/);
+    assert.deepEqual(await read(), { fileMaxMb: 30, taskAttachMaxMb: 80, releaseZipMaxMb: 100 });
+  });
+
+  test("avisos por push y por Telegram: solo cambian las casillas tocadas", async () => {
+    const u = await makeUser();
+    await loginAs(u);
+    expectOk(await savePushPrefs({ notifyMention: false }));
+    expectOk(await savePushPrefs({ notifyComment: true }));
+    assert.deepEqual(await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { pushNotifyMention: true, pushNotifyAssigned: true, pushNotifyDue: true, pushNotifyComment: true } }), {
+      pushNotifyMention: false, pushNotifyAssigned: true, pushNotifyDue: true, pushNotifyComment: true,
+    });
+    await db.userChannel.create({ data: { userId: u.id, channel: "TELEGRAM", address: "1", verifiedAt: new Date() } });
+    expectOk(await saveChannelPrefs("TELEGRAM", { notifyDue: false }));
+    expectOk(await saveChannelPrefs("TELEGRAM", { notifyAssigned: false }));
+    const ch = await db.userChannel.findFirstOrThrow({ where: { userId: u.id } });
+    assert.deepEqual([ch.notifyMention, ch.notifyAssigned, ch.notifyDue], [true, false, false]);
+  });
+
+  test("correo saliente: quien abrió la configuración anterior recibe el aviso en vez de pisar la nueva", async () => {
+    const keys = ["SMTP_HOST", "SMTP_FROM", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_OUTBOX_DIR"] as const;
+    const before = keys.map((k) => [k, process.env[k]] as const);
+    try {
+      for (const k of keys) process.env[k] = "";
+      await loginAs(await makeUser({ role: "ADMIN" }));
+      const form = { host: "smtp.example.com", port: 465, secure: true, user: "buzon@example.com", fromName: "Pizarro", fromAddress: "pizarro@example.com" };
+      expectOk(await saveMailSettings({ ...form, password: "x" }));
+      const since = mailSettingsVersion((await getMailSettingsView(false)).settings);
+      expectOk(await saveMailSettings({ ...form, host: "smtp2.example.com", password: "y", since }));
+      const late = await saveMailSettings({ ...form, fromName: "Otro", since });
+      assert.equal(late.ok, false);
+      assert.equal(!late.ok && late.code, "edit_conflict");
+      assert.equal((await getMailSettingsView(false)).settings.host, "smtp2.example.com");
+    } finally {
+      for (const [k, v] of before) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      await db.appState.deleteMany({ where: { key: { startsWith: "mail." } } });
+      await refreshMailConfig();
+    }
+  });
+
+  test("informe semanal: cambiar la hora no lo reactiva ni devuelve el destinatario anterior", async () => {
+    const [admin, a, b] = [await makeUser({ role: "ADMIN" }), await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [admin, a, b] });
+    await loginAs(admin);
+    expectOk(await saveReportSchedule(f.project.id, { enabled: true, recipient: { userId: a.id }, weekday: 2, hour: 9 }));
+    // Otra persona cambia el destinatario y lo apaga; la primera, con la página de antes, solo toca la hora.
+    expectOk(await saveReportSchedule(f.project.id, { enabled: false, recipient: { userId: b.id } }));
+    expectOk(await saveReportSchedule(f.project.id, { hour: 11 }));
+    const s = await db.reportSchedule.findUniqueOrThrow({ where: { projectId: f.project.id } });
+    const { email } = await db.user.findUniqueOrThrow({ where: { id: b.id } });
+    assert.deepEqual([s.enabled, s.recipient, s.weekday, s.hour], [false, email, 2, 11]);
+  });
+});

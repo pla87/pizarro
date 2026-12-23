@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
@@ -21,7 +22,7 @@ type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
 
 /** Qué hace cada botón: las plantillas del usuario y las del proyecto usan la misma lista con acciones distintas. */
 interface ReleaseTemplateActions {
-  create: (kind: TemplateKindValue, input: { name: string; content: string }) => Promise<Result<TemplateOption>>;
+  create: (kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) => Promise<Result<TemplateOption>>;
   update: (id: string, input: { name?: string; content?: string }) => Promise<Result>;
   move: (id: string, direction: -1 | 1) => Promise<Result>;
   remove: (id: string) => Promise<Result>;
@@ -126,31 +127,43 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
     setPreview(false);
   };
 
+  const escape = async () => {
+    if (activeEditor?.owner === owner && activeEditor.dirty() && !(await askDiscard(activeEditor.name()))) return;
+    cancel();
+  };
   const cancel = () => {
     const id = editing;
     setEditing(null);
     if (id) focusAfterClose(id);
   };
 
-  const save = () =>
+  const [retry] = useState(retryKeys);
+  const save = () => {
+    const mine = original.current;
+    // La respuesta de un guardado no cierra la plantilla que se haya abierto después.
+    const closeOwn = (focus: string) => {
+      if (original.current !== mine) return;
+      setEditing(null);
+      focusAfterClose(focus);
+    };
     start(async () => {
       const id = editing;
       if (id === "new") {
-        const res = await actions.create(kind, form);
+        const res = await actions.create(kind, form, retry.keyFor([kind, form]));
         if (!res.ok) return toast(res.error, "error");
-        setItems((l) => [...l, res.data]);
-        setEditing(null);
-        focusAfterClose(res.data.id);
+        retry.done();
+        setItems((l) => (l.some((x) => x.id === res.data.id) ? l : [...l, res.data]));
+        closeOwn(res.data.id);
       } else if (id) {
         const sent = changedFields(form, original.current);
         const res = await actions.update(id, sent);
         if (!res.ok) return toast(res.error, "error");
         setItems((l) => l.map((x) => (x.id === id ? { ...x, ...(sent.name !== undefined ? { name: sent.name.trim() } : {}), ...(sent.content !== undefined ? { content: sent.content } : {}) } : x)));
-        setEditing(null);
-        focusAfterClose(id);
+        closeOwn(id);
       }
       toast(t("Plantilla guardada"));
     });
+  };
 
   // La caja de edición ocupa el sitio de la plantilla (o el final de la lista si es nueva).
   const editor = (label: string) => (
@@ -159,9 +172,10 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
       aria-label={label}
       className="space-y-2 bg-brand-50/50 p-3 ring-2 ring-brand-500/40 ring-inset dark:bg-brand-500/5"
       onKeyDown={(e) => {
+        // Con cambios se pregunta (como en los tipos); «Cancelar» descarta sin preguntar.
         if (e.key === "Escape" && !e.defaultPrevented) {
           e.preventDefault();
-          cancel();
+          void escape();
         }
       }}
     >

@@ -122,7 +122,14 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
       return;
     }
     if (password.length < MIN_PASSWORD) throw new Error(`SEED_ADMIN_PASSWORD debe tener al menos ${MIN_PASSWORD} caracteres.`);
-    admin = await createInitialAdmin(db, { email, name, passwordHash: await hashPassword(password), locale: lang === "en" ? "EN" : "ES" });
+    try {
+      admin = await createInitialAdmin(db, { email, name, passwordHash: await hashPassword(password), locale: lang === "en" ? "EN" : "ES" });
+    } catch (err) {
+      // Otra copia que arranca a la vez con la misma base lo acaba de crear: ella termina el resto.
+      if ((err as { code?: unknown } | null)?.code !== "P2002") throw err;
+      log("[seed] El administrador inicial ya lo está creando otra copia de Pizarro que arranca a la vez.");
+      return;
+    }
     log(`[seed] Administrador inicial creado (${email}).`);
   }
 

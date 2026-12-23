@@ -13,7 +13,7 @@ import "server-only";
 // asignar y el tablero lo avisa en su cabecera hasta que se elija otra. El deshacer y el rehacer no aplican la regla:
 // devuelven las tareas como estaban (responsable y fecha incluidos), como hacen con el tope de sesiones.
 import type { Prisma } from "@/generated/prisma/client";
-import { projectUsersWhere } from "./access";
+import { lockAssignable, projectUsersWhere } from "./access";
 import { recordTaskEvent } from "./action-context";
 import { db } from "./db";
 import { assignedDueDate } from "./column-assign-core";
@@ -36,6 +36,8 @@ export interface ColumnAssignment {
 
 /** ¿Puede esta persona tener tareas del proyecto? (activa y con acceso: lo mismo que assertAssignable). */
 async function canBeAssigned(client: Tx | typeof db, projectId: string, userId: string): Promise<boolean> {
+  // Dentro de una transacción, con la persona bloqueada: si le están quitando el acceso, se espera.
+  if (client !== db) return (await lockAssignable(client, projectId, [userId])).has(userId);
   const project = await client.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
   if (!project) return false;
   return (await client.user.count({ where: { id: userId, active: true, ...projectUsersWhere(project, projectId) } })) > 0;

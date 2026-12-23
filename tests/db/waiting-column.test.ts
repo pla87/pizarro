@@ -194,3 +194,28 @@ describe("deshacer conserva los días que llevaba esperando", () => {
     assert.deepEqual(await state(task.id), [f.columns.doing, since.toISOString(), noticed.toISOString()]);
   });
 });
+
+test("deshacer dos cambios de rol sobre «Esperando» devuelve los días que llevaba cada tarea; rehacer y deshacer, también", async () => {
+  const user = await makeUser();
+  const f = await makeProject({ members: [user] });
+  await loginAs(user);
+  expectOk(await setColumnRole(f.columns.todo, "WAITING"));
+  const task = await makeTask(f, { columnId: f.columns.todo });
+  const at = new Date("2026-10-01T09:00:00Z");
+  const notified = new Date("2026-10-04T09:00:00Z");
+  await db.task.update({ where: { id: task.id }, data: { columnEnteredAt: at, waitingNotifiedAt: notified } });
+  const read = async () => { const t = await db.task.findUniqueOrThrow({ where: { id: task.id } }); return [t.columnEnteredAt.toISOString(), t.waitingNotifiedAt?.toISOString() ?? null]; };
+  expectOk(await setColumnRole(f.columns.todo, "NONE"));
+  expectOk(await setColumnRole(f.columns.todo, "WAITING"));
+  const fresh = await read();
+  assert.notEqual(fresh[0], at.toISOString());
+  const { undoLast, redoChecked } = await import("../../src/actions/undo");
+  expectOk(await undoLast(f.project.id));
+  assert.deepEqual(await read(), [at.toISOString(), notified.toISOString()]);
+  expectOk(await redoChecked(f.project.id));
+  assert.deepEqual(await read(), fresh);
+  expectOk(await undoLast(f.project.id));
+  expectOk(await undoLast(f.project.id));
+  assert.equal((await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } })).role, "WAITING");
+  assert.deepEqual(await read(), [at.toISOString(), notified.toISOString()]);
+});

@@ -3,6 +3,7 @@ import type { T } from "@/i18n/core";
 import { isAttachmentSrc } from "@/lib/attachment-refs";
 import { UNDERLINE_HREF, underlineToLink } from "@/lib/markdown-underline";
 import { mentionsToMarkdown } from "@/lib/mentions";
+import { MISSING_DOC_HREF } from "@/lib/safe-url";
 
 // Lo común del Markdown seguro que se pinta en el navegador (Markdown.tsx) y del que se pinta en el servidor
 // (StaticMarkdown.tsx): mismos elementos y mismo texto de entrada. Sin "use client": lo importan los dos.
@@ -15,6 +16,9 @@ export function markdownComponents(t: T): Components {
         <u>{children}</u>
       ) : href?.startsWith("#mention-") ? (
         <span className="rounded bg-brand-50 px-1 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-100">{children}</span>
+      ) : href === MISSING_DOC_HREF ? (
+        // Solo en la Documentación (resolveMarkdownUrl): un archivo que no está. Igual que en un HTML, no lleva a ninguna parte.
+        <span className="cursor-not-allowed underline decoration-dotted opacity-60" title={t("Enlace a otro archivo que no está en la Documentación")}>{children}</span>
       ) : !href ? (
         // Esquema prohibido (`javascript:`) o sin destino: con `href=""` parecía un enlace y abría esta misma página en otra pestaña.
         <>{children}</>

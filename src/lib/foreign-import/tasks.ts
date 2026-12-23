@@ -373,7 +373,7 @@ const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lim
  * vacía y el CSV de Todoist (filas de sección, sangría para las subtareas, prioridad 1 = la más alta, @etiquetas en el
  * texto) pasado a columnas normales. Devuelve también los avisos de lo que no se importa.
  */
-function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: string[] } {
+function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: string[]; parentRows?: (number | null)[] } {
   const header = input[0]!.map(fold);
   if (header.includes("type") && header.includes("content") && header.includes("indent")) return todoist(input, header, t);
   const jira = jiraUnresolved(input, header, t);
@@ -425,6 +425,8 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
  * ya plegados con fold: «Sin resolución» se compara como «sin resolucion».
  */
 const JIRA_UNRESOLVED = new Set(["", "unresolved", "sin resolver", "sin resolucion", "no resuelta", "none", "-"]);
+/** Columnas de Jira que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
+const JIRA_READ_HEADERS = new Set(["status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
 /** «Status Category» de una incidencia terminada (en inglés y como la traduce Jira al español). */
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 
@@ -461,13 +463,15 @@ function jiraUnresolved(rows: string[][], header: string[], t: T): { rows: strin
 const TODOIST_PRIORITY: Record<string, string> = { "1": "urgent", "2": "high", "3": "medium", "4": "" };
 
 /** CSV de Todoist (TYPE, CONTENT, DESCRIPTION, PRIORITY, INDENT, RESPONSIBLE, DATE…) → columnas normales. */
-function todoist(rows: string[][], header: string[], t: T): { rows: string[][]; warnings: string[] } {
+function todoist(rows: string[][], header: string[], t: T): { rows: string[][]; warnings: string[]; parentRows: (number | null)[] } {
   const col = (name: string) => header.indexOf(name);
   const [type, content, desc, prio, indent, resp, date] = ["type", "content", "description", "priority", "indent", "responsible", "date"].map(col);
   const out: string[][] = [["Title", "Description", "Section", "Priority", "Due Date", "Assignee", "Parent task", "Labels"]];
   let section = "";
   let notes = 0;
-  const parents: string[] = [];
+  /** La última tarea de cada nivel de sangría (título y fila), y la madre de cada fila. */
+  const parents: { title: string; row: number }[] = [];
+  const parentRows: (number | null)[] = [];
   for (const row of rows.slice(1)) {
     const kind = fold(row[type!] ?? "");
     const text = (row[content!] ?? "").trim();
@@ -485,11 +489,12 @@ function todoist(rows: string[][], header: string[], t: T): { rows: string[][]; 
     const title = text.length > 2000 ? text : text.replace(/(^|\s)@([^\s@,]+)/g, (_m, pre: string, name: string) => (labels.push(name), pre)).replace(/\s+/g, " ").trim();
     const level = Math.max(1, Math.min(10, Number.parseInt(row[indent!] ?? "1", 10) || 1));
     parents.length = level - 1;
-    const parent = level > 1 ? (parents[level - 2] ?? "") : "";
-    parents[level - 1] = title;
-    out.push([title, row[desc!] ?? "", section, TODOIST_PRIORITY[(row[prio!] ?? "").trim()] ?? "", row[date!] ?? "", (row[resp!] ?? "").replace(/\s*\(\d+\)$/, ""), parent, labels.join(", ")]);
+    const parent = level > 1 ? parents[level - 2] : undefined;
+    parents[level - 1] = { title, row: out.length - 1 };
+    parentRows.push(parent?.row ?? null);
+    out.push([title, row[desc!] ?? "", section, TODOIST_PRIORITY[(row[prio!] ?? "").trim()] ?? "", row[date!] ?? "", (row[resp!] ?? "").replace(/\s*\(\d+\)$/, ""), parent?.title ?? "", labels.join(", ")]);
   }
-  return { rows: out, warnings: counted(notes, t("1 comentario de Todoist no se importa."), t("{n} comentarios de Todoist no se importan.", { n: notes })) };
+  return { rows: out, parentRows, warnings: counted(notes, t("1 comentario de Todoist no se importa."), t("{n} comentarios de Todoist no se importan.", { n: notes })) };
 }
 
 /** Largo máximo de la primera línea que se mira para ver si un texto es un CSV con cabecera. */
@@ -527,7 +532,7 @@ function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRe
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
     const norm = normalizeCsv(rows, t);
-    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale });
+    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: JIRA_READ_HEADERS, parentRows: norm.parentRows });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });
     return { source, tasks, warnings: [...norm.warnings, ...warnings], ...(board.dateWarning ? { dateWarning: board.dateWarning } : {}) };
   } catch (e) {

@@ -97,10 +97,11 @@ export async function removePushDevice(id: string) {
 }
 
 /** Qué avisos salen por push (para todos sus dispositivos). */
-export async function savePushPrefs(prefs: z.input<typeof prefsSchema>) {
+export async function savePushPrefs(prefs: Partial<z.input<typeof prefsSchema>>) {
   return runAction({ name: "profile.savePushPrefs", args: [prefs] }, async () => {
     const user = await requireUser();
-    const p = prefsSchema.parse(prefs);
+    // Solo las casillas que vienen (las tocadas): otra pestaña o el móvil pueden haber cambiado las demás (undefined = no se toca).
+    const p = prefsSchema.partial().parse(prefs);
     await db.user.update({ where: { id: user.id }, data: { pushNotifyMention: p.notifyMention, pushNotifyAssigned: p.notifyAssigned, pushNotifyDue: p.notifyDue, pushNotifyComment: p.notifyComment } });
     describeAction("Cambió sus avisos push");
   });

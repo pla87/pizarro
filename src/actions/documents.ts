@@ -55,8 +55,8 @@ export async function renameDocument(documentId: string, name: string) {
 // --- Notas escritas en la app y documentos fijados -----------------------------------------------------------------
 
 /** Crea una nota vacía («Nota sin título») en la Documentación del proyecto, con los mismos límites que una subida. */
-export async function createNote(projectId: string) {
-  return runAction({ name: "documents.createNote", args: [projectId] }, async () => {
+export async function createNote(projectId: string, requestKey?: string) {
+  return runAction({ name: "documents.createNote", args: [projectId], once: requestKey }, async () => {
     const user = await requireUser();
     if (!rateLimit(`note:create:${user.id}`, 30, 60_000)) throw new AppError("Demasiadas notas creadas seguidas. Espera un momento.", 429, "rate_limited");
     const id = v.id.parse(projectId);

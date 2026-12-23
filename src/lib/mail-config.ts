@@ -1,8 +1,10 @@
 import "server-only";
 import { db } from "./db";
+import { assertVersion } from "./edit-conflict";
 import { AppError } from "./errors";
 import { decryptSecret, encryptSecret } from "./keyring";
 import {
+  mailSettingsVersion,
   EMPTY_MAIL_SETTINGS, envMailConfig, MAIL_FROM_ADDRESS_KEY, MAIL_FROM_NAME_KEY, MAIL_HOST_KEY, MAIL_KEYS, MAIL_MODE_KEY, MAIL_PASS_KEY, MAIL_PORT_KEY, MAIL_SECURE_KEY, MAIL_USER_KEY,
   NO_MAIL_CONFIG, parseMailMode, parseMailSettings, resolveMailConfig, type MailConfig, type MailSettings, type MailSettingsInput,
 } from "./mail-settings-core";
@@ -115,9 +117,10 @@ export async function getMailSettingsView(outbox: boolean): Promise<MailSettings
  */
 export async function saveMailSettings(
   input: MailSettingsInput,
-  opts: { password?: string; clearPassword?: boolean },
+  opts: { password?: string; clearPassword?: boolean; since?: unknown },
 ): Promise<{ passwordChange: "set" | "cleared" | "unchanged"; before: MailSettings; after: MailSettings }> {
   const { settings: before } = await readSaved();
+  assertVersion(opts.since, mailSettingsVersion(before));
   const disabling = input.host === "";
   let passwordChange: "set" | "cleared" | "unchanged" = "unchanged";
   const pass = opts.password ?? "";

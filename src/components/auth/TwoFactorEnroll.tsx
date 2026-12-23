@@ -1,5 +1,7 @@
 "use client";
 
+import { copyText } from "@/components/ui/clipboard";
+import { useToast } from "@/components/ui/Toast";
 import { Copy, Download, Loader2, Mail, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { useT } from "@/i18n/client";
@@ -36,6 +38,7 @@ const grouped = (s: string) => s.replace(/(.{4})/g, "$1 ").trim();
 /** Pasos comunes de activación: elegir método, enseñar el secreto o pedir el código por email, y confirmar el primer código. */
 export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disabled, onCancel, onBack }: Props) {
   const t = useT();
+  const toast = useToast();
   const [info, setInfo] = useState<BeginData | null>(null);
   const [code, setCode] = useState("");
   const [emailCode, setEmailCode] = useState("");
@@ -102,7 +105,7 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
             <div className="text-xs text-slate-500">{t("Clave secreta")}</div>
             <code className="block select-all break-words font-mono text-base tracking-wider" data-testid="totp-secret" data-pz-no-capture="">{grouped(info.secret ?? "")}</code>
             <div className="mt-2 flex flex-wrap gap-3 text-sm">
-              <button type="button" className="text-brand-700 hover:underline dark:text-brand-300" onClick={() => void navigator.clipboard?.writeText(info.secret ?? "").catch(() => {})}>
+              <button type="button" className="text-brand-700 hover:underline dark:text-brand-300" onClick={async () => ((await copyText(info.secret ?? "")) ? toast(t("Clave copiada")) : toast(t("No se pudo copiar"), "error"))}>
                 {t("Copiar clave")}
               </button>
               {info.uri && <a href={info.uri} className="text-brand-700 hover:underline dark:text-brand-300">{t("Abrir en la app")}</a>}
@@ -141,6 +144,7 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
 /** Los 10 códigos de recuperación, que solo se muestran una vez. */
 export function RecoveryCodes({ codes }: { codes: string[] }) {
   const t = useT();
+  const toast = useToast();
   const text = codes.join("\n");
   const download = () => {
     const url = URL.createObjectURL(new Blob([`Pizarro\n\n${text}\n`], { type: "text/plain" }));
@@ -159,7 +163,7 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
         {codes.map((c) => <li key={c} className="select-all">{c}</li>)}
       </ul>
       <div className="flex gap-2">
-        <button type="button" className="btn-secondary gap-1.5" onClick={() => void navigator.clipboard?.writeText(text).catch(() => {})}><Copy size={14} /> {t("Copiar")}</button>
+        <button type="button" className="btn-secondary gap-1.5" onClick={async () => ((await copyText(text)) ? toast(t("Códigos copiados")) : toast(t("No se pudo copiar"), "error"))}><Copy size={14} /> {t("Copiar")}</button>
         <button type="button" className="btn-secondary gap-1.5" onClick={download}><Download size={14} /> {t("Descargar")}</button>
       </div>
     </div>

@@ -20,7 +20,8 @@ export function canonicalRedirect(opts: { enabled: string | undefined; appUrl: s
     return null;
   }
   if (app.protocol !== "https:" && app.protocol !== "http:") return null;
-  const host = effectiveHost.trim().toLowerCase();
+  // Sin el puerto por defecto («dominio:443» es el mismo sitio; con él redirigía a la misma dirección sin fin) ni el punto final.
+  const host = effectiveHost.trim().toLowerCase().replace(app.protocol === "https:" ? /:443$/ : /:80$/, "").replace(/\.(?=$|:\d+$)/, "");
   if (host === app.host.toLowerCase()) return null;
   const hostname = host.replace(/:\d+$/, "");
   if (INTERNAL_HOSTS.has(hostname)) return null;

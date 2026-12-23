@@ -1,4 +1,5 @@
 import "server-only";
+import { encodeLabel, type Label } from "./undo-label";
 import type { Prisma } from "@/generated/prisma/client";
 import { ADMINS_LOCK_NAME } from "./advisory-locks";
 import { db } from "./db";
@@ -119,6 +120,9 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador).
     const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: { equals: user.email, mode: "insensitive" } }, select: { projectId: true } });
     if (reportsOff.length) await tx.reportSchedule.updateMany({ where: { projectId: { in: reportsOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
+    // miembros): se decide con quien queda de verdad.
+    await tx.$queryRaw`SELECT p."id" FROM "Project" p JOIN "ProjectMember" m ON m."projectId" = p."id" WHERE m."userId" = ${userId} AND p."isPrivate" ORDER BY p."id" FOR NO KEY UPDATE OF p`;
     const solo = await tx.project.findMany({ where: soloPrivateWhere(userId), orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } });
     // Los demás miembros de esos proyectos están desactivados: salen, como si se les quitara del proyecto (sus tarjetas
     // quedan sin asignar). Así el proyecto queda sin miembros, igual que cuando la persona era la única.
@@ -131,6 +135,12 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     const toTeam = solo.filter((p) => !wanted.has(p.id)).map((p) => p.id);
     if (toTeam.length) await tx.project.updateMany({ where: { id: { in: toTeam } }, data: { isPrivate: false, privateOwnerId: null } });
     await tx.taskEvent.updateMany({ where: { userId }, data: { userName: "" } });
+    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre. Si otra cuenta se llama igual, se
+    // dejan: no se sabe de cuál de las dos hablan.
+    if (!(await tx.user.count({ where: { id: { not: userId }, name: user.name } }))) {
+      const assigned = (name: string | Label) => encodeLabel({ k: "Asignó la tarea a {name}", p: { name } });
+      await tx.taskEvent.updateMany({ where: { label: assigned(user.name) }, data: { label: assigned({ k: "Usuario eliminado" }) } });
+    }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).
     await tx.columnShare.updateMany({ where: { generatedById: userId }, data: { generatedById: null } });
     await tx.columnShare.updateMany({ where: { revokedById: userId }, data: { revokedById: null } });

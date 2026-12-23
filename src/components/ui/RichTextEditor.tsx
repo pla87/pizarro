@@ -135,6 +135,9 @@ function indent(editor: Editor, direction: 1 | -1) {
   (direction === 1 ? chain.sinkListItem(type) : chain.liftListItem(type)).run();
 }
 
+/** Texto de la etiqueta visible del campo (`<label for=id>`), si la hay. */
+const fieldName = (id: string | undefined): string | undefined => (id && typeof document !== "undefined" && document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent?.trim()) || undefined;
+
 /** Editor con barra de formato (TipTap). Lee y guarda siempre Markdown. */
 export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeholder, autoFocus, className, users, onCommand, onReady, onEdit, imageDrops = false }: Props) {
   const t = useT();
@@ -264,7 +267,8 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         class: "prose-md min-h-32 px-3 py-2 text-sm outline-none",
         role: "textbox",
         "aria-multiline": "true",
-        ...(placeholder ? { "aria-label": placeholder } : {}),
+        // Un <label for> no nombra a un elemento editable: su texto (o, sin él, el de ayuda del campo) va en aria-label.
+        ...(fieldName(id) ?? placeholder ? { "aria-label": fieldName(id) ?? placeholder } : {}),
       },
       // Tablas pegadas (Word, Google Docs, Excel, una web): cada una entra como tabla Markdown; el resto del HTML, igual que siempre.
       // Si la conversión falla (un HTML que no se esperaba), se pega el original: un error aquí perdería el pegado.

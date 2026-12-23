@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -537,5 +538,44 @@ test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo r
     assert.equal(isDeleteRefused(new Error("HTTP 403 AccessDenied")), false);
   } finally {
     await s3.close();
+  }
+});
+
+test("S3: una respuesta 200 que no es el listado, o un listado que repite la misma página, falla en vez de darlo por vacío o no acabar", async () => {
+  let body = "<html><body>Portal de acceso</body></html>";
+  let asked = 0;
+  const server = createServer((_req, res) => { asked++; res.writeHead(200, { "Content-Type": "text/html" }).end(body); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const client = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "copias", region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "" });
+  const all = async () => { const keys: string[] = []; for await (const o of client.list()) keys.push(o.key); return keys; };
+  try {
+    await assert.rejects(all, /no es el listado/);
+    body = '<?xml version="1.0"?><ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>uno</NextContinuationToken><Contents><Key>a</Key><Size>1</Size></Contents></ListBucketResult>';
+    asked = 0;
+    await assert.rejects(all, /repite siempre/);
+    assert.equal(asked, 2);
+    body = '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated></ListBucketResult>';
+    assert.deepEqual(await all(), []);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("S3: un 429 con Retry-After se respeta (con un tope) antes de reintentar", async () => {
+  const at: number[] = [];
+  const server = createServer((_req, res) => {
+    at.push(Date.now());
+    if (at.length === 1) res.writeHead(429, { "Retry-After": "2" }).end();
+    else res.writeHead(200, { "Content-Length": "7" }).end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const client = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "copias", region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "" });
+  try {
+    assert.equal(await client.head("x"), 7);
+    assert.ok(at[1]! - at[0]! >= 1900, String(at[1]! - at[0]!));
+  } finally {
+    server.close();
+    server.closeAllConnections();
   }
 });

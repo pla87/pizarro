@@ -1,5 +1,6 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { useFocusRingScroll } from "@/components/ui/useFocusRingScroll";
 import {
@@ -47,6 +48,8 @@ import { useBackToClose } from "./ui/useBackToClose";
 import { useFocusTrap } from "./ui/focusTrap";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { loadWhenOnline } from "@/lib/connection";
+import { holdPage } from "@/lib/leave-guard";
+import { newRetryKey } from "@/lib/retry-key";
 import { useActionTransition } from "@/components/useActionTransition";
 import { forgetPushOnThisDevice } from "@/lib/push-client";
 import { showProjectIntroOnce } from "@/components/board/ProjectIntroNotice";
@@ -278,22 +281,30 @@ function DocsNavLink({ projectId, active }: { projectId: string; active: boolean
   const depth = useRef(0);
   const open = () => router.push(`/p/${projectId}/docs`);
 
-  async function upload(files: File[]) {
+  /** `keys`: las de un reintento (si el primer envío sí llegó, el servidor no repite el documento). */
+  async function upload(files: File[], keys: string[] = files.map(() => newRetryKey())) {
     toast(files.length === 1 ? t("Subiendo «{name}» a Documentación…", { name: files[0]!.name }) : t("Subiendo {n} archivos a Documentación…", { n: files.length }));
     let done = 0;
     const failed: { name: string; error: string }[] = [];
-    for (const file of files) {
-      const res = await uploadDocument(projectId, file, t);
-      if (res.ok) done++;
-      else failed.push({ name: documentUploadName(file, t), error: res.error });
+    const again: number[] = [];
+    const release = holdPage();
+    for (const [i, file] of files.entries()) {
+      const res = await uploadDocument(projectId, file, t, { requestKey: keys[i] });
+      if (res.ok) {
+        done++;
+        continue;
+      }
+      failed.push({ name: documentUploadName(file, t), error: res.error });
+      if (res.retry) again.push(i);
     }
+    release();
     if (done > 0) {
       toast(done === 1 ? t("Documento subido") : t("{n} documentos subidos", { n: done }), "success", { label: t("Abrir Documentación"), onClick: open });
       safeRefresh();
     }
     // Cuáles no se han subido y por qué (p. ej. con la cuota superada), no solo cuántos.
     const failedMsg = documentFailuresMessage(t, failed, files.length);
-    if (failedMsg) toast(failedMsg, "error");
+    if (failedMsg) toast(failedMsg, "error", again.length ? { label: t("Reintentar"), onClick: () => void upload(again.map((i) => files[i]!), again.map((i) => keys[i]!)) } : undefined);
   }
 
   const extra = {
@@ -615,11 +626,15 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
       autoName.current = "";
     }
   };
+  // Reintentar tras un corte (el proyecto pudo crearse sin que llegara la respuesta) lleva al mismo, no crea otro.
+  const [retry] = useState(retryKeys);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const res = await createProject(name, { templateId: template ? template.id : null, withExamples: examples, isPrivate });
+      const options = { templateId: template ? template.id : null, withExamples: examples, isPrivate };
+      const res = await createProject(name, options, retry.keyFor([name, options]));
       if (!res.ok) return toast(res.error, "error");
+      retry.done();
       // Con una plantilla, al tablero: ya trae columnas, tipos y etiquetas, y lo siguiente es crear tareas (antes se abrían
       // siempre los ajustes). En blanco, a los ajustes, para adaptar las columnas por defecto y los tipos.
       // Con una plantilla, el tablero enseña la descripción del proyecto una vez (ProjectIntroNotice).
@@ -630,7 +645,7 @@ function NewProjectModal({ isAdmin, onClose }: { isAdmin: boolean; onClose: () =
     });
   };
   return (
-    <Modal open onClose={importBusy ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
+    <Modal open onClose={importBusy || pending ? () => {} : onClose} title={t("Nuevo proyecto")} size={importing ? "md" : "sm"}>
       {importing ? (
         <ImportProjectPanel
           isPrivate={isPrivate}

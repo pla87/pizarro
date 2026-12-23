@@ -460,3 +460,19 @@ test("copiar y pegar con nombres casi iguales: va a la columna, la persona y las
   assert.deepEqual(row.subtasks.map((x) => x.title), ["- 3 grados"]);
   assert.equal(row.columnId, f.columns.doing);
 });
+
+test("pegar el JSON de una tarea en ella misma no la mueve aunque haya otra columna y otro entregable con el mismo nombre", async () => {
+  const user = await makeUser();
+  const f = await makeProject({ members: [user] });
+  await loginAs(user);
+  const first = await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } });
+  const twin = await db.column.create({ data: { projectId: f.project.id, name: first.name, position: 90_000 } });
+  await db.deliverable.create({ data: { projectId: f.project.id, name: "Entrega 1", position: 1000 } });
+  const second = await db.deliverable.create({ data: { projectId: f.project.id, name: "Entrega 1", position: 2000 } });
+  const task = await makeTask(f, { columnId: twin.id });
+  await db.task.update({ where: { id: task.id }, data: { deliverableId: second.id } });
+  const json = JSON.parse(expectOk(await getTaskJson(task.id))) as Record<string, unknown>;
+  expectOk(await paste(task.id, { ...json, title: "Retocada" }));
+  const after = await db.task.findUniqueOrThrow({ where: { id: task.id } });
+  assert.deepEqual([after.columnId, after.deliverableId], [twin.id, second.id]);
+});

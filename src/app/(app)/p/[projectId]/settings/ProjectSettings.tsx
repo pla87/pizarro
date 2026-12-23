@@ -1,9 +1,12 @@
 "use client";
 
+import { retryKeys } from "@/lib/retry-key";
 import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, Trash2, Users as UsersIcon, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
+import { keepFocusNear } from "@/components/ui/keep-focus";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
 import { sameName } from "@/lib/name-spaces";
 import { useDraft } from "@/components/useDraft";
@@ -79,7 +82,7 @@ interface Props {
 }
 
 const PROJECT_TEMPLATE_ACTIONS = (projectId: string) => ({
-  create: (kind: TemplateKindValue, input: { name: string; content: string }) => createProjectReleaseTemplate(projectId, kind, input),
+  create: (kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) => createProjectReleaseTemplate(projectId, kind, input, requestKey),
   update: updateProjectReleaseTemplate,
   move: moveProjectReleaseTemplate,
   remove: deleteProjectReleaseTemplate,
@@ -113,14 +116,20 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const [pending, start] = useActionTransition();
   const name = useDraft(project.name);
   const description = useDraft(project.description);
-  const [zipMb, setZipMb] = useState(String(project.releaseZipMaxMb));
-  const [taskMb, setTaskMb] = useState(String(project.taskAttachMaxMb));
+  const zipMb = useDraft(String(project.releaseZipMaxMb));
+  const taskMb = useDraft(String(project.taskAttachMaxMb));
   const [shareMode, setShareMode] = useState<GoogleShareMode>(project.googleShareMode);
-  const [fileMb, setFileMb] = useState(String(project.fileMaxMb));
+  const fileMb = useDraft(String(project.fileMaxMb));
   const [visibility, setVisibility] = useState(project.visibility);
   const [labels, setLabels] = useState(initialLabels);
   const [taskFields, setTaskFieldsDraft] = useState<TaskFieldKey[]>(project.taskFields);
   const [confirmName, setConfirmName] = useState("");
+  // Nombre, descripción o topes escritos sin guardar: se avisa antes de salir de la página o de esta pestaña.
+  useUnsavedChangesGuard(
+    true,
+    () => name.changed || description.changed || fileMb.changed || taskMb.changed || zipMb.changed,
+    () => confirm({ title: t("Cambios sin guardar"), message: t("Has cambiado los ajustes del proyecto y no los has guardado. ¿Salir y descartar los cambios?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }),
+  );
   // Los miembros de un proyecto privado lo gestionan aunque no sean administradores.
   const isPrivateProject = project.visibility === "PRIVATE";
   // Al pasar a privado siguen con acceso los asignados (quien lo creó, entre ellos) y quien lo cambia: lo dice la confirmación.
@@ -372,7 +381,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              const [file, task, zip] = [Number(fileMb), Number(taskMb), Number(zipMb)];
+              const [file, task, zip] = [Number(fileMb.value), Number(taskMb.value), Number(zipMb.value)];
               if (!Number.isInteger(file) || file < FILE_MAX_MIN_MB || file > FILE_MAX_MAX_MB) {
                 toast(t("El tamaño máximo de un archivo debe estar entre {min} y {max} MB.", { min: FILE_MAX_MIN_MB, max: FILE_MAX_MAX_MB }), "error");
                 return;
@@ -385,7 +394,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
                 toast(t("El paquete ZIP de una release no puede ser menor que el tamaño máximo de un adjunto."), "error");
                 return;
               }
-              run(async () => setAttachmentLimits(project.id, file, task, zip), t("Proyecto actualizado"));
+              run(async () => setAttachmentLimits(project.id, fileMb.changed ? file : null, taskMb.changed ? task : null, zipMb.changed ? zip : null), t("Proyecto actualizado"));
             }}
           >
             <div>
@@ -394,7 +403,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               </LimitLabel>
               <input
                 id="p-file-mb" className="input w-32" type="number" inputMode="numeric" step={1}
-                min={FILE_MAX_MIN_MB} max={FILE_MAX_MAX_MB} value={fileMb} onChange={(e) => setFileMb(e.target.value)} required
+                min={FILE_MAX_MIN_MB} max={FILE_MAX_MAX_MB} value={fileMb.value} onChange={(e) => fileMb.set(e.target.value)} required
               />
               <p className="mt-1 text-xs text-slate-500">{t("Entre {min} y {max} MB (por defecto {default}).", { min: FILE_MAX_MIN_MB, max: FILE_MAX_MAX_MB, default: FILE_MAX_DEFAULT_MB })}</p>
             </div>
@@ -404,7 +413,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               </LimitLabel>
               <input
                 id="p-task-mb" className="input w-32" type="number" inputMode="numeric" step={1}
-                min={RELEASE_ZIP_MIN_MB} max={RELEASE_ZIP_MAX_MB} value={taskMb} onChange={(e) => setTaskMb(e.target.value)} required
+                min={RELEASE_ZIP_MIN_MB} max={RELEASE_ZIP_MAX_MB} value={taskMb.value} onChange={(e) => taskMb.set(e.target.value)} required
               />
               <p className="mt-1 text-xs text-slate-500">{t("Entre {min} y {max} MB (por defecto {default}).", { min: RELEASE_ZIP_MIN_MB, max: RELEASE_ZIP_MAX_MB, default: 80 })}</p>
             </div>
@@ -414,7 +423,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               </LimitLabel>
               <input
                 id="p-zip-mb" className="input w-32" type="number" inputMode="numeric" step={1}
-                min={RELEASE_ZIP_MIN_MB} max={RELEASE_ZIP_MAX_MB} value={zipMb} onChange={(e) => setZipMb(e.target.value)} required
+                min={RELEASE_ZIP_MIN_MB} max={RELEASE_ZIP_MAX_MB} value={zipMb.value} onChange={(e) => zipMb.set(e.target.value)} required
               />
               <p className="mt-1 text-xs text-slate-500">{t("Entre {min} y {max} MB (por defecto {default}).", { min: RELEASE_ZIP_MIN_MB, max: RELEASE_ZIP_MAX_MB, default: 80 })}</p>
             </div>
@@ -522,10 +531,13 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
         : { kind: "board", name, link: shareableLink(res.data.link), emailed: res.data.emailed, userId: candidate });
     });
   };
+  // Si la respuesta se pierde, repetir el envío enseña el enlace de la invitación ya creada en vez de «Ya hay una cuenta…».
+  const [inviteRetry] = useState(retryKeys);
   const invite = () =>
     start(async () => {
-      const res = await inviteToProject(projectId, inviteEmail);
+      const res = await inviteToProject(projectId, inviteEmail, inviteRetry.keyFor(inviteEmail)).catch((e) => actionThrowResult(e, t));
       if (!res.ok) return toast(res.error, "error");
+      inviteRetry.done();
       if (res.data.mailFailed) toast(t("Invitación creada, pero no se pudo enviar el email: pásale el enlace."), "error");
       else toast(res.data.emailed ? t("Invitación enviada") : t("Invitación creada"));
       setInviteEmail("");
@@ -604,7 +616,8 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                 title={lastOne ? t("Eres el último miembro: si ya no lo necesitas, borra el proyecto.") : undefined}
                 // Varios «Quitar» seguidos: el lector de pantalla dice a quién quita cada uno.
                 aria-label={isMe ? undefined : t("Quitar a {name}", { name: m.name })}
-                onClick={async () => {
+                onClick={async (e) => {
+                  const button = e.currentTarget;
                   if (asking.current) return;
                   asking.current = true;
                   const warning = await personDutiesWarning(t, m.id, projectId, isMe);
@@ -613,6 +626,7 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                     const question = t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir.");
                     if (!(await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true }))) return;
                   } else if (warning && !(await confirm({ title: t("Quitar a {name}", { name: m.name }), message: warning, confirmLabel: t("Quitar"), danger: true }))) return;
+                  if (!isMe) keepFocusNear(button);
                   run(
                     () => removeProjectMember(projectId, m.id),
                     isMe ? t("Has salido del proyecto") : t("Miembro quitado"),
@@ -773,18 +787,35 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
   const [name, setName] = useState(label.name);
   const [color, setColor] = useState<string | null>(label.color);
 
+  const opened = useRef({ name: label.name, color: label.color });
+  const [saving, setSaving] = useState(false);
+  // Al terminar de editar, el foco vuelve al lápiz (el botón que tenía el foco ya no existe).
+  const pencil = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (editing || !back.current) return;
+    back.current = false;
+    pencil.current?.focus();
+  }, [editing]);
+  const close = () => {
+    back.current = true;
+    setEditing(false);
+  };
+
   if (!editing) {
     return (
       <li className="flex items-center gap-2">
         <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
-        <button className="btn-icon ml-auto h-7 w-7" onClick={() => { setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
+        <button ref={pencil} className="btn-icon ml-auto h-7 w-7" onClick={() => { opened.current = { name: label.name, color: label.color }; setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
         <button
           className="btn-icon h-7 w-7 hover:text-red-600"
           aria-label={t("Borrar {name}", { name: label.name })}
-          onClick={async () => {
+          onClick={async (e) => {
+            const button = e.currentTarget;
             if (!(await confirm({ title: t("Borrar etiqueta"), message: t("¿Borrar la etiqueta «{name}»? Se quitará de todas las tarjetas.", { name: label.name }), confirmLabel: t("Borrar"), danger: true }))) return;
             const res = await deleteLabel(label.id).catch((e) => actionThrowResult(e, t));
             if (!res.ok) return toast(res.error, "error");
+            keepFocusNear(button);
             onDeleted();
           }}
         >
@@ -794,23 +825,30 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
     );
   }
   return (
-    <li className="space-y-2 rounded-lg border border-slate-200 p-2 dark:border-slate-800">
-      <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label={t("Nombre")} />
-      <ColorPicker value={color} onChange={setColor} allowNone={false} />
-      <div className="flex gap-2">
-        <button
-          className="btn-primary py-1.5"
-          onClick={async () => {
-            const res = await updateLabel(label.id, { name, color: color ?? PALETTE[0] }).catch((e) => actionThrowResult(e, t));
-            if (!res.ok) return toast(res.error, "error");
-            onSaved({ id: label.id, name: name.trim(), color: color ?? PALETTE[0] });
-            setEditing(false);
-          }}
-        >
-          <Check size={15} /> {t("Guardar")}
-        </button>
-        <button className="btn-ghost py-1.5" onClick={() => setEditing(false)}><X size={15} /> {t("Cancelar")}</button>
-      </div>
+    <li>
+      <form
+        className="space-y-2 rounded-lg border border-slate-200 p-2 dark:border-slate-800"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (saving) return;
+          setSaving(true);
+          // Solo lo que ha cambiado: cambiar el color no devuelve el nombre de antes si otra persona la ha renombrado.
+          const res = await updateLabel(label.id, changedFields({ name, color: color ?? PALETTE[0] }, opened.current)).catch((e) => actionThrowResult(e, t));
+          setSaving(false);
+          if (!res.ok) return toast(res.error, "error");
+          onSaved(res.data);
+          close();
+        }}
+      >
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label={t("Nombre")} autoFocus required />
+        <ColorPicker value={color} onChange={setColor} allowNone={false} />
+        <div className="flex gap-2">
+          <button className="btn-primary py-1.5" disabled={saving}>
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {t("Guardar")}
+          </button>
+          <button type="button" className="btn-ghost py-1.5" onClick={close}><X size={15} /> {t("Cancelar")}</button>
+        </div>
+      </form>
     </li>
   );
 }
@@ -820,12 +858,18 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
   const toast = useToast();
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(PALETTE[9]);
+  const [retry] = useState(retryKeys);
+  const [saving, setSaving] = useState(false);
   return (
     <form
       className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800"
       onSubmit={async (e) => {
         e.preventDefault();
-        const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }).catch((e) => actionThrowResult(e, t));
+        // Doble Intro o doble clic: una sola alta (la segunda decía «Ya existe» con la primera recién creada).
+        if (saving) return;
+        setSaving(true);
+        const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }, retry.keyFor([name, color])).catch((e) => actionThrowResult(e, t));
+        setSaving(false);
         if (!res.ok) return toast(res.error, "error");
         onCreated(res.data);
         setName("");
@@ -833,7 +877,7 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
     >
       <div className="flex gap-2">
         <input className="input" placeholder={t("Nueva etiqueta")} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
-        <button className="btn-secondary shrink-0" disabled={!name.trim()}><Plus size={15} /> {t("Añadir")}</button>
+        <button className="btn-secondary shrink-0" disabled={!name.trim() || saving}>{saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {t("Añadir")}</button>
       </div>
       <ColorPicker value={color} onChange={setColor} allowNone={false} />
     </form>
@@ -855,6 +899,12 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
   const toast = useToast();
   const confirm = useConfirm();
   const [rows, setRows] = useState(initial);
+  // La página se refresca al guardar (y al volver a la pestaña): entran los que ha añadido o cambiado otra persona.
+  const [shown, setShown] = useState(initial);
+  if (initial !== shown) {
+    setShown(initial);
+    setRows(initial);
+  }
   // null: modal cerrado; "": nuevo entregable; id: edición.
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", description: "", dueDate: "" });
@@ -862,13 +912,40 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
 
   const opened = useRef(form);
   const open = (d?: DeliverableRow) => {
+    session.current++;
     setEditing(d?.id ?? "");
     opened.current = d ? { name: d.name, description: d.description, dueDate: d.dueDate ?? "" } : { name: "", description: "", dueDate: "" };
     setForm(opened.current);
   };
 
+  const dirty = () => editing !== null && Object.keys(changedFields(form, opened.current)).length > 0;
+  // Lo escrito no se pierde con un Escape, un clic fuera o un enlace sin preguntar (como los tipos y las plantillas).
+  const asking = useRef(false);
+  const close = async (): Promise<boolean> => {
+    if (asking.current) return false;
+    if (dirty()) {
+      asking.current = true;
+      const ok = await confirm({
+        title: t("Cambios sin guardar"),
+        message: t("Has cambiado este entregable. ¿Cerrar y descartar los cambios?"),
+        confirmLabel: t("Descartar cambios"),
+        cancelLabel: t("Seguir editando"),
+        danger: true,
+      }).catch(() => false);
+      asking.current = false;
+      if (!ok) return false;
+    }
+    setEditing(null);
+    return true;
+  };
+  useUnsavedChangesGuard(editing !== null, dirty, close);
+  const [retry] = useState(retryKeys);
+  // Cada apertura del formulario es la suya: la respuesta de un guardado no cierra el que se ha abierto después.
+  const session = useRef(0);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const mine = session.current;
     const input = { name: form.name, description: form.description, dueDate: form.dueDate || null };
     start(async () => {
       if (editing) {
@@ -878,12 +955,13 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...res.data } : d)));
         toast(t("Entregable actualizado"));
       } else {
-        const res = await createDeliverable(projectId, input);
+        const res = await createDeliverable(projectId, input, retry.keyFor(input));
         if (!res.ok) return toast(res.error, "error");
-        setRows((r) => [...r, { ...res.data, taskCount: 0 }]);
+        retry.done();
+        setRows((r) => (r.some((d) => d.id === res.data.id) ? r : [...r, { ...res.data, taskCount: 0 }]));
         toast(t("Entregable creado"));
       }
-      setEditing(null);
+      if (session.current === mine) setEditing(null);
       router.refresh();
     });
   };
@@ -907,10 +985,12 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
             <button
               className="btn-icon h-7 w-7 hover:text-red-600"
               aria-label={t("Borrar {name}", { name: d.name })}
-              onClick={async () => {
+              onClick={async (e) => {
+                const button = e.currentTarget;
                 if (!(await confirm({ title: t("Borrar entregable"), message: t("¿Borrar el entregable «{name}»? Sus tarjetas se conservan, sin entregable.", { name: d.name }), confirmLabel: t("Borrar"), danger: true }))) return;
                 const res = await deleteDeliverable(d.id).catch((e) => actionThrowResult(e, t));
                 if (!res.ok) return toast(res.error, "error");
+                keepFocusNear(button);
                 setRows((r) => r.filter((x) => x.id !== d.id));
                 router.refresh();
               }}
@@ -926,12 +1006,12 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
       </button>
       <Modal
         open={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={close}
         title={editing ? t("Editar entregable") : t("Nuevo entregable")}
         size="sm"
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setEditing(null)}>{t("Cancelar")}</button>
+            <button type="button" className="btn-secondary" onClick={() => void close()}>{t("Cancelar")}</button>
             <button type="submit" form="deliverable-form" className="btn-primary" disabled={pending || !form.name.trim()}>
               {pending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {editing ? t("Guardar") : t("Añadir")}
             </button>

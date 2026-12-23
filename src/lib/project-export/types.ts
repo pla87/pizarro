@@ -253,6 +253,8 @@ export const projectDataSchema = z.object({
     description: text(2000),
     /** Solo el tipo de visibilidad: los miembros no se exportan. */
     visibility: z.enum(["TEAM", "PRIVATE"]),
+    /** Planes para IA guardados: el siguiente sigue la numeración (_vN). Opcional: los archivos anteriores no lo llevan. */
+    aiPlanCount: z.number().int().min(0).max(1_000_000).optional(),
     taskFields: z.array(z.enum(TASK_FIELDS)).max(TASK_FIELDS.length),
     releaseZipMaxMb: z.number().int().min(1).max(5000),
     taskAttachMaxMb: z.number().int().min(1).max(5000),

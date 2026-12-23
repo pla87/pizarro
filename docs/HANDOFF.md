@@ -277,7 +277,11 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   tarea de la persona en el proyecto. Sin migraciones. 3966 e2e. Prueba en real: `docs/PRUEBAS.md` §37.
 - **Ronda 89 (sin publicar):** 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950) y sus 63 fallos arreglados: cuentas (seguridad, en
   privado), formularios que pisaban cambios ajenos, calendario, deshacer, columna del móvil, corte de red, lista consolidada y copiar
-  tareas en JSON. Sin migraciones. 4009 e2e. Prueba en real: `docs/PRUEBAS.md` §38. Mejoras 17 a 29 del registro, por decidir.
+  tareas en JSON. Sin migraciones. 4009 e2e. Prueba en real: `docs/PRUEBAS.md` §38.
+- **Ronda 90 (sin publicar):** mejoras 17 a 25 y 28 del registro, y 345 comprobaciones más (`docs/BUGS-300.md`, 951 a 1295) con sus
+  fallos arreglados: dos personas a la vez, altas repetidas al perder la respuesta, lo escrito que se perdía sin preguntar, correo y
+  copias con cortes o con el reloj adelantado, conexión muda con la base, importar, informe PDF y deshacer. Sin migraciones. 4045 e2e.
+  Prueba en real: `docs/PRUEBAS.md` §39. Mejoras 26, 27 y 29 a 47 del registro, por decidir.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -291,7 +295,7 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16), y en `docs/FUTURO.md`.
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47), y en `docs/FUTURO.md`.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al

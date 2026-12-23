@@ -13,7 +13,8 @@ const { decryptSecret } = await import("../../src/lib/crypto");
 const { getMessagingAdminView, getMyChannels } = await import("../../src/lib/messaging");
 const { loadMessagingConfig, reloadMessagingConfig, saveTelegramToken, setTelegramEnabled } = await import("../../src/lib/messaging-config");
 const { deliver } = await import("../../src/lib/notify");
-const { createTelegramLinkCode, syncTelegram, telegramStatus } = await import("../../src/lib/telegram");
+const { sendWhatsappCode } = await import("../../src/lib/whatsapp");
+const { createTelegramLinkCode, syncTelegram, telegramStatus, updateRetry } = await import("../../src/lib/telegram");
 const { resetShutdownForTests, runShutdown } = await import("../../src/lib/shutdown");
 const { collectTechInfo } = await import("../../src/lib/tech-info");
 const { flushLogs } = await import("../../src/lib/log");
@@ -839,5 +840,56 @@ describe("información técnica", () => {
     const line = (await collectTechInfo()).split("\n").find((l) => l.startsWith("Features:")) ?? "";
     assert.match(line, /\btelegram\b/);
     assert.match(line, /\bwhatsapp\b/);
+  });
+});
+
+describe("cortes a mitad", () => {
+  test("Telegram: con la base caída, la actualización no se da por recibida y se atiende al volver (un «/stop» se perdía)", async () => {
+    await cleanConfig();
+    process.env.APP_URL = "http://pizarro.local:3000";
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const user = await makeUser();
+    await db.userChannel.create({ data: { userId: user.id, channel: "TELEGRAM", address: "5557001", consentAt: new Date(), verifiedAt: new Date() } });
+    // Como Telegram: repite la actualización hasta que se pide con un offset mayor.
+    let failures = 0;
+    let serve = false;
+    replies.getUpdates = (c) => {
+      const pending = serve && Number(c.body.offset ?? 0) <= 3000;
+      return new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ ok: true, result: pending ? [{ update_id: 3000, message: { text: "/stop", chat: { id: 5557001, type: "private" }, from: { language_code: "es" } } }] : [] }))), 20));
+    };
+    const channel = db.userChannel as unknown as Record<string, unknown>;
+    const client = db as unknown as Record<string, unknown>;
+    const real = { findMany: channel.findMany, raw: client.$queryRaw };
+    const cut = async () => { failures++; throw new Error("Can't reach database server"); };
+    const delay = updateRetry.delayMs;
+    updateRetry.delayMs = 20;
+    try {
+      expectOk(await saveTelegramBot({ token: TOKEN }));
+      channel.findMany = cut;
+      client.$queryRaw = cut;
+      serve = true;
+      await waitFor(() => failures >= 4);
+      assert.equal(updatesFor(TOKEN).some((c) => c.body.offset === 3001), false, "no se confirma mientras no se pueda atender");
+      channel.findMany = real.findMany;
+      client.$queryRaw = real.raw;
+      await waitFor(() => updatesFor(TOKEN).some((c) => c.body.offset === 3001));
+      assert.equal(await db.userChannel.count({ where: { userId: user.id, channel: "TELEGRAM" } }), 0);
+    } finally {
+      channel.findMany = real.findMany;
+      client.$queryRaw = real.raw;
+      updateRetry.delayMs = delay;
+      await setTelegramEnabled(false);
+      await syncTelegram();
+    }
+  });
+
+  test("WhatsApp: un 200 que no confirma el mensaje (la página de un proxy) no se da por enviado", async () => {
+    await cleanConfig();
+    await whatsappOn();
+    const cfg = await loadMessagingConfig();
+    const send = () => sendWhatsappCode(cfg.whatsapp, "+34611000077", "123456");
+    await send();
+    replies.graph = () => new Response("<html>Portal de acceso</html>", { status: 200 });
+    await assert.rejects(send, /no confirma el envío/);
   });
 });

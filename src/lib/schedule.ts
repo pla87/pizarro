@@ -32,7 +32,10 @@ function sentToday(lastSentAt: Date | null, now: Date, timeZone: string): boolea
 const REPORT_MIN_GAP_MS = 3 * 24 * 60 * 60 * 1000;
 
 function sentRecently(lastSentAt: Date | null, now: Date): boolean {
-  return !!lastSentAt && now.getTime() - lastSentAt.getTime() < REPORT_MIN_GAP_MS;
+  if (!lastSentAt) return false;
+  const ago = now.getTime() - lastSentAt.getTime();
+  // Una fecha futura (el reloj iba adelantado) no cuenta como enviado hace poco.
+  return ago < REPORT_MIN_GAP_MS && ago > -60 * 60_000;
 }
 
 /** Resumen diario: ya es la hora elegida (o pasó) y hoy todavía no se ha enviado. */

@@ -159,6 +159,21 @@ if (only.includes("enlaces")) {
   L.eq("ENL: ?doc= de un documento de otro proyecto no abre el visor", await page.locator("iframe[data-testid=doc-html]").count(), 0);
   L.eq("ENL: …y el API de ese documento sigue siendo del otro proyecto (la app no lo mezcla)", (await L.q(`SELECT "projectId" FROM "ProjectDocument" WHERE id=$1`, [ajeno2.id]))[0].projectId, P2);
 
+  // Lo mismo desde un Markdown: otro documento, una imagen de la Documentación, un apartado propio y uno que no está.
+  await upload(page, p.id, "esquema.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  await upload(page, p.id, "guia-enlaces.md", `# Guía\n\n[Al tema](tema2.html#apartado-b) · [Al final](#el-final) · [No está](nada.md)\n\n![Esquema](img/esquema.png)\n\n${Array.from({ length: 80 }, (_, i) => `Relleno ${i}`).join("\n\n")}\n\n## El final\n`);
+  await openDoc(page, p.id, "guia-enlaces.md");
+  const md = page.locator("[data-testid=doc-markdown]");
+  await md.getByRole("heading", { name: "Guía", exact: true }).waitFor();
+  const dImg = await docId(p.id, "esquema.png");
+  L.eq("ENL md: el enlace lleva al documento", await md.getByRole("link", { name: "Al tema" }).getAttribute("href"), `/p/${p.id}/docs?doc=${d2.id}#apartado-b`);
+  L.eq("ENL md: la imagen es la de la Documentación", await md.getByRole("img", { name: "Esquema" }).getAttribute("src"), `/api/documents/${dImg.id}`);
+  L.eq("ENL md: uno que no está no es un enlace y lo dice", [await md.getByRole("link", { name: "No está" }).count(), await md.getByText("No está", { exact: true }).getAttribute("title")], [0, "Enlace a otro archivo que no está en la Documentación"]);
+  const pagesBefore = page.context().pages().length;
+  await md.getByRole("link", { name: "Al final" }).click();
+  await L.checkEventually("ENL md: «#apartado» se desplaza en el propio visor", async () => await md.getByRole("heading", { name: "El final" }).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top > 0 && r.top < window.innerHeight; }));
+  L.eq("ENL md: …sin abrir otra pestaña", page.context().pages().length, pagesBefore);
+
   // Un documento borrado (papelera) deja de resolverse: el enlace queda desactivado.
   await L.q(`UPDATE "ProjectDocument" SET "deletedAt"=NOW() WHERE id=$1`, [dTres.id]);
   const v2 = await openDoc(page, p.id, "tema1.html");
@@ -399,6 +414,8 @@ if (only.includes("tareas")) {
   await L.q(`UPDATE "ProjectVisit" SET "lastColumnId"=NULL WHERE "userId"=$1`, [admin.id]);
   await upload(page, p.id, "tareas-r88.html", `${page_("Tareas")}<h1>Tareas</h1></body></html>`);
   await openDoc(page, p.id, "tareas-r88.html");
+  await upload(page, p.id, "guia-r90.md", "# Guía\n");
+  await openDoc(page, p.id, "tareas-r88.html");
   const column = () => page.locator('[role=dialog] select[id$="-column"]');
   const chosen = () => column().evaluate((el) => el.selectedOptions[0]?.textContent);
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -439,6 +456,46 @@ if (only.includes("tareas")) {
   await L.eqEventually("DOC: al mandar el documento a la papelera, la tarea a medias sigue", () => page.locator('[role=dialog] input[id$="-title"]').inputValue(), "A medias r89");
   await button("Crear tarea").click();
   await L.eqEventually("DOC: y se crea", async () => (await L.dbOrder(L.COL.doing)).includes("A medias r89"), true);
+
+  // Otra persona borra la columna y el entregable elegidos con el diálogo abierto (ronda 90): aquí no llegan los cambios en
+  // vivo. Al fallar, el diálogo pide otra vez las opciones, pasa a una que existe (la última que usó) y la segunda vez se crea.
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('colr90',$1,'Columna r90',99999)`, [p.id]);
+  await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,position,"updatedAt") VALUES ('delr90',$1,'Entregable r90',99999,NOW())`, [p.id]);
+  await openDoc(page, p.id, "guia-r90.md");
+  for (const [open, title] of [["Abrir otra tarea nueva al lado", "Columna borrada r90"], ["Abrir «Varias tareas» al lado", "Varias borrada r90"]]) {
+    await button(open).click();
+    await column().selectOption({ label: "Columna r90" });
+    if (title.startsWith("Varias")) {
+      await dialogs.locator("textarea").fill(title);
+      await dialogs.getByRole("radio").first().click();
+    } else {
+      await page.locator('[role=dialog] input[id$="-title"]').fill(title);
+      await page.locator('[role=dialog] select[id$="-deliverable"]').selectOption({ label: "Entregable r90" });
+    }
+    await L.q(`DELETE FROM "Column" WHERE id='colr90'`);
+    await L.q(`DELETE FROM "Deliverable" WHERE id='delr90'`);
+    const send = page.locator("[role=dialog] button[type=submit]").last();
+    await send.click();
+    await L.eqEventually(`DOC r90: «${title}»: el diálogo pasa a la última que usó`, chosen, L.COL.doing);
+    await send.click();
+    await L.eqEventually(`DOC r90: «${title}»: y se crea`, async () => (await L.dbOrder(L.COL.doing)).includes(title), true);
+    await column().waitFor({ state: "detached" });
+    await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('colr90',$1,'Columna r90',99999) ON CONFLICT DO NOTHING`, [p.id]);
+  }
+  await L.q(`DELETE FROM "Column" WHERE id='colr90'`);
+
+  // Otra persona se adelanta con el documento abierto (ronda 90): se dice qué ha pasado y el visor no se queda con algo que ya no está.
+  await L.q(`UPDATE "ProjectDocument" SET "deletedAt"=NOW() WHERE name='guia-r90.md'`);
+  await viewer().getByRole("button", { name: "Enviar a la papelera" }).click();
+  await page.getByText("Este documento ya está en la papelera: lo ha enviado otra persona, o tú desde otra pestaña.").waitFor();
+  await viewer().waitFor({ state: "detached" });
+  await page.getByTestId("docs-trash-toggle").click();
+  const back = page.getByTestId("docs-trash-item").filter({ hasText: "guia-r90.md" }).getByRole("button", { name: /^Restaurar/ });
+  await back.waitFor();
+  await L.q(`UPDATE "ProjectDocument" SET "deletedAt"=NULL WHERE name='guia-r90.md'`);
+  await back.click();
+  await page.getByText("Este documento ya no está en la papelera: lo ha restaurado otra persona, o tú desde otra pestaña.").waitFor();
+  await L.eqEventually("DOC r90: y vuelve a estar en la lista", async () => { const b = page.getByTestId("docs-trash-toggle"); if (await b.count()) await b.click(); return page.getByText("guia-r90.md").count(); }, 1);
 
   // «Adjuntar» una nota recién escrita: con lo último, sin esperar al guardado automático (antes iba la versión anterior).
   await page.goto(`${L.BASE}/p/${p.id}/docs`);
