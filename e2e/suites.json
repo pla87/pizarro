@@ -204,7 +204,7 @@
       "src/components/ui/DescriptionField.tsx",
       "src/components/ui/RichTextEditor.tsx",
       "src/components/ui/MentionTextarea.tsx",
-      "src/components/ui/suggestions*",
+      "src/components/ui/SuggestionsList.tsx",
       "src/components/ui/pasteFiles.ts",
       "src/components/ui/Toast.tsx",
       "src/lib/kinds-special.ts",

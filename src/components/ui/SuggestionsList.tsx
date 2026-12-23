@@ -1,5 +1,15 @@
+"use client";
+
+// Lista de «@» (personas y órdenes de Google) de los dos editores: el de la barra (RichTextEditor) y el campo de texto
+// (MentionTextarea): cómo se pinta y dónde va. Lo que se sugiere, en lib/mention-options.ts.
+import { AtSign } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useT } from "@/i18n/client";
+import type { MentionOption } from "@/lib/mention-options";
 import { suggestionsPlacement } from "@/lib/popup-place";
+import { Avatar } from "./Avatar";
+import { cn } from "./cn";
+import { GoogleFileIcon } from "./googleFiles";
 
 /** Ancho de la lista de sugerencias de «@» (`w-72`). */
 const WIDTH = 288;
@@ -63,6 +73,57 @@ export function useSuggestionsStyle(open: boolean, options: readonly { kind: str
  * `ref` de la opción activa: al cambiarla con ↑↓ se desplaza la lista hasta ella (sin mover nada más si ya se ve). Si no
  * cabe entera, la lista tiene barra de desplazamiento y la opción elegida con el teclado quedaba fuera de la vista.
  */
-export function scrollActiveOption(el: HTMLElement | null): void {
+function scrollActiveOption(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: "nearest" });
+}
+
+/** La lista en sí, para pintarla en un portal con el sitio de useSuggestionsStyle. Pulsar en ella no quita el foco del texto. */
+export function SuggestionsList({ options, active, style, listRef, onActive, onChoose }: {
+  options: readonly MentionOption[];
+  active: number;
+  style: React.CSSProperties;
+  listRef: React.Ref<HTMLUListElement>;
+  onActive: (index: number) => void;
+  onChoose: (option: MentionOption) => void;
+}) {
+  const t = useT();
+  return (
+    <ul
+      ref={listRef}
+      role="listbox"
+      style={style}
+      data-dictation-keep
+      className="z-[100] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+    >
+      {options.map((o, i) => (
+        <li key={`${o.kind}-${o.id}`} ref={i === active ? scrollActiveOption : undefined} role="option" aria-selected={i === active}>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onChoose(o);
+            }}
+            // onMouseMove y no onMouseEnter: al desplazar la lista con ↑↓, el navegador lanza mouseenter en la
+            // opción que queda bajo el puntero quieto y la activa saltaría hacia atrás.
+            onMouseMove={() => {
+              if (i !== active) onActive(i);
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
+              i === active ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-slate-50 dark:hover:bg-slate-800",
+            )}
+          >
+            {o.kind === "user" ? <Avatar id={o.id} name={o.label} /> : <GoogleFileIcon kind={o.id} size={20} />}
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{o.kind === "command" ? t(o.label) : o.label}</span>
+              {o.kind === "command" && <span className="block truncate text-xs text-slate-500">{t(o.hint)}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+      <li className="flex items-center gap-1 px-2 pt-1 pb-0.5 text-[11px] text-slate-500">
+        <AtSign size={11} /> {t("↑↓ para elegir · Enter para insertar")}
+      </li>
+    </ul>
+  );
 }

@@ -1,30 +1,21 @@
 "use client";
 
-import { AtSign } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useT } from "@/i18n/client";
 import {
   addMentions, applyTextChange, fitRaw, hasMentionIn, mentionSuffix, mentionTouching, modelFromRaw, modelToRaw, normalizeModel, redundantMentionSpace, replaceRange, sliceToRaw,
   type MentionModel, type MentionSpan,
 } from "@/lib/mention-edit";
 import { mentionRegex, mentionToken } from "@/lib/mentions";
 import type { GoogleFileKind } from "@/lib/google-files";
+import { mentionOptions, type MentionOption } from "@/lib/mention-options";
 import type { UserOption } from "@/lib/types";
-import { normalizeSearch } from "@/lib/search-accents";
-import { Avatar } from "./Avatar";
-import { GOOGLE_COMMANDS as COMMANDS, GoogleFileIcon } from "./googleFiles";
 import { cn } from "./cn";
 import { textareaCaretRect } from "./editAnchorDom";
 import { applyTextareaEdit } from "./textarea-edit";
-import { scrollActiveOption, useSuggestionsStyle } from "./suggestionsPopup";
+import { SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
 
 export type MentionCommand = GoogleFileKind;
-
-type Option =
-  | { kind: "user"; id: string; label: string }
-  | { kind: "command"; id: MentionCommand; label: string; hint: string };
-
 
 interface Props extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> {
   value: string;
@@ -65,7 +56,6 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
   { value, onValueChange, users, onCommand, onKeyDown, onBlur, onPaste, onCopy, onCut, onScroll, className, wrapperClassName, pretty = false, ...rest },
   ref,
 ) {
-  const t = useT();
   const inner = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => inner.current!);
   const [query, setQuery] = useState<{ start: number; text: string } | null>(null);
@@ -127,18 +117,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
     commit(r.model, r.caret);
   };
 
-  const options = useMemo<Option[]>(() => {
-    if (!query) return [];
-    const q = normalizeSearch(query.text);
-    const cmds: Option[] = onCommand
-      ? COMMANDS.filter((c) => !q || c.keys.some((k) => k.startsWith(q))).map((c) => ({ kind: "command", id: c.id, label: c.label, hint: c.hint }))
-      : [];
-    const people: Option[] = users
-      .filter((u) => !q || normalizeSearch(u.name).split(/\s+/).some((part) => part.startsWith(q)) || normalizeSearch(u.name).startsWith(q))
-      .slice(0, 6)
-      .map((u) => ({ kind: "user", id: u.id, label: u.name }));
-    return [...people, ...cmds];
-  }, [query, users, onCommand]);
+  const options = useMemo(() => (query ? mentionOptions(query.text, users, !!onCommand) : []), [query, users, onCommand]);
 
   const detect = (el: HTMLTextAreaElement) => {
     const caret = el.selectionStart;
@@ -152,7 +131,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
     } else setQuery(null);
   };
 
-  const choose = (opt: Option) => {
+  const choose = (opt: MentionOption) => {
     if (!query || !inner.current) return;
     const el = inner.current;
     const end = el.selectionStart;
@@ -311,47 +290,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
         {...rest}
       />
       {listOpen && listStyle && typeof document !== "undefined" && createPortal(
-        <ul
-          ref={listRef}
-          role="listbox"
-          style={listStyle}
-          data-dictation-keep
-          className="z-[100] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-        >
-          {options.map((o, i) => (
-            <li key={`${o.kind}-${o.id}`} ref={i === active ? scrollActiveOption : undefined} role="option" aria-selected={i === active}>
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(o);
-                }}
-                // onMouseMove y no onMouseEnter: al desplazar la lista con ↑↓, el navegador lanza mouseenter en la
-                // opción que queda bajo el puntero quieto y la activa saltaría hacia atrás.
-                onMouseMove={() => {
-                  if (i !== active) setActive(i);
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
-                  i === active ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-slate-50 dark:hover:bg-slate-800",
-                )}
-              >
-                {o.kind === "user" ? (
-                  <Avatar id={o.id} name={o.label} />
-                ) : (
-                  <GoogleFileIcon kind={o.id} size={20} />
-                )}
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{o.kind === "command" ? t(o.label) : o.label}</span>
-                  {o.kind === "command" && <span className="block truncate text-xs text-slate-500">{t(o.hint)}</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-          <li className="flex items-center gap-1 px-2 pt-1 pb-0.5 text-[11px] text-slate-500">
-            <AtSign size={11} /> {t("↑↓ para elegir · Enter para insertar")}
-          </li>
-        </ul>,
+        <SuggestionsList listRef={listRef} style={listStyle} options={options} active={active} onActive={setActive} onChoose={choose} />,
         document.body,
       )}
     </div>
