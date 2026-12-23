@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectOk, makeProject, makeTask, makeUser } from "./helpers";
 import { as, columnOrder, membership, race, row } from "./races";
-import { addProjectMember, removeProjectMember, setProjectVisibility } from "../../src/actions/projects";
+import { addProjectMember, deleteProject, removeProjectMember, setProjectVisibility } from "../../src/actions/projects";
 import { approveAccessRequest, requestProjectAccess } from "../../src/actions/access-requests";
-import { createPersonColumns, setColumnAssignee } from "../../src/actions/columns";
+import { createPersonColumns, setColumnAssignee, setColumnRole } from "../../src/actions/columns";
+import { deployRelease } from "../../src/actions/releases";
 import { duplicateTask, getTaskDetail, moveTask, restoreTaskSnapshot, updateTask } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 import { deleteUser, updateUser } from "../../src/actions/users";
@@ -78,6 +79,53 @@ describe("miembros y visibilidad a la vez", () => {
     const z = await makeUser();
     await race(row("Project", f.project.id), () => as(admin, () => addProjectMember(f.project.id, z.id)), () => as(z, () => requestProjectAccess(f.project.id)));
     assert.equal(await db.projectAccessRequest.count({ where: { projectId: f.project.id, userId: z.id } }), 0);
+  });
+});
+
+describe("quitar el acceso mientras otra persona cambia esas tarjetas", () => {
+  const setup = async () => {
+    const [admin, member, leaving] = [await makeUser({ role: "ADMIN" }), await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [admin, member, leaving] });
+    await db.adminProjectPick.createMany({ data: [{ userId: admin.id, projectId: f.project.id }], skipDuplicates: true });
+    const task = await makeTask(f, { columnId: f.columns.doing });
+    await db.task.update({ where: { id: task.id }, data: { assigneeId: leaving.id } });
+    return { f, admin, member, leaving, task };
+  };
+
+  test("quitar a una persona mientras otra despliega una release con su tarjeta: salen las dos", async () => {
+    const { f, admin, member, leaving, task } = await setup();
+    await db.column.update({ where: { id: f.columns.done }, data: { role: "IN_PRODUCTION" } });
+    const deploy = () => deployRelease({ projectId: f.project.id, title: "R", content: "x", taskIds: [task.id], destination: "IN_PRODUCTION" });
+    const [released, removed] = await race(columnOrder(f.columns.done), () => as(member, deploy), () => as(admin, () => removeProjectMember(f.project.id, leaving.id)));
+    expectOk(released);
+    expectOk(removed);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).assigneeId, null);
+  });
+
+  test("quitar a una persona, o hacerlo privado, mientras otra cambia el rol de la columna: salen las dos", async () => {
+    for (const how of ["quitar", "privado"] as const) {
+      const { f, admin, member, leaving, task } = await setup();
+      const first = await makeTask(f, { columnId: f.columns.doing });
+      const [lo, hi] = [task.id, first.id].sort();
+      // La que espera es la primera de la columna; la de la persona, la última.
+      await db.task.update({ where: { id: lo! }, data: { assigneeId: null } });
+      await db.task.update({ where: { id: hi! }, data: { assigneeId: leaving.id } });
+      if (how === "privado") await db.projectMember.deleteMany({ where: { projectId: f.project.id, userId: leaving.id } });
+      const [role, out] = await race(row("Task", lo!), () => as(member, () => setColumnRole(f.columns.doing, "WAITING")), () => as(admin, () => (how === "quitar" ? removeProjectMember(f.project.id, leaving.id) : setProjectVisibility(f.project.id, "PRIVATE"))));
+      expectOk(role);
+      expectOk(out);
+      assert.equal((await db.task.findUniqueOrThrow({ where: { id: hi! } })).assigneeId, null, how);
+    }
+  });
+
+  test("borrar el proyecto mientras otra despliega: ninguna de las dos da un error de choque", async () => {
+    const { f, admin, member, task } = await setup();
+    await db.column.update({ where: { id: f.columns.done }, data: { role: "IN_PRODUCTION" } });
+    const deploy = () => deployRelease({ projectId: f.project.id, title: "R", content: "x", taskIds: [task.id], destination: "IN_PRODUCTION" });
+    const [released, deleted] = await race(columnOrder(f.columns.done), () => as(member, deploy), () => as(admin, () => deleteProject(f.project.id, f.project.name)));
+    expectOk(released);
+    expectOk(deleted);
+    assert.equal(await db.project.count({ where: { id: f.project.id } }), 0);
   });
 });
 

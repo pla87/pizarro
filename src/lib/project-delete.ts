@@ -1,4 +1,5 @@
 import "server-only";
+import { lockProject } from "./caps";
 import { db } from "./db";
 import { flushLogs } from "./log";
 import { forgetReleaseNumbers } from "./release-number";
@@ -21,7 +22,9 @@ export async function purgeProject(projectId: string): Promise<void> {
   const documents = await db.projectDocument.findMany({ where: { projectId }, select: { id: true } });
   await db.$transaction(
     async (tx) => {
-      // Sus tareas, bloqueadas en orden de id antes del DELETE: si alguien las mueve a la vez, espera en vez de 40P01.
+      // El proyecto y después sus tareas, en orden de id, antes del DELETE: si alguien las mueve o despliega a la vez, espera
+      // en vez de cruzarse (40P01).
+      await lockProject(tx, projectId);
       const ids = (await tx.task.findMany({ where: { projectId }, select: { id: true }, orderBy: { id: "asc" } })).map((t) => t.id);
       await lockTaskRowsForDelete(tx, ids);
       await tx.task.deleteMany({ where: { projectId } });

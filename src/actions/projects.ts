@@ -257,9 +257,9 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
     }
     if (visibility === "PRIVATE") {
       await db.$transaction(async (tx) => {
-        await lockTasksAssigned(tx, { projectId: id, notMembersNor: user.id });
         // Sigue siendo de equipo y visible para quien lo pide: dos administradores a la vez no se pisan.
         if ((await lockProjectFor(tx, user, id, { manage: true })).isPrivate) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+        await lockTasksAssigned(tx, { projectId: id, notMembersNor: user.id });
         // Los administradores que dejan de verlo, bloqueados: quien les asigna una tarjeta a la vez espera y comprueba el acceso con lo que queda (lockAssignable).
         await tx.$queryRaw`SELECT u."id" FROM "User" u WHERE u."role" = 'ADMIN' AND NOT EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = ${id} AND m."userId" = u."id") ORDER BY u."id" FOR NO KEY UPDATE`;
         await tx.project.update({ where: { id }, data: { isPrivate: true, privateOwnerId: user.id } });
@@ -354,9 +354,9 @@ export async function removeProjectMember(projectId: string, userId: string) {
     });
     if (!member) throw notFound();
     const { project, keepsAccess } = await db.$transaction(async (tx) => {
-      await lockTasksAssigned(tx, { projectId: found.id, userId: targetId });
       // Bloquea el proyecto y lo vuelve a leer: dos cambios a la vez no pueden dejar un privado sin nadie.
       const project = await lockProjectFor(tx, user, found.id, { manage: true });
+      await lockTasksAssigned(tx, { projectId: found.id, userId: targetId });
       // Un administrador que deja de estar asignado a uno de equipo sigue viéndolo (y conserva su elección y sus tarjetas).
       const keepsAccess = !project.isPrivate && !!(await tx.user.count({ where: { id: targetId, role: "ADMIN" } }));
       if (project.isPrivate) {

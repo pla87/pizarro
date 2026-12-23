@@ -12,7 +12,7 @@ import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 import { deployRelease } from "../../src/actions/releases";
 import { generateShareWeb } from "../../src/actions/share-out";
 import {
-  addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, createTasks, deleteAttachment, deleteTaskLink, duplicateTask, editComment, makeEvergreen, moveTask, pasteTaskJson,
+  addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, createTasks, deleteAttachment, deleteTaskLink, deleteTasks, duplicateTask, editComment, makeEvergreen, moveTask, moveTasks, pasteTaskJson,
   reorderSubtask, updateSubtask, updateTask,
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
@@ -251,6 +251,21 @@ describe("dos cambios a la vez en lo mismo", () => {
 });
 
 describe("la misma acción, dos veces a la vez", () => {
+  test("mover en bloque y borrar en bloque tareas unidas por «bloqueada por»: salen las dos", async () => {
+    const { ana, beto, f } = await pair();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await makeTask(f)).id);
+    ids.sort();
+    // La 4.ª bloquea a la 1.ª y la 3.ª a la 2.ª: borrarlas les quita el enlace.
+    await db.task.update({ where: { id: ids[0]! }, data: { blockedById: ids[3]! } });
+    await db.task.update({ where: { id: ids[1]! }, data: { blockedById: ids[2]! } });
+    const [moved, deleted] = await race(row("Task", ids[0]!), () => as(ana, () => moveTasks([ids[0]!, ids[3]!], f.columns.doing)), () => as(beto, () => deleteTasks([ids[2]!, ids[3]!])));
+    expectOk(moved);
+    expectOk(deleted);
+    const left = await db.task.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" }, select: { id: true, blockedById: true } });
+    assert.deepEqual(left, [{ id: ids[0]!, blockedById: null }, { id: ids[1]!, blockedById: null }]);
+  });
+
   test("archivar la misma selección dos personas: historial y deshacer, una vez", async () => {
     const { ana, beto, f } = await pair();
     const [t1, t2] = [await makeTask(f), await makeTask(f)];
