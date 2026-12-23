@@ -17,7 +17,7 @@ import { claimMail, keepClaim, recoverClaims, returnClaim } from "./mail-claims"
 import { generateProjectReportPdf } from "./report-build";
 import { WEEKLY_REPORT_LIST_LIMIT } from "./report";
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "./report-render";
-import { digestDue, reportDue } from "./schedule";
+import { digestDue, isFutureDate, reportDue } from "./schedule";
 import type { CurrentUser } from "./session";
 import { isShuttingDown, onShutdown, trackInFlight } from "./shutdown";
 
@@ -297,16 +297,19 @@ type DigestUser = DigestPrefsUser & { name: string; email: string; locale: strin
 async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean | { smtpDown: unknown }> {
   // Reserva del envío: si otro proceso se adelantó, no hace nada.
   if (!(await claimMail("digest", u.id, u.lastDigestAt, now))) return false;
+  // Una fecha futura es de cuando el reloj del servidor iba adelantado: como si no hubiera anterior (las últimas 24 h). Sin
+  // esto el periodo quedaba vacío y ese día no llegaba nada.
+  const last = isFutureDate(u.lastDigestAt, now) ? null : u.lastDigestAt;
   const t0 = performance.now();
   let sending = false;
   try {
-    const digest = buildDigest(await gatherDigest(u, now, todayIso(tz, now), u.lastDigestAt));
+    const digest = buildDigest(await gatherDigest(u, now, todayIso(tz, now), last));
     await keepClaim("digest", u.id);
     if (digest.empty) return false; // sin novedades no se manda nada (el día queda reservado)
     const t: T = makeT(toLocale(u.locale));
     const unsub = unsubscribeLinks("digest", u.id, u.email);
     sending = true;
-    await sendMail({ to: u.email, ...digestEmail(digest, { name: u.name, baseUrl: appUrl(), period: digestPeriod(u.lastDigestAt, now), unsubscribeUrl: unsub.page }, t), headers: unsub.headers });
+    await sendMail({ to: u.email, ...digestEmail(digest, { name: u.name, baseUrl: appUrl(), period: digestPeriod(last, now), unsubscribeUrl: unsub.page }, t), headers: unsub.headers });
     sending = false;
     digestFailures.clear(u.id);
     logEvent({ category: "notify", action: "digest.sent", label: { k: "Resumen diario enviado a {name}", p: { name: u.name } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });

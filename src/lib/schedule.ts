@@ -31,11 +31,13 @@ function sentToday(lastSentAt: Date | null, now: Date, timeZone: string): boolea
 /** Margen del informe semanal: no se repite si el último salió hace menos de esto (3 días). */
 const REPORT_MIN_GAP_MS = 3 * 24 * 60 * 60 * 1000;
 
+/** Una fecha de envío futura (más de una hora) es de cuando el reloj del servidor iba adelantado: no dice nada. */
+export function isFutureDate(lastSentAt: Date | null, now: Date): boolean {
+  return !!lastSentAt && lastSentAt.getTime() - now.getTime() >= 60 * 60_000;
+}
+
 function sentRecently(lastSentAt: Date | null, now: Date): boolean {
-  if (!lastSentAt) return false;
-  const ago = now.getTime() - lastSentAt.getTime();
-  // Una fecha futura (el reloj iba adelantado) no cuenta como enviado hace poco.
-  return ago < REPORT_MIN_GAP_MS && ago > -60 * 60_000;
+  return !!lastSentAt && !isFutureDate(lastSentAt, now) && now.getTime() - lastSentAt.getTime() < REPORT_MIN_GAP_MS;
 }
 
 /** Resumen diario: ya es la hora elegida (o pasó) y hoy todavía no se ha enviado. */

@@ -314,3 +314,9 @@ test("historial: eventos explícitos de la acción sustituyen a la etiqueta gen�
   assert.deepEqual(eventsOf("tasks.reorderSubtask", { taskId: "t1", label, events: undefined }), []);
   assert.deepEqual(eventsOf("tasks.deleteTasks", { taskId: undefined, label, events: undefined }), []);
 });
+
+test("una fecha de envío futura (el reloj iba adelantado) no cuenta como enviado", async () => {
+  const { isFutureDate } = await import("../src/lib/schedule");
+  const now = new Date("2026-10-19T12:00:00Z");
+  assert.deepEqual([null, "2026-10-19T12:30:00Z", "2026-10-19T14:00:00Z", "2026-10-18T12:00:00Z"].map((d) => isFutureDate(d ? new Date(d) : null, now)), [false, false, true, false]);
+});
