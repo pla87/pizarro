@@ -13,7 +13,7 @@ import type { CurrentUser } from "./session";
  * miembros (tampoco los administradores). Los de equipo los ven sus usuarios asignados (ProjectMember) y
  * todos los administradores, estén o no entre los que han elegido para trabajar.
  */
-export function visibleProjectsWhere(user: CurrentUser): Prisma.ProjectWhereInput {
+export function visibleProjectsWhere(user: Pick<CurrentUser, "id" | "role">): Prisma.ProjectWhereInput {
   const member: Prisma.ProjectWhereInput = { members: { some: { userId: user.id } } };
   if (user.role === "ADMIN") return { OR: [{ isPrivate: false }, member] };
   return member;
@@ -25,7 +25,7 @@ export function visibleProjectsWhere(user: CurrentUser): Prisma.ProjectWhereInpu
  * (AdminProjectPick) y los privados de los que es miembro. Asignar a un administrador a un proyecto de equipo
  * (ProjectMember) también lo marca como elegido; si después lo quita de sus proyectos, deja de salirle aunque siga asignado.
  */
-export function workingProjectsWhere(user: CurrentUser): Prisma.ProjectWhereInput {
+export function workingProjectsWhere(user: Pick<CurrentUser, "id" | "role">): Prisma.ProjectWhereInput {
   if (user.role !== "ADMIN") return visibleProjectsWhere(user);
   return { OR: [{ isPrivate: false, adminPicks: { some: { userId: user.id } } }, { isPrivate: true, members: { some: { userId: user.id } } }] };
 }
@@ -67,19 +67,23 @@ const listProjectsCached = cache(async (userId: string, role: CurrentUser["role"
 });
 
 export async function assertProjectAccess(user: CurrentUser, projectId: string): Promise<void> {
-  const found = await db.project.count({ where: { id: projectId, ...visibleProjectsWhere(user) } });
+  const found = await db.project.findFirst({ where: { id: projectId, ...visibleProjectsWhere(user) }, select: { isPrivate: true } });
   if (!found) throw notFound();
-  noteProject(projectId);
+  noteProject(projectId, found.isPrivate);
 }
 
 /**
- * Se vuelve a mirar el acceso cuando ya ha llegado el archivo: recibirlo puede tardar minutos. Lo que ya no existe se deja
- * pasar: lo dice, con su propio mensaje, el alta.
+ * Se vuelve a mirar el acceso cuando ya ha llegado el archivo: recibirlo puede tardar minutos. Toda ruta que lee un cuerpo
+ * lo llama después de leerlo: la cuenta sigue activa, sin cambio de contraseña forzado (se fuerza cuando puede estar en otras
+ * manos) y con acceso al proyecto. Lo que ya no existe se deja pasar: lo dice, con su propio mensaje, el alta. Devuelve el
+ * rol de ahora.
  */
-export async function assertStillAllowed(user: CurrentUser, projectId: string | undefined): Promise<void> {
-  const now = await db.user.findFirst({ where: { id: user.id, active: true }, select: { role: true } });
+export async function assertStillAllowed(user: CurrentUser, projectId?: string): Promise<CurrentUser["role"]> {
+  const now = await db.user.findFirst({ where: { id: user.id, active: true }, select: { role: true, mustChangePassword: true } });
   if (!now) throw new AppError("Sesión caducada. Vuelve a iniciar sesión.", 401);
+  if (now.mustChangePassword) throw new AppError("Debes elegir una contraseña nueva antes de continuar.", 403);
   if (projectId && (await db.project.count({ where: { id: projectId } }))) await assertProjectAccess({ ...user, role: now.role }, projectId);
+  return now.role;
 }
 
 /**

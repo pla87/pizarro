@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { assertProjectAccess } from "@/lib/access";
+import { assertProjectAccess, assertStillAllowed } from "@/lib/access";
 import * as v from "@/lib/validation";
 import { importTasks } from "@/lib/task-import";
 import { TASKS_TEXT_MAX_BYTES, TASKS_TEXT_MAX_CHARS } from "@/lib/task-json";
 import { rateIp, rateLimit } from "@/lib/rate-limit";
 import { clientIp, isSameOrigin } from "@/lib/request";
 import { getCurrentUser, getPendingUser } from "@/lib/session";
+import { AppError } from "@/lib/errors";
 import { getT } from "@/i18n/server";
 import { acquireUploadSlot, BodyTooLargeError, withUploadCapHeader, declaredLength, readBodyLimited, UPLOAD_TOO_SLOW_MESSAGE, UploadTooSlowError } from "@/lib/upload-slots";
 
@@ -66,6 +67,13 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
     } catch (err) {
       if (err instanceof BodyTooLargeError) return tooBig();
       if (err instanceof UploadTooSlowError) return fail(408, UPLOAD_TOO_SLOW_MESSAGE);
+      throw err;
+    }
+    // Recibirlo puede tardar minutos: se vuelve a mirar la cuenta y el acceso.
+    try {
+      await assertStillAllowed(user, projectId);
+    } catch (err) {
+      if (err instanceof AppError) return fail(err.status, err.message);
       throw err;
     }
     if (text.length > TASKS_TEXT_MAX_CHARS) return tooBig();
