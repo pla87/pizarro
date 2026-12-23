@@ -208,7 +208,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           {current && inProject && <Presence projectId={current.id} compact />}
           {accessRequests > 0 && <AccessRequestsBubble count={accessRequests} className="ml-auto" />}
           {unread > 0 && (
-            <HoverPrefetchLink href="/notifications" className={`${accessRequests > 0 ? "" : "ml-auto "}flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white`} aria-label={unread > 99 ? t("Más de 99 avisos sin leer") : unread === 1 ? t("1 aviso sin leer") : t("{n} avisos sin leer", { n: unread })}>
+            <HoverPrefetchLink href="/notifications" className={`${accessRequests > 0 ? "" : "ml-auto "}flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white`} aria-label={unread > 99 ? t("Más de 99 avisos sin leer") : unread === 1 ? t("1 aviso sin leer") : t("{n} avisos sin leer", { n: unread })}>
               <Bell size={13} /> {unread > 99 ? "99+" : unread}
             </HoverPrefetchLink>
           )}
@@ -413,7 +413,7 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
             <>
               {/* Un aria-label en un <span> sin rol no cuenta para el nombre del enlace (quedaba «Avisos» a secas): el número
                   se ve, y el texto para el lector de pantalla va aparte. */}
-              <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white" aria-hidden>{unread > 99 ? "99+" : unread}</span>
+              <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white" aria-hidden>{unread > 99 ? "99+" : unread}</span>
               <span className="sr-only">{unread > 99 ? t("Más de 99 sin leer") : t("{n} sin leer", { n: unread })}</span>
             </>
           )}

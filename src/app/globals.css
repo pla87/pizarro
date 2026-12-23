@@ -69,7 +69,8 @@
   --color-slate-200: #d2dccf;
   --color-slate-300: #b2c1ae;
   --color-slate-400: #869a82;
-  --color-slate-500: #637760;
+  /* Texto secundario: #586b55 da 5,3:1 sobre slate-50 y 4,8:1 sobre slate-100 (con #637760, 4,4 y 4,1). */
+  --color-slate-500: #586b55;
   --color-slate-600: #4b5d49;
   --color-slate-700: #3a4a39;
   --color-slate-800: #263226;
@@ -87,6 +88,8 @@
     /* Los tonos más claros de texto (títulos y cuerpo) son blanco puro, no un tinte del tema. */
     --color-slate-50: #ffffff;
     --color-slate-100: #ffffff;
+    /* En oscuro se queda el tono anterior: el nuevo se ve menos sobre slate-900. */
+    --color-slate-500: #637760;
     --color-brand-500: #5fbf86;
     --color-progress: #ffc23d;
   }
@@ -99,7 +102,8 @@
   --color-slate-200: #e6d7cb;
   --color-slate-300: #d1bba9;
   --color-slate-400: #ad917c;
-  --color-slate-500: #8b705d;
+  /* Texto secundario: #7d6453 da 5,1:1 sobre slate-50 y 4,7:1 sobre slate-100 (con #8b705d, 4,3 y 3,9). */
+  --color-slate-500: #7d6453;
   --color-slate-600: #6e5646;
   --color-slate-700: #564337;
   --color-slate-800: #3a2c24;
@@ -117,6 +121,7 @@
     /* Los tonos más claros de texto (títulos y cuerpo) son blanco puro, no un tinte del tema. */
     --color-slate-50: #ffffff;
     --color-slate-100: #ffffff;
+    --color-slate-500: #8b705d;
     --color-brand-500: #e0804f;
     --color-progress: #2ee6d0;
   }
@@ -472,6 +477,12 @@ select:not([multiple], [size]) {
     width: max(100%, 40px);
     height: max(100%, 40px);
     transform: translate(-50%, -50%);
+  }
+  /* Uno pegado a otro: a lo ancho solo hasta la mitad del hueco. Con los 40 px, el de la derecha se quedaba con una franja
+     del de la izquierda («Duplicar» abría «Borrar»). */
+  :is(.btn-icon, .touch-target):has(+ :is(.btn-icon, .touch-target))::after,
+  :is(.btn-icon, .touch-target) + :is(.btn-icon, .touch-target)::after {
+    width: calc(100% + 2px);
   }
 }
 

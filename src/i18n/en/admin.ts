@@ -30,6 +30,7 @@ export const admin: Record<string, string> = {
   "Diagnóstico para soporte": "Support diagnostics",
   "El estado técnico de la instalación, para quien te ayude. Sin datos personales ni claves.": "The technical state of the installation, for whoever helps you. No personal data or keys.",
   "Descargar diagnóstico": "Download diagnostics",
+  "diagnostico-pizarro": "pizarro-diagnostics",
   "Usuarios": "Users",
   "Logs": "Logs",
   "Plantillas de proyecto": "Project templates",

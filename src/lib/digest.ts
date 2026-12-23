@@ -139,7 +139,7 @@ export function digestEmail(digest: ReturnType<typeof buildDigest>, opts: { name
     `${optOut}\n${unsub.text}${noReply}`,
   ].join("\n\n") + "\n";
 
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:600px">
+  const html = `<div lang="${t("es")}" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:600px">
 <p>${escapeHtml(intro)}</p>
 ${digest.sections
   .map(

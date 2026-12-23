@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { checkUploads, DEFAULT_MIN_FREE_MB, evaluateHealth, isLowDisk, lowDiskSpace, minFreeBytes } from "../src/lib/health";
 import { shouldExitOnUncaught } from "../src/lib/process-errors";
-import { appTimeZone, formatDate } from "../src/lib/format";
+import { appTimeZone, fileStamp, formatDate } from "../src/lib/format";
 
 const MB = 1024 * 1024;
 const okUploads = { writable: true, freeBytes: 10_000 * MB };
@@ -103,6 +103,8 @@ test("zona horaria: en el servidor sale de APP_TIMEZONE en tiempo de ejecución"
     process.env.APP_TIMEZONE = "America/Mexico_City";
     assert.equal(appTimeZone(), "America/Mexico_City");
     assert.equal(formatDate("2026-10-25T12:00:00Z", "timeHm"), "06:00");
+    // Nombre de los ficheros que se descargan (Logs, diagnóstico): el día y la hora de la app, no los de UTC.
+    assert.equal(fileStamp(new Date("2026-10-25T02:05:00Z")), "2026-10-24-20-05");
   } finally {
     if (prev === undefined) delete process.env.APP_TIMEZONE;
     else process.env.APP_TIMEZONE = prev;

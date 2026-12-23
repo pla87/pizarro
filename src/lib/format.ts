@@ -109,6 +109,11 @@ export function formatDate(value: Date | string, style: Style = "date", locale =
   return plainSpaces(d.toLocaleString(locale, { ...options, timeZone: appTimeZone() }));
 }
 
+/** Fecha y hora para el nombre de un fichero («2026-11-22-21-49»), en la zona de la app: con la hora UTC, de madrugada llevaba el día anterior. */
+export function fileStamp(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: appTimeZone(), dateStyle: "short", timeStyle: "short" }).format(now).replace(/[: ]/g, "-");
+}
+
 /**
  * Hora de una línea de Administración → Logs, compacta y con segundos (dos eventos del mismo minuto se distinguen):
  * «22 nov 21:49:12» en español (24 horas) y «Nov 22 9:49:12 PM» en inglés americano (12 horas), en la zona de la app.

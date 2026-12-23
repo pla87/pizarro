@@ -2314,7 +2314,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
                 over={wipExceeded(columnCardCount(c.id), c.wipLimit)}
                 title={c.wipLimit != null ? (wipExceeded(columnCardCount(c.id), c.wipLimit) ? t("Límite superado: {n} tarjetas de {limit}", { n: columnCardCount(c.id), limit: c.wipLimit }) : t("Límite de tarjetas: {limit}", { limit: c.wipLimit })) : undefined}
               >
-                {c.name} <span className={c.wipLimit == null ? "opacity-70" : "font-semibold"}>{c.wipLimit != null ? `${columnCardCount(c.id)} / ${c.wipLimit}` : (items[c.id]?.length ?? 0)}</span>
+                {c.name} <span className={c.wipLimit == null ? "font-normal" : "font-semibold"}>{c.wipLimit != null ? `${columnCardCount(c.id)} / ${c.wipLimit}` : (items[c.id]?.length ?? 0)}</span>
               </MobileTab>
             ))}
             <NewColumnButton variant="mobile" onCreated={showMobileColumn} />
