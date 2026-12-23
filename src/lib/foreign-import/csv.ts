@@ -204,7 +204,12 @@ export function foreignPriority(raw: string): TaskPriorityValue | null {
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
 /** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
-const NOT_DONE_RE = /^(false|no|n|0|falso|unresolved|sin resolver|sin resolucion|no resuelta)$/;
+const NOT_DONE_RE = /^(?:false|falso|n|0|\d{1,2}(?:[ ,]\d+)? ?%|unresolved|unstarted|uncompleted|incomplet[eoa]|open|new|nuev[oa]|abiert[oa]|reopened|reabiert[oa]|pending|pendiente|doing|started|empezad[oa]|to ?do|por hacer|backlog|waiting|blocked|bloquead[oa]|(?:no|not|sin|en|in)(?: .*)?)$/;
+/** ¿Está hecha la fila? Lo dice la columna de completada o, si va vacía («-», «N/A»), el estado. */
+const isDoneCell = (completed: string, state: string): boolean => {
+  const said = fold(completed);
+  return said && said !== "n a" ? !NOT_DONE_RE.test(said) : isDoneName(state);
+};
 
 /** Carácter que nunca va en un email: espacios, «@» y de control (un NUL rompe la consulta a la base de datos). */
 const NOT_MAIL = "\\s@\\u0000-\\u001f\\u007f";
@@ -335,11 +340,10 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const subtasks = new Map<number, { title: string; done: boolean }[]>();
   data.forEach((r, i) => {
     const { row } = r;
-    const doneCell = cell(row, "completed");
     if (subOf.has(i)) {
       const list = subtasks.get(subOf.get(i)!) ?? [];
       // Sin valor en la columna de completada, lo dice el estado de la fila.
-      list.push({ title: r.title, done: doneCell.trim() ? !NOT_DONE_RE.test(fold(doneCell)) : isDoneName(cell(row, "column")) });
+      list.push({ title: r.title, done: isDoneCell(cell(row, "completed"), cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
       return;
     }

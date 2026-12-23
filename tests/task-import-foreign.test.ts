@@ -290,6 +290,13 @@ describe("CSV", () => {
     assert.deepEqual(subs("Resumen,Clave de incidencia,Estado,Resolución,Parent task\nA,WEB-1,En curso,Sin resolver,\nB,WEB-2,Por hacer,Sin resolver,A\nC,WEB-3,Cerrada,Corregida,A\n"), [[{ text: "B", done: false }, { text: "C", done: true }]]);
   });
 
+  test("CSV: lo que dice que no está hecha («Incomplete», «En curso», «50 %»…) no cuenta como hecho; «-» y «N/A», lo que diga el estado", () => {
+    const done = (value: string, status = "Por hacer") => tasks(`Title,Status,Completed,Parent task\nA,En curso,,\nB,${status},"${value}",A\n`)[0]!.subtasks![0]!.done;
+    for (const v of ["incomplete", "Incompleta", "open", "Pendiente", "En curso", "In progress", "not completed", "No completada", "To do", "0", "50 %", "Sin empezar"]) assert.equal(done(v), false, v);
+    for (const v of ["yes", "true", "1", "100%", "2026-11-02", "Done", "Fixed", "Won't fix", "Corregida"]) assert.equal(done(v), true, v);
+    for (const v of ["-", "N/A", "n/a"]) assert.deepEqual([done(v), done(v, "Hecho")], [false, true], v);
+  });
+
   test("foreignPriority: las del prototipo («constructor», «toString») no son prioridades", () => {
     assert.deepEqual(["constructor", "toString", "__proto__", "High", "p0"].map(foreignPriority), [null, null, null, "ALTA", "URGENTE"]);
   });
@@ -351,6 +358,12 @@ describe("Jira", () => {
     const search = read(JSON.stringify({ startAt: 0, total: 2, issues: [issue, { key: "WEB-10", fields: { summary: "Otra", description: "Texto *wiki* de la v2" } }] }));
     assert.deepEqual(search.tasks.map((x) => [x.task.title, x.task.description]), [["Migrar el servidor", one.tasks[0]!.task.description], ["Otra", "Texto *wiki* de la v2\n\n_Referencia original: WEB-10_"]]);
   });
+  test("descripción ADF: un bloque de código que lleva «```» dentro queda entero, con lo de detrás fuera", () => {
+    const code = "uno\n```\ndos\n````";
+    const [task] = tasks(JSON.stringify({ key: "X-1", fields: { summary: "S", description: { type: "doc", content: [{ type: "codeBlock", content: [{ type: "text", text: code }] }, { type: "paragraph", content: [{ type: "text", text: "Detrás" }] }] } } }));
+    assert.ok(task!.description!.includes(`\`\`\`\`\`\n${code}\n\`\`\`\`\`\n\nDetrás`), task!.description);
+  });
+
   test("descripción ADF: enlaces, tarjetas de enlace, casillas, títulos y listas numeradas o anidadas se conservan", () => {
     const text = (s: string, href?: string) => ({ type: "text", text: s, ...(href ? { marks: [{ type: "link", attrs: { href } }] } : {}) });
     const p = (...content: unknown[]) => ({ type: "paragraph", content });
