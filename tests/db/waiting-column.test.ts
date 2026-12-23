@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { moveTask, restoreTask } from "../../src/actions/tasks";
+import { deleteTask, moveTask, moveTasks, restoreTask } from "../../src/actions/tasks";
 import { setColumnRole, setColumnWaitingDays } from "../../src/actions/columns";
 import { undoLast } from "../../src/actions/undo";
 import { deliverWaitingReminders } from "../../src/lib/waiting";
@@ -152,5 +152,45 @@ describe("recordatorio de tareas en espera", () => {
     assert.equal(await deliverWaitingReminders(new Date()), 0);
     await db.column.update({ where: { id: f.columns.doing }, data: { isDone: false } });
     assert.equal(await deliverWaitingReminders(new Date()), 1);
+  });
+});
+
+describe("deshacer conserva los días que llevaba esperando", () => {
+  const since = new Date(Date.now() - 5 * DAY);
+  const noticed = new Date(Date.now() - 2 * DAY);
+  const state = async (id: string) => {
+    const x = await db.task.findUniqueOrThrow({ where: { id }, select: { columnId: true, columnEnteredAt: true, waitingNotifiedAt: true } });
+    return [x.columnId, x.columnEnteredAt.toISOString(), x.waitingNotifiedAt?.toISOString() ?? null];
+  };
+
+  test("mover una, mover varias, borrar y rehacer", async () => {
+    const { f, task } = await setup();
+    const second = await makeTask(f, { columnId: f.columns.doing, position: 2000 });
+    const ids = [task.id, second.id];
+    await db.task.updateMany({ where: { id: { in: ids } }, data: { columnEnteredAt: since, waitingNotifiedAt: noticed } });
+    const before = [f.columns.doing, since.toISOString(), noticed.toISOString()];
+
+    expectOk(await moveTask(task.id, f.columns.todo, null, null));
+    assert.notEqual((await state(task.id))[1], since.toISOString());
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await state(task.id), before);
+
+    expectOk(await moveTasks(ids, f.columns.todo));
+    expectOk(await undoLast(f.project.id));
+    for (const id of ids) assert.deepEqual(await state(id), before);
+
+    expectOk(await deleteTask(task.id));
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await state(task.id), before);
+  });
+
+  test("reordenar dentro de la columna y deshacerlo no repite el recordatorio ya enviado", async () => {
+    const { f, task } = await setup();
+    await makeTask(f, { columnId: f.columns.doing, position: 2000 });
+    await db.task.update({ where: { id: task.id }, data: { columnEnteredAt: since, waitingNotifiedAt: null } });
+    expectOk(await moveTask(task.id, f.columns.doing, null, null));
+    await db.task.update({ where: { id: task.id }, data: { waitingNotifiedAt: noticed } });
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await state(task.id), [f.columns.doing, since.toISOString(), noticed.toISOString()]);
   });
 });

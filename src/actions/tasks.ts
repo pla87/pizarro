@@ -14,7 +14,7 @@ import { clampTitle, graphemeCount } from "@/lib/title-clamp";
 import { cutText } from "@/lib/graphemes";
 import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recordTaskEvent, skipPublish, skipTaskEvents, trackUndoEntry } from "@/lib/action-context";
 import { assertCanBlock, blockProblem, lockBlocking } from "@/lib/blocking";
-import { addUndo, captureTasks, dependentLinkOps, entriesMayBeTrimmed, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
+import { addUndo, captureTasks, dependentLinkOps, ENTERED_SELECT, enteredOf, entriesMayBeTrimmed, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
 import { switchKindDescription, switchKindSubtaskRows, titleWithoutKindPrefix } from "@/lib/kinds-special";
 import { andList, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
 import { AppError, notFound } from "@/lib/errors";
@@ -934,7 +934,7 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
     // resolvería con otra consulta después. Las vecinas se leen después, con la columna destino bloqueada.
     const columnSelect = { id: true, name: true, isDone: true } as const;
     const [task, current, target] = await Promise.all([
-      loadTaskWithAccess(user, id, { archivedAt: true, title: true, position: true, evergreen: true, evergreenEvery: true }),
+      loadTaskWithAccess(user, id, { archivedAt: true, title: true, position: true, evergreen: true, evergreenEvery: true, ...ENTERED_SELECT }),
       db.column.findFirst({ where: { tasks: { some: { id } } }, select: columnSelect }),
       col.success ? db.column.findUnique({ where: { id: col.data }, select: { projectId: true, name: true, isDone: true } }) : null,
     ]);
@@ -969,7 +969,7 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
     });
     // Un solo paso de deshacer: vuelve a su columna con el responsable y la fecha límite que tenía.
     const assignUndo = assignUndoOps(assigned)[0]?.data ?? {};
-    addUndo({ t: "task.set", id: taskId, data: { columnId: fromColumnId, position: undoPosition, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } });
+    addUndo({ t: "task.set", id: taskId, entered: enteredOf(task), data: { columnId: fromColumnId, position: undoPosition, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } });
     // Recurrente que llega a una columna terminada: nace la siguiente aparición.
     const spawned = target.isDone && !from.isDone ? await spawnRecurrences([taskId], user.id) : [];
     const to = target.name;
