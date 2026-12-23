@@ -6,7 +6,7 @@ import { documentDownloadName } from "./document-kind";
 import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
-import { fenceTracker } from "./form-sections";
+import { fenceTracker, spacesIndent } from "./form-sections";
 import { MAX_RELEASE_CONTENT, MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
 import { clampTitle } from "./title-clamp";
 import { partSuffix } from "./zip-plan";
@@ -414,7 +414,8 @@ function formatReleaseDescription(description: string | null | undefined): strin
   const lines: string[] = [];
   // Descripciones guardadas por versiones anteriores del editor pueden traer `-&gt;` en vez de `->`.
   for (const raw of decodeEntities(mentionsToPlain(description ?? "")).split(/\r\n|\r|\n/)) {
-    const line = raw.trimEnd();
+    // La sangría, en espacios: con los dos que se ponen delante, un tabulador medía menos y «→```» cerraba un bloque que aquí seguía abierto.
+    const line = spacesIndent(raw.trimEnd());
     if (!line && (lines.length === 0 || lines.at(-1) === "")) continue;
     lines.push(line);
   }

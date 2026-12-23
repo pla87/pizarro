@@ -582,3 +582,12 @@ test("código dentro de una lista: ni un cierre sin sangría ni uno que falta se
   assert.equal(planDescription("- ```sh\n  npm i"), "- ```sh\n  npm i\n  ```");
   assert.equal(planDescription("10. paso\n    ```\n    # no es un título"), "10. paso\n    ```\n    # no es un título\n    ```");
 });
+
+test("una línea horizontal o un título subrayado con «-» no son viñetas: el bloque de código de debajo ya está cerrado", () => {
+  for (const above of ["* * *", "- - -", "texto\n-", "texto\n2. sigue"]) {
+    const text = `${above}\n\n  \`\`\`\n  npm run x\n  \`\`\``;
+    assert.equal(planDescription(text).match(/```/g)?.length, 2, above);
+  }
+  // Las que sí lo son siguen contando.
+  assert.equal(planDescription("texto\n\n-\n  ```\n  npm run x"), "texto\n\n-\n  ```\n  npm run x\n  ```");
+});
