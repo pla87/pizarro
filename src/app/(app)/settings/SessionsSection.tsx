@@ -14,7 +14,6 @@ interface SessionRow {
   device: string;
   ip: string | null;
   lastSeenAt: string;
-  createdAt: string;
   current: boolean;
 }
 

@@ -91,7 +91,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       ? db.session.findMany({
           where: { userId: user.id, expiresAt: { gt: new Date() } },
           orderBy: { lastSeenAt: "desc" },
-          select: { id: true, userAgent: true, ip: true, lastSeenAt: true, createdAt: true },
+          select: { id: true, userAgent: true, ip: true, lastSeenAt: true },
         })
       : [],
     account ? currentSessionId() : null,
@@ -162,7 +162,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             device: deviceLabel(s.userAgent, t),
             ip: s.ip,
             lastSeenAt: s.lastSeenAt.toISOString(),
-            createdAt: s.createdAt.toISOString(),
             current: s.id === currentId,
           }))}
         />
