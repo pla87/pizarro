@@ -189,6 +189,14 @@ test("nota: lo soltado en el texto que no es una imagen sube a Documentación y 
   assert.equal(notInTextMessage(t, ["a.pdf", "b.zip"]), "2 archivos se han subido a Documentación, pero no están en el texto de la nota: «a.pdf», «b.zip»");
 });
 
+test("looksLikeText: un texto largo en cualquier idioma, con la muestra cortada a mitad de un carácter", () => {
+  for (const unit of ["漢字の文章。", "中文长文本，", "Привет ", "👩‍🚀🇪🇸", "Camión "]) {
+    const long = unit.repeat(Math.ceil((70 * 1024) / Buffer.byteLength(unit)));
+    // El relleno mueve el corte (64 KB) por todas las posiciones posibles dentro de un carácter.
+    for (let pad = 0; pad < 12; pad++) assert.equal(confirmDocumentKind("MARKDOWN", Buffer.from("a".repeat(pad) + long)), "MARKDOWN", `${unit} ${pad}`);
+  }
+});
+
 test("looksLikeText: Latin-1/Windows-1252 y UTF-16 con BOM son texto; un binario sin nulos tampoco", () => {
   assert.equal(confirmDocumentKind("HTML", Buffer.from("<p>Camión, niño, año</p>", "latin1")), "HTML");
   assert.equal(confirmDocumentKind("TEXT", Buffer.from("Precio: 5\x80 \x93cita\x94", "latin1")), "TEXT");

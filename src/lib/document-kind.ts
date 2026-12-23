@@ -74,9 +74,10 @@ function bomOf(buf: Uint8Array): "utf-16le" | "utf-16be" | "utf-8" | null {
   return null;
 }
 
-function validUtf8(b: Uint8Array): boolean {
+/** `cut`: los bytes son el principio de algo más largo; un carácter a medias al final no es un fallo. */
+function validUtf8(b: Uint8Array, cut = false): boolean {
   try {
-    new TextDecoder("utf-8", { fatal: true }).decode(b);
+    new TextDecoder("utf-8", { fatal: true }).decode(b, { stream: cut });
     return true;
   } catch {
     return false;
@@ -115,9 +116,7 @@ export function looksLikeText(buf: Uint8Array): boolean {
     return plainText(text) && odd * 100 <= text.length;
   }
   if (sample.includes(0)) return false;
-  if (validUtf8(sample)) return true;
-  // Un carácter UTF-8 cortado justo en el límite de la muestra no es un fallo.
-  if (buf.length > sample.length && validUtf8(sample.subarray(0, sample.length - 3))) return true;
+  if (validUtf8(sample, buf.length > sample.length)) return true;
   // Windows-1252: los controles (y los 5 bytes sin asignar: 81, 8D, 8F, 90, 9D) no pueden pasar del 1 %.
   let odd = 0;
   for (const b of sample) {
