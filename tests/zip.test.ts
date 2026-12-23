@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
-import { acquireZipSlot, prepareZipPart, zipPartBody, type ZipEntry } from "../src/lib/release-zip";
+import { acquireZipSlot, planZipEntries, prepareZipPart, zipPartBody, zipPartResponse, type ZipEntry } from "../src/lib/release-zip";
 import { streamZip } from "../src/lib/zip-stream";
+import { esT } from "../src/i18n/shared";
 
 const dir = mkdtempSync(path.join(tmpdir(), "pz-zip-"));
 
@@ -152,4 +153,36 @@ test("ZIP: lo abre python zipfile (si hay python3)", async (t) => {
     return t.skip("python3 no disponible");
   }
   assert.equal(out, `F1_captura.webp:13|C1_Vista_Árbol.webp:6`);
+});
+
+test("zipPartResponse: el hueco dura hasta que se envía el ZIP y se suelta en el momento si algo falla antes", async () => {
+  const userId = `zip-resp-${Math.random()}`;
+  const free = () => {
+    const slot = acquireZipSlot(userId);
+    slot?.();
+    return slot !== null;
+  };
+  const entry = (open: ZipEntry["open"]): ZipEntry => ({ id: "a", name: "año.txt", size: 4, open });
+  const good = entry(async function* () { yield Buffer.from("hola"); });
+  const events: string[] = [];
+  const send = (e: ZipEntry, over: Partial<Parameters<typeof zipPartResponse>[1]> = {}) => zipPartResponse(esT, {
+    userId, entries: [e], packages: planZipEntries([e], 10), part: 1, signal: new AbortController().signal,
+    onStart: () => events.push("start"), onReady: async ({ files }) => { events.push(`ready ${files}`); return "R1 año.zip"; }, onEnd: (o) => events.push(o), ...over,
+  });
+
+  const res = await send(good);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-disposition"), `attachment; filename="R1 a_o.zip"; filename*=UTF-8''R1%20a%C3%B1o.zip`);
+  assert.equal(free(), false, "preparado pero sin enviar: el hueco sigue ocupado");
+  assert.equal((await send(good)).status, 429, "otro a la vez, no");
+  const bytes = (await res.arrayBuffer()).byteLength;
+  assert.equal(String(bytes), res.headers.get("content-length"));
+  assert.deepEqual(events, ["start", "ready 1", "ok"], "el rechazado ni empieza");
+  assert.ok(free());
+
+  assert.equal((await send(good, { part: 2 })).status, 404, "no hay paquete 2");
+  assert.equal((await send(entry(() => { throw new Error("no está"); }))).status, 404, "el fichero ya no está");
+  assert.ok(free());
+  await assert.rejects(send(good, { onReady: async () => { throw new Error("fallo"); } }), /fallo/);
+  assert.ok(free(), "un fallo al anotarlo o al ponerle nombre no deja el hueco ocupado");
 });

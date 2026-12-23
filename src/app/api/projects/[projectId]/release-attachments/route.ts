@@ -8,10 +8,9 @@ import { logEvent } from "@/lib/log";
 import { rateLimit } from "@/lib/rate-limit";
 import { AI_PLAN_ZIP_FOLDER, aiPlanZipRoot } from "@/lib/ai-plan";
 import { aiPlanZipName, attachmentFileNames, isoDate, plainAttachmentFileNames, RELEASE_CODE_RE, RELEASE_MAX_ATTACHMENT_TASKS, releaseZipName } from "@/lib/release";
-import { acquireZipSlot, planZipEntries, prepareZipPart, sizedZipEntries, zipPartBody, zipPlanBody, zipRateKey, zipRequestMode, zipHeadResponse, zipSlotBusy, zipVersionConflict, zipPartRequired, type ZipEntry, type ZipSendOutcome } from "@/lib/release-zip";
+import { planZipEntries, sizedZipEntries, zipPartResponse, zipPlanBody, zipRateKey, zipRequestMode, zipHeadResponse, zipSlotBusy, zipVersionConflict, zipPartRequired, type ZipEntry } from "@/lib/release-zip";
 import { findZipTicket, issueZipTicket } from "@/lib/zip-ticket";
 import { clientIp, isSameOrigin } from "@/lib/request";
-import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
 import { getCurrentUser } from "@/lib/session";
 import { getLocale, getT } from "@/i18n/server";
 import { attachmentPath } from "@/lib/uploads";
@@ -164,55 +163,24 @@ async function servePart(req: Request, t: Awaited<ReturnType<typeof getT>>, user
   const { entries, packages, maxMb: releaseZipMaxMb } = zip;
   const conflict = zipVersionConflict(mode, entries, releaseZipMaxMb, t("Los adjuntos han cambiado mientras se descargaban. Vuelve a descargarlos."));
   if (conflict) return conflict;
-  const pkg = packages[mode.part - 1];
-  if (!pkg) return new Response(t("No encontrado"), { status: 404 });
-  // Uno a la vez por persona y pocos en todo el servidor (cada paquete se lee dos veces del disco y se envía en flujo).
-  const slot = acquireZipSlot(user.id);
-  if (!slot) return new Response(t("Ya se está preparando otro ZIP. Inténtalo de nuevo en unos segundos."), { status: 429, headers: { "Retry-After": "5" } });
   const part = mode.part;
-  ticket.started(part);
-  // El paquete cuenta como terminado solo si se envió entero (la página pide entonces el siguiente); si se
-  // cortó, falló a medias (un fichero cambió) o se canceló, queda como fallido y la página lo avisa.
-  const failedText = t("No se pudieron descargar los adjuntos");
-  const releaseSlot = (outcome: ZipSendOutcome) => {
-    slot();
-    if (outcome === "ok") ticket.finished(part);
-    else ticket.failed(part, 500, failedText);
-  };
-  // El hueco se suelta cuando se ha enviado el ZIP entero (o se cancela la descarga), no al terminar de prepararlo.
-  // Primera pasada en flujo: tamaño y CRC de cada fichero; el ZIP no se junta en memoria. Si falla aquí, el error lo
-  // apunta en el vale quien llama (GET), con la respuesta que corresponda.
-  let zipPart: Awaited<ReturnType<typeof prepareZipPart>>;
-  try {
-    zipPart = await prepareZipPart(entries, pkg, req.signal);
-  } catch (err) {
-    slot();
-    throw err;
-  }
-  const fileCount = zipPart.entries.length;
-  if (fileCount === 0) {
-    slot();
-    return new Response(t("No hay adjuntos disponibles"), { status: 404 });
-  }
-  logEvent({
-    category: "api", action: planZip ? "aiPlan.zipDownload" : "release.zipDownload", label: {
-      k: planZip ? "ZIP de adjuntos de plan de trabajo (paquete {part}/{parts}, {files} ficheros, {size})" : "ZIP de adjuntos de release (paquete {part}/{parts}, {files} ficheros, {size})",
-      p: { part: mode.part, parts: packages.length, files: fileCount, size: logSize(zipPart.bytes) },
+  return zipPartResponse(t, {
+    userId: user.id, entries, packages, part, signal: req.signal,
+    // Si falla antes de empezar a enviarse, el error lo apunta en el vale quien llama (GET), con la respuesta que corresponda.
+    onStart: () => ticket.started(part),
+    onReady: async ({ files, bytes }) => {
+      logEvent({
+        category: "api", action: planZip ? "aiPlan.zipDownload" : "release.zipDownload", label: {
+          k: planZip ? "ZIP de adjuntos de plan de trabajo (paquete {part}/{parts}, {files} ficheros, {size})" : "ZIP de adjuntos de release (paquete {part}/{parts}, {files} ficheros, {size})",
+          p: { part, parts: packages.length, files, size: logSize(bytes) },
+        },
+        userId: user.id, userName: user.name, projectId, path: `/api/projects/${projectId}/release-attachments`, ip: clientIp(req.headers),
+        durationMs: performance.now() - start, details: { tasks: items.length, part, parts: packages.length, files, bytes },
+      });
+      return fileName ?? (planZip ? aiPlanZipName : releaseZipName)({ day: isoDate(new Date(), appTimeZone()) }, part, packages.length, await getLocale());
     },
-    userId: user.id, userName: user.name, projectId, path: `/api/projects/${projectId}/release-attachments`, ip: clientIp(req.headers),
-    durationMs: performance.now() - start, details: { tasks: items.length, part: mode.part, parts: packages.length, files: fileCount, bytes: zipPart.bytes },
-  });
-  const name = fileName ?? (planZip ? aiPlanZipName : releaseZipName)({ day: isoDate(new Date(), appTimeZone()) }, mode.part, packages.length, await getLocale());
-  return new Response(zipPartBody(zipPart, releaseSlot, { signal: req.signal }), {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Length": String(zipPart.bytes),
-      // Next quita el Content-Length; con este vuelve a salir y el navegador enseña el progreso (lib/response-length.ts).
-      [DECLARED_LENGTH_HEADER]: String(zipPart.bytes),
-      "Content-Disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      "Cache-Control": "private, no-store",
-      "X-Zip-Parts": String(packages.length),
-      "X-Content-Type-Options": "nosniff",
-    },
+    // El paquete cuenta como terminado solo si se envió entero (la página pide entonces el siguiente); si se
+    // cortó, falló a medias (un fichero cambió) o se canceló, queda como fallido y la página lo avisa.
+    onEnd: (outcome) => (outcome === "ok" ? ticket.finished(part) : ticket.failed(part, 500, t("No se pudieron descargar los adjuntos"))),
   });
 }
