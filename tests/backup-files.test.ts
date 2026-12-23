@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from "node:fs/promises";
@@ -6,6 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { promisify } from "node:util";
 import { backupStem, decryptChunks, encryptChunks, writeBackupFile, type TableBatch } from "../src/lib/backup-core";
 import { backupShrink, checkShrink, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
 import {
@@ -512,6 +514,12 @@ test("fichero de la copia cortado (apagón): la prueba mensual lo ve siempre y l
   const second = await sync("2026-11-06T03:00:00Z");
   assert.deepEqual([second.r.uploaded, second.r.skipped], [2, 38]);
   assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 40), { objects: 40, missing: 0, cut: 0, sampled: 40 }, "y la copia anterior también queda bien");
+});
+
+test("dist/restore.mjs -h enseña la ayuda, como --help", async () => {
+  for (const flag of ["-h", "--help"]) {
+    await assert.rejects(promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/restore.ts", flag]), (err: { stderr?: string }) => /^Uso: node dist\/restore\.mjs/.test(err.stderr ?? ""), flag);
+  }
 });
 
 test("BACKUP_EXTERNAL_DIR que no existe: no se crea sola y el error lo dice", async () => {

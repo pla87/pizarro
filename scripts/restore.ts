@@ -48,7 +48,7 @@ async function main() {
   const mIdx = args.indexOf("--migrations");
   const migrationsArg = mIdx >= 0 ? args[mIdx + 1] : undefined;
   const positional = args.filter((a, i) => !a.startsWith("--") && !(mIdx >= 0 && i === mIdx + 1));
-  if (flags.has("--help") || flags.has("-h") || positional.length !== 1) fail(USAGE);
+  if (flags.has("--help") || args.includes("-h") || positional.length !== 1) fail(USAGE);
   for (const f of flags) if (!["--files", "--files-only", "--force", "--list", "--migrations", "--help"].includes(f)) fail(`Opción desconocida: ${f}\n\n${USAGE}`);
 
   const log = (m: string) => console.log(`[restore] ${m}`);
