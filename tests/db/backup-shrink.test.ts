@@ -93,6 +93,26 @@ describe("subida al destino externo: lo que se cuenta", () => {
     await loginAs(await makeUser({ role: "ADMIN" }));
     expectFail(await copyToExternalNow(), /Todavía no hay ninguna copia que subir\. Pulsa antes «Crear copia ahora»\./);
   });
+
+  test("un fallo al limpiar el destino no tapa los demás avisos", async () => {
+    process.env.UPLOAD_DIR = await tmp();
+    const gone = path.join(process.env.UPLOAD_DIR, "borrado.bin");
+    await writeFile(gone, "x");
+    const run = await createBackup();
+    assert.equal(run.ok, true, run.error);
+    await rm(gone); // se borra después de la copia: ya no se puede subir
+    const root = await tmp();
+    const old = "pizarro-backup-20260101T000000Z";
+    for (const ext of [".pzbak", ".pzman"]) await writeFile(path.join(root, `${old}${ext}`), "ilegible");
+    class NoClean extends DirDestination {
+      override async cleanTemp(): Promise<number> {
+        throw new Error("sin permiso para borrar");
+      }
+    }
+    const [r] = await syncExternal({ config: { destinations: [new NoClean("dir", root, true)], errors: [] } });
+    assert.equal(r!.ok, true, r!.error);
+    assert.match(r!.warning ?? "", /^No se pudo comparar con la última copia del destino: .* · 1 ficheros ya borrados no se subieron .* · Retención: sin permiso para borrar$/);
+  });
 });
 
 describe("copias locales sin destino externo: las copias vacías no desplazan la buena", () => {

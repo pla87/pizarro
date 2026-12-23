@@ -595,22 +595,24 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
       const started = Date.now();
       let run: ExternalRun;
       try {
-        let warning: string | undefined;
+        // Todo lo que haya que contar: un aviso no tapa a otro.
+        const warnings: string[] = [];
         // Antes de subir y podar: una copia casi vacía (base de datos o volumen perdidos) no sustituye a la buena.
         if (!opts.force) {
           const shrink = await checkShrink(dest, manifest, key);
           if (shrink.problem) throw new Error(shrinkMessage(shrink.problem, manifest.stem));
-          if (shrink.unreadable) warning = esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable });
+          if (shrink.unreadable) warnings.push(esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable }));
         }
         const sync = await syncBackup(dest, manifest, bytes, { size: manifest.db.bytes, open: () => createReadStream(dumpFile) }, { key, uploadRoot: uploadDir(), store });
+        if (sync.missing) warnings.push(esText("{n} ficheros ya borrados no se subieron (se borraron después de la copia)", { n: sync.missing }));
         let pruned = null;
         try {
           pruned = await pruneDestination(dest, key);
-          if (pruned.gcSkipped) warning = [warning, esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped })].filter(Boolean).join(" · ");
-          if (sync.missing) warning = [warning, esText("{n} ficheros ya borrados no se subieron (se borraron después de la copia)", { n: sync.missing })].filter(Boolean).join(" · ");
+          if (pruned.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
         } catch (err) {
-          warning = esText("Retención: {error}", { error: message(err) });
+          warnings.push(esText("Retención: {error}", { error: message(err) }));
         }
+        const warning = warnings.join(" · ") || undefined;
         run = { at: at(), ok: true, label: dest.label, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups, removedObjects: pruned?.removedObjects, ...(pruned?.retained ? { retained: pruned.retained } : {}), durationMs: Date.now() - started, warning };
         logEvent({
           level: warning ? "warn" : "info", category: "system", action: "backup.external",
