@@ -207,7 +207,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           )}
         </header>
         {nudgeHref && <LicenseNudge buyHref={nudgeHref} />}
-        <main id={MAIN_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none max-lg:pb-[env(safe-area-inset-bottom)]">{children}</main>
+        <main id={MAIN_ID} tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto outline-none max-lg:pb-[env(safe-area-inset-bottom)]">{children}</main>
       </div>
     </div>
     {creatingProject && <NewProjectModal isAdmin={user.role === "ADMIN"} onClose={() => setCreatingProject(false)} />}

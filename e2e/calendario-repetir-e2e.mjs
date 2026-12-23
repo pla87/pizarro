@@ -1,6 +1,8 @@
 // Tareas que se repiten: «Repetir» en «Nueva tarea» (se guarda al crear, junto a la fecha límite, compacto también a 390 px),
 // sus apariciones futuras en el calendario (tenues, con el icono de repetir, abren la tarea original; nada antes de hoy ni de
 // una tarea repetida sin fecha límite) y en el .ics (una serie con RRULE en la suscripción y en el de la columna Agenda).
+// «Deshacer» del calendario quita su cambio de fecha y nunca otro posterior de la misma tarea, y en el móvil la cabecera sigue
+// a la vista con previsiones de tareas repetidas.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs
 import os from "node:os";
@@ -8,7 +10,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "new,cal,ics,mobile").split(",");
+const only = (process.env.PART || "new,cal,ics,mobile,undo").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -218,6 +220,59 @@ if (only.includes("mobile")) {
   L.check("MOBILE: al tocarla se abre la tarea original", await U.dialog(page).waitFor({ timeout: 20000 }).then(() => true, () => false));
   L.assertNoErrors("MOBILE", [s]);
   await s.ctx.close();
+}
+
+// --- «Deshacer» del calendario y cabecera del móvil (ronda 89) -------------------------------------------------------------
+if (only.includes("undo")) {
+  L.scenario("undo: «Deshacer» del calendario con otro cambio por medio, y la cabecera en el móvil");
+  await L.cleanBoard();
+  await L.seedTasks(L.COL.backlog, ["Mover r89", "Diaria r89"]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-01-12' WHERE title='Mover r89'`);
+  await L.q(`UPDATE "Task" SET "dueDate"=(now() - interval '3 days')::date, recurrence='DAILY' WHERE title='Diaria r89'`);
+  const [{ id }] = await L.q(`SELECT id FROM "Task" WHERE title='Mover r89'`);
+  const state = async () => (await L.q(`SELECT title, "dueDate"::date::text AS due FROM "Task" WHERE id=$1`, [id])).map((r) => [r.title, r.due])[0];
+  const s = await L.session();
+  await s.page.goto(`${L.BASE}/calendar?month=2027-01`);
+  const chip = s.page.locator(`[data-chip="${id}"]`).first();
+  await chip.waitFor();
+  await sleep(500);
+  await chip.focus();
+  await s.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("UNDO: la fecha cambia", state, ["Mover r89", "2027-01-13"]);
+  // En otra pestaña, el título de la misma tarea.
+  const tab = await s.ctx.newPage();
+  await tab.goto(`${L.BASE}/p/${p.id}?task=${id}`);
+  const title = U.dialog(tab).getByLabel("Título").first();
+  await title.waitFor();
+  await sleep(500);
+  await title.fill("Título corregido r89");
+  await tab.keyboard.press("Tab");
+  await L.eqEventually("UNDO: y el título, en otra pestaña", state, ["Título corregido r89", "2027-01-13"]);
+  await s.page.bringToFront();
+  await s.page.getByRole("button", { name: "Deshacer", exact: true }).click();
+  L.check("UNDO: con otro cambio por medio, lo dice", await s.page.getByText("Has hecho otro cambio después").first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  L.eq("UNDO: y no deshace el título", await state(), ["Título corregido r89", "2027-01-13"]);
+  await tab.close();
+  await chip.focus();
+  await s.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("UNDO: otro cambio de fecha", state, ["Título corregido r89", "2027-01-14"]);
+  await s.page.getByRole("button", { name: "Deshacer", exact: true }).click();
+  await L.eqEventually("UNDO: siendo el último, «Deshacer» lo quita", state, ["Título corregido r89", "2027-01-13"]);
+  L.assertNoErrors("UNDO", [s]);
+  await s.ctx.close();
+
+  const m = await L.session({ viewport: { width: 390, height: 844 }, mobile: true });
+  await m.page.goto(`${L.BASE}/calendar`);
+  await m.page.locator("[data-repeat-day]").first().waitFor({ state: "attached" });
+  await sleep(1200);
+  const head = () => m.page.evaluate(() => { const r = document.querySelector("header").getBoundingClientRect(); return Math.round(r.top); });
+  L.eq("UNDO: en el móvil la cabecera sigue arriba con previsiones", await head(), 0);
+  await m.page.getByLabel("Mes siguiente").click();
+  await m.page.waitForURL(/month=/);
+  await sleep(500);
+  L.eq("UNDO: también al cambiar de mes", await head(), 0);
+  L.assertNoErrors("UNDO móvil", [m]);
+  await m.ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();
