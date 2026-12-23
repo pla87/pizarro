@@ -5,7 +5,9 @@ import { db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWait
 import { calendarFeedUsage, createCalendarFeed, disableCalendarFeed, setCalendarFeedScope, suggestedCalendarFeedScope } from "../../src/actions/calendar-feed";
 import { GET } from "../../src/app/api/calendar/[file]/route";
 import { onRequestError } from "../../src/instrumentation";
-import { renameColumn } from "../../src/actions/columns";
+import { renameColumn, setColumnAssignee } from "../../src/actions/columns";
+import { applyTemplateChange } from "../../src/actions/template-apply";
+import { redoChecked, undoLast } from "../../src/actions/undo";
 import { createProject, removeProjectMember } from "../../src/actions/projects";
 import { cachedFeedIcs, defaultFeedScope, EMPTY_FEED_ICS, FEED_CACHE_MAX, FEED_CACHE_MAX_BYTES, FEED_CACHE_MS, feedCacheForTests, feedMaxAgeSec, resolveFeedToken } from "../../src/lib/calendar-feed";
 import { revokeUser } from "../../src/lib/revoke";
@@ -477,6 +479,39 @@ describe("calendario suscrito", () => {
     const before = await seq();
     expectOk(await renameColumn(f.columns.todo, "Con otro nombre"));
     assert.ok((await seq()) > before);
+  });
+
+  test("también al poner a la columna el nombre de su persona, al deshacerlo y rehacerlo, y al aplicar una plantilla", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const user = await makeUser({ name: "Marta" });
+    const other = await makeUser({ name: "Luis" });
+    const f = await makeProject({ members: [admin, user, other] });
+    const task = await makeTask(f, { dueDate: inDays(5) });
+    const { token } = await feedFor(user);
+    const old = new Date(Date.now() - 86_400_000);
+    /** Con todo como de ayer, `change` deja el nombre `name` en el evento con una versión más alta. */
+    const bumps = async (what: string, name: string, change: () => Promise<unknown>) => {
+      await db.$executeRaw`UPDATE "Task" SET "updatedAt" = ${old} WHERE "id" = ${task.id}`;
+      await db.$executeRaw`UPDATE "Project" SET "updatedAt" = ${old} WHERE "id" = ${f.project.id}`;
+      await change();
+      // Solo cuenta el proyecto: la tarea cambia sola al pasar a la persona.
+      await db.$executeRaw`UPDATE "Task" SET "updatedAt" = ${old} WHERE "id" = ${task.id}`;
+      const { text } = await fetchFeed(token);
+      assert.ok(text.includes(`Columna: ${name}`), what);
+      assert.ok(Number(/SEQUENCE:(\d+)/.exec(text)![1]) > sequenceOf(old), what);
+    };
+    await bumps("persona", "Marta", async () => expectOk(await setColumnAssignee(f.columns.todo, { assigneeId: user.id, dueDays: null, rename: true })));
+    await bumps("deshacer", "Por hacer", async () => expectOk(await undoLast(f.project.id)));
+    await bumps("rehacer", "Marta", async () => expectOk(await redoChecked(f.project.id)));
+    expectOk(await renameColumn(f.columns.todo, "Otra vez"));
+    await bumps("misma persona", "Marta", async () => expectOk(await setColumnAssignee(f.columns.todo, { assigneeId: user.id, dueDays: null, rename: true })));
+    // La plantilla ya apuntada y sin campos nuevos: solo cambian los nombres.
+    await db.project.update({ where: { id: f.project.id }, data: { templateKey: "custom" } });
+    const tpl = await db.projectTemplate.create({
+      data: { name: `Nombres ${f.project.id}`, description: "", columns: [{ name: "Primera", role: "NONE", isDone: false }, { name: "En curso", role: "NONE", isDone: false }, { name: "Hecho", role: "NONE", isDone: true }], kinds: [], hiddenGeneralKinds: [], labels: [], taskFields: [], releaseTemplates: [], position: 1 },
+    });
+    await loginAs(admin);
+    await bumps("plantilla", "Primera", async () => expectOk(await applyTemplateChange(f.project.id, { source: "template", id: tpl.id }, "REPLACE", { columns: { [f.columns.todo]: "t:0" } })));
   });
 
   test("ETag: un If-None-Match con el prefijo débil W/ también da 304", async () => {

@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { describeAction, noteProject, noteTasks } from "@/lib/action-context";
 import { columnsLockName } from "@/lib/advisory-locks";
-import { lockProject } from "@/lib/caps";
+import { lockProject, touchProject } from "@/lib/caps";
 import { lockKindScope } from "@/lib/kind-lock";
 import { assertFitsProgramRole } from "@/lib/column-capacity";
 import { db } from "@/lib/db";
@@ -175,12 +175,7 @@ export async function renameColumn(columnId: string, name: string) {
   return runAction({ name: "columns.renameColumn", args: [columnId, name] }, async () => {
     const column = await findColumn(columnId);
     addUndo({ t: "column.set", id: column.id, data: { name: column.name } });
-    await db.$transaction([
-      db.column.update({ where: { id: columnId }, data: { name: v.name.parse(name) } }),
-      // El calendario suscrito dice la columna de cada tarea: sin tocar el proyecto, sus eventos no subían de versión y
-      // algunos calendarios seguían con el nombre de antes (calendar-feed.ts).
-      db.project.update({ where: { id: column.projectId }, data: { updatedAt: new Date() }, select: { id: true } }),
-    ]);
+    await db.$transaction([touchProject(db, column.projectId), db.column.update({ where: { id: columnId }, data: { name: v.name.parse(name) } })]);
     describeAction("Renombró la columna «{from}» a «{to}»", { from: column.name, to: v.name.parse(name) });
   });
 }
@@ -322,6 +317,7 @@ async function changeColumnRole<R = undefined>(
     if (isUniqueColumnRole(value)) {
       await tx.column.updateMany({ where: { projectId: column.projectId, role: value }, data: { role: "NONE" } });
     }
+    if (rename) await touchProject(tx, column.projectId);
     await tx.column.update({
       where: { id: columnId },
       data: { role: value, ...(clearWaiting ? { waitingDays: null } : {}), ...(clearRoutine ? { routineTargetColumnId: null } : {}), ...(assignChanged ? assignData : {}), ...(rename ? { name: rename } : {}) },
@@ -364,7 +360,10 @@ export async function setColumnAssignee(columnId: string, input: { assigneeId: s
     if (samePerson && rename) {
       // Misma persona: solo el nombre (y el plazo, si cambia), en un paso de deshacer.
       addUndo({ t: "column.set", id: column.id, data: { name: column.name, assignDueDays: column.assignDueDays } });
-      const { count } = await db.column.updateMany({ where: { id: columnId, role: "NONE", assigneeId: data.assigneeId }, data: { name: rename, assignDueDays: data.dueDays } });
+      const [, { count }] = await db.$transaction([
+        touchProject(db, column.projectId),
+        db.column.updateMany({ where: { id: columnId, role: "NONE", assigneeId: data.assigneeId }, data: { name: rename, assignDueDays: data.dueDays } }),
+      ]);
       if (!count) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
       describeAction("Renombró la columna «{from}» a «{to}»", { from: column.name, to: rename });
       return { reassigned: 0 };

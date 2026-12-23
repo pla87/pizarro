@@ -9,7 +9,7 @@ import "server-only";
 // de la transacción, ya bloqueados), las tareas no se pierden ni se crean, y los roles únicos no se repiten.
 import type { Prisma } from "@/generated/prisma/client";
 import { columnsLockName } from "./advisory-locks";
-import { lockProject } from "./caps";
+import { lockProject, touchProject } from "./caps";
 import { assertProgramColumnsFit } from "./column-capacity";
 import { markTemplateChangeSpent } from "./template-apply-rate";
 import { EVERGREEN_COLUMN_ROLES, liveColumnRole, releaseTemplateRows, UNIQUE_COLUMN_ROLES, type ColumnRoleValue } from "./constants";
@@ -293,6 +293,7 @@ async function executeReplace(tx: Tx, projectId: string, plan: ReplacePlan, temp
   // Todas las columnas que reciben o ceden tareas se bloquean ya, una vez y en orden (lockColumns las ordena): «Mover a…»
   // toma columna → filas de tareas, y bloquear columnas dentro del bucle, con filas ya tomadas, podía cruzarse con él (40P01).
   await lockColumns(tx, [...targetId, ...plan.columns.flatMap((c) => c.absorb)]);
+  await touchProject(tx, projectId);
   // Nombre, rol, orden y límite de cada columna final (antes de mover tareas: así los disparadores de la base de datos ven
   // ya el rol de su columna nueva); las conservadas, después y en su orden.
   const finals: { id: string; name?: string; isDone?: boolean; wipLimit?: number | null; assignDueDays?: number | null; role: string; position: number }[] = [

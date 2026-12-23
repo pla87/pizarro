@@ -10,7 +10,7 @@ import { externalUndoWhere, revokeUnsharedLinks } from "./share-out-core";
 import { excerpt } from "./mentions";
 import { setCommentNoticesText } from "./notify";
 import { db } from "./db";
-import { assertTaskCapacity, lockProject } from "./caps";
+import { assertTaskCapacity, lockProject, touchProject } from "./caps";
 import { releaseNumberFree } from "./release-number";
 import { blockProblem, lockBlocking } from "./blocking";
 import { lockAssignable } from "./access";
@@ -1241,10 +1241,11 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const withPerson = withRole.assigneeId ? { ...withRole, assigneeId: known(withRole.assigneeId) } : withRole;
           // El tipo por defecto puede haberse borrado entretanto: la columna vuelve sin él.
           const data = withPerson.defaultKindId ? { ...withPerson, defaultKindId: await existingKind(withPerson.defaultKindId) } : withPerson;
-          const [, { count }] = await db.$transaction([
+          const [{ count }] = (await db.$transaction([
+            ...(data.name !== undefined ? [touchProject(db, projectId)] : []),
             db.column.updateMany({ where: uniqueRole ? { projectId, role: uniqueRole, id: { not: op.id } } : { id: "" }, data: { role: "NONE" } }),
             db.column.updateMany({ where: { id: op.id, projectId }, data: data as Prisma.ColumnUncheckedUpdateManyInput }),
-          ]);
+          ])).slice(-1) as [{ count: number }];
           if (count && op.entered?.length) await db.$transaction((tx) => restoreEntered(tx, op.entered!.map(({ id, ...entered }) => ({ id, columnId: op.id, entered }))));
           if (!count) miss++;
           else if (op.data.role === "BUDGET") await ensureCostField(projectId);

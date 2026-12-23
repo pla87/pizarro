@@ -20,6 +20,15 @@ export async function lockProject(client: Client, projectId: string) {
 }
 
 /**
+ * Toda escritura del nombre de una columna lo llama en su misma transacción, antes de tocar la columna: el calendario
+ * suscrito dice la columna de cada tarea y solo sube la versión de sus eventos si cambia la tarea o el proyecto
+ * (calendar-feed.ts); sin esto, algunos calendarios seguían con el nombre de antes.
+ */
+export function touchProject(client: Client, projectId: string) {
+  return client.project.update({ where: { id: projectId }, data: { updatedAt: new Date() }, select: { id: true } });
+}
+
+/**
  * Comprueba que el proyecto admite `adding` tareas activas más (las archivadas no cuentan).
  * Pásale el cliente de la transacción en la que se va a crear para que el recuento y la creación sean atómicos.
  */
