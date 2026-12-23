@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { authorizeColumnRoute } from "@/lib/column-route";
+import { authorizeColumnRoute, columnReport } from "@/lib/column-route";
 import { programDocumentVersion } from "@/lib/course-program";
 import { db } from "@/lib/db";
 import { saveGeneratedDocument, type GeneratedDocumentProblem } from "@/lib/documents";
-import { generateProgramPdf, isPdfQueueError, nextProgramVersion } from "@/lib/report-build";
+import { generateProgramPdf, nextProgramVersion } from "@/lib/report-build";
 import { AppError } from "@/lib/errors";
 import { logEvent, logText } from "@/lib/log";
 import { publishChange } from "@/lib/realtime";
@@ -59,9 +59,8 @@ async function handle(req: Request, params: Params, method: "GET" | "POST") {
   };
   const already = await earlier();
   if (already === "foreign") return new Response(t("Error inesperado. Inténtalo de nuevo."), { status: 400 });
-  const report = await generateProgramPdf(projectId, columnId, { locale, withAssignee, signal: req.signal, owner: user.id }).catch((err) => { if (isPdfQueueError(err)) return err; throw err; });
-  if (report instanceof AppError) return new Response(t(report.message), { status: report.status });
-  if (!report) return new Response(t("No encontrado"), { status: 404 });
+  const report = await columnReport(t, generateProgramPdf(projectId, columnId, { locale, withAssignee, signal: req.signal, owner: user.id }));
+  if (report instanceof Response) return report;
   logEvent({
     category: "api", action: "report.pdf", label: { k: "Programa PDF generado de «{project}» ({size})", p: { project: project.name, size: logSize(report.pdf.length) } },
     userId: user.id, userName: user.name, projectId, path, ip: clientIp(req.headers), durationMs: performance.now() - start,
