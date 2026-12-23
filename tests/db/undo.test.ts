@@ -324,9 +324,33 @@ describe("límites del deshacer", () => {
 
     const author = await db.undoEntry.findFirstOrThrow({ where: { projectId: f.project.id, NOT: { userId: other.id } } });
     await loginAs({ id: author.userId });
-    const res = expectOk(await undoLast(f.project.id));
-    assert.equal(res.skipped, 1);
+    expectFail(await undoLast(f.project.id), /No se ha podido deshacer: ya no existe\./);
     assert.equal(await db.task.count({ where: { id: task.id } }), 0);
+    expectFail(await undoLast(f.project.id), /No hay nada que deshacer/);
+  });
+
+  test("deshacer un comentario que ya tiene respuesta deja su marca de borrado: el hilo no se rompe, y rehacer lo devuelve", async () => {
+    const { f, user } = await setup();
+    const other = await makeUser();
+    await assign(f, other);
+    const task = await makeTask(f, { title: "Hilo" });
+    const root = expectOk(await addComment(task.id, "¿Cuándo?"));
+    await loginAs(other);
+    const reply = expectOk(await addComment(task.id, "Mañana", root.id));
+    const thread = async () => (await db.taskComment.findMany({ where: { taskId: task.id }, orderBy: { createdAt: "asc" } })).map((c) => [c.body, c.parentId, !!c.deletedAt]);
+    await loginAs(user);
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await thread(), [["", null, true], ["Mañana", root.id, false]]);
+    expectOk(await redoChecked(f.project.id));
+    assert.deepEqual(await thread(), [["¿Cuándo?", null, false], ["Mañana", root.id, false]]);
+    // Deshecho otra vez, si también se deshace la respuesta no queda una marca suelta; rehacerla la trae con su marca.
+    expectOk(await undoLast(f.project.id));
+    await loginAs(other);
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await thread(), []);
+    expectOk(await redoChecked(f.project.id));
+    assert.deepEqual(await thread(), [["", null, true], ["Mañana", root.id, false]]);
+    assert.ok(reply.id);
   });
 
   test("si la tarea ya existe, restaurarla es una operación omitida (no duplica)", async () => {

@@ -672,7 +672,16 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "comment.remove": {
         const c = once(`comment:${op.id}`) && (await db.taskComment.findFirst({ where: { id: op.id, ...inProject } }));
-        if (c) push({ t: "comment.restore", row: commentRow(c) });
+        if (!c) break;
+        // Con respuestas no se quita: se queda su marca de borrado (removeComment), y rehacer devuelve el texto.
+        if (await db.taskComment.count({ where: { parentId: c.id } })) {
+          if (!c.deletedAt) push({ t: "comment.undelete", id: c.id, body: c.body });
+          break;
+        }
+        push({ t: "comment.restore", row: commentRow(c) });
+        // Era la última respuesta de un comentario borrado: su marca se va con ella, y vuelve antes que ella.
+        const parent = c.parentId ? await db.taskComment.findFirst({ where: { id: c.parentId, deletedAt: { not: null } } }) : null;
+        if (parent && (await db.taskComment.count({ where: { parentId: parent.id } })) === 1) push({ t: "comment.restore", row: commentRow(parent) });
         break;
       }
       case "comment.restore":
@@ -886,6 +895,30 @@ type TaskRestoreOp = Extract<UndoOp, { t: "task.restore" }>;
 const BATCHED: ReadonlySet<UndoOp["t"]> = new Set(["task.set", "task.remove", "task.restore"]);
 /** Tamaño máximo de un lote (filas por sentencia). */
 const BATCH_CHUNK = 500;
+/**
+ * Quita un comentario como al borrarlo a mano (deleteComment, tasks.ts): si tiene respuestas se queda su marca de borrado
+ * (quitarlo del todo dejaba las respuestas sueltas, como comentarios nuevos), y si era la última respuesta de uno ya
+ * borrado, la marca de ese también se va. Devuelve false si ya no existe.
+ */
+async function removeComment(projectId: string, id: string): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    const found = await tx.taskComment.findFirst({ where: { id, task: { projectId } }, select: { taskId: true } });
+    if (!found) return false;
+    await lockTaskRows(tx, [found.taskId]);
+    await tx.$queryRaw`SELECT 1 FROM "TaskComment" WHERE "id" = ${id} FOR UPDATE`;
+    const c = await tx.taskComment.findUnique({ where: { id }, select: { ...COMMENT_NOTICE_SELECT, parentId: true, deletedAt: true } });
+    if (!c) return false;
+    if (!c.deletedAt) await setCommentNoticesText(tx, c, "");
+    if (await tx.taskComment.count({ where: { parentId: id } })) {
+      if (!c.deletedAt) await tx.taskComment.update({ where: { id }, data: { body: "", deletedAt: new Date() }, select: { id: true } });
+      return true;
+    }
+    await tx.taskComment.delete({ where: { id } });
+    if (c.parentId) await tx.taskComment.deleteMany({ where: { id: c.parentId, deletedAt: { not: null }, replies: { none: {} } } });
+    return true;
+  });
+}
+
 /** Lo que commentNoticesWhere necesita de un comentario para encontrar sus avisos. */
 const COMMENT_NOTICE_SELECT = { id: true, taskId: true, authorId: true, createdAt: true, body: true } as const satisfies Prisma.TaskCommentSelect;
 
@@ -1180,10 +1213,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         // sobrevive al borrado) y, los antiguos sin él, por la heurística de commentNoticesWhere (con extracto vacío
         // cuando ya se vaciaron).
         case "comment.remove": {
-          const c = await db.taskComment.findFirst({ where: { id: op.id, task: { projectId } }, select: COMMENT_NOTICE_SELECT });
-          const { count } = await db.taskComment.deleteMany({ where: { id: op.id, task: { projectId } } });
-          if (!count) miss++;
-          else if (c) await setCommentNoticesText(db, c, "");
+          if (!(await removeComment(projectId, op.id))) miss++;
           break;
         }
         case "comment.restore": {
