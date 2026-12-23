@@ -282,6 +282,10 @@ export const cuentas: Record<string, string> = {
     "Too many sends. Wait a few minutes.",
   "No se pudo enviar el código por email.":
     "The code could not be sent by email.",
+  "El email de Pizarro no funciona y el código no ha salido. Inténtalo de nuevo; si sigue igual, quien instaló Pizarro debe corregir las variables SMTP_* del servidor (o quitarlas de momento) y reiniciarlo.":
+    "Pizarro's email is not working and the code was not sent. Try again; if it keeps failing, whoever installed Pizarro must fix the server's SMTP_* variables (or remove them for now) and restart it.",
+  "El email de Pizarro no funciona y el código no ha salido. Inténtalo de nuevo; si sigue igual, otro administrador puede corregirlo en Administración → Integraciones, o quien instaló Pizarro, con las variables SMTP_* del servidor.":
+    "Pizarro's email is not working and the code was not sent. Try again; if it keeps failing, another administrator can fix it in Administration → Integrations, or whoever installed Pizarro, with the server's SMTP_* variables.",
   "La verificación en dos pasos es obligatoria para administradores. Puedes cambiar de método.":
     "Two-step verification is required for administrators. You can change method.",
   "Activa primero la verificación en dos pasos.":

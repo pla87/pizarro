@@ -19,11 +19,11 @@ import { findUsableToken, consumeToken } from "../../src/lib/auth-token";
 import { issueAuthToken } from "../../src/lib/auth-token-issue";
 import { applyNewPassword } from "../../src/lib/account";
 import { LOGIN_ACCOUNT_LIMIT, LOGIN_ACCOUNT_LIMIT_TRUSTED, loginRateKeys, rateLimit, rateLimitReached, resetRateLimit } from "../../src/lib/rate-limit";
-import { finishSetup, verifyLoginCode } from "../../src/actions/two-factor";
+import { chooseSetupMethod, confirmSetup, finishSetup, verifyLoginCode } from "../../src/actions/two-factor";
 import { hashAuthToken, hashDeviceId, newToken } from "../../src/lib/auth-token-core";
 import { deviceCookieName } from "../../src/lib/session-config";
-import { encryptSecret } from "../../src/lib/crypto";
-import { generateTotpSecret } from "../../src/lib/two-factor-core";
+import { decryptSecret, encryptSecret } from "../../src/lib/crypto";
+import { generateTotpSecret, totpAt } from "../../src/lib/two-factor-core";
 import { CHALLENGE_COOKIE, emailCodeStatus, readChallenge, replaceRecoveryCodes, sendEmailCode, startChallenge } from "../../src/lib/two-factor";
 import { flushLogs } from "../../src/lib/log";
 import { changePassword } from "../../src/actions/profile";
@@ -864,6 +864,20 @@ describe("topes de los emails de «¿Olvidaste tu contraseña?»", () => {
 });
 
 describe("caducidad del desafío del segundo paso", () => {
+  // Antes solo decía «No se pudo enviar el código por email.», y puede ser el único administrador de la instalación.
+  test("alta del método con el correo roto: dice quién lo arregla y no se salta el código", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    logout();
+    await startChallenge(admin.id, "SETUP");
+    await withSmtpDown(async () => {
+      expectFail(await chooseSetupMethod("EMAIL"), /quien instaló Pizarro/);
+      expectFail(await chooseSetupMethod("TOTP"), /variables SMTP_\* del servidor \(o quitarlas de momento\)/);
+      const { pendingSecretEnc } = await db.loginChallenge.findFirstOrThrow({ where: { userId: admin.id } });
+      expectFail(await confirmSetup(totpAt(decryptSecret(pendingSecretEnc!), Date.now())), "El código del email no es correcto o ha caducado.");
+    });
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: admin.id } })).twoFactorMethod, null);
+  });
+
   test("el alta del método (SETUP) dura unos 30 min y el segundo paso normal (LOGIN), 10", async () => {
     const user = await makeUser({ role: "ADMIN" });
     logout();

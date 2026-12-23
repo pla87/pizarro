@@ -14,13 +14,14 @@ import { AppError } from "@/lib/errors";
 import { completeLogin } from "@/lib/login";
 import { logEvent } from "@/lib/log";
 import { emailEnabled, sendMailInBackground } from "@/lib/mail";
+import { envMailConfig } from "@/lib/mail-settings-core";
 import { verifyPasswordCounted } from "@/lib/password";
 import { rateIp, rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
 import { safeNextPath } from "@/lib/redirect";
 import { requireUser } from "@/lib/session";
 import {
-  CHALLENGE_TTL_MS, checkCode, clearChallengeCookie, clearTwoFactor, commitEnrollment, dropChallenge, readChallenge, replaceRecoveryCodes, sendEmailCode, verifyEmailCode, } from "@/lib/two-factor";
+  CHALLENGE_TTL_MS, CODE_MAIL_FAILED, checkCode, clearChallengeCookie, clearTwoFactor, commitEnrollment, dropChallenge, readChallenge, replaceRecoveryCodes, sendEmailCode, verifyEmailCode, } from "@/lib/two-factor";
 import { generateTotpSecret, otpauthUri } from "@/lib/two-factor-core";
 import { getT } from "@/i18n/server";
 
@@ -95,6 +96,21 @@ export async function cancelSecondStep(): Promise<void> {
   if (ch) await dropChallenge(ch.id);
 }
 
+/**
+ * Con el email configurado pero roto, un administrador nuevo no puede activar ningún método (los dos piden un código por
+ * email) y quizá es el único: se le dice quién lo arregla y dónde. La exigencia del código no cambia.
+ */
+function explainMailDown(err: unknown): never {
+  if (!(err instanceof AppError) || err.code !== CODE_MAIL_FAILED) throw err;
+  throw new AppError(
+    envMailConfig()
+      ? "El email de Pizarro no funciona y el código no ha salido. Inténtalo de nuevo; si sigue igual, quien instaló Pizarro debe corregir las variables SMTP_* del servidor (o quitarlas de momento) y reiniciarlo."
+      : "El email de Pizarro no funciona y el código no ha salido. Inténtalo de nuevo; si sigue igual, otro administrador puede corregirlo en Administración → Integraciones, o quien instaló Pizarro, con las variables SMTP_* del servidor.",
+    err.status,
+    err.code,
+  );
+}
+
 /** Administrador sin método: elige cuál configurar. TOTP devuelve el secreto para la app; EMAIL envía un código de prueba. */
 export async function chooseSetupMethod(method: string) {
   return runAction({ name: "auth.chooseSetupMethod", args: [] }, async () => {
@@ -102,12 +118,12 @@ export async function chooseSetupMethod(method: string) {
     const m = methodSchema.parse(method);
     const ch = await readChallenge();
     if (!ch || ch.kind !== "SETUP" || ch.confirmed) throw new AppError("La verificación ha caducado. Vuelve a entrar.");
-    const started = await startMethod(ch, ch.user, m);
+    const started = await startMethod(ch, ch.user, m).catch(explainMailDown);
     describeAction("{name} eligió configurar la verificación en dos pasos con «{method}»", { name: ch.user.name, method: methodLog(m) });
     // App nueva con email disponible: también se pide un código enviado al email, para que quien solo tenga
     // la contraseña (filtrada) no pueda registrar su propia app en una cuenta que aún no tenía segundo paso.
     if (m === "TOTP" && emailEnabled()) {
-      await sendEmailCode(ch, ch.user);
+      await sendEmailCode(ch, ch.user).catch(explainMailDown);
       return { ...started, emailCodeSent: true };
     }
     return started;
