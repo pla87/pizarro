@@ -144,6 +144,7 @@ export const common: Record<string, string> = {
   "Al elegir este tipo en una tarea se rellenan solos el título y el comienzo de la descripción.": "When this type is chosen on a task, the title and the start of the description are filled in automatically.",
   "Borrar «{name}»": "Delete “{name}”",
   "Hay cambios sin guardar en los textos legales. ¿Salir y descartarlos?": "There are unsaved changes in the legal texts. Leave and discard them?",
+  "Se perderá el texto que has escrito y aún no has guardado. ¿Continuar?": "The text you wrote and haven't saved yet will be lost. Continue?",
   "No tiene tareas: se borra sin más.": "It has no tasks: it's simply deleted.",
   "Has cambiado este tipo. ¿Cerrar y descartar los cambios?": "You've changed this type. Close and discard the changes?",
   "Tipo de destino": "Target type",

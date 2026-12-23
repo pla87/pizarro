@@ -144,6 +144,22 @@ if (only.includes("admin")) {
     L.eq("LEGAL: con el texto vacío, «Partir del texto por defecto» está activo", await fromDefault.isEnabled(), true);
     await fromDefault.click();
     L.eq("LEGAL: con el texto por defecto ya puesto, se desactiva", await fromDefault.isEnabled(), false);
+    // Con un texto propio sin guardar, cambiarlo entero pregunta antes; vacío o con el de fábrica (arriba), no.
+    const restore = editor.getByRole("button", { name: "Restaurar texto por defecto" });
+    await restore.click();
+    L.eq("LEGAL: con el texto por defecto, «Restaurar» lo quita sin preguntar", [await page.getByRole("dialog").count(), await restore.isEnabled()], [0, false]);
+    const legalBox = editor.locator("[contenteditable=true], textarea").first();
+    await legalBox.click();
+    await page.keyboard.insertText("Texto propio sin guardar");
+    await restore.click();
+    const lose = page.getByRole("dialog", { name: "Cambios sin guardar" });
+    await lose.waitFor({ timeout: 10000 });
+    await lose.getByRole("button", { name: "Seguir editando" }).click();
+    await lose.waitFor({ state: "detached" });
+    L.check("LEGAL: con un texto propio sin guardar pregunta, y «Seguir editando» lo conserva", (await editor.innerText()).includes("Texto propio sin guardar") || (await legalBox.inputValue().catch(() => "")).includes("Texto propio sin guardar"));
+    await fromDefault.click();
+    await lose.getByRole("button", { name: "Descartar cambios" }).click();
+    await L.eqEventually("LEGAL: al aceptar, pone el texto por defecto", () => fromDefault.isEnabled(), false);
 
     // Móvil: la nota cabe en la pantalla.
     await m.page.goto(`${L.BASE}/admin/users`);
