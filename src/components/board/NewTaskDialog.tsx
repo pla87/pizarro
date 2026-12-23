@@ -70,6 +70,8 @@ interface Props {
   /** Documento abierto en el visor desde el que se crea la tarea: ofrece un botón para adjuntarlo. */
   attachDocument?: { id: string; name: string; kind?: DocumentKindName };
   /** Al cerrar, recibe el proyecto en el que se creó la tarea (o, al cancelar, el último elegido en el selector). */
+  /** Antes de adjuntarlo (una nota abierta: guardar lo recién escrito). `false`: queda algo sin guardar y no se adjunta. */
+  beforeAttach?: () => Promise<boolean>;
   onClose: (projectId: string) => void;
   /** Escritorio: posición en pantalla cuando hay dos modales a la vez. */
   side?: "left" | "right" | "center";
@@ -133,7 +135,7 @@ export function ColumnAssignsNote({ form, columnId, className }: { form: Pick<Pr
   );
 }
 
-export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles, initialDescription, initialTitle, attachDocument, onClose: close, side, onAddSecond, onAddSecondBulk, pickProject = false, draft, autosave = false }: Props) {
+export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles, initialDescription, initialTitle, attachDocument, beforeAttach, onClose: close, side, onAddSecond, onAddSecondBulk, pickProject = false, draft, autosave = false }: Props) {
   const t = useT();
   const uiLocale = useLocale();
   const sc = useShortcut();
@@ -225,6 +227,12 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const [description, setDescription] = useState(init.description);
   const [files, setFiles] = useState<File[]>(() => sortByFileName(initialPlan.accepted, (f) => f.name, locale));
   const [subtaskItems, setSubtaskItems] = useState<SubtaskItem[]>(() => init.subtasks.map(subtaskItem));
+  const filesRef = useRef(files);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+  // Archivos de entrada (compartidos, pegados) que no cabían en el proyecto propuesto: caben quizá en otro (refitFiles).
+  const setAside = useRef<File[]>((initialFiles ?? []).filter((f) => f.size > 0 && !initialPlan.accepted.includes(f)));
   const subtasks = useMemo(() => subtaskItems.map((s) => s.text), [subtaskItems]);
   const [subtaskDraft, setSubtaskDraft] = useState(d?.subtaskDraft ?? "");
   const [evergreen, setEvergreen] = useState(foreignInit ? false : (d?.evergreen ?? !!initialEvergreen));
@@ -281,6 +289,23 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     templateState.current = pristine ? { kindId: id, ...switchKindText(prev, kind, { title, description, subtasks }, kinds) } : null;
   };
   /** Ajusta las opciones al proyecto de `f`: conserva lo que siga existiendo en él y, si no, usa la columna de su última tarea allí (o la primera) y su primer tipo. */
+  /**
+   * Los archivos, según lo que admite el proyecto elegido: los que no cabían en el anterior y sí en este vuelven, y los que
+   * no caben en este se apartan (y se dice ahora, no al crear la tarea).
+   */
+  const refitFiles = ({ fileMaxMb, attachMaxMb }: ProjectFormData["project"]) => {
+    // Tras pedir las opciones del proyecto: los que haya ahora, no los de cuando se eligió.
+    const current = filesRef.current;
+    if (!current.length && !setAside.current.length) return;
+    const before = new Set(current);
+    const all = sortByFileName([...current, ...setAside.current], (x) => x.name, locale);
+    const { accepted } = planUploads(all, { fileMaxBytes: fileMaxMb * 1024 * 1024, remainingBytes: attachMaxMb * 1024 * 1024 });
+    const fits = new Set(accepted);
+    const removed = current.filter((x) => !fits.has(x));
+    setAside.current = all.filter((x) => !fits.has(x));
+    if (removed.length || accepted.some((x) => !before.has(x))) setFiles(accepted);
+    if (removed.length) toast(skippedMessage(t, locale, removed.map((x) => ({ name: x.name, size: x.size, reason: x.size > fileMaxMb * 1024 * 1024 ? "too_big" : "total" })), fileMaxMb), "error");
+  };
   const applyForm = (f: ProjectFormData, keep: { kindId: string; prevKind?: ProjectFormData["kinds"][number]; columnId: string; assigneeId: string; deliverableId: string; labelNames?: string[]; restoring?: boolean }) => {
     // Etiquetas: al cambiar de proyecto se quedan las que también existen en el nuevo (por nombre); las demás se quitan.
     const names = keep.labelNames;
@@ -299,6 +324,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setAssigneeId(columnPerson(f, col)?.id ?? (f.users.some((u) => u.id === keep.assigneeId) ? keep.assigneeId : ""));
     setDeliverableId(f.deliverables.some((x) => x.id === keep.deliverableId) ? keep.deliverableId : "");
     if (f.project.id !== board.project.id) setEvergreen(false);
+    refitFiles(f.project);
   };
   const selectProject = async (id: string) => {
     if (id === projectId) return;
@@ -444,6 +470,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setDocLoading(true);
     try {
       const res = await fetch(`/api/documents/${attachDocument.id}`, { credentials: "same-origin" });
+      if (beforeAttach && !(await beforeAttach())) return toast(t("La nota tiene cambios sin guardar. Guárdala antes de adjuntarla."), "error");
       if (!res.ok) throw new Error(t("No se pudo descargar el documento."));
       const blob = await res.blob();
       if (blob.size > fileMax) return toast(t("«{name}» pesa {size} y el máximo por archivo es {mb} MB.", { name, size: formatBytes(blob.size, locale), mb: form.project.fileMaxMb }), "error");

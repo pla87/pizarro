@@ -87,6 +87,8 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   // Nota recién creada: se abre (en modo edición) antes de que llegue la lista nueva con ella.
   const [created, setCreated] = useState<DocumentRow | null>(null);
+  // «Nueva tarea» y «Varias tareas» junto al visor: aquí y no en él, para que cerrarlo no se lleve lo escrito.
+  const second = useDocTaskDialogs({ projectId, currentUserId, editorMode, viewerOpen: openId !== null });
   const [creating, setCreating] = useState(false);
   // La recién creada se abre en modo edición solo esa vez.
   const [freshId, setFreshId] = useState<string | null>(null);
@@ -104,6 +106,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> } | null>(null);
   // Cola de subida en serie: cada archivo es una petición y el servidor aplica sus límites a cada una.
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const searchInput = useRef<HTMLInputElement>(null);
   // Enlace «?doc=» a un documento que ya no está (o está en la papelera): se avisa una vez en vez de abrir la lista sin más.
   const noticed = useRef(false);
@@ -199,13 +208,17 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     if (!files.length) return;
     let pending = files.length;
     let done = 0;
+    const errors: string[] = [];
     for (const file of files) {
       const key = nextKey++;
       const name = documentUploadName(file, t);
       setUploads((u) => [...u, { key, name, status: "uploading" }]);
       const send = async () => {
         const res = await uploadDocument(projectId, file, t, fileMaxMb);
-        if (!res.ok) return setUploads((u) => u.map((x) => (x.key === key ? { ...x, status: "error", error: res.error } : x)));
+        if (!res.ok) {
+          errors.push(`${t("«{title}»", { title: name })}: ${res.error}`);
+          return setUploads((u) => u.map((x) => (x.key === key ? { ...x, status: "error", error: res.error } : x)));
+        }
         setUploads((u) => u.filter((x) => x.key !== key));
         done++;
       };
@@ -214,6 +227,8 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
         if (--pending > 0) return;
         safeRefresh();
         if (done > 0) toast(done === 1 ? t("Documento subido") : t("{n} documentos subidos", { n: done }));
+        // Los fallos se ven en la lista de subidas; con la página ya cerrada no hay lista y se perdían sin decirlo.
+        if (errors.length && !mounted.current) toast(errors.length === 1 ? t("No se ha subido {error}", { error: errors[0]! }) : t("{n} archivos no se han subido a Documentación. {error}", { n: errors.length, error: errors[0]! }), "error");
       });
     }
   }
@@ -554,13 +569,14 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       {open && !showTrash && (
         <DocViewer
           key={open.id} doc={open} docs={documents} fromLink={open.id === initialOpenId} projectId={projectId} currentUserId={currentUserId} editorMode={editorMode}
-          users={users} fileMaxMb={fileMaxMb} isNew={open.id === freshId} onPin={() => void togglePin(open)} pinBusy={busyId === open.id} onClose={() => { setOpenId(null); setFreshId(null); }}
+          second={second} users={users} fileMaxMb={fileMaxMb} isNew={open.id === freshId} onPin={() => void togglePin(open)} pinBusy={busyId === open.id} onClose={() => { setOpenId(null); setFreshId(null); }}
           onDiscarded={(id) => { setCreated((c) => (c?.id === id ? null : c)); safeRefresh(); }}
         />
       )}
       {openTrashed && showTrash && (
         <TrashViewer key={openTrashed.id} doc={openTrashed} busy={busyId === openTrashed.id} onClose={() => setOpenId(null)} onRestore={() => void restore(openTrashed)} />
       )}
+      {second.dialogs}
     </div>
   );
 }
@@ -569,9 +585,9 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
  * Visor en un modal: imagen, PDF del visor del navegador, texto plano, Markdown o HTML (aislado); el resto solo se descarga.
  * Una nota se ve y se edita aquí mismo (NoteEditor); `isNew`: recién creada, se abre ya en modo edición.
  */
-function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, users, fileMaxMb, isNew, onPin, pinBusy, onClose, onDiscarded }: {
+function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, second, users, fileMaxMb, isNew, onPin, pinBusy, onClose, onDiscarded }: {
   doc: DocumentRow; docs: DocumentRow[]; fromLink: boolean; projectId: string; currentUserId: string; editorMode: EditorModeValue;
-  users: UserOption[]; fileMaxMb: number; isNew: boolean; onPin: () => void; pinBusy: boolean; onClose: () => void; onDiscarded: (id: string) => void;
+  second: ReturnType<typeof useDocTaskDialogs>; users: UserOption[]; fileMaxMb: number; isNew: boolean; onPin: () => void; pinBusy: boolean; onClose: () => void; onDiscarded: (id: string) => void;
 }) {
   const t = useT();
   const locale = useIntlLocale();
@@ -587,7 +603,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const closed = useRef(false);
   const src = `/api/documents/${doc.id}`;
   const big = doc.kind === "PDF" || doc.kind === "IMAGE";
-  const second = useDocTaskDialogs({ projectId, currentUserId, editorMode, doc: { id: doc.id, name, kind: doc.kind }, viewerWidth: MODAL_SIZE_REM[big ? "2xl" : "xl"] });
+  const forTask = { id: doc.id, name, kind: doc.kind, note: doc.note, viewerWidth: MODAL_SIZE_REM[big ? "2xl" : "xl"] };
   // PDF e imágenes: visor grande, casi a toda la altura; deja margen a los lados para los botones y el diálogo de al lado.
 
   async function remove() {
@@ -624,7 +640,6 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   }
 
   return (
-    <>
     <Modal
       open
       onClose={() => {
@@ -636,8 +651,8 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       panelClassName={big ? "h-[92dvh] sm:h-[calc(100dvh-2rem)] sm:max-h-none" : undefined}
       side={second.open ? "left" : "center"}
       pairLeftWidth={MODAL_SIZE_REM[big ? "2xl" : "xl"]}
-      onAddSecond={second.open ? undefined : second.onAddSecond}
-      onAddSecondBulk={second.open ? undefined : second.onAddSecondBulk}
+      onAddSecond={second.open ? undefined : () => second.openFor("new", forTask)}
+      onAddSecondBulk={second.open ? undefined : () => second.openFor("bulk", forTask)}
       mobileAdd
       title={
         editing ? (
@@ -698,8 +713,6 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
         <DocPreview doc={doc} name={name} src={src} projectId={projectId} docs={docs} fromLink={fromLink} />
       )}
     </Modal>
-    {second.dialogs}
-    </>
   );
 }
 
