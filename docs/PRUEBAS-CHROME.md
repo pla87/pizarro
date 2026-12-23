@@ -125,10 +125,16 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras las rondas 88 a 91 (v1.86.0; sesión en la nube, sin Claude in Chrome, 23 de diciembre):
+
+- **Para la próxima sesión local**: comprobar que la instalación de prueba despliega la v1.86.0 desde `stable` y pasar en ella
+  `docs/PRUEBAS.md` §37 a §40, antes que lo de la v1.85.0 de abajo (la dirección de contacto, prompt 5, sigue igual).
+- **A mano, el propietario:** §40, paso 6 (copiar con formato en Safari, en un Mac o un iPhone), y los que piden cortar la red.
+
 Estado tras las rondas 85 a 87 (v1.85.0; sesión en la nube, sin Claude in Chrome, 23 de diciembre):
 
 - **Para la próxima sesión local**, en este orden:
-  1. Que la instalación de prueba despliega la v1.85.0 desde `stable`.
+  1. Que la instalación de prueba despliega la última versión desde `stable`.
   2. La dirección de contacto: prompt 5 de este fichero, con el propietario delante.
   3. En la instalación de prueba, `docs/PRUEBAS.md` §36 (los pasos 9 y 10, mejor en la local: `docs/handoff/LOCAL.md`) y después
      §35 y lo que quede de §32-§34.

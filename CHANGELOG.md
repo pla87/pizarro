@@ -2,6 +2,60 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.86.0 — 2026-12-23 15:05
+
+Etiquetas sin repetidas en mayúsculas, tareas archivadas con todos sus datos, mejores importaciones, lo escrito no se pierde y muchos arreglos cuando varias personas trabajan a la vez
+
+### Nuevas funcionalidades
+
+- Archivadas: al abrir una tarea se ven su responsable, fechas, etiquetas, enlace y campos sin tener que restaurarla.
+- Un proyecto ya no puede tener dos etiquetas que solo cambien en mayúsculas («Urgente» y «urgente»). Al importar o pegar tareas se usa la que ya existe. Las parejas que hubiera se conservan.
+- Documentación: las tareas creadas junto al visor se abren en la última columna que has usado en el proyecto, y una nota editada dice cuándo se cambió.
+
+### Mejoras
+
+- Archivar una tarea con algo sin guardar pregunta antes, borrar una subtarea ofrece «Deshacer» y renombrar sin conexión ofrece «Copiar tu texto».
+- Al recargar o cerrar con archivos pendientes de subir, Pizarro avisa. Los documentos que fallan se pueden reintentar.
+- Los textos demasiado largos de plantillas y textos legales ya no se recortan sin avisar: sale el recuento y no se guarda hasta que quepan.
+- Importar de Trello, Jira, Asana, ClickUp y CSV: se entienden más fechas, prioridades y nombres de columna, llegan las subtareas de Asana, la descripción de Jira conserva enlaces y listas, y se avisa de las fechas de Trello marcadas como cumplidas y de las columnas del CSV que no se han leído.
+- Exportar o importar un proyecto: si se corta la conexión o caduca la sesión, la pantalla lo dice en vez de quedarse parada.
+- Editor con barra: la lista de «@» acompaña al texto al desplazar, y una tabla copiada en Pizarro se pega con su formato y sus enlaces.
+- «Bloqueada por» enseña antes las tareas sin terminar y dice cuántas más hay.
+- Tras iniciar sesión se abre la página a la que ibas también si la sesión se cerró desde otro sitio o si Google falla.
+- Administración → Integraciones: quitar el secreto de Google o desactivar Google o el envío de emails pide confirmación. Al cambiar el email de otra persona se dice que se avisará a la dirección antigua.
+- Los botones «Copiar» funcionan también en instalaciones sin https.
+- Escribir un comentario en una tarea con muchos es más fluido, y el calendario y los ajustes del proyecto piden menos datos al abrirse.
+- Más mensajes que dicen qué ha pasado y qué hacer: carpetas soltadas, archivos que ya no están, enlace de Telegram caducado, límite de envíos por hora o lista de archivadas que no carga.
+
+### Correcciones
+
+- Dos personas a la vez: guardar solo cambia lo que has tocado, sin pisar lo que otra persona acaba de cambiar en tareas, columnas, miembros, tipos, etiquetas o ajustes.
+- Un doble clic o un reintento tras perder la conexión ya no crea dos veces lo mismo.
+- Deshacer el borrado de una tarea la devuelve con su historial, sus seguidores y sus avisos, y avisa si su columna ya no existe.
+- Terminar o archivar una tarea que se repite: si la siguiente no se puede crear, se reintenta y, si no hay forma, se avisa.
+- Avisos de fecha límite: si corriges la fecha a los pocos minutos, la buena también llega por email y mensajería.
+- El resumen diario ya no repite al día siguiente lo ocurrido durante el envío, y el informe semanal no se pierde si el servidor se reinicia mientras lo prepara.
+- Copias de seguridad: una hecha con el reloj del servidor adelantado ya no cuenta como la última, y un fichero dañado se detecta en la prueba mensual y lo repone la copia siguiente.
+- Un corte breve de la base de datos ya no deja parados el correo programado, las copias ni Telegram, y una conexión que se queda sin respuesta se cierra y se abre otra.
+- Calendario suscrito: los cambios llegan a Outlook y Apple, y salen el nombre actual de la columna y los enlaces con paréntesis enteros.
+- Informe PDF: los totales cuentan todas las tareas, el 100 % sale solo si está todo hecho y las fechas usan la zona horaria de la instalación.
+- Programa en PDF: una celda con más texto del que cabe en una página sale entera.
+- Importar un CSV: las subtareas con estado «Hecho» llegan marcadas, y cada subtarea va con su tarea aunque se llamen igual.
+- Plan de trabajo para IA y release: un bloque de código dentro de una lista ya no se traga el resto del texto.
+- Abrir la descripción con Intro ya no añade una línea en blanco.
+- Compartir fuera: un comentario que no se puede guardar vuelve escrito, con el motivo, y un enlace nuevo ya no nace revocado.
+- Google Docs: si Google rechaza el permiso antes de que caduque, se renueva solo.
+- Una imagen muy alta se guarda como imagen, y una con puntos en el nombre se descarga con el nombre entero.
+- «Recargar» del aviso de versión nueva funciona con un diálogo abierto.
+- WhatsApp: cambiar de número sin que el código pueda salir ya no te deja sin avisos en el de antes.
+- Refuerzos de seguridad en las cuentas y en el editor. Se recomienda actualizar.
+
+### Cambios técnicos / DB
+
+- Sin migraciones.
+- Los permisos y límites se comprueban con el proyecto bloqueado, en el momento de escribir.
+- Menos consultas al archivar, comentar, abrir los ajustes de un proyecto y generar el informe PDF.
+
 ## v1.85.0 — 2026-12-23 05:33
 
 Compartir en tu último proyecto y columna, selección con Mayús+clic, un borrador por tarea, actualizaciones y copias más seguras, y casi 70 arreglos

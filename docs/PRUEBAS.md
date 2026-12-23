@@ -1207,13 +1207,13 @@ Del 13 al 15, con un teléfono Android y la app instalada.
     «Selecciona una acción». Comprueba que se pueden elegir una foto, un PDF y varios a la vez. **Cámara** abre la cámara. Si algún
     archivo sale en gris, apunta la versión de Chrome (*chrome://version*).
 
-## 37. Ronda 88 (sin publicar)
+## 37. Novedades de la v1.86.0 (ronda 88)
 
 1. En *Documentación*, abre un documento y pulsa el «+» de abajo a la derecha: *Nueva tarea* sale en la columna en la que creaste tu
    última tarea de ese proyecto. Elige otra columna y crea la tarea. Vuelve a pulsar «+», sin recargar: propone la que acabas de usar.
    Lo mismo con *Varias tareas*.
 
-## 38. Ronda 89 (sin publicar)
+## 38. Novedades de la v1.86.0 (ronda 89)
 
 1. **Móvil, tablero:** ve a la tercera columna, sal del tablero, vuelve y abre una tarea. Ciérrala con el botón atrás: sigues en esa
    columna. En el *Calendario*, con alguna tarea que se repite, la cabecera con el menú no desaparece.
@@ -1228,7 +1228,7 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 7. **Compartir desde el móvil:** comparte un vídeo que no quepa en el proyecto propuesto y elige otro que admita archivos mayores: el
    vídeo vuelve a la lista.
 
-## 39. Ronda 90 (sin publicar)
+## 39. Novedades de la v1.86.0 (ronda 90)
 
 1. **Subir sin red:** en el detalle de una tarea, corta la red y pega una captura y un PDF a la vez. El aviso dice cuáles no se han
    subido; al volver la red se suben los dos. En *Documentación*, el archivo que falló tiene **Reintentar**. Con una subida en marcha,
@@ -1247,7 +1247,7 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 10. **Código por email al entrar** con el correo mal configurado: la pantalla dice que no se ha podido enviar, no que se ha enviado.
 11. **Informe semanal y resumen diario** de esa semana: llegan una vez, también si el servidor se reinició a la hora del envío.
 
-## 40. Ronda 91 (sin publicar)
+## 40. Novedades de la v1.86.0 (ronda 91)
 
 1. **Etiquetas:** con una etiqueta «Urgente», crear o renombrar otra a «urgente» no deja y dice cuál hay. Pegar una tarea en JSON con
    «URGENTE» le pone la que ya existe.
