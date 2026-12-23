@@ -1212,3 +1212,18 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 1. En *Documentación*, abre un documento y pulsa el «+» de abajo a la derecha: *Nueva tarea* sale en la columna en la que creaste tu
    última tarea de ese proyecto. Elige otra columna y crea la tarea. Vuelve a pulsar «+», sin recargar: propone la que acabas de usar.
    Lo mismo con *Varias tareas*.
+
+## 38. Ronda 89 (sin publicar)
+
+1. **Móvil, tablero:** ve a la tercera columna, sal del tablero, vuelve y abre una tarea. Ciérrala con el botón atrás: sigues en esa
+   columna. En el *Calendario*, con alguna tarea que se repite, la cabecera con el menú no desaparece.
+2. **Dos personas, Lista consolidada:** las dos abren *Ver lista* de la misma columna. Lo que marca una aparece marcado en la otra.
+3. **Dos ventanas, Ajustes del proyecto:** abre los ajustes en las dos. En una cambia el nombre; en la otra, sin recargar, solo la
+   descripción. Quedan los dos cambios. Lo mismo con el color y la descripción de un tipo de tarea.
+4. **Esperando:** mueve a otra columna una tarea que lleve varios días esperando y pulsa ↶: sigue diciendo los mismos días.
+5. **Calendario:** cambia una fecha arrastrando y pulsa *Deshacer*. Repite cambiando antes el título de esa tarea en otra pestaña:
+   *Deshacer* no toca el título y dice que hay otro cambio después.
+6. **Documentación:** abre un documento, pulsa «+», escribe un título y cierra el documento con la X: *Nueva tarea* sigue abierta con
+   lo escrito.
+7. **Compartir desde el móvil:** comparte un vídeo que no quepa en el proyecto propuesto y elige otro que admita archivos mayores: el
+   vídeo vuelve a la lista.

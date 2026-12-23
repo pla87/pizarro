@@ -14,6 +14,11 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 89 (sin publicar; sesión en la nube):** caza de fallos, 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950): 63 filas con
+fallo, todas arregladas, y 13 mejoras apuntadas (17 a 29). El patrón más repetido: un formulario abierto hace rato pisaba lo que
+otra persona había cambiado; ahora se manda y se guarda solo lo tocado. Las cuentas llevaban fallos de seguridad: contados al
+propietario en privado.
+
 **Ronda 88 (sin publicar; sesión en la nube):** la última columna usada, también en las tareas creadas desde Documentación (el
 propietario: «Sí, también ahí»). El Calendario no crea tareas: queda por decidir si se le añade.
 

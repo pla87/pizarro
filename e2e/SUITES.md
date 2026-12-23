@@ -179,9 +179,12 @@ Desde la ronda 72, «Varias tareas» también tiene su copia (en su sitio, con e
 y, con la pareja abierta, lleva `aria-disabled` y el `title` «Ya hay dos tareas abiertas» y no abre nada.
 Desde la ronda 86 (`PART=tope`): con diez canales abiertos por la misma persona, el tablero avisa una vez de que hay
 demasiados y, al cerrar uno, vuelve a estar en vivo solo.
+Desde la ronda 89: `juntos` (en el móvil, cerrar una tarea deja la columna recordada; dos personas con la misma «Lista
+consolidada» abierta; borrar la columna elegida en «Varias tareas» pasa a otra y lo dice) y `corte` (la red cae justo tras
+el aviso de un cambio ajeno: la página y lo escrito siguen).
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,filtros,vacio,lupa,movil,capas,cls,altp,rueda,axe,parche,tope
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,filtros,vacio,lupa,movil,capas,cls,altp,rueda,axe,parche,tope,juntos,corte
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -408,10 +411,11 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-
 «Repetir» en *Nueva tarea* (junto a la fecha límite; el día sigue a la fecha mientras no se elija a mano; se guarda al
 crear), las apariciones futuras previstas en el calendario (tenues, con borde discontinuo e icono de repetir, abren la
 tarea original; ninguna hoy ni antes, ni de una tarea repetida sin fecha límite; un mes dos años después), la serie con
-`RRULE` en la suscripción `.ics`, y lo mismo a 390 px. Misma base y servidor:
+`RRULE` en la suscripción `.ics`, y lo mismo a 390 px. Desde la ronda 89 (`undo`), «Deshacer» del calendario no toca otro
+cambio posterior y la cabecera del móvil sigue a la vista. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo
 ```
 
 ## Releases
