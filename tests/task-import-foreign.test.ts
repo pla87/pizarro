@@ -207,6 +207,19 @@ describe("CSV", () => {
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
   });
 
+  test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {
+    const r = read(
+      "Task ID,Task Name,Date Created,Due Date,Due Date Text\n" +
+        "a,Uno,1796083200000,1798675200000,\"12/31/2026, 1:00:00 AM GMT+1\"\n" +
+        "b,Dos,1796083200000,x9,2027-01-05\n" +
+        "c,Tres,1796083200000,,\n",
+    );
+    assert.equal(r.source, "CSV de ClickUp");
+    assert.deepEqual(r.tasks.map((x) => x.task.dueDate), ["2026-12-31", "2027-01-05", undefined]);
+    assert.ok(!r.warnings.some((w) => /fecha|Due Date/.test(w)), r.warnings.join(" | "));
+    assert.deepEqual(tasks("Task ID,Task Name,Date Created,Due Date Text\na,Uno,1,2027-01-05\n")[0]!.dueDate, "2027-01-05");
+  });
+
   test("Todoist: secciones como columna, sangría como subtareas, prioridad 1 = la más alta, @etiquetas y notas que no se traen", () => {
     const r = read(
       "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE\n" +

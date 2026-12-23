@@ -419,6 +419,7 @@ function csvTool(h: Set<string>, t: T): string {
 const CSV_RENAMES: [from: string, to: string][] = [
   ["issue key", "reference"], ["clave de incidencia", "reference"], ["parent summary", "parent task"], ["card description", "description"], ["list name", "list"],
   ["bucket name", "section"], ["subject", "title"], ["ref", "reference"], ["task content", "description"],
+  ["due date text", "due date"],
 ];
 /** Columnas de etiquetas: si se repiten (Jira pone una «Labels» por etiqueta), se juntan en la primera. */
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
@@ -460,6 +461,9 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
   for (const [, from] of merges) head[from] = "";
   const trello = folded.includes("card name") || folded.includes("card id");
   const bracketed = folded.flatMap((h, i) => (LABEL_HEADERS.has(h) || PEOPLE_HEADERS.has(h) ? [i] : []));
+  // ClickUp pone la fecha en milisegundos y, al lado, el día legible: vale si la primera no se entiende.
+  const dueAt = folded.indexOf("due date");
+  const dueTextAt = folded.indexOf("due date text");
   const priorityAt = folded.findIndex((h) => h === "priority" || h === "prioridad");
   for (const row of out.slice(1)) {
     for (const [into, from] of merges) {
@@ -471,6 +475,7 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
       if (v && v.startsWith("[") && v.endsWith("]")) row[i] = v.slice(1, -1);
       if (trello && row[i] && LABEL_HEADERS.has(folded[i]!)) row[i] = row[i]!.split(",").map((p) => (p.length < 200 ? p.replace(TRELLO_COLOR_SUFFIX, "") : p)).join(",");
     }
+    if (dueAt >= 0 && dueTextAt >= 0 && row[dueTextAt]?.trim() && !parseDay(row[dueAt] ?? "")) row[dueAt] = row[dueTextAt]!;
     if (priorityAt >= 0 && row[priorityAt] !== undefined) {
       const p = fold(row[priorityAt]!);
       if (NO_PRIORITY.has(p)) row[priorityAt] = "";
@@ -485,8 +490,8 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
  * ya plegados con fold: «Sin resolución» se compara como «sin resolucion».
  */
 const JIRA_UNRESOLVED = new Set(["", "unresolved", "sin resolver", "sin resolucion", "no resuelta", "none", "-"]);
-/** Columnas de Jira que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
-const JIRA_READ_HEADERS = new Set(["status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
+/** Columnas de Jira y de ClickUp que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
+const READ_HEADERS = new Set(["due date text", "status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
 /** «Status Category» de una incidencia terminada (en inglés y como la traduce Jira al español). */
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 
@@ -592,7 +597,7 @@ function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRe
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
     const norm = normalizeCsv(rows, t);
-    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: JIRA_READ_HEADERS, parentRows: norm.parentRows });
+    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: READ_HEADERS, parentRows: norm.parentRows });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });
     return { source, tasks, warnings: [...norm.warnings, ...warnings], ...(board.dateWarning ? { dateWarning: board.dateWarning } : {}) };
   } catch (e) {

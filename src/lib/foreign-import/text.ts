@@ -226,6 +226,10 @@ const MONTHS: Record<string, number> = {
   dec: 12, december: 12, dic: 12, diciembre: 12,
 };
 
+/** Día de la semana delante de una fecha («Tue Jan 15 2026», «jueves, 15 de enero de 2026»): no aporta nada. */
+const WEEKDAY = /^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|(?:mon|tues|wednes|thurs|fri|satur|sun)day|lun|mar|mi[eé]|jue|vie|s[aá]b|dom|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?![\p{L}\p{N}])\.?,?\s+(?=\S)/iu;
+const withoutWeekday = (s: string) => s.replace(WEEKDAY, "");
+
 function validDay(y: number, m: number, d: number): string | null {
   if (y < 1900 || y > 2999 || m < 1 || m > 12 || d < 1 || d > 31) return null;
   const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -301,8 +305,10 @@ export function decideDayOrder(values: Iterable<unknown>, locale: Locale = "es")
   let dmy = false;
   let mdy = false;
   for (const v of values) {
-    if (typeof v !== "string" || DOTTED_DAY.test(v.trim())) continue;
-    const m = SLASH_DAY.exec(v.trim());
+    if (typeof v !== "string") continue;
+    const s = withoutWeekday(v.trim());
+    if (DOTTED_DAY.test(s)) continue;
+    const m = SLASH_DAY.exec(s);
     if (!m) continue;
     const a = +m[1]!, b = +m[2]!;
     if (a > 12 && b <= 12) dmy = true;
@@ -319,18 +325,22 @@ export function mixedDayOrderWarning(t: T, order: DayOrder): string {
 }
 
 /**
- * Fecha de un CSV (o de cualquier texto) → YYYY-MM-DD, o null si no se entiende. Admite ISO (con hora o no),
+ * Fecha de un CSV (o de cualquier texto) → YYYY-MM-DD, o null si no se entiende. Admite ISO (con hora o no; mes, día y
+ * hora con una o dos cifras), un instante en milisegundos (13 cifras, ClickUp), un día de la semana delante,
  * 31/12/2026 (en el orden `order`, decidido para todo el fichero con decideDayOrder; si en ese orden el mes pasa de 12,
  * al revés; con puntos, «1.12.2026», siempre día/mes), 31-dic-2026, 15/Jan/26 10:20 AM, «January 15, 2026» y «15 de enero de 2026». Una fecha ISO con hora y zona
- * (Z o ±hh:mm) pasa al día de `timeZone`.
+ * (Z o ±hh:mm), y la de milisegundos, pasa al día de `timeZone`.
  */
 export function parseDay(raw: string, timeZone = "UTC", order: DayOrder = "dmy"): string | null {
   const s = raw.trim();
   if (!s || s.length > 100) return null;
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+  if (/^\d{13}$/.test(s)) return instantDay(new Date(+s), timeZone);
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
   if (m) {
-    if (m[7]) return instantDay(new Date(s.replace(" ", "T")), timeZone) ?? validDay(+m[1]!, +m[2]!, +m[3]!);
-    return validDay(+m[1]!, +m[2]!, +m[3]!);
+    const day = validDay(+m[1]!, +m[2]!, +m[3]!);
+    if (!m[7] || !day) return day;
+    const zone = m[7].length === 5 ? `${m[7].slice(0, 3)}:${m[7].slice(3)}` : m[7];
+    return instantDay(new Date(`${day}T${m[4]!.padStart(2, "0")}:${m[5]}:${m[6] ?? "00"}${zone}`), timeZone) ?? day;
   }
   m = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})\b/.exec(s);
   if (m) return validDay(+m[1]!, +m[2]!, +m[3]!);
@@ -343,7 +353,9 @@ export function parseDay(raw: string, timeZone = "UTC", order: DayOrder = "dmy")
   if (m && MONTHS[fold(m[2]!)]) return validDay(fullYear(+m[3]!), MONTHS[fold(m[2]!)]!, +m[1]!);
   m = /^([a-záéíóú]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i.exec(s);
   if (m && MONTHS[fold(m[1]!)]) return validDay(+m[3]!, MONTHS[fold(m[1]!)]!, +m[2]!);
-  return null;
+  // Al final: «Mar 15 2026» es marzo, no martes.
+  const rest = withoutWeekday(s);
+  return rest !== s && !WEEKDAY.test(rest) ? parseDay(rest, timeZone, order) : null;
 }
 
 /** Instante a Date (o null si no vale). */
