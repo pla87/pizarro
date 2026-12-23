@@ -154,7 +154,8 @@ async function processImageNow(input: Buffer, withThumb: boolean): Promise<Proce
   // Se decodifica una sola vez; la miniatura sale de la imagen ya reducida.
   const full = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, animated: false })
     .rotate()
-    .resize({ width: 1280, withoutEnlargement: true })
+    // Por ancho; el alto solo importa en una captura de página entera: WebP no admite más de 16383 px y fallaba.
+    .resize({ width: 1280, height: 16_383, fit: "inside", withoutEnlargement: true })
     .webp({ quality: 75 })
     .toBuffer({ resolveWithObject: true })
     .catch(() => {

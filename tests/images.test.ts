@@ -56,3 +56,12 @@ test("la cola de imágenes rechaza con 503 a partir de 10 esperando", async () =
   assert.equal(imageQueueFull(), false);
   await processImage(png);
 });
+
+// Una captura de página entera (más alta de lo que admite WebP) se quedaba como archivo genérico, sin vista previa.
+test("una imagen altísima se reduce hasta caber en WebP, sin deformarse", async () => {
+  const png = await sharp({ create: { width: 1000, height: 18_000, channels: 3, background: "#123456" } }).png().toBuffer();
+  const out = await processImage(png);
+  assert.equal(out.height, 16_383);
+  assert.equal(out.width, 910);
+  assert.ok(out.thumb.length > 0);
+});
