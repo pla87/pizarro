@@ -40,15 +40,34 @@ export function placeBlock(list: readonly string[], activeId: string, group: rea
   return blockAt(rest, k, group);
 }
 
+/**
+ * Alt+↑/↓ con una sola tarjeta: vecinas (de `list`, la columna completa) con las que queda un puesto más arriba o más abajo
+ * **entre las que se ven**. `visible`: ids que deja ver el filtro (null: todas). Con las ocultas de por medio, la tarjeta
+ * salta hasta el otro lado de la siguiente que se ve; antes se cruzaba con una oculta y parecía que no hacía nada. `null`
+ * si no hay adónde ir.
+ */
+export function stepWithin(list: readonly string[], id: string, dir: -1 | 1, visible: ReadonlySet<string> | null): { prevId: string | null; nextId: string | null } | null {
+  const from = list.indexOf(id);
+  if (from < 0) return null;
+  let at = from + dir;
+  while (visible && at >= 0 && at < list.length && !visible.has(list[at]!)) at += dir;
+  const beside = list[at];
+  if (beside === undefined) return null;
+  const rest = list.filter((x) => x !== id);
+  const k = rest.indexOf(beside) + (dir > 0 ? 1 : 0);
+  return { prevId: rest[k - 1] ?? null, nextId: rest[k] ?? null };
+}
+
 /** Alt+flechas sobre una tarjeta del grupo (la que tiene el foco): a la columna anterior o siguiente, o un puesto arriba o abajo. */
 export type BlockMove = "left" | "right" | "up" | "down";
 
 /**
  * Teclado. Izquierda/derecha: todo el grupo al final de la columna anterior o siguiente a la de la tarjeta con el foco
  * (como Alt+flecha con una sola). Arriba/abajo: el grupo, junto, un puesto por encima de la primera seleccionada de esa
- * columna o por debajo de la última (las de otras columnas se le unen). `null` si no hay adónde ir.
+ * columna o por debajo de la última (las de otras columnas se le unen); con un filtro (`visible`), un puesto entre las que
+ * se ven, como stepWithin. `null` si no hay adónde ir.
  */
-export function keyboardBlock(items: ColumnItems, columnOrder: readonly string[], group: readonly string[], focusId: string, move: BlockMove): (BlockPlacement & { columnId: string }) | null {
+export function keyboardBlock(items: ColumnItems, columnOrder: readonly string[], group: readonly string[], focusId: string, move: BlockMove, visible: ReadonlySet<string> | null = null): (BlockPlacement & { columnId: string }) | null {
   const inGroup = new Set(group);
   const fromIndex = columnOrder.findIndex((c) => items[c]?.includes(focusId));
   if (fromIndex < 0) return null;
@@ -63,7 +82,12 @@ export function keyboardBlock(items: ColumnItems, columnOrder: readonly string[]
   const rest = list.filter((id) => !inGroup.has(id));
   const restBefore = (id: string) => list.slice(0, list.indexOf(id)).filter((x) => !inGroup.has(x)).length;
   const here = list.filter((id) => inGroup.has(id));
-  const k = move === "up" ? Math.max(0, restBefore(here[0]!) - 1) : Math.min(rest.length, restBefore(here.at(-1)!) + 1);
+  const edge = restBefore(move === "up" ? here[0]! : here.at(-1)!);
+  const shown = (id: string) => !visible || visible.has(id);
+  // Sin ninguna a la vista en esa dirección, el grupo solo se junta donde está.
+  const up = rest.slice(0, edge).findLastIndex(shown);
+  const down = rest.findIndex((id, i) => i >= edge && shown(id));
+  const k = move === "up" ? (up < 0 ? edge : up) : down < 0 ? edge : down + 1;
   return { columnId: from, ...blockAt(rest, k, group) };
 }
 

@@ -1305,7 +1305,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     toast(t("{moved} a «{name}»", { moved: n === 1 ? t("1 tarea movida") : t("{n} tareas movidas", { n }), name }));
   };
 
-  const cardActions = useCardActions({ currentUserId: data.currentUserId, getTask, sortedColumns, getItems: itemsNow, moveTurns, patchTask, upsertTask, track, toast, t, confirmLeaveReview, getSelected: stores.selection.get, moveBlock, assignedNotice: (a, undoId) => assignedNotice(a, undoId) });
+  const cardActions = useCardActions({ currentUserId: data.currentUserId, getTask, sortedColumns, getItems: itemsNow, visibleIds: matchingIds, moveTurns, patchTask, upsertTask, track, toast, t, confirmLeaveReview, getSelected: stores.selection.get, moveBlock, assignedNotice: (a, undoId) => assignedNotice(a, undoId) });
 
   // El contexto solo cambia si cambia su contenido: los datos del servidor llegan como objetos nuevos en cada
   // refresco aunque sean iguales, y sin esto todas las tarjetas se redibujarían cada vez.
