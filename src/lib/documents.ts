@@ -195,9 +195,10 @@ export async function createDocumentWithinLimit(data: {
   });
 }
 
-/** El documento que creó `userId` en el proyecto con esa clave de reintento (ver lib/retry-key.ts), o null. */
+/** El documento que creó `userId` en el proyecto con esa clave de reintento (ver lib/retry-key.ts), o null. Si ya está en la papelera, lo dice. */
 export async function documentByRequestKey(clientRequestId: string, projectId: string, userId: string): Promise<DocumentRow | null> {
-  const row = await db.projectDocument.findFirst({ where: { clientRequestId, projectId, createdById: userId }, select: SELECT });
+  const row = await db.projectDocument.findFirst({ where: { clientRequestId, projectId, createdById: userId }, select: { ...SELECT, deletedAt: true } });
+  if (row?.deletedAt) throw alreadyTrashed();
   return row && toDocumentRow(row, false);
 }
 

@@ -55,6 +55,9 @@ describe("documentación: reintento de una subida", () => {
     assert.deepEqual([x.status, y.status, x.id], [201, 201, y.id]);
     assert.equal(await db.projectDocument.count({ where: { projectId: f.project.id } }), 2);
     assert.notEqual((await send(f.project.id, randomUUID())).id, first.id);
+    // Si entretanto alguien lo ha enviado a la papelera, el reintento lo dice (contestaba «subido» y no salía en la lista).
+    await db.projectDocument.update({ where: { id: x.id }, data: { deletedAt: new Date() } });
+    assert.equal((await send(f.project.id, twin)).status, 409);
     // La clave de otra persona no devuelve su documento.
     await loginAs(b);
     assert.equal((await send(f.project.id, key)).status, 409);
