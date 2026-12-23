@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { daysBetween, dueStatus, formatDay, msUntilNextDay } from "../src/lib/dates";
+import { addDaysIso, daysBetween, dueStatus, formatDay, isoInZone, msUntilNextDay, todayIso } from "../src/lib/dates";
 import { excerpt, extractMentionIds, mentionToken, mentionsToMarkdown, mentionsToPlain } from "../src/lib/mentions";
 
 test("estado de plazo", () => {
@@ -40,4 +40,35 @@ test("lo que falta para el día siguiente, en la zona de la app", () => {
   assert.equal(msUntilNextDay("UTC", new Date("2026-11-20T12:00:00.250Z")), 12 * 3_600_000 - 250);
   // Justo a medianoche: un día entero.
   assert.equal(msUntilNextDay("America/New_York", new Date("2026-11-21T05:00:00.000Z")), 86_400_000);
+});
+
+test("formatDay, todayIso e isoInZone reutilizan el formateador y dan lo mismo que uno nuevo cada vez", () => {
+  const zones = ["Europe/Madrid", "America/Los_Angeles", "Asia/Tokyo"];
+  const at = new Date("2026-03-28T23:30:00Z");
+  const days = Array.from({ length: 400 }, (_, i) => addDaysIso("2025-12-20", i));
+  const run = () => {
+    for (const locale of ["es-ES", "en-GB", "en-US"]) for (const d of days) formatDay(d, "2026-01-01", locale);
+    for (const z of zones) { todayIso(z, at); isoInZone(at, z); }
+  };
+  run();
+  const Original = Intl.DateTimeFormat;
+  const toLocale = Date.prototype.toLocaleDateString;
+  let made = 0;
+  try {
+    Intl.DateTimeFormat = new Proxy(Original, { construct: (target, args) => { made++; return Reflect.construct(target, args) as object; } });
+    Date.prototype.toLocaleDateString = function (...args: Parameters<typeof toLocale>) { made++; return toLocale.apply(this, args); };
+    run();
+  } finally {
+    Intl.DateTimeFormat = Original;
+    Date.prototype.toLocaleDateString = toLocale;
+  }
+  assert.equal(made, 0);
+  for (const locale of ["es-ES", "en-GB", "en-US"]) {
+    for (const d of days) {
+      const year = d.startsWith("2026") ? undefined : ("numeric" as const);
+      assert.equal(formatDay(d, "2026-01-01", locale), new Date(`${d}T00:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "short", year, timeZone: "UTC" }));
+    }
+  }
+  assert.deepEqual(zones.map((z) => isoInZone(at, z)), ["2026-03-29", "2026-03-28", "2026-03-29"]);
+  assert.equal(formatDay("no es un día"), "Invalid Date");
 });

@@ -4,9 +4,21 @@ type DueStatus = "none" | "done" | "overdue" | "today" | "soon" | "ok";
 
 const SOON_DAYS = 3;
 
+// Preparar un formateador cuesta mucho más que usarlo, y un tablero da formato a cientos de fechas: uno por zona o idioma.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+function reuse(cache: Map<string, Intl.DateTimeFormat>, key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  let f = cache.get(key);
+  if (!f) cache.set(key, (f = make()));
+  return f;
+}
+
 /** "Hoy" en la zona horaria indicada, como YYYY-MM-DD. */
 export function todayIso(timeZone?: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const make = () => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  // Sin zona vale la del equipo, que puede cambiar con la página abierta (un viaje): esa no se guarda.
+  return (timeZone ? reuse(zoneFormats, timeZone, make) : make()).format(now);
 }
 
 /**
@@ -98,5 +110,6 @@ export function dueStatus(due: string | null, done: boolean, today: string): Due
 export function formatDay(iso: string, today?: string, locale = "es-ES"): string {
   const d = isoToDate(iso);
   const sameYear = today ? today.slice(0, 4) === iso.slice(0, 4) : false;
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric", timeZone: "UTC" });
+  if (Number.isNaN(d.getTime())) return String(d); // «Invalid Date»: format() lanzaría un error
+  return reuse(dayFormats, `${locale}|${sameYear}`, () => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric", timeZone: "UTC" })).format(d);
 }
