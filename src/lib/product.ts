@@ -6,6 +6,13 @@ import type { T } from "../i18n/core";
 export const BUY_URL: string = "";
 
 /**
+ * Dirección para preguntar por la licencia (una del producto, no de una persona): sale bajo el precio en getpizarro.com,
+ * que es donde la licencia (§10) dice que está. Vacía hasta que el autor la elija: entonces la web no enseña ninguna.
+ * @public (scripts/build-site.mjs)
+ */
+export const SALES_EMAIL: string = "";
+
+/**
  * A dónde llegan los informes de «Informar de un error o enviar una sugerencia» (el botón junto a «Cerrar sesión»): una
  * dirección del producto, no de una persona. Las instalaciones oficiales que envían emails los mandan en privado desde su
  * propio servidor de correo (/api/feedback); las que no, ofrecen «Enviar por email» (mailto:, desde el programa de correo
