@@ -291,6 +291,7 @@ export const server: Record<string, string> = {
   "Las copias de seguridad están desactivadas: falta una BACKUP_KEY válida.": "Backups are disabled: a valid BACKUP_KEY is missing.",
   "No hay ningún destino externo configurado.": "No external destination is configured.",
   "Ya hay una copia en curso.": "A backup is already in progress.",
+  "Todavía no hay ninguna copia que subir. Pulsa antes «Crear copia ahora».": "There is no backup to upload yet. Click “Create backup now” first.",
   "(copia)": "(copy)",
   "Duplicó «{title}»": "Duplicated “{title}”",
   "Duplicó «{title}» en «{col}»": "Duplicated “{title}” into “{col}”",

@@ -512,12 +512,16 @@ export async function acceptBackupShrink(by?: { id: string; name: string }, seen
   return shrink.stem;
 }
 
-/** Última copia local completa (con manifiesto): su manifiesto descifrado y sus bytes cifrados. */
+/** Raíz de la última copia local completa (con manifiesto), que es la que se sube fuera, o null si no hay ninguna. */
+export async function latestUploadableCopy(): Promise<string | null> {
+  return (await listStems(localDestination(), { sizes: false })).find((s) => s.hasManifest)?.stem ?? null;
+}
+
+/** El manifiesto descifrado de esa copia y sus bytes cifrados. */
 async function latestLocalManifest(key: Buffer): Promise<{ manifest: FullManifest; bytes: Buffer } | null> {
-  const local = localDestination();
-  const latest = (await listStems(local)).find((s) => s.hasManifest);
-  if (!latest) return null;
-  const bytes = await readFile(path.join(local.root, manifestKey(latest.stem)));
+  const stem = await latestUploadableCopy();
+  if (!stem) return null;
+  const bytes = await readFile(path.join(localDestination().root, manifestKey(stem)));
   return { manifest: await decodeManifest(bytes, key), bytes };
 }
 
@@ -562,7 +566,7 @@ export async function syncExternal(opts: { force?: boolean; config?: ExternalCon
  * syncExternal lo mira antes de abrir la conexión del bloqueo (lo normal en cada pasada horaria) y otra vez dentro.
  */
 async function nothingToUpload(destinations: BackupDestination[]): Promise<boolean> {
-  const stem = (await listStems(localDestination(), { sizes: false })).find((s) => s.hasManifest)?.stem;
+  const stem = await latestUploadableCopy();
   if (!stem) return true;
   const status = await readStatus();
   return destinations.every((d) => {

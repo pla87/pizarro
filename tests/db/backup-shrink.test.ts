@@ -8,7 +8,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { db, waitForLockWaiter } from "./helpers";
+import { copyToExternalNow } from "../../src/actions/backups";
+import { db, expectFail, loginAs, makeUser, waitForLockWaiter } from "./helpers";
 
 const { acceptBackupShrink, backupPaused, createBackup, dailyBackupJob, externalBackupJob, listBackups, readStatus, syncExternal } = await import("../../src/lib/backup");
 const { computeBackupAlert } = await import("../../src/lib/backup-alert");
@@ -83,6 +84,14 @@ describe("copia casi vacía tras perder los datos", () => {
     assert.deepEqual((await listStems(dest)).map((s) => s.stem), [emptyStem, goodStem]);
     assert.deepEqual(await listObjectKeys(dest), goodObjects, "los objetos de la copia buena siguen");
     assert.equal((await readManifest(dest, goodStem, key)).fileCount, 30);
+  });
+});
+
+describe("subida al destino externo: lo que se cuenta", () => {
+  test("«Copiar ahora a destino externo» sin ninguna copia lo dice, en vez de «iniciada»", async () => {
+    process.env.UPLOAD_DIR = await tmp();
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectFail(await copyToExternalNow(), /Todavía no hay ninguna copia que subir\. Pulsa antes «Crear copia ahora»\./);
   });
 });
 
