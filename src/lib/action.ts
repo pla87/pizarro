@@ -37,7 +37,7 @@ const ECHO_SAFE_ACTIONS = new Set([
  * descifra la dirección para el diálogo. Y el guardado automático de una nota de Documentación (documents.saveNote):
  * el tablero no la enseña y cada pocos segundos haría recargar las pestañas.
  */
-const UNPUBLISHED_ACTIONS: ReadonlySet<string> = new Set(["tasks.setTaskFollowing", "shareOut.getLink", "documents.saveNote"]);
+const UNPUBLISHED_ACTIONS: ReadonlySet<string> = new Set(["tasks.setTaskFollowing", "shareOut.getLink", "documents.saveNote", "projects.getPersonDuties"]);
 
 /** `cid`: id del cambio publicado a las demás pestañas (solo en acciones que cambian datos de un proyecto). */
 /** `code`: el de un AppError que lo lleve, para que la pantalla distinga un fallo concreto (p. ej. `edit_conflict`). */
@@ -58,7 +58,7 @@ interface ActionMeta {
 const UNLOGGED_READS: ReadonlySet<string> = new Set([
   "tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "tasks.getProjectFormData",
   "columnViews.getColumnChecklist", "columnViews.getPendingSubtasks", "releases.getReleaseContent", "changelog.getOlderVersions",
-  "documents.getNote", "documents.searchNotes", "documents.saveNote",
+  "documents.getNote", "documents.searchNotes", "documents.saveNote", "projects.getPersonDuties",
 ]);
 
 /** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */

@@ -3,7 +3,7 @@
 import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, Trash2, Users as UsersIcon, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { sameName } from "@/lib/name-spaces";
 import { privateKeepNames } from "@/lib/project-private";
 import {
@@ -37,6 +37,7 @@ import type { ProjectSettingsTab } from "./project-settings-tabs";
 import { KindsManager, type KindRow } from "@/components/kinds/KindsManager";
 import { setGeneralKindEnabled } from "@/actions/project-kinds";
 import { useActionTransition } from "@/components/useActionTransition";
+import { personDutiesWarning } from "@/components/personDutiesWarning";
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
 import { copyText } from "@/components/ui/clipboard";
 import { actionThrowResult } from "@/lib/stale-action";
@@ -491,6 +492,8 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
   const [candidate, setCandidate] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [shared, setShared] = useState<SharedLink | null>(null);
+  // Mientras se mira qué depende de la persona, otro clic no abre una segunda confirmación.
+  const asking = useRef(false);
   const memberIds = new Set(members.map((m) => m.id));
   const candidates = users.filter((u) => !memberIds.has(u.id));
   const run = (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, success: string, after?: () => void) =>
@@ -600,7 +603,14 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                 // Varios «Quitar» seguidos: el lector de pantalla dice a quién quita cada uno.
                 aria-label={isMe ? undefined : t("Quitar a {name}", { name: m.name })}
                 onClick={async () => {
-                  if (isMe && !(await confirm({ title: t("Salir del proyecto"), message: t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir."), confirmLabel: t("Salir"), danger: true }))) return;
+                  if (asking.current) return;
+                  asking.current = true;
+                  const warning = await personDutiesWarning(t, m.id, projectId, isMe);
+                  asking.current = false;
+                  if (isMe) {
+                    const question = t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir.");
+                    if (!(await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true }))) return;
+                  } else if (warning && !(await confirm({ title: t("Quitar a {name}", { name: m.name }), message: warning, confirmLabel: t("Quitar"), danger: true }))) return;
                   run(
                     () => removeProjectMember(projectId, m.id),
                     isMe ? t("Has salido del proyecto") : t("Miembro quitado"),

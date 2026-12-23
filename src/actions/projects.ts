@@ -23,6 +23,7 @@ import { setColumnDefaultKinds } from "@/lib/template-apply";
 import { requireUser } from "@/lib/session";
 import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
+import { personDuties } from "@/lib/person-duties";
 import { sameName } from "@/lib/name-spaces";
 import * as v from "@/lib/validation";
 import { dateToIso, isoToDate } from "@/lib/dates";
@@ -273,6 +274,25 @@ export async function addProjectMember(projectId: string, userId: string) {
     const res = await addMemberToProject(user, project, userId);
     revalidatePath("/", "layout");
     return res;
+  });
+}
+
+/**
+ * Lo que deja de funcionar si a esta persona se la desactiva o borra (sin `projectId`, solo administradores) o se la
+ * quita de un proyecto. Solo informa.
+ */
+export async function getPersonDuties(userId: string, projectId?: string) {
+  return runAction({ name: "projects.getPersonDuties", args: [userId, projectId] }, async () => {
+    const user = await requireUser();
+    const targetId = v.id.parse(userId);
+    if (projectId === undefined) {
+      if (user.role !== "ADMIN") throw forbidden();
+      return personDuties(user, targetId);
+    }
+    const project = await findManageableProject(user, projectId);
+    // Un administrador que sale de un proyecto de equipo lo sigue viendo: no deja de funcionar nada (removeProjectMember).
+    if (!project.isPrivate && (await db.user.count({ where: { id: targetId, role: "ADMIN" } }))) return { columns: [], reports: [], scheduled: [], hidden: false };
+    return personDuties(user, targetId, project.id);
   });
 }
 

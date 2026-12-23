@@ -1,0 +1,36 @@
+// Lo que deja de funcionar al quitar, desactivar o borrar a alguien (getPersonDuties), en frases. Puro: cliente y pruebas.
+import type { T } from "@/i18n/shared";
+
+export interface PersonDuties {
+  /** Columnas «Asignación a persona» a su nombre. */
+  columns: { column: string; project: string }[];
+  /** Proyectos cuyo informe semanal recibe. */
+  reports: string[];
+  /** Proyectos cuyo informe semanal programó (para otra dirección): sin su acceso tampoco sale. */
+  scheduled: string[];
+  /** Hay algo más en proyectos privados que quien pregunta no ve (sin nombres). */
+  hidden: boolean;
+}
+
+/** El aviso, o null si no hay nada que avisar. `self`: es quien pregunta (sale de un proyecto). */
+export function dutiesWarning(t: T, duties: PersonDuties, self = false): string | null {
+  const list = (items: string[]) => (items.length < 2 ? items.join("") : t("{a} y {b}", { a: items.slice(0, -1).join(", "), b: items[items.length - 1]! }));
+  const columns = list(duties.columns.map((c) => t("«{column}» ({project})", c)));
+  const projects = (names: string[]) => list(names.map((project) => t("«{project}»", { project })));
+  const clauses: string[] = [];
+  if (duties.columns.length === 1) clauses.push(self ? t("eres la persona de la columna {columns}", { columns }) : t("es la persona de la columna {columns}", { columns }));
+  if (duties.columns.length > 1) clauses.push(self ? t("eres la persona de las columnas {columns}", { columns }) : t("es la persona de las columnas {columns}", { columns }));
+  if (duties.reports.length) {
+    const p = { projects: projects(duties.reports) };
+    clauses.push(self ? t("recibes el informe semanal de {projects}", p) : t("recibe el informe semanal de {projects}", p));
+  }
+  if (duties.scheduled.length) {
+    const p = { projects: projects(duties.scheduled) };
+    clauses.push(self ? t("programaste el informe semanal de {projects}", p) : t("programó el informe semanal de {projects}", p));
+  }
+  if (!clauses.length && !duties.hidden) return null;
+  let text = list(clauses);
+  if (!text) text = self ? t("tienes columnas o informes semanales en proyectos que no ves") : t("tiene columnas o informes semanales en proyectos que no ves");
+  else if (duties.hidden) text = t("{text} y en otros proyectos que no ves", { text });
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}. ${t("Eso dejará de funcionar hasta que se vuelva a configurar.")}`;
+}
