@@ -75,6 +75,7 @@ import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
 import { subtasksDidNotFit } from "./count-texts";
+import { copyTypedAction, toastTypedNotSaved } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
@@ -497,7 +498,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? ""),
     ].filter((x) => x.trim());
     const text = parts.join("\n\n");
-    toast(gone, "error", text ? { label: t("Copiar tu texto"), onClick: () => void copyText(text).then((ok) => ok && toast(t("Copiado al portapapeles"))) } : undefined);
+    toast(gone, "error", text ? copyTypedAction(text, toast, t) : undefined);
     onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando desaparece
   }, [gone]);
@@ -704,7 +705,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       // pierde: el aviso permite copiarlo para volver a aplicarlo.
       const rejected = [patch.title, patch.description].filter((x): x is string => !!x?.trim()).join("\n\n");
       // Sin conexión ya lo ha avisado board.track, y lo escrito sigue en su campo: no se repite el aviso.
-      if (!offline) toast(res.error, "error", rejected && !expired ? { label: t("Copiar tu texto"), onClick: () => void copyText(rejected).then((ok) => ok && toast(t("Copiado al portapapeles"))) } : undefined);
+      if (!offline) toast(res.error, "error", rejected && !expired ? copyTypedAction(rejected, toast, t) : undefined);
       if (editsText && !expired && !offline) await reload();
       return false;
     }
@@ -2300,7 +2301,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   draftRef?: React.MutableRefObject<(() => boolean) | null>;
   /** `true` mientras se pregunta al cerrar el detalle (o tras descartar): salir del campo no guarda el renombrado. */
   blurHeld?: () => boolean;
-  /** Deshace la entrada indicada (el «Deshacer» del aviso tras pegar varias subtareas) y recarga. */
+  /** Deshace la entrada indicada (el «Deshacer» del aviso tras pegar varias subtareas o borrar una) y recarga. */
   onUndo?: (entryId?: string) => void;
 }) {
   const t = useT();
@@ -2389,7 +2390,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const res = await board.track(updateSubtask(s.id, { title }));
     if (!res.ok) {
       update((l) => l.map((x) => (x.id === s.id ? { ...x, title: s.title } : x)));
-      toast(res.error, "error");
+      toastTypedNotSaved(title, res.error, toast, t);
       return false;
     }
     return true;
@@ -2464,8 +2465,10 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const res = await board.track(deleteSubtask(s.id));
     if (!res.ok) {
       update((l) => [...l, s].sort((a, b) => a.position - b.position));
-      toast(res.error, "error");
+      return toast(res.error, "error");
     }
+    const { undo } = res.data;
+    toast(t("Subtarea borrada"), "undo", onUndo ? { label: t("Deshacer"), onClick: () => onUndo(undo.id) } : undefined);
   };
 
   return (

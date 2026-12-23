@@ -30,6 +30,7 @@ export const task: Record<string, string> = {
   "Ver {name}": "View {name}",
   "Borrar adjunto": "Delete attachment",
   "Adjunto borrado": "Attachment deleted",
+  "Subtarea borrada": "Subtask deleted",
   "Cambios descartados": "Changes discarded",
   "Deshace los cambios hechos desde que abriste la tarea y la cierra": "Undoes the changes made since you opened the task and closes it",
   "Subiendo…": "Uploading…",
@@ -72,6 +73,7 @@ export const task: Record<string, string> = {
   "Título recortado a {max} caracteres": "Title shortened to {max} characters",
   "{n} títulos recortados a {max} caracteres": "{n} titles shortened to {max} characters",
   "Copiar tu texto": "Copy your text",
+  "Lo que has escrito no se ha guardado.": "What you typed has not been saved.",
   // Títulos recortados por el tope de unidades (emojis muy compuestos): sin el máximo de 210, que no es el real.
   "{n} títulos recortados: eran demasiado largos": "{n} titles shortened: they were too long",
   // Casilla de la tarea fija, sin la palabra interna «evergreen»

@@ -1628,6 +1628,8 @@ export async function deleteSubtask(subtaskId: string) {
       await lockActiveTask(tx, sub.taskId);
       await tx.subtask.delete({ where: { id: subtaskId } });
     });
+    // Id de la entrada de deshacer, para que el aviso «Deshacer» deshaga justo este borrado.
+    return { undo: trackUndoEntry() };
   });
 }
 
