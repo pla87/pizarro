@@ -62,3 +62,23 @@ export function maskSecretsFor(text: string, path: string | null | undefined): s
   }
   return out;
 }
+
+/** Partes de una dirección que llevan texto escrito por la persona: lo compartido desde el móvil (/share) y las búsquedas. */
+const TYPED_PARAMS = ["title", "text", "url", "q"];
+
+/**
+ * Dirección de una página, para los registros, sin el texto que la persona llevaba en ella: sin sesión, lo compartido desde
+ * el móvil vuelve en la dirección (/share?title=…&text=…, también dentro de `next` en /login). Queda el nombre de cada parte.
+ */
+export function withoutTypedText(path: string): string {
+  const at = path.indexOf("?");
+  if (at < 0) return path;
+  const params = new URLSearchParams(path.slice(at + 1));
+  const typed = TYPED_PARAMS.filter((k) => params.get(k));
+  const next = params.get("next");
+  const cleanNext = next && withoutTypedText(next);
+  if (!typed.length && cleanNext === next) return path;
+  for (const k of typed) params.set(k, MASK);
+  if (cleanNext) params.set("next", cleanNext);
+  return `${path.slice(0, at)}?${params.toString().replaceAll(encodeURIComponent(MASK), MASK)}`;
+}
