@@ -832,7 +832,8 @@ export async function monthlyRestoreTestJob(now: number = Date.now()): Promise<J
   if (backupPaused()) return { skipped: "paused" };
   if ((await latestBackupTime()) === null) return { skipped: "noBackup" };
   const status = await readStatus();
-  const last = status.lastRestoreTest ? Date.parse(status.lastRestoreTest.at) : 0;
+  const lastAt = status.lastRestoreTest ? Date.parse(status.lastRestoreTest.at) : 0;
+  const last = isPastTime(lastAt, now) ? lastAt : 0;
   // Si la última prueba falló se repite al día siguiente en vez de esperar un mes.
   const failed = status.lastRestoreTest?.ok === false;
   if (now - last < (failed ? DAY_MS : RESTORE_TEST_EVERY_MS)) return { skipped: failed ? "retryTomorrow" : "notThisMonth" };

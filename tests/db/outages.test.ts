@@ -10,7 +10,7 @@ import { afterDone, db, expectFail, makeProject, makeUser, withSmtpDown } from "
 import { requestPasswordReset } from "../../src/actions/auth";
 import { GET as pageGet } from "../../src/app/x/[token]/route";
 import { POST as actionPost } from "../../src/app/x/[token]/t/[taskId]/route";
-import { createBackup, dailyBackupJob, latestBackupPath, latestBackupTime, runRestoreTest, syncExternal } from "../../src/lib/backup";
+import { createBackup, dailyBackupJob, latestBackupPath, latestBackupTime, monthlyRestoreTestJob, runRestoreTest, syncExternal } from "../../src/lib/backup";
 import { parseSource, resolveStem } from "../../src/lib/backup-restore";
 import { computeBackupAlert, notifyBackupAlertIfDue } from "../../src/lib/backup-alert";
 import { runJob } from "../../src/lib/jobs";
@@ -100,6 +100,9 @@ describe("reloj que estuvo adelantado", () => {
       assert.equal((await resolveStem(parseSource("external:latest", { localDir: path.join(dir, "backups") }))).stem, stem);
       const test = await runRestoreTest();
       assert.deepEqual([test.ok, test.file], [true, today.file], test.error);
+      // La prueba mensual, con la última marcada en el futuro: se hace ahora, no cuando llegue esa fecha.
+      assert.deepEqual(await monthlyRestoreTestJob(), { skipped: "notThisMonth" });
+      assert.equal(await monthlyRestoreTestJob(Date.now() - 2 * 3600_000), undefined);
       for (const folder of [external, path.join(dir, "backups")]) assert.ok((await readdir(folder)).includes(ahead.file!), "no se borra ninguna");
     } finally {
       mock.timers.reset();
