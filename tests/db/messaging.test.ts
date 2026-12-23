@@ -902,6 +902,22 @@ describe("cortes a mitad", () => {
     }
   });
 
+  test("la base falla justo tras guardar: se conserva la última configuración (el bot de Telegram dejaba de escuchar)", async () => {
+    await cleanConfig();
+    await telegramOn();
+    const state = db.appState as unknown as Record<string, unknown>;
+    const real = state.findMany;
+    state.findMany = async () => { throw new Error("Can't reach database server"); };
+    try {
+      await reloadMessagingConfig();
+      assert.equal((await loadMessagingConfig({ maxAgeMs: 600_000 })).telegram.active, true, "lo que lee el bucle que escucha al bot");
+    } finally {
+      state.findMany = real;
+    }
+    await db.appState.deleteMany({ where: { key: { startsWith: "telegram." } } });
+    assert.equal((await reloadMessagingConfig()).telegram.active, false, "con la base bien, manda lo guardado");
+  });
+
   test("WhatsApp: un 200 que no confirma el mensaje (la página de un proxy) no se da por enviado", async () => {
     await cleanConfig();
     await whatsappOn();
