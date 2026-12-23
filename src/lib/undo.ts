@@ -202,11 +202,11 @@ function toTaskData(row: TaskRowFull, fields: readonly TaskField[]): TaskData {
 }
 
 /** Estado actual de esos campos de varias tareas, para restaurarlos al deshacer. */
-export async function captureTasks(ids: string[], fields: readonly TaskField[], withLabels = false): Promise<UndoOp[]> {
+export async function captureTasks(ids: string[], fields: readonly TaskField[], withLabels = false, client: Pick<Prisma.TransactionClient, "task"> = db): Promise<UndoOp[]> {
   if (!ids.length) return [];
   // Solo los campos pedidos: un «Mover a…» de 300 tarjetas no trae sus descripciones (hasta 20 KB cada una).
   const only = Object.fromEntries(fields.filter((f) => f in TASK_SELECT).map((f) => [f, true])) as Partial<Record<TaskField, true>>;
-  const rows = await db.task.findMany({
+  const rows = await client.task.findMany({
     where: { id: { in: ids } },
     select: { id: true, ...only, ...(fields.includes("columnId") ? ENTERED_SELECT : {}), ...(withLabels ? { labels: { select: { labelId: true } } } : {}) },
   });

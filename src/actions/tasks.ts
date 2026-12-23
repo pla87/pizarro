@@ -762,15 +762,11 @@ async function applyTaskUpdate(
     const labelDelta = data.addLabelIds || data.removeLabelIds ? { add: [...new Set(data.addLabelIds ?? [])], remove: [...new Set(data.removeLabelIds ?? [])] } : null;
     const optionalIn = taskFieldSchema.parse(patch);
     // Una sola lectura de la tarea (con el permiso) para todo lo que sigue: archivada, conflicto de edición,
-    // fija, repetición, valores para deshacer y valores anteriores para el historial y los avisos.
-    // Las relaciones (etiquetas) van en una consulta aparte en paralelo: como relación, Prisma la haría después.
+    // fija, repetición y valores anteriores para el historial y los avisos.
     const id = v.id.parse(taskId);
     // La descripción (hasta 20 KB) solo si se edita: es lo único que la usa (deshacer, conflicto e historial).
     const editsDescription = data.description !== undefined;
-    const [loaded, labels] = await Promise.all([
-      loadTaskWithAccess(user, id, { id: true, ...TASK_UNDO_SELECT, description: editsDescription }),
-      data.labelIds !== undefined ? db.taskLabel.findMany({ where: { taskId: id }, select: { labelId: true } }) : undefined,
-    ]);
+    const loaded = await loadTaskWithAccess(user, id, { id: true, ...TASK_UNDO_SELECT, description: editsDescription });
     const task = loaded as Omit<typeof loaded, "description"> & { description?: string };
     const { projectId } = task;
     assertNotArchivedRow(task);
@@ -832,11 +828,10 @@ async function applyTaskUpdate(
       skipPublish();
       return;
     }
-    // `changed` solo incluye la descripción si se edita, y entonces se ha leído.
-    // Con un cambio de etiquetas, las de antes se leen dentro de la transacción (con la fila bloqueada): el deshacer
-    // devuelve la lista que había justo antes de este cambio, no la que se leyó antes de esperar a otra persona.
-    if (!labelDelta) addUndo(taskSetOp(task as typeof loaded, changed, labels));
     const prev = task;
+    // Lo que devuelve el deshacer: los valores que había justo antes de escribir, leídos con la fila bloqueada. Los de la
+    // lectura de arriba pueden ser de antes de un cambio de otra persona que acaba de confirmarse, y deshacer lo pisaba.
+    let undo: UndoOp[] = [];
     const newMentions = await db.$transaction(async (tx) => {
       // Fija: con su columna bloqueada (changeColumnRole también la bloquea), para que no deje de tener tareas fijas a la vez.
       if (data.evergreen) await lockColumns(tx, [task.columnId]);
@@ -869,8 +864,8 @@ async function applyTaskUpdate(
           const old = new Set(extractMentionIds(before?.description ?? ""));
           added = extractMentionIds(data.description).filter((id) => !old.has(id));
         }
-      } else if (labelIds || labelDelta) {
-        // Las etiquetas se borran y se vuelven a crear con la fila bloqueada (la consulta de arriba ya la bloquea): dos
+      } else {
+        // La consulta de arriba ya la bloquea. Las etiquetas, además, se borran y se vuelven a crear: sin el bloqueo, dos
         // cambios a la vez creaban las mismas filas y el segundo fallaba con «Los datos han cambiado mientras tanto».
         await lockTaskRow(tx, taskId);
       }
@@ -880,6 +875,7 @@ async function applyTaskUpdate(
         ? (await tx.$queryRaw<{ kindId: string }[]>`SELECT "kindId" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`)[0]?.kindId ?? task.kindId
         : task.kindId;
       if (data.kindId) await assertKindsInProject([data.kindId], projectId, tx);
+      undo = await captureTasks([taskId], changed, !!labelIds || !!labelDelta, tx);
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (como en moveTask).
       const { count: updated } = await tx.task.updateMany({ where: { id: taskId, archivedAt: null }, data: fields });
       if (!updated) throw await inactiveTaskError(tx, taskId);
@@ -894,7 +890,6 @@ async function applyTaskUpdate(
       }
       if (labelDelta) {
         const now = (await tx.taskLabel.findMany({ where: { taskId }, select: { labelId: true } })).map((l) => l.labelId);
-        addUndo(taskSetOp(task as typeof loaded, changed, now.map((labelId) => ({ labelId }))));
         const have = new Set(now);
         const toAdd = labelDelta.add.filter((l) => !have.has(l) && !labelDelta.remove.includes(l));
         const toRemove = labelDelta.remove.filter((l) => have.has(l));
@@ -905,6 +900,7 @@ async function applyTaskUpdate(
       if (alsoInTx) await alsoInTx(tx, { kindId: kindBefore });
       return added;
     });
+    addUndo(...undo);
     // Para el texto de la acción y el historial, un cambio de etiquetas cuenta como «etiquetas».
     const shown = labelDelta ? { ...data, addLabelIds: undefined, removeLabelIds: undefined, labelIds: [] } : data;
     describeAction("Modificó «{title}»: {changes}", { title: mentionsToPlain(data.title ?? prev.title), changes: describeChanges({ ...shown, ...optional }) }, { taskId });
@@ -960,29 +956,29 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
     // resolvería con otra consulta después. Las vecinas se leen después, con la columna destino bloqueada.
     const columnSelect = { id: true, name: true, isDone: true } as const;
     const [task, current, target] = await Promise.all([
-      loadTaskWithAccess(user, id, { archivedAt: true, title: true, position: true, evergreen: true, evergreenEvery: true, ...ENTERED_SELECT }),
+      loadTaskWithAccess(user, id, { archivedAt: true, title: true }),
       db.column.findFirst({ where: { tasks: { some: { id } } }, select: columnSelect }),
       col.success ? db.column.findUnique({ where: { id: col.data }, select: { projectId: true, name: true, isDone: true } }) : null,
     ]);
-    const { projectId, columnId: fromColumnId } = task;
+    const { projectId } = task;
     assertNotArchivedRow(task);
-    // Si la tarjeta ha cambiado de columna entre las dos lecturas, se lee la que corresponde (rarísimo).
-    const from = current?.id === fromColumnId ? current : await db.column.findUniqueOrThrow({ where: { id: fromColumnId }, select: columnSelect });
     v.id.parse(columnId);
     if (target?.projectId !== projectId) throw new AppError("La columna no existe.");
     prevId = v.id.nullable().parse(prevId);
     nextId = v.id.nullable().parse(nextId);
-    const before = { title: mentionsToPlain(task.title), column: from.name };
     // Sin vecinas (selector «Columna» del detalle, o columna vacía) o con una que ya no está: al final, como la pinta el tablero.
-    const { position, undoPosition, assigned } = await db.$transaction(async (tx) => {
+    const { position, prior, from, assigned } = await db.$transaction(async (tx) => {
       await lockColumns(tx, [columnId]);
       // Solo cuenta si llega de otra columna: reordenar dentro de la misma no suma.
       const room = await assertColumnRoom(tx, columnId, [taskId]);
       const placed = await placeInColumn(tx, columnId, prevId === taskId ? null : prevId, nextId === taskId ? null : nextId, taskId);
-      // Deshacer: la posición ya leída, salvo si se ha renumerado su propia columna (la habrá movido).
-      const undoPosition = placed.rebalanced && fromColumnId === columnId
-        ? (await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { position: true } })).position
-        : task.position;
+      // De dónde sale (para deshacer, el historial y las reglas de la columna), con la fila ya bloqueada: otra persona pudo
+      // moverla justo antes, y deshacer devolvía la tarjeta a donde estaba antes de ese otro cambio. La posición, la que
+      // tiene tras renumerar su columna, si se ha renumerado.
+      await lockTaskRow(tx, taskId);
+      const prior = await tx.task.findUnique({ where: { id: taskId }, select: { columnId: true, position: true, evergreen: true, evergreenEvery: true, ...ENTERED_SELECT } });
+      if (!prior) throw notFound();
+      const from = prior.columnId === current?.id ? current : await tx.column.findUniqueOrThrow({ where: { id: prior.columnId }, select: columnSelect });
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (quedaría
       // archivada en la columna nueva y con la de antes como origen).
       const { count } = await tx.task.updateMany({ where: { id: taskId, archivedAt: null }, data: { columnId, position: placed.position, evergreen: false, evergreenEvery: 1 } });
@@ -990,12 +986,13 @@ async function applyTaskMove(user: CurrentUser, taskId: string, columnId: string
       // Columna «Asignación a persona»: solo al llegar de otra columna (reordenar dentro de la misma no es entrar). La regla
       // sale de la lectura de assertColumnRoom, hecha con la columna bloqueada: una columna que se convierte a la vez no
       // se escapa, y en una columna normal no hay ninguna consulta más.
-      const assigned = fromColumnId !== columnId ? await assignOnEnter(tx, room, [taskId]) : null;
-      return { position: placed.position, undoPosition, assigned };
+      const assigned = prior.columnId !== columnId ? await assignOnEnter(tx, room, [taskId]) : null;
+      return { position: placed.position, prior, from, assigned };
     });
+    const before = { title: mentionsToPlain(task.title), column: from.name };
     // Un solo paso de deshacer: vuelve a su columna con el responsable y la fecha límite que tenía.
     const assignUndo = assignUndoOps(assigned)[0]?.data ?? {};
-    addUndo({ t: "task.set", id: taskId, entered: enteredOf(task), data: { columnId: fromColumnId, position: undoPosition, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } });
+    addUndo({ t: "task.set", id: taskId, entered: enteredOf(prior), data: { columnId: prior.columnId, position: prior.position, evergreen: prior.evergreen, ...(prior.evergreen ? { evergreenEvery: prior.evergreenEvery } : {}), ...assignUndo } });
     // Recurrente que llega a una columna terminada: nace la siguiente aparición.
     const next = target.isDone && !from.isDone ? await spawnNext([taskId], user.id) : { spawned: [] };
     const to = target.name;
@@ -1049,18 +1046,17 @@ export async function moveTasks(taskIds: string[], columnId: string, at?: { prev
       return { columnId: column.id, moved: [] as { id: string; position: number }[], spawned: [] as BoardTask[], assigned: [] as AssignedPatch[], undo: {} as { id?: string } };
     }
     noteTasks(toMove.map((t) => t.id));
-    let undo = await captureTasks(toMove.map((t) => t.id), ["columnId", "position", "evergreen", "evergreenEvery"]);
+    let undo: UndoOp[] = [];
     const { moved, assigned } = await db.$transaction(async (tx) => {
       await lockColumns(tx, [column.id]);
       // Columna → tareas (en orden de id), como moveTask y el despliegue de una release.
       await lockTaskRows(tx, toMove.map((t) => t.id));
       // Con las filas bloqueadas se vuelve a mirar cuáles siguen activas: otra persona pudo archivar alguna desde la
       // lectura de arriba, y moverla la dejaría archivada en la columna nueva (como moveTask, que mueve solo si archivedAt es null).
-      const alive = new Set((await tx.task.findMany({ where: { id: { in: toMove.map((t) => t.id) }, archivedAt: null }, select: { id: true } })).map((r) => r.id));
-      if (alive.size < toMove.length) {
-        toMove = toMove.filter((t) => alive.has(t.id));
-        undo = undo.filter((op) => op.t !== "task.set" || alive.has(op.id));
-      }
+      // Y en qué columna están: otra persona pudo mover alguna, y deshacer tiene que devolverla a esa.
+      const alive = new Map((await tx.task.findMany({ where: { id: { in: toMove.map((t) => t.id) }, archivedAt: null }, select: { id: true, columnId: true, column: { select: { isDone: true } } } })).map((r) => [r.id, r]));
+      toMove = toMove.flatMap((t) => alive.get(t.id) ?? []);
+      undo = await captureTasks(toMove.map((t) => t.id), ["columnId", "position", "evergreen", "evergreenEvery"], false, tx);
       // Todo o nada: si no caben todas las que llegan de otras columnas, no se mueve ninguna.
       const room = await assertColumnRoom(tx, column.id, toMove.map((t) => t.id));
       let list: { id: string; position: number }[];
@@ -1112,7 +1108,7 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
     assertNotArchivedRow(task);
     const { projectId } = task;
     const target = columnId === undefined ? undefined : v.id.parse(columnId);
-    addUndo(...(await captureTasks([taskId], ["columnId", "position", "evergreen"])));
+    let undo: UndoOp[] = [];
     const result = await db.$transaction(async (tx) => {
       const column = await tx.column.findFirst({
         where: target ? { id: target, projectId, role: { in: [...EVERGREEN_COLUMN_ROLES] } } : { projectId, role: "NEXT_RELEASE" },
@@ -1122,12 +1118,15 @@ export async function makeEvergreen(taskId: string, columnId?: string) {
       await lockColumns(tx, [column.id]);
       if (!(await hasEvergreenRole(tx, column.id))) throw new AppError(target ? EVERGREEN_ONLY : "El proyecto no tiene columna de release.");
       const position = positionBetween(await lastPositionIn(tx, column.id, taskId), null);
+      await lockTaskRow(tx, taskId);
+      undo = await captureTasks([taskId], ["columnId", "position", "evergreen"], false, tx);
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (quedaría
       // archivada y marcada como fija), como en applyTaskMove.
       const { count } = await tx.task.updateMany({ where: { id: taskId, archivedAt: null }, data: { columnId: column.id, position, evergreen: true } });
       if (!count) throw await inactiveTaskError(tx, taskId);
       return { columnId: column.id, position, plan: column.role === "AI_PLAN" };
     });
+    addUndo(...undo);
     describeAction(result.plan ? "Marcó «{title}» como fija en el plan" : "Marcó «{title}» como fija en la release", { title: mentionsToPlain(task.title) }, { taskId, columnId: result.columnId });
     return { columnId: result.columnId, position: result.position };
   });
@@ -1139,12 +1138,17 @@ export async function archiveTask(taskId: string) {
     const task = await loadTaskWithAccess(user, v.id.parse(taskId), { archivedAt: true, title: true });
     assertNotArchivedRow(task);
     describeAction("Archivó «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
-    addUndo(...(await captureTasks([taskId], ARCHIVE_FIELDS)));
     // La columna de origen, la que tiene al archivarla (como archiveTasks): si otra persona la mueve a la vez, la leída
     // antes ya no vale. Y solo si sigue activa (archivada a la vez desde otra pestaña).
     const now = new Date();
-    const archived = await db.$executeRaw`UPDATE "Task" SET "archivedAt" = ${now}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1, "updatedAt" = ${now} WHERE "id" = ${taskId} AND "archivedAt" IS NULL`;
-    if (!archived) throw await inactiveTaskError(db, taskId);
+    let undo: UndoOp[] = [];
+    await db.$transaction(async (tx) => {
+      await lockTaskRow(tx, taskId);
+      undo = await captureTasks([taskId], ARCHIVE_FIELDS, false, tx);
+      const archived = await tx.$executeRaw`UPDATE "Task" SET "archivedAt" = ${now}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1, "updatedAt" = ${now} WHERE "id" = ${taskId} AND "archivedAt" IS NULL`;
+      if (!archived) throw await inactiveTaskError(tx, taskId);
+    });
+    addUndo(...undo);
     return spawnNext([taskId], user.id, { pick: notInDoneColumn });
   });
 }
@@ -1184,10 +1188,11 @@ export async function archiveTasks(taskIds: string[]) {
       describeAction("No archivó nada: las tareas ya estaban archivadas");
       return { archived: 0, spawned: [] as BoardTask[] };
     }
-    const before = await captureTasks(active, ARCHIVE_FIELDS);
+    let before: UndoOp[] = [];
     // Filas bloqueadas antes, en orden de id: el UPDATE solo las bloquearía en el orden en que las recorre (40P01).
     const done = await db.$transaction(async (tx) => {
       await lockTaskRows(tx, active);
+      before = await captureTasks(active, ARCHIVE_FIELDS, false, tx);
       return tx.$queryRaw<{ id: string }[]>`UPDATE "Task" SET "archivedAt" = ${new Date()}, "archivedFromColumnId" = "columnId", "evergreen" = false, "evergreenEvery" = 1 WHERE "id" IN (${Prisma.join(active)}) AND "archivedAt" IS NULL RETURNING "id"`;
     });
     // Las que otra persona archivó justo antes son suyas: ni historial, ni siguiente aparición, ni deshacer repetidos.
@@ -1509,6 +1514,17 @@ async function assertSubtaskAccess(subtaskId: string) {
   return row;
 }
 
+/**
+ * La subtarea tal como está ahora, con su tarea bloqueada (y activa): es lo que devuelve el deshacer. La de assertSubtaskAccess
+ * puede ser de antes de un cambio de otra persona que acaba de confirmarse.
+ */
+async function lockSubtask(tx: Prisma.TransactionClient, sub: { id: string; taskId: string }) {
+  await lockActiveTask(tx, sub.taskId);
+  const now = await tx.subtask.findUnique({ where: { id: sub.id }, select: { id: true, taskId: true, title: true, done: true, position: true } });
+  if (!now) throw notFound();
+  return now;
+}
+
 export async function addSubtask(taskId: string, title: string, requestKey?: string) {
   return runAction({ name: "tasks.addSubtask", args: [taskId, title], once: requestKey }, async (): Promise<SubtaskInfo> => {
     const user = await requireUser();
@@ -1568,16 +1584,17 @@ export async function updateSubtask(subtaskId: string, patch: { title?: string; 
   return runAction({ name: "tasks.updateSubtask", args: [subtaskId, patch] }, async () => {
     const sub = await assertSubtaskAccess(subtaskId);
     const data = z.object({ title: v.title.optional(), done: z.boolean().optional() }).parse(patch);
-    addUndo({ t: "subtask.set", id: sub.id, data: { ...(data.title !== undefined ? { title: sub.title } : {}), ...(data.done !== undefined ? { done: sub.done } : {}) } });
     describeAction(
       data.title !== undefined ? "Renombró la subtarea «{subtask}» a «{to}»" : data.done ? "Marcó la subtarea «{subtask}»" : "Desmarcó la subtarea «{subtask}»",
       { subtask: sub.title, to: data.title ?? "" },
       { subtaskId: sub.id },
     );
-    await db.$transaction(async (tx) => {
-      await lockActiveTask(tx, sub.taskId);
+    const before = await db.$transaction(async (tx) => {
+      const row = await lockSubtask(tx, sub);
       await tx.subtask.update({ where: { id: subtaskId }, data });
+      return row;
     });
+    addUndo({ t: "subtask.set", id: sub.id, data: { ...(data.title !== undefined ? { title: before.title } : {}), ...(data.done !== undefined ? { done: before.done } : {}) } });
   });
 }
 
@@ -1585,11 +1602,11 @@ export async function updateSubtask(subtaskId: string, patch: { title?: string; 
 export async function reorderSubtask(subtaskId: string, prevId: string | null, nextId: string | null) {
   return runAction({ name: "tasks.reorderSubtask", args: [subtaskId, prevId, nextId] }, async (): Promise<{ position: number }> => {
     const sub = await assertSubtaskAccess(subtaskId);
-    addUndo({ t: "subtask.set", id: sub.id, data: { position: sub.position } });
     // Vecinas, cálculo y escritura con la tarea bloqueada (como addSubtask): dos reordenaciones a la vez no comparten hueco.
     let renumbered = false;
+    let before = sub.position;
     const position = await db.$transaction(async (tx) => {
-      await lockActiveTask(tx, sub.taskId);
+      before = (await lockSubtask(tx, sub)).position;
       const neighbour = async (id: string | null) => {
         if (!id) return null;
         const n = await tx.subtask.findFirst({ where: { id: v.id.parse(id), taskId: sub.taskId }, select: { position: true } });
@@ -1616,6 +1633,7 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
       await tx.subtask.update({ where: { id: sub.id }, data: { position: pos } });
       return pos;
     });
+    addUndo({ t: "subtask.set", id: sub.id, data: { position: before } });
     if (renumbered) needOwnRefresh();
     describeAction("Reordenó la subtarea «{subtask}»", { subtask: sub.title }, { subtaskId: sub.id });
     return { position };
@@ -1625,11 +1643,14 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
 export async function deleteSubtask(subtaskId: string) {
   return runAction({ name: "tasks.deleteSubtask", args: [subtaskId] }, async () => {
     const sub = await assertSubtaskAccess(subtaskId);
-    addUndo({ t: "subtask.restore", row: sub });
     describeAction("Borró la subtarea «{subtask}»", { subtask: sub.title }, { subtaskId: sub.id });
-    await db.$transaction(async (tx) => {
-      await lockActiveTask(tx, sub.taskId);
-      await tx.subtask.delete({ where: { id: subtaskId } });
+    addUndo({
+      t: "subtask.restore",
+      row: await db.$transaction(async (tx) => {
+        const row = await lockSubtask(tx, sub);
+        await tx.subtask.delete({ where: { id: subtaskId } });
+        return row;
+      }),
     });
     // Id de la entrada de deshacer, para que el aviso «Deshacer» deshaga justo este borrado.
     return { undo: trackUndoEntry() };
@@ -1994,7 +2015,7 @@ export async function restoreTask(taskId: string) {
       : null;
     const column = origin ?? (await db.column.findFirst({ where: { projectId }, orderBy: COLUMN_ORDER, select: { id: true, name: true } }));
     if (!column) throw new AppError("El proyecto no tiene columnas.");
-    const undo = await captureTasks([taskId], ARCHIVE_FIELDS);
+    let undo: UndoOp[] = [];
     const assigned = await db.$transaction(async (tx) => {
       // Al recuperarla vuelve a contar como activa: si el proyecto está en el tope, no cabe.
       await assertTaskCapacity(tx, projectId);
@@ -2003,6 +2024,7 @@ export async function restoreTask(taskId: string) {
       // la columna, como al mover): otra pestaña pudo recuperarla entre medias, y sin el bloqueo las dos salían bien.
       const [fresh] = await tx.$queryRaw<{ archivedAt: Date | null }[]>`SELECT "archivedAt" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`;
       if (!fresh?.archivedAt) throw new AppError("La tarea no está archivada.");
+      undo = await captureTasks([taskId], ARCHIVE_FIELDS, false, tx);
       const room = await assertColumnRoom(tx, column.id, [taskId]);
       const position = positionBetween(await lastPositionIn(tx, column.id, taskId), null);
       // columnEnteredAt/waitingNotifiedAt a mano: si la columna no cambia, el disparador no actúa.
