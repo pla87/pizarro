@@ -105,10 +105,10 @@ export function UndoButton({ projectId, shortcut = false, inDialog = false, clas
   const redoIcon = busy === "redo" ? spin : <Redo2 size={18} />;
   return (
     <>
-      <button ref={ref} type="button" className={cn("btn-icon", className)} onClick={() => void run(false)} disabled={!!busy} title={undoTitle} aria-label={inDialog ? t("Deshacer la última acción en la tarea") : t("Deshacer la última acción")}>
+      <button ref={ref} type="button" className={cn("btn-icon", className)} onClick={() => void run(false)} aria-disabled={!!busy || undefined} title={undoTitle} aria-label={inDialog ? t("Deshacer la última acción en la tarea") : t("Deshacer la última acción")}>
         {undoIcon}
       </button>
-      <button ref={redoRef} type="button" className={cn("btn-icon", className)} onClick={() => void run(true)} disabled={!!busy} title={redoTitle} aria-label={inDialog ? t("Rehacer la última acción en la tarea") : t("Rehacer la última acción")}>
+      <button ref={redoRef} type="button" className={cn("btn-icon", className)} onClick={() => void run(true)} aria-disabled={!!busy || undefined} title={redoTitle} aria-label={inDialog ? t("Rehacer la última acción en la tarea") : t("Rehacer la última acción")}>
         {redoIcon}
       </button>
       {floating && rect &&
@@ -120,7 +120,7 @@ export function UndoButton({ projectId, shortcut = false, inDialog = false, clas
             className={floatingCls}
             style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
             onClick={() => void run(false)}
-            disabled={!!busy}
+            aria-disabled={!!busy || undefined}
             title={undoTitle}
             aria-label={t("Deshacer la última acción en la tarea")}
           >
@@ -137,7 +137,7 @@ export function UndoButton({ projectId, shortcut = false, inDialog = false, clas
             className={floatingCls}
             style={{ left: redoRect.left, top: redoRect.top, width: redoRect.width, height: redoRect.height }}
             onClick={() => void run(true)}
-            disabled={!!busy}
+            aria-disabled={!!busy || undefined}
             title={redoTitle}
             aria-label={t("Rehacer la última acción en la tarea")}
           >

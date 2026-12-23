@@ -82,6 +82,7 @@
       "src/app/api/tasks/**"
     ],
     "tablero-cabecera-e2e": [
+      "src/components/AppShell.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/useHeaderFit.ts",
       "src/components/board/ShortcutsHelp.tsx",
@@ -371,6 +372,8 @@
       "src/app/api/projects/[projectId]/columns/[columnId]/program/**"
     ],
     "documentacion-formatos-e2e": [
+      "src/components/ui/clipboard.ts",
+      "src/components/ui/DescriptionTools.tsx",
       "src/components/docs/**",
       "src/lib/image-shrink.ts",
       "src/components/ui/LazyMarkdown.tsx",
@@ -649,6 +652,8 @@
       "e2e/warn-hook.mjs"
     ],
     "tablero-vivo-e2e": [
+      "src/components/VersionWatcher.tsx",
+      "src/components/UndoButton.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/TaskCard.tsx",
       "src/components/board/ColumnView.tsx",
