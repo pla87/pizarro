@@ -9,11 +9,12 @@
 // «pegar» (R54C1): Ctrl+V de una tarea copiada en «Nueva tarea» con el foco en el título vacío y en cualquier otro sitio, y
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
 // «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
+// «progreso»: la exportación del proyecto cuando no se puede consultar cómo va (sin conexión y con la sesión caducada).
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry").split(",");
+const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso").split(",");
 
 await L.prepareUsers();
 const p0 = await L.project();
@@ -149,6 +150,11 @@ if (only.includes("importar")) {
     await ch.setFiles({ name: "grande.json", mimeType: "application/json", buffer: Buffer.from(bigText) });
     await L.checkEventually("GRANDE: se detectan las 300", async () => (await importDialog(page).innerText()).includes("300 tareas detectadas"), { timeout: 20000 });
   };
+  // Pegado con Ctrl+V: el navegador lo recorta al máximo del cuadro; se dice que es demasiado largo, no un error de formato.
+  await page.evaluate(() => navigator.clipboard.writeText(`[${JSON.stringify({ title: "Larga", description: "x".repeat(5_000_100) })}]`));
+  await importDialog(page).locator("textarea").focus();
+  await page.keyboard.press("Control+v");
+  await L.checkEventually("GRANDE: pegar más de 5 MB dice que es demasiado largo", async () => { const a = await importDialog(page).innerText(); return [a.includes("El texto es demasiado largo para importarlo (máximo 5 MB)."), a.slice(0, 300)]; }, { timeout: 20000 });
   await loadBig();
   // Sin red: el aviso de siempre y el diálogo sigue abierto con el texto.
   await page.route("**/import-tasks**", (r) => r.abort("internetdisconnected"));
@@ -508,6 +514,47 @@ if (only.includes("extras")) {
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
 }
 
+// --- «Varias tareas» con selector de proyecto ------------------------------------------------------------------------------
+if (only.includes("varias")) {
+  L.scenario("varias: en otro proyecto, con sus columnas; si falla la carga vuelve al abierto; columna borrada al crear");
+  await L.cleanBoard();
+  const OTHER = "r91_varias_otro";
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
+  await L.q(`INSERT INTO "Project"(id,name,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ($1,'Zeta varias',true,$2,999994,NOW())`, [OTHER, me.id]);
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,$2)`, [OTHER, me.id]);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ($1,$3,'Pendiente',1000),($2,$3,'Se borrará',2000)`, [`${OTHER}_a`, `${OTHER}_b`, OTHER]);
+  const s = await L.session({ viewport: { width: 1440, height: 900 } });
+  const { page } = s;
+  await page.keyboard.press("Alt+n");
+  await page.getByRole("dialog", { name: "Nueva tarea" }).first().waitFor();
+  await page.keyboard.press("Alt+Shift+KeyN");
+  const bulk = page.getByRole("dialog", { name: /Crear varias tareas/ });
+  await bulk.waitFor();
+  const project = bulk.getByLabel("Proyecto", { exact: true });
+  // Sin poder pedir las opciones: vuelve al proyecto abierto y lo dice.
+  await page.route("**/*", (r) => (r.request().method() === "POST" && r.request().headers()["next-action"] ? r.abort() : r.continue()));
+  await project.selectOption(OTHER);
+  await L.eqEventually("VARIAS: si falla la carga, vuelve al proyecto abierto", () => project.inputValue(), p0.id);
+  await L.checkEventually("VARIAS: … y avisa", async () => (await alerts(page)).length > 0);
+  await page.unroute("**/*");
+  // El corte lo pone la prueba: el navegador lo anota en la consola, no es un error de la app.
+  s.errors.splice(0, s.errors.length, ...s.errors.filter((x) => !/ERR_FAILED|Failed to (load|fetch)/.test(x)));
+  await project.selectOption(OTHER);
+  const column = bulk.locator("select").filter({ has: page.locator("option", { hasText: "Se borrará" }) }).first();
+  await column.selectOption({ label: "Se borrará" });
+  await bulk.locator("textarea").first().fill("Varias A\nVarias B");
+  await bulk.getByRole("radio").first().click();
+  // Otra persona borra la columna: crear falla, se pasa a una que existe y al repetir se crean.
+  await L.q(`DELETE FROM "Column" WHERE id=$1`, [`${OTHER}_b`]);
+  await bulk.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.checkEventually("VARIAS: la columna ya no existe: lo dice y propone otra", async () => (await page.getByText("La columna elegida ya no existe. Las tareas se crearán en «Pendiente».").count()) > 0);
+  await bulk.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.eqEventually("VARIAS: se crean en el proyecto elegido", async () => (await L.q(`SELECT title, "columnId" FROM "Task" WHERE "projectId"=$1 ORDER BY title`, [OTHER])).map((x) => `${x.title}:${x.columnId}`), [`Varias A:${OTHER}_a`, `Varias B:${OTHER}_a`]);
+  L.assertNoErrors("varias", [s]);
+  await s.ctx.close();
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
+}
+
 // --- «Nueva tarea» a 390 px y en oscuro con los campos nuevos ---------------------------------------------------------------
 if (only.includes("extras")) {
   L.scenario("extras: a 390 px y en modo oscuro, color, enlace y etiquetas caben y se ven");
@@ -768,6 +815,39 @@ if (only.includes("retry")) {
   await L.goto(page, `${L.BASE}/p/${p0.id}`);
   await L.eqEventually("RETRY: tras recargar, una sola tarjeta", () => page.locator("[data-task-card]").filter({ hasText: TITLE }).count(), 1);
   L.assertNoErrors("RETRY", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
+  await s.ctx.close();
+}
+
+// --- El progreso de una exportación cuando no se puede consultar ---------------------------------------------------------------
+if (only.includes("progreso")) {
+  L.scenario("progreso: exportar el proyecto sin conexión y con la sesión caducada");
+  const s = await L.session();
+  // Exportar el proyecto es cosa de administradores (ya dentro: al entrar, su cuenta pediría el segundo factor).
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  const { page } = s;
+  // Todo simulado: ni se exporta de verdad ni se toca la sesión.
+  let answer = "ok";
+  await page.route("**/api/transfer-jobs**", (route) => route.fulfill({ json: { jobs: [] } }));
+  await page.route("**/api/transfer-jobs/e2eprogreso", (route) =>
+    answer === "down" ? route.abort("connectionreset")
+    : answer === "401" ? route.fulfill({ status: 401, json: { error: "No autorizado" } })
+    : route.fulfill({ json: { id: "e2eprogreso", kind: "EXPORT", status: "RUNNING", projectId: p0.id, progress: { phase: "archivos", done: 1, total: 4 }, result: null, error: null, ahead: 0, notified: false, createdAt: new Date().toISOString(), finishedAt: null, expiresAt: null } }));
+  await page.route("**/export", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { jobId: "e2eprogreso" } }) : route.continue()));
+  await L.goto(page, `${L.BASE}/p/${p0.id}/settings`);
+  await page.getByRole("button", { name: "Exportar proyecto", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Exportar proyecto" });
+  await dlg.getByRole("button", { name: "Exportar", exact: true }).click();
+  const bar = dlg.getByTestId("transfer-progress"), note = dlg.getByTestId("transfer-trouble");
+  await L.eqEventually("PROGRESO: con conexión, la barra", async () => [await bar.count(), await note.count()], [1, 0]);
+  answer = "down";
+  await L.eqEventually("PROGRESO: sin conexión lo dice en vez de dejar la barra parada", async () => [await bar.count(), (await note.allInnerTexts()).join().includes("No hay conexión con el servidor")], [0, true], { timeout: 30000 });
+  answer = "ok";
+  await L.eqEventually("PROGRESO: al volver, la barra otra vez", async () => [await bar.count(), await note.count()], [1, 0], { timeout: 30000 });
+  answer = "401";
+  await L.eqEventually("PROGRESO: con la sesión caducada lo dice", async () => (await note.allInnerTexts()).join().includes("Tu sesión ha caducado"), true, { timeout: 15000 });
+  L.eq("PROGRESO: … y el aviso trae «Iniciar sesión»", await page.getByRole("button", { name: "Iniciar sesión" }).count(), 1);
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
+  L.assertNoErrors("PROGRESO", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
   await s.ctx.close();
 }
 

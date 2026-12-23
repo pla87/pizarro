@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampLength, subtaskLines } from "../src/lib/subtask-lines";
+import { subtaskLines } from "../src/lib/subtask-lines";
 
 test("subtareas pegadas: una por línea no vacía, sin viñetas ni casillas", () => {
   const text = "- Comprar pan\r\n* Llamar a Ana\n\n  1. Revisar contrato  \n2) Enviar factura\n[ ] Pendiente\n[x] Hecha\n- [ ] Lista con casilla\n• Punto\n+ Más\n   \n-\nSin viñeta";
@@ -17,8 +17,9 @@ test("subtareas pegadas: cada línea se recorta al máximo sin partir emojis", (
   const [a, b] = subtaskLines(`${"x".repeat(250)}\n${"y".repeat(9)}😀😀`, 10);
   assert.equal(a, "x".repeat(10));
   assert.equal(b, "y".repeat(9));
-  assert.equal(clampLength("abc", 10), "abc");
-  assert.equal(clampLength("ab😀", 3), "ab");
+  assert.deepEqual(subtaskLines("abc\nab😀", 3), ["abc", "ab"]);
+  // Tampoco uno compuesto (familia, bandera), ni queda un espacio al final.
+  assert.deepEqual(subtaskLines("aaaaa👨‍👩‍👧‍👦\naaaaaaaaa🇪🇸\naaaa 👨‍👩‍👧‍👦", 10), ["aaaaa", "aaaaaaaaa", "aaaa"]);
 });
 
 test("subtareas pegadas: las líneas solo con caracteres invisibles se descartan como las vacías", () => {

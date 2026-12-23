@@ -230,7 +230,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
         })}
       </ul>
       {creating && <UserForm emailAvailable={emailAvailable} defaultLocale={defaultLocale} onClose={() => setCreating(false)} onInviteLink={(name, link) => setInviteLink({ name, link, fresh: true })} />}
-      {editing && <UserForm user={editing} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
+      {editing && <UserForm user={editing} emailAvailable={emailAvailable} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
       {resetting && <ForcePasswordChange user={resetting} emailAvailable={emailAvailable} onClose={() => setResetting(null)} />}
       {resetting2fa && <ResetTwoFactor user={resetting2fa} onClose={() => setResetting2fa(null)} />}
       {deleting && <DeleteUser user={deleting} onClose={() => setDeleting(null)} />}
@@ -353,6 +353,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
       const res = await forcePasswordChange(user.id, { copyLink });
       if (!res.ok) return toast(res.error, "error");
       router.refresh();
+      if (res.data.mailFailed) toast(t("No se pudo enviar el email: pásale el enlace."), "error");
       if (res.data.link) return setLink(res.data.link);
       toast(res.data.emailed ? t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email") : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
       onClose();
@@ -394,7 +395,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
         {user.googleLinked && <p className="text-slate-500">{t("Podrá seguir entrando con Google, pero antes tendrá que elegir contraseña.")}</p>}
         <p className="text-slate-500">{t("También se desconectan su calendario suscrito, Telegram, WhatsApp y Google Drive.")}</p>
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
+          <button type="button" className="btn-secondary" disabled={pending} onClick={onClose}>{t("Cancelar")}</button>
           {emailAvailable && <button type="button" className="btn-secondary" disabled={pending} onClick={() => run(true)}>{t("Copiar enlace en lugar de enviarlo")}</button>}
           <button className="btn-primary" disabled={pending}>{emailAvailable ? t("Forzar cambio") : t("Generar enlace")}</button>
         </div>

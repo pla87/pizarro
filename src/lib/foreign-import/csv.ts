@@ -19,7 +19,8 @@
 // exportar de cada una): si alguna difiere en una versión, basta con renombrar la columna a una de las de arriba.
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
-import type { TaskPriorityValue } from "../task-fields";
+import { labelKey } from "../name-spaces";
+import { priorityByName, type TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay } from "./text";
 
@@ -191,22 +192,19 @@ function unreadColumnsWarning(rows: string[][], unread: number[], t: T): string 
   return t("{n} columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): {names}.", { n: lost.length, names: lost.length > UNREAD_NAMES ? `${names}… +${lost.length - UNREAD_NAMES}` : names });
 }
 
-const PRIORITIES: Record<string, TaskPriorityValue> = {
-  urgente: "URGENTE", urgent: "URGENTE", critical: "URGENTE", critica: "URGENTE", blocker: "URGENTE", bloqueante: "URGENTE", highest: "URGENTE", p0: "URGENTE", "3": "URGENTE", maxima: "URGENTE",
-  alta: "ALTA", high: "ALTA", major: "ALTA", mayor: "ALTA", p1: "ALTA", "2": "ALTA",
-  media: "MEDIA", medium: "MEDIA", normal: "MEDIA", moderate: "MEDIA", p2: "MEDIA", "1": "MEDIA",
-  baja: "BAJA", low: "BAJA", minor: "BAJA", menor: "BAJA", lowest: "BAJA", trivial: "BAJA", p3: "BAJA", p4: "BAJA", "0": "BAJA", minima: "BAJA",
-};
+/** Prioridades que son una cifra o un código (P0-P4, Kanboard 0-3): solo en un CSV, donde se sabe que la celda es una prioridad de otra herramienta. */
+const PRIORITY_CODES = new Map<string, TaskPriorityValue>([
+  ["p0", "URGENTE"], ["3", "URGENTE"], ["p1", "ALTA"], ["2", "ALTA"], ["p2", "MEDIA"], ["1", "MEDIA"], ["p3", "BAJA"], ["p4", "BAJA"], ["0", "BAJA"],
+]);
 
 /** Prioridad de un texto de otra herramienta (Urgent/High/Medium/Low, P0-P4, Kanboard 0-3…), o null si no se reconoce. */
 export function foreignPriority(raw: string): TaskPriorityValue | null {
-  const key = fold(raw);
-  // Object.hasOwn: «constructor» o «toString» no son prioridades (antes devolvían una función del prototipo).
-  return Object.hasOwn(PRIORITIES, key) ? PRIORITIES[key]! : null;
+  return priorityByName(raw) ?? PRIORITY_CODES.get(fold(raw)) ?? null;
 }
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
-const isTruthy = (v: string) => { const s = v.trim(); return s !== "" && !/^(false|no|n|0|falso)$/i.test(s); };
+/** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
+const NOT_DONE_RE = /^(false|no|n|0|falso|unresolved|sin resolver|sin resolucion|no resuelta)$/;
 
 /** Carácter que nunca va en un email: espacios, «@» y de control (un NUL rompe la consulta a la base de datos). */
 const NOT_MAIL = "\\s@\\u0000-\\u001f\\u007f";
@@ -340,7 +338,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const doneCell = cell(row, "completed");
     if (subOf.has(i)) {
       const list = subtasks.get(subOf.get(i)!) ?? [];
-      list.push({ title: r.title, done: isTruthy(doneCell) });
+      // Sin valor en la columna de completada, lo dice el estado de la fila.
+      list.push({ title: r.title, done: doneCell.trim() ? !NOT_DONE_RE.test(fold(doneCell)) : isDoneName(cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
       return;
     }
@@ -354,8 +353,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const seen = new Set<string>();
     for (const raw of cell(row, "labels").split(/[,;\n]/)) {
       const name = cleanName(raw, FOREIGN_LIMITS.labelName);
-      if (!name || seen.has(name.toLowerCase())) continue;
-      seen.add(name.toLowerCase());
+      if (!name || seen.has(labelKey(name))) continue;
+      seen.add(labelKey(name));
       if (labels.length >= FOREIGN_LIMITS.labelsPerTask) extraLabels++; else labels.push({ name, color: null });
     }
 

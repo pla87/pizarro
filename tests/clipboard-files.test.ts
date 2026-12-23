@@ -1,7 +1,8 @@
 // Archivos de un pegado: una sola lectura, sin duplicados entre `files` e `items`, y sin la «foto» del texto de Office.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dedupeFiles, htmlHasText, isEmptyImage, isTextSnapshot, pickClipboardFiles, type ClipboardItemLike } from "../src/lib/clipboard-files";
+import { makeT } from "../src/i18n/core";
+import { captureName, dedupeFiles, htmlHasText, isEmptyImage, isTextSnapshot, pickClipboardFiles, type ClipboardItemLike } from "../src/lib/clipboard-files";
 
 const png = (bytes: number, name = "image.png") => new File([new Uint8Array(bytes)], name, { type: "image/png" });
 /** Item de portapapeles que cuenta sus lecturas (en Chrome cada getAsFile() vuelve a leer el portapapeles). */
@@ -52,4 +53,17 @@ test("htmlHasText e isEmptyImage", () => {
   assert.equal(isEmptyImage(png(0)), true);
   assert.equal(isEmptyImage(png(1)), false);
   assert.equal(isEmptyImage(new File([], "vacio.txt", { type: "text/plain" })), false);
+});
+
+test("captureName: el nombre de la captura lleva la hora del dispositivo, no la de Londres", () => {
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = "America/Bogota";
+    assert.equal(captureName(makeT("es"), new Date("2026-12-24T01:05:09Z")), "captura-2026-12-23-20-05-09.png");
+    process.env.TZ = "Europe/Madrid";
+    assert.equal(captureName(makeT("en"), new Date("2026-07-01T22:30:00Z")), "screenshot-2026-07-02-00-30-00.png");
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });

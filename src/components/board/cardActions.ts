@@ -12,6 +12,7 @@ import type { useToast } from "../ui/Toast";
 import { focusCard } from "./shortcuts";
 import { isPendingCopy, keyboardBlock, selectionGroup, stepWithin, withoutPendingCopies, type BlockMove, type BlockPlacement } from "./groupDrag";
 import type { MoveTurns } from "./moveTurns";
+import { toastTypedNotSaved } from "./typedText";
 
 type Toast = ReturnType<typeof useToast>;
 
@@ -68,9 +69,9 @@ export function useCardActions(deps: Deps) {
      */
     const realItems = () => Object.fromEntries(Object.entries(ref.current.getItems()).map(([c, ids]) => [c, withoutPendingCopies(ids)]));
 
-    /** Guarda campos con cambio optimista; si el servidor lo rechaza, vuelve a como estaba. */
-    const saveFields = async (id: string, patch: Parameters<typeof updateTask>[1], optimistic: Partial<BoardTask>, since?: string | null): Promise<boolean> => {
-      const { getTask, patchTask, upsertTask, track, toast } = ref.current;
+    /** Guarda campos con cambio optimista; si el servidor lo rechaza, vuelve a como estaba (`typed`: lo escrito, para copiarlo). */
+    const saveFields = async (id: string, patch: Parameters<typeof updateTask>[1], optimistic: Partial<BoardTask>, since?: string | null, typed?: string): Promise<boolean> => {
+      const { getTask, patchTask, upsertTask, track, toast, t } = ref.current;
       const before = getTask(id);
       // Una copia provisional no se guarda: aún no existe en el servidor.
       if (!before || isPendingCopy(id)) return false;
@@ -78,7 +79,8 @@ export function useCardActions(deps: Deps) {
       const res = await track(updateTask(id, patch, since));
       if (!res.ok) {
         upsertTask(before);
-        toast(res.error, "error");
+        if (typed) toastTypedNotSaved(typed, res.error, toast, t);
+        else toast(res.error, "error");
         return false;
       }
       // El servidor recorta un título demasiado largo: se avisa, y el aviso no se guarda en la tarea.
@@ -145,6 +147,7 @@ export function useCardActions(deps: Deps) {
         }
         if (latest) patchTask(id, { position: res.data.position });
         res.data.spawned.forEach(upsertTask);
+        if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
         for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
         if (!ref.current.assignedNotice(res.data.assigned, res.data.undo.id)) toast(t("Movida a «{name}»", { name: target.name }));
       },
@@ -188,7 +191,7 @@ export function useCardActions(deps: Deps) {
         const { value, clipped, limit } = clampTitle(title.trim());
         if (!task || !value || value === task.title) return true;
         // `since`: si otra persona cambió el texto mientras tanto, el servidor avisa en vez de pisarlo.
-        const ok = await saveFields(id, { title: value }, { title: value }, task.textVersion);
+        const ok = await saveFields(id, { title: value }, { title: value }, task.textVersion, title);
         if (ok && clipped) ref.current.toast(ref.current.t("Título recortado a {max} caracteres", { max: limit ?? MAX_TITLE }));
         return ok;
       },

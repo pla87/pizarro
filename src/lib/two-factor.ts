@@ -98,6 +98,9 @@ export { clearChallengeCookie };
 
 const safeEq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+/** `code` del error de sendEmailCode cuando el envío ha fallado (no por un tope). */
+export const CODE_MAIL_FAILED = "code_mail_failed";
+
 /** Códigos por email que se envían como mucho a una persona por hora, entre todos sus desafíos (salvo a un dispositivo conocido). */
 const EMAIL_CODES_PER_USER_HOUR = 10;
 const perUserSendKey = (userId: string) => `2fa:send-user:${userId}`;
@@ -131,7 +134,7 @@ export async function sendEmailCode(ch: Pick<Challenge, "id" | "userId">, user: 
     logMailError("[2fa] envío del código", err);
     // No ha salido: la pantalla no debe decir «te hemos enviado un código».
     await db.loginChallenge.updateMany({ where: { id: ch.id, codeHash: hashEmailCode(ch.id, code) }, data: { codeHash: null, codeExpiresAt: null } }).catch(() => {});
-    throw new AppError("No se pudo enviar el código por email.");
+    throw new AppError("No se pudo enviar el código por email.", 400, CODE_MAIL_FAILED);
   }
 }
 

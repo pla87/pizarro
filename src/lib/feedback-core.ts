@@ -98,7 +98,7 @@ export function screenshotProblem(size: number, head: Uint8Array): "too_big" | "
   return null;
 }
 
-export type FeedbackError = "rate_user" | "rate_install" | "too_big" | "bad_image" | "outdated" | "unavailable" | "empty" | "invalid" | "failed";
+export type FeedbackError = "rate_user" | "rate_install" | "rate_tries" | "too_big" | "bad_image" | "outdated" | "unavailable" | "empty" | "invalid" | "failed";
 
 /** Nombre del fichero de la captura (adjunto del email y «Descargar la captura»). */
 export function screenshotFileName(type: string): string {

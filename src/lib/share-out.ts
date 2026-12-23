@@ -7,7 +7,9 @@ import { assertColumnRoom } from "./column-capacity";
 import { assignOnEnter, assignUndoOps, finishAssignOnEnter } from "./column-assign";
 import { boardShareOf, isShareColumn, shareLinkState, wasRevoked, type BoardShareInfo } from "./share-out-board";
 import { dateToIso, isoToDate } from "./dates";
+import { equalConstantTime } from "./constant-time";
 import { decryptSecret } from "./crypto";
+import { attachmentDownloadName } from "./document-kind";
 import { db } from "./db";
 import { AppError } from "./errors";
 import { getInstanceSettings } from "./instance";
@@ -20,7 +22,7 @@ import { rateLimit, rateIp, releaseRateLimit } from "./rate-limit";
 import { publishChange } from "./realtime";
 import { spawnRecurrences } from "./recurrence";
 import {
-  hashShareToken, inShareGrace, isShareTokenShape, MAX_SHARE_COMMENT, MAX_SHARE_PAGE_COMMENTS, parseShareDate, sameHash, SHARE_GRACE_DAYS, SHARE_LIMITS, SHARE_USE_WRITE_MS,
+  hashShareToken, inShareGrace, isShareTokenShape, MAX_SHARE_COMMENT, MAX_SHARE_PAGE_COMMENTS, parseShareDate, SHARE_GRACE_DAYS, SHARE_LIMITS, SHARE_USE_WRITE_MS,
   externalUndoWhere, shareAuthorLabel, shareIpKey, shareKeyOf, shareNotifyBucket, SHARE_UNDO_KEYS, shareTokenHashes, shareUrl, type ShareNotice,
 } from "./share-out-core";
 import type { SharePageData } from "./share-out-page";
@@ -47,29 +49,35 @@ export async function endColumnShare(client: Pick<typeof db, "columnShare">, col
   return rows.length > 0;
 }
 
+/** Lo que necesita shareLinkState de cada fila. */
+const LINK_STATE_SELECT = { columnId: true, tokenHash: true, expiryDays: true, generatedAt: true, lastUsedAt: true, revokedAt: true } as const;
+
+/** ¿Funciona este enlace? Activo y con su columna aún «Compartir fuera» (que el proyecto la tenga encendida se mira aparte). */
+function isLiveShare(row: Parameters<typeof shareLinkState>[0] & { column: Omit<Parameters<typeof isShareColumn>[0], "share"> | null }, now: Date): boolean {
+  return Boolean(row.column && isShareColumn({ ...row.column, share: true })) && shareLinkState(row, now).state === "active";
+}
+
 /**
  * Apagar la función en un proyecto: todos sus enlaces dejan de funcionar al momento (se revocan). Devuelve cuántos
  * funcionaban (como countActiveShares): los que ya habían caducado por tiempo también se cierran, pero no cuentan, y su
  * fin sigue siendo la caducidad (shareLinkState toma la fecha anterior).
  */
 export async function revokeProjectShares(projectId: string, now: Date = new Date(), client: Pick<typeof db, "columnShare"> = db): Promise<number> {
-  const where = { projectId, tokenHash: { not: null }, revokedAt: null };
-  const rows = await client.columnShare.findMany({ where, select: { columnId: true, tokenHash: true, expiryDays: true, generatedAt: true, lastUsedAt: true, revokedAt: true, column: { select: { role: true, assigneeId: true, assignDueDays: true } } } });
-  const active = rows.filter((r) => r.column && isShareColumn({ ...r.column, share: true }) && shareLinkState(r, now).state === "active").length;
-  await client.columnShare.updateMany({ where, data: { revokedAt: now, tokenEnc: null } });
+  const active = await countActiveShares(projectId, now, client);
+  await client.columnShare.updateMany({ where: { projectId, tokenHash: { not: null }, revokedAt: null }, data: { revokedAt: now, tokenEnc: null } });
   return active;
 }
 
 /**
  * Enlaces que funcionan ahora en el proyecto (Ajustes, antes de apagar la función): con su columna «Compartir fuera», sin
- * revocar y sin caducar por tiempo. Son pocas filas: se miran una a una con shareLinkState.
+ * revocar y sin caducar por tiempo. Son pocas filas: se miran una a una (isLiveShare).
  */
-export async function countActiveShares(projectId: string, now: Date = new Date()): Promise<number> {
-  const rows = await db.columnShare.findMany({
+export async function countActiveShares(projectId: string, now: Date = new Date(), client: Pick<typeof db, "columnShare"> = db): Promise<number> {
+  const rows = await client.columnShare.findMany({
     where: { projectId, columnId: { not: null }, tokenHash: { not: null }, revokedAt: null },
-    select: { columnId: true, tokenHash: true, expiryDays: true, generatedAt: true, lastUsedAt: true, revokedAt: true, column: { select: { role: true, assigneeId: true, assignDueDays: true } } },
+    select: { ...LINK_STATE_SELECT, column: { select: { role: true, assigneeId: true, assignDueDays: true } } },
   });
-  return rows.filter((r) => r.column && isShareColumn({ ...r.column, share: true }) && shareLinkState(r, now).state === "active").length;
+  return rows.filter((r) => isLiveShare(r, now)).length;
 }
 
 /** Nombres (de la cuenta) de quienes revocaron enlaces, por id: una cuenta borrada ya no sale. */
@@ -103,7 +111,7 @@ export async function activeShareUrl(row: { id: string; tokenEnc: string | null;
   }
   if (!isShareTokenShape(token)) return { url: null, lost: true };
   const hash = hashShareToken(token);
-  if (!sameHash(hash, row.tokenHash)) {
+  if (!equalConstantTime(hash, row.tokenHash)) {
     const { count } = await db.columnShare.updateMany({ where: { id: row.id, tokenHash: row.tokenHash }, data: { tokenHash: hash } });
     // Otra petición la cambió entre medias: solo vale si quedó con la huella de este token (la rehízo otra igual).
     if (!count && (await db.columnShare.findUnique({ where: { id: row.id }, select: { tokenHash: true } }))?.tokenHash !== hash) return { url: null, lost: true };
@@ -118,7 +126,7 @@ export async function activeShareUrl(row: { id: string; tokenEnc: string | null;
 export async function purgeEndedShares(now: Date = new Date()): Promise<number> {
   const limit = new Date(now.getTime() - SHARE_GRACE_DAYS * 86_400_000);
   const old = await db.columnShare.updateMany({ where: { oldEndedAt: { lt: limit } }, data: { oldTokenHash: null, oldEndedAt: null } });
-  const loose = await db.columnShare.findMany({ where: { columnId: null }, select: { id: true, columnId: true, tokenHash: true, expiryDays: true, generatedAt: true, lastUsedAt: true, revokedAt: true, oldTokenHash: true } });
+  const loose = await db.columnShare.findMany({ where: { columnId: null }, select: { id: true, ...LINK_STATE_SELECT, oldTokenHash: true } });
   const ids = loose.filter((r) => {
     if (r.oldTokenHash) return false;
     const { state, endsAt } = shareLinkState(r, now);
@@ -126,7 +134,7 @@ export async function purgeEndedShares(now: Date = new Date()): Promise<number> 
   }).map((r) => r.id);
   const gone = ids.length ? (await db.columnShare.deleteMany({ where: { id: { in: ids } } })).count : 0;
   // El token cifrado de un enlace que ya no funciona (caducó por tiempo) no sirve para nada: fuera.
-  const sealed = await db.columnShare.findMany({ where: { tokenEnc: { not: null } }, select: { id: true, columnId: true, tokenHash: true, expiryDays: true, generatedAt: true, lastUsedAt: true, revokedAt: true } });
+  const sealed = await db.columnShare.findMany({ where: { tokenEnc: { not: null } }, select: { id: true, ...LINK_STATE_SELECT } });
   const stale = sealed.filter((r) => shareLinkState(r, now).state !== "active").map((r) => r.id);
   if (stale.length) await db.columnShare.updateMany({ where: { id: { in: stale } }, data: { tokenEnc: null } });
   return old.count + gone;
@@ -168,17 +176,17 @@ export async function resolveShareToken(token: string, now: Date = new Date()): 
     },
   });
   if (!row) return null;
-  const current = row.tokenHash && candidates.some((c) => sameHash(c, row.tokenHash!));
+  const current = row.tokenHash && candidates.some((c) => equalConstantTime(c, row.tokenHash!));
   if (!current) {
     // El enlace anterior de la columna (se sustituyó por otro): solo el aviso de «ha caducado».
     const ended = row.oldEndedAt ?? now;
-    return row.oldTokenHash && candidates.some((c) => sameHash(c, row.oldTokenHash!)) && inShareGrace(ended, now) ? { kind: "expired", revoked: false } : null;
+    return row.oldTokenHash && candidates.some((c) => equalConstantTime(c, row.oldTokenHash!)) && inShareGrace(ended, now) ? { kind: "expired", revoked: false } : null;
   }
   const { state, endsAt } = shareLinkState(row, now);
-  const usable = state === "active" && row.project.shareOutEnabled && row.column && isShareColumn({ ...row.column, share: true });
+  const usable = row.project.shareOutEnabled && isLiveShare(row, now);
   if (!usable) return inShareGrace(state === "active" ? now : (endsAt ?? now), now) ? { kind: "expired", revoked: wasRevoked(row) } : null;
   // Coincidió con la clave anterior (rotación de TOKEN_SECRET): se guarda ya con la actual.
-  if (!sameHash(candidates[0]!, row.tokenHash!)) {
+  if (!equalConstantTime(candidates[0]!, row.tokenHash!)) {
     await db.columnShare.updateMany({ where: { id: row.id, tokenHash: row.tokenHash }, data: { tokenHash: candidates[0]! } }).catch(() => {});
   }
   return {
@@ -284,7 +292,7 @@ async function latestComments(taskIds: string[]): Promise<Map<string, ShareComme
 const firstDoneColumn = (projectId: string) => db.column.findFirst({ where: { projectId, isDone: true }, orderBy: COLUMN_ORDER, select: { id: true, name: true } });
 
 /** Datos de la página (sin el token: lo pone la ruta). */
-export async function loadSharePage(share: ActiveShare, token: string, notice: ShareNotice | null, noticeTaskId: string | null = null, noticeFromComment = false): Promise<{ data: SharePageData; t: T }> {
+export async function loadSharePage(share: ActiveShare, token: string, notice: ShareNotice | null, noticeTaskId: string | null = null): Promise<{ data: SharePageData; t: T }> {
   const [{ locale, t }, tasks, done, by] = await Promise.all([
     shareLocale(), liveSharedTasks(share), firstDoneColumn(share.projectId),
     // Quien generó la web, por el nombre de su cuenta: solo si sigue activa y con acceso al proyecto (la misma regla que para
@@ -300,7 +308,6 @@ export async function loadSharePage(share: ActiveShare, token: string, notice: S
       expiresAt: share.expiresAt.toISOString(),
       notice,
       noticeTaskId: noticeTaskId && tasks.some((x) => x.id === noticeTaskId) ? noticeTaskId : null,
-      noticeFromComment,
       sharedBy: by ? firstName(by.name) : null,
       locale: intlLocale(locale),
       lang: locale,
@@ -315,7 +322,7 @@ export async function loadSharePage(share: ActiveShare, token: string, notice: S
         assignee: task.assignee ? firstName(task.assignee.name) : null,
         done: task.column.isDone,
         subtasks: task.subtasks,
-        attachments: task.attachments.map((a) => ({ id: a.id, name: a.isImage ? a.originalName.replace(/\.[^.]+$/, "") + ".webp" : a.originalName, size: a.size, isImage: a.isImage })),
+        attachments: task.attachments.map((a) => ({ id: a.id, name: attachmentDownloadName(a), size: a.size, isImage: a.isImage })),
         comments: task.comments.reverse().map((c) => ({ author: c.author ? firstName(c.author.name) : (c.authorName ?? t("Alguien")), body: c.body, createdAt: c.createdAt.toISOString() })),
         olderComments: Math.max(0, task._count.comments - task.comments.length),
       })),

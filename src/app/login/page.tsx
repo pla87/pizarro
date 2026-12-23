@@ -5,6 +5,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { googleOnly, passwordFormVisible } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
 import { googleEnabled } from "@/lib/google";
+import { safeNextPath } from "@/lib/redirect";
 import { getCurrentUser, getPendingUser } from "@/lib/session";
 import { getT } from "@/i18n/server";
 import { LoginForm } from "./LoginForm";
@@ -35,12 +36,13 @@ const INFOS: Record<string, string> = {
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; info?: string }> }) {
-  if (await getCurrentUser()) redirect("/");
+  const { next, error, info } = await searchParams;
+  // Otra pestaña entró mientras tanto: esta sigue hacia la página que tenía pendiente.
+  if (await getCurrentUser()) redirect(safeNextPath(typeof next === "string" ? next : ""));
   if (await getPendingUser()) redirect("/change-password");
   // Instalación nueva sin usuarios: el acceso no sirve de nada, se configura en el asistente.
   if (await isSetupPending(db)) redirect("/setup");
   const t = await getT();
-  const { next, error, info } = await searchParams;
   const message = typeof error === "string" ? ERRORS[Object.hasOwn(ERRORS, error) ? error : "google_failed"]! : null;
   const infoText = typeof info === "string" && Object.hasOwn(INFOS, info) ? t(INFOS[info]!) : null;
   return (

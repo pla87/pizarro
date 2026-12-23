@@ -3,10 +3,11 @@
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createTasks, getProjectFormData } from "@/actions/tasks";
+import { useMemo, useRef, useState } from "react";
+import { createTasks } from "@/actions/tasks";
 import type { ProjectFormData } from "@/lib/types";
 import { MAX_BULK_TASKS, parseTaskLinesInfo } from "@/lib/bulk";
+import { retryKeys } from "@/lib/retry-key";
 import { parseTasksText } from "@/lib/task-json";
 import { useT } from "@/i18n/client";
 import { DictationButton, insertIntoField } from "../ui/DictationButton";
@@ -15,7 +16,8 @@ import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
 import { useToast } from "../ui/Toast";
 import { useDropGone } from "./useDropGone";
-import { boardClients, useBoard, useTasks } from "./context";
+import { useBoard } from "./context";
+import { useLostColumn, useProjectForm } from "./useProjectForm";
 import { TypeSelector } from "./TaskDialog";
 import { ColumnAssignsNote, columnDefaultKind, columnPerson } from "./NewTaskDialog";
 import { ProjectPicker } from "./ProjectPicker";
@@ -41,20 +43,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const t = useT();
   const confirm = useConfirm();
   const router = useRouter();
-  // Proyecto en el que se crea: el abierto, o el elegido (con las opciones que pide el servidor y se guardan mientras siga abierto).
-  const [projectId, setProjectId] = useState(board.project.id);
-  const [other, setOther] = useState<ProjectFormData | null>(null);
-  const formCache = useRef(new Map<string, ProjectFormData>());
-  const wantedProject = useRef(board.project.id);
-  const boardTasks = useTasks();
-  const boardForm = useMemo<ProjectFormData>(
-    () => ({ project: board.project, columns: board.columns, users: board.users, kinds: board.kinds, deliverables: board.deliverables, labels: board.labels, clients: boardClients(boardTasks) }),
-    [board.project, board.columns, board.users, board.kinds, board.deliverables, board.labels, boardTasks],
-  );
-  const pf = projectId === board.project.id ? boardForm : other?.project.id === projectId ? other : null;
-  // Mientras llegan las opciones de otro proyecto se muestran las del abierto, sin poder crear.
-  const loading = !pf;
-  const form = pf ?? boardForm;
+  const { projectId, form, loading, boardForm, selectProject, refreshForm } = useProjectForm();
   const kindById = useMemo(() => new Map(form.kinds.map((k) => [k.id, k])), [form.kinds]);
   const [columnId, setColumnId] = useState(initialColumnId ?? board.columns[0]?.id ?? "");
   /** Tipo inicial: el tipo por defecto de la columna (como en «Nueva tarea») o, si no hay alternativa, el único. */
@@ -103,16 +92,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     if (person) setAssigneeId(person.id);
     else if (assigneeId && assigneeId === columnPerson(form, columnId)?.id) setAssigneeId("");
   };
-  // La columna elegida la ha borrado otra persona con el diálogo abierto: a una que exista, como en «Nueva tarea».
-  const [lostColumn, setLostColumn] = useState<{ name: string } | null>(null);
-  if (!loading && columnId && form.columns.length && !form.columns.some((c) => c.id === columnId)) {
-    const next = (form.project.id === board.project.id ? form.columns.find((c) => c.id === initialColumnId) : undefined) ?? form.columns[0]!;
-    setColumnId(next.id);
-    setLostColumn({ name: next.name });
-  }
-  useEffect(() => {
-    if (lostColumn) toast(t("La columna elegida ya no existe. Las tareas se crearán en «{name}».", { name: lostColumn.name }), "error");
-  }, [lostColumn, toast, t]);
+  useLostColumn({ form, loading, columnId, setColumnId, initialColumnId, several: true });
   const isKind = (id: string) => form.kinds.some((k) => k.id === id);
   const lostOverrides = !loading && Object.values(overrides).some((id) => id && !isKind(id));
   useDropGone(loading ? [] : [
@@ -123,38 +103,6 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     { what: t("Responsable"), gone: !!assigneeId && !form.users.some((u) => u.id === assigneeId), drop: () => setAssigneeId("") },
     { what: t("Entregable"), gone: !!deliverableId && !form.deliverables.some((x) => x.id === deliverableId), drop: () => setDeliverableId("") },
   ]);
-  /**
-   * Crear ha fallado: puede que otra persona haya quitado la columna, el tipo, la persona… con el diálogo abierto. Se piden
-   * otra vez las opciones: en el tablero, su refresco; de otro proyecto, las suyas. Lo que ya no esté se cambia solo.
-   */
-  const refreshForm = async () => {
-    if (projectId === board.project.id) return board.refresh();
-    const res = await getProjectFormData(projectId).catch(() => null);
-    if (!res?.ok || wantedProject.current !== projectId) return;
-    formCache.current.set(projectId, res.data);
-    setOther(res.data);
-  };
-  const selectProject = async (id: string) => {
-    if (id === projectId) return;
-    setProjectId(id);
-    wantedProject.current = id;
-    const ready = id === board.project.id ? boardForm : formCache.current.get(id);
-    if (ready) {
-      if (id !== board.project.id) setOther(ready);
-      return applyForm(ready);
-    }
-    const res = await getProjectFormData(id).catch((e) => actionThrowResult(e, t));
-    if (wantedProject.current !== id) return;
-    if (!res.ok) {
-      toast(res.error, "error");
-      wantedProject.current = board.project.id;
-      setProjectId(board.project.id);
-      return applyForm(boardForm);
-    }
-    formCache.current.set(id, res.data);
-    setOther(res.data);
-    applyForm(res.data);
-  };
 
   const { lines, limits } = useMemo(() => parseTaskLinesInfo(text), [text]);
   const looksJson = useMemo(() => !!onImport && /^\s*[[{]/.test(text) && parseTasksText(text).tasks.length > 0, [onImport, text]);
@@ -178,24 +126,25 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const clientOn = form.project.taskFields.includes("client");
   const extras = [assigneeId, dueDate, deliverableId, priorityOn && priority, clientOn && client.trim()].filter(Boolean).length + (labelIds.length ? 1 : 0);
 
+  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading || !lines.length || tooMany || missingKind || !columnId) return;
+    if (busy || loading || !lines.length || tooMany || missingKind || !columnId) return;
     setBusy(true);
-    const res = await board.track(
-      createTasks({
-        projectId,
-        columnId,
-        tasks: lines.map((title, i) => ({ title, kindId: kindOf(lineKeys[i]!) })),
-        assigneeId: assigneeId || null,
-        dueDate: dueDate || null,
-        deliverableId: deliverableId || null,
-        labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
-        applySubtaskTemplates: templated && withSubtasks,
-        ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
-        ...(clientOn && client.trim() ? { client: client.trim() } : {}),
-      }),
-    ).catch((e) => actionThrowResult(e, t));
+    const payload: Parameters<typeof createTasks>[0] = {
+      projectId,
+      columnId,
+      tasks: lines.map((title, i) => ({ title, kindId: kindOf(lineKeys[i]!) })),
+      assigneeId: assigneeId || null,
+      dueDate: dueDate || null,
+      deliverableId: deliverableId || null,
+      labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
+      applySubtaskTemplates: templated && withSubtasks,
+      ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
+      ...(clientOn && client.trim() ? { client: client.trim() } : {}),
+    };
+    // Si la conexión se cortó después de guardar, volver a pulsar no crea la lista otra vez.
+    const res = await board.track(createTasks(payload, retry.keyFor(payload))).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
       void refreshForm();
@@ -251,7 +200,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
       title={
         <span className="-m-1 flex min-w-0 items-center gap-2 p-1">
           <span className="shrink-0">{t("Crear varias tareas")}</span>
-          {pickProject && <ProjectPicker value={projectId} onChange={(id) => void selectProject(id)} loading={loading} />}
+          {pickProject && <ProjectPicker value={projectId} onChange={(id) => void selectProject(id, applyForm)} loading={loading} />}
         </span>
       }
       size="md"

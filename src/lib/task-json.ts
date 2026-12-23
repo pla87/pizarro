@@ -64,7 +64,8 @@ import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
-import { plainDecimal, TASK_PRIORITIES, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
+import { slugify } from "./search-accents";
+import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import { isObject, TASK_JSON_FORMAT, TASK_JSON_MAX_CHARS, TASKS_JSON_FORMAT, TASKS_TEXT_MAX_CHARS } from "./task-json-core";
 
 // Marcadores, topes y Ctrl+V estricto viven en task-json-core.ts (sin imports, para el código del navegador que no lee
@@ -173,9 +174,8 @@ export function buildTasksJson(project: { id: string; name: string }, tasks: Rec
 
 /** Nombre del fichero que descarga «Exportar»: «tareas-mi-proyecto-2026-11-16.json» (solo letras, números y guiones). */
 export function tasksExportFileName(prefix: string, project: string, day: string): string {
-  const slug = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const name = slug(project.slice(0, 200)).slice(0, 60).replace(/-+$/, "") || "proyecto";
-  return `${slug(prefix) || "tareas"}-${name}-${day}.json`;
+  const name = slugify(project.slice(0, 200)).slice(0, 60).replace(/-+$/, "") || "proyecto";
+  return `${slugify(prefix) || "tareas"}-${name}-${day}.json`;
 }
 
 /** El texto que va al portapapeles (sangrado de dos espacios, legible). */
@@ -313,15 +313,12 @@ function decimal(v: unknown): string | null | undefined {
   return /^\d+(\.\d+)?$/.test(s) ? s : undefined;
 }
 
-const PRIORITY_IN: Record<string, TaskPriorityValue> = {
-  baja: "BAJA", low: "BAJA", media: "MEDIA", medium: "MEDIA", normal: "MEDIA", alta: "ALTA", high: "ALTA", urgente: "URGENTE", urgent: "URGENTE", critical: "URGENTE", critica: "URGENTE",
-};
 function priority(v: unknown): TaskPriorityValue | null | undefined {
   if (v === null) return null;
   if (typeof v !== "string") return undefined;
   const k = foldKey(v);
   if (k === "" || k === "none" || k === "ninguna" || k === "sinprioridad") return null;
-  return PRIORITY_IN[k] ?? (TASK_PRIORITIES as readonly string[]).find((p) => p.toLowerCase() === k) as TaskPriorityValue | undefined;
+  return priorityByName(v);
 }
 
 const RULE_IN: Record<string, RecurrenceRule> = {
@@ -638,6 +635,8 @@ interface TasksTextParse {
   /** Objetos encontrados en total. Con más de TASKS_JSON_MAX solo se leen los primeros (`tooMany`). */
   total: number;
   tooMany: boolean;
+  /** Con objetos sueltos se deja de contar al pasar del tope: hay `total` o más. */
+  uncounted?: true;
   /** El texto pasa de TASKS_TEXT_MAX_CHARS: no se ha leído. */
   tooLong: boolean;
   /** Proyecto del envoltorio «pizarro.tasks», si lo hay. */
@@ -651,6 +650,18 @@ interface TasksTextParse {
   /** Hay fechas con barras en los dos órdenes (día/mes y mes/día): el aviso, ya traducido (va también en `warnings`). */
   dateWarning?: string;
 }
+
+/** Error de un texto con más tareas de las que se importan de una vez (`tooMany`). */
+export const tooManyTasksText = (read: Pick<TasksTextParse, "total" | "uncounted">, t: T): string =>
+  read.uncounted
+    ? t("Hay más de {max} tareas y se importan como mucho {max} de una vez.", { max: TASKS_JSON_MAX })
+    : t("Hay {n} tareas y se importan como mucho {max} de una vez.", { n: read.total, max: TASKS_JSON_MAX });
+
+/** Error de un texto con varias tareas donde solo cabe una. */
+export const severalTasksText = (read: Pick<TasksTextParse, "total" | "uncounted">, t: T): string =>
+  read.uncounted
+    ? t("Hay más de {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: TASKS_JSON_MAX })
+    : t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total });
 
 /** Intentos de buscar el cierre de un `{` o `[` que no se cierra: cada uno recorre el resto del texto. */
 const UNBALANCED_RETRIES = 16;
@@ -793,6 +804,7 @@ export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; lo
     } else items.push({ value: v });
   }
   out.total = items.length;
+  if (values.length > TASKS_JSON_MAX) out.uncounted = true;
   out.tooMany = out.total > TASKS_JSON_MAX;
   const read = items.slice(0, TASKS_JSON_MAX);
   // Un solo orden día/mes para todas las fechas del texto (ver decideDayOrder).
@@ -805,6 +817,17 @@ export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; lo
     else out.failed.push({ n: i + 1, reason: r.kind === "invalid" ? "empty" : "notTask" });
   });
   return out;
+}
+
+/** Lee un texto que debe traer UNA tarea (pegarla en el detalle o en «Nueva tarea»): la tarea o el aviso de por qué no. */
+export function readOneTask(raw: string, opts: { t: T; timeZone?: string; locale?: Locale }): { task: TasksTextParse["tasks"][number]; dateWarning?: string } | { error: string } {
+  const { t } = opts;
+  const read = parseTasksText(raw, opts);
+  if (read.error) return { error: read.error };
+  if (read.tasks.length > 1 || read.tooMany) return { error: severalTasksText(read, t) };
+  const task = read.tasks[0];
+  if (!task) return { error: read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON.") };
+  return { task, dateWarning: read.dateWarning };
 }
 
 /**

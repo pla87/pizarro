@@ -27,7 +27,7 @@ import { logSize } from "./format-size";
 
 export type TransferKind = "EXPORT" | "IMPORT";
 
-export interface TransferProgress {
+interface TransferProgress {
   phase?: "datos" | "archivos" | "comprimir" | "validar" | "base de datos";
   done?: number;
   total?: number;

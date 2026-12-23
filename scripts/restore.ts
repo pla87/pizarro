@@ -14,10 +14,10 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBackupKey } from "@/lib/backup-core";
-import { listStems } from "@/lib/backup-dest";
+import { isFutureCopy, listStems } from "@/lib/backup-dest";
 import { connectPg } from "@/lib/backup-pg";
 import { assertSourceFolder, findMigrationsDir, parseSource, restoreBackup } from "@/lib/backup-restore";
-import { decryptSecretInfo } from "@/lib/keyring";
+import { secretsReadable } from "@/lib/key-rotation";
 import { backupsDir, uploadDir } from "@/lib/upload-dir";
 
 const USAGE = `Uso: node dist/restore.mjs <origen> [opciones]
@@ -48,7 +48,7 @@ async function main() {
   const mIdx = args.indexOf("--migrations");
   const migrationsArg = mIdx >= 0 ? args[mIdx + 1] : undefined;
   const positional = args.filter((a, i) => !a.startsWith("--") && !(mIdx >= 0 && i === mIdx + 1));
-  if (flags.has("--help") || flags.has("-h") || positional.length !== 1) fail(USAGE);
+  if (flags.has("--help") || args.includes("-h") || positional.length !== 1) fail(USAGE);
   for (const f of flags) if (!["--files", "--files-only", "--force", "--list", "--migrations", "--help"].includes(f)) fail(`Opción desconocida: ${f}\n\n${USAGE}`);
 
   const log = (m: string) => console.log(`[restore] ${m}`);
@@ -58,7 +58,7 @@ async function main() {
     await assertSourceFolder(source.dest);
     const stems = await listStems(source.dest);
     if (!stems.length) log(`No hay copias en ${source.dest.label}.`);
-    for (const s of stems) console.log(`${s.stem}  ${Math.round(s.dumpBytes / 1024)} KB  ${s.hasManifest ? "base de datos + ficheros" : s.partial ? "incompleta (se cortó antes del manifiesto)" : "solo base de datos"}`);
+    for (const s of stems) console.log(`${s.stem}  ${Math.round(s.dumpBytes / 1024)} KB  ${s.hasManifest ? "base de datos + ficheros" : s.partial ? "incompleta (se cortó antes del manifiesto)" : "solo base de datos"}${isFutureCopy(s.stem) ? "  (fecha futura: el reloj del servidor iba adelantado; no cuenta como la última)" : ""}`);
     return;
   }
 
@@ -98,7 +98,7 @@ async function main() {
   });
   if (res.db) log(`Base de datos restaurada: ${res.db.totalRows} filas en ${res.db.tables.length} tablas (copia del ${res.db.createdAt}).`);
   if (res.manifest && !res.files && !filesOnly) log(`La copia incluye ${res.manifest.fileCount} ficheros: añade --files-only para restaurarlos ahora.`);
-  if (res.db && !(await secretsReadable(databaseUrl))) {
+  if (res.db && !(await keysFit(databaseUrl))) {
     log("AVISO: ENCRYPTION_KEY (o SESSION_SECRET) no es la de la copia: quien tenga la verificación en dos pasos no podrá entrar con su app y las conexiones con Google, el correo y los avisos no funcionarán.");
     log("Antes de arrancar, pon en .env las claves del kit de recuperación (SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY). No hace falta repetir la restauración.");
   }
@@ -114,13 +114,11 @@ async function main() {
   log(`Hecho en ${Math.round((Date.now() - started) / 1000)} s. Arranca la app con normalidad (aplicará lo que falte y no tocará los datos).`);
 }
 
-/** ¿Se descifra con las claves de ahora lo que la copia guarda cifrado? (el primer secreto que haya; sin ninguno, sí). */
-async function secretsReadable(databaseUrl: string): Promise<boolean> {
+/** ¿Se descifra con las claves de ahora lo que la copia guarda cifrado? */
+async function keysFit(databaseUrl: string): Promise<boolean> {
   const sql = await connectPg(databaseUrl);
   try {
-    const rows = await sql.$queryRawUnsafe<{ s: string }[]>(`SELECT "totpSecretEnc" AS s FROM "User" WHERE "totpSecretEnc" IS NOT NULL LIMIT 1`);
-    if (rows[0]) decryptSecretInfo(rows[0].s);
-    return true;
+    return await secretsReadable(sql);
   } catch {
     return false;
   } finally {

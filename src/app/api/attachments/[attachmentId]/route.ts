@@ -3,7 +3,9 @@ import { Readable } from "node:stream";
 import { canAccessProject } from "@/lib/access-cache";
 import type { Variant } from "@/lib/attachment-cache";
 import { attachmentFileStat, getAttachmentMeta } from "@/lib/attachment-lookup";
+import { attachmentDownloadName } from "@/lib/document-kind";
 import { ifNoneMatchHas } from "@/lib/etag";
+import { contentDisposition } from "@/lib/file-name";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
@@ -101,14 +103,13 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   etag = makeEtag(attachment.id, variant, size, mtimeMs);
   headers.ETag = etag;
   logDownload();
-  const filename = encodeURIComponent(attachment.isImage ? attachment.originalName.replace(/\.[^.]+$/, "") + ".webp" : attachment.originalName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const fullHeaders = {
     ...headers,
     "Content-Type": attachment.isImage ? "image/webp" : safeDownloadMime(attachment.mimeType),
     "Content-Length": String(size),
     // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone.
     [DECLARED_LENGTH_HEADER]: String(size),
-    "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${filename}`,
+    "Content-Disposition": contentDisposition(download ? "attachment" : "inline", attachmentDownloadName(attachment)),
   };
   if (head) return new Response(null, { headers: fullHeaders });
   const stream = Readable.toWeb(createReadStream(attachmentPath(attachment.id, variant))) as ReadableStream;

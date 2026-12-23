@@ -13,7 +13,7 @@ import { isUntypedImage, NOTE_MAX_CHARS } from "@/lib/document-kind";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { EditorModeValue, UserOption } from "@/lib/types";
 import { NOTE_DRAFT_DELAY_MS, NOTE_RETRY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, registerOpenNote, type NoteSaveStop } from "./note-save";
-import { uploadDocument } from "./uploadDocuments";
+import { documentFailuresMessage, notInTextMessage, uploadDocument } from "./uploadDocuments";
 
 // Editor de una nota de Documentación (texto en la base, sin fichero): el mismo campo que las descripciones (modo visual o
 // Markdown según el perfil, menciones, imágenes pegadas), con guardado automático y aviso de cambios simultáneos.
@@ -86,7 +86,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
-  /** Quien espera a que acabe el guardado en curso (flushNote). */
+  /** Quien espera a que acabe el guardado en curso (flushNote, «Listo»). */
   const waiting = useRef<(() => void)[]>([]);
   const callbacks = useRef({ onSaved, onUploaded, onTrashed, onDiscarded });
   const discardRef = useRef(discardIfEmpty);
@@ -98,6 +98,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   });
 
   const dirty = () => textRef.current !== savedRef.current;
+  const saveSettled = () => new Promise<void>((done) => waiting.current.push(done));
   // El guardado se vuelve a llamar a sí mismo (reintento, lo escrito mientras se guardaba): por aquí, siempre el último.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -224,7 +225,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   useEffect(() => registerOpenNote(docId, async () => {
     // Un guardado en curso puede llevar un texto anterior: se espera y se guarda otra vez lo que falte.
     for (let i = 0; i < 3 && dirty(); i++) {
-      if (inflight.current) await new Promise<void>((done) => waiting.current.push(done));
+      if (inflight.current) await saveSettled();
       else await saveRef.current();
       if (conflictRef.current || stopRef.current) break;
     }
@@ -361,6 +362,8 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   }
 
   async function finish() {
+    // Con un guardado en curso (puede llevar un texto anterior) save() vuelve en el acto: se espera a que acabe.
+    while (inflight.current) await saveSettled();
     await save();
     if (!conflictRef.current && !stopRef.current && !dirty()) setEditing(false);
   }
@@ -389,23 +392,43 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
     setStatus("saved");
   }
 
-  /** Imágenes pegadas o soltadas: se suben a la Documentación del proyecto y se enlazan en la nota. */
-  async function uploadImages(files: File[]) {
+  /**
+   * Archivos pegados o soltados en el texto: todos van a la Documentación del proyecto, pero solo las imágenes se enlazan en
+   * la nota; de los demás se avisa. Primero las imágenes: se insertan al terminar ellas, sin esperar a un PDF grande.
+   */
+  async function uploadFiles(files: File[]) {
     const out: { id: string; name: string; src: string }[] = [];
+    const failed: { name: string; error: string }[] = [];
+    const notInText: string[] = [];
+    const send = async (file: File, insert: boolean) => {
+      const res = await uploadDocument(projectId, file, t, { fileMaxMb });
+      if (!res.ok) failed.push({ name: file.name, error: res.error });
+      // Una imagen que no se pudo convertir queda como «otro»: no se puede enlazar.
+      else if (insert && res.document?.kind === "IMAGE") out.push({ id: res.document.id, name: res.document.name, src: `/api/documents/${res.document.id}` });
+      else notInText.push(res.document?.name ?? file.name);
+    };
+    const report = () => {
+      const error = documentFailuresMessage(t, failed, files.length);
+      if (error) toast(error, "error");
+      const notice = notInTextMessage(t, notInText);
+      if (notice) toast(notice, "info");
+      if (failed.length < files.length) callbacks.current.onUploaded?.();
+    };
     setUploading((n) => n + 1);
     try {
-      for (const file of files.filter(isImage)) {
-        const res = await uploadDocument(projectId, file, t, { fileMaxMb });
-        if (!res.ok) {
-          toast(res.error, "error");
-          continue;
-        }
-        if (res.document?.kind === "IMAGE") out.push({ id: res.document.id, name: res.document.name, src: `/api/documents/${res.document.id}` });
-      }
+      for (const file of files.filter(isImage)) await send(file, true);
     } finally {
       if (alive.current) setUploading((n) => n - 1);
     }
-    if (out.length) callbacks.current.onUploaded?.();
+    const others = files.filter((f) => !isImage(f));
+    if (!others.length) report();
+    else {
+      if (out.length) callbacks.current.onUploaded?.();
+      void (async () => {
+        for (const file of others) await send(file, false);
+        report();
+      })();
+    }
     return out;
   }
 
@@ -452,7 +475,7 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
           users={users}
           placeholder={t("Escribe la nota…")}
           autoFocus
-          onFiles={uploadImages}
+          onFiles={uploadFiles}
           textareaClassName="input field-sizing-content min-h-64 font-mono text-[13px]"
         />
       ) : text.trim() ? (

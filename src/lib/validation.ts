@@ -64,11 +64,11 @@ export const dayIso = z
   }, "Fecha no válida.")
   .nullable();
 
-/** Teléfono en formato internacional E.164: +34600111222. */
+/** Teléfono en formato internacional E.164: +34600111222 (o con el prefijo escrito con «00», que se guarda con «+»). */
 export const phoneE164 = z
   .string()
   .trim()
-  .transform((v) => v.replace(/[\s()-]/g, ""))
+  .transform((v) => v.replace(/[\s()-]/g, "").replace(/^00/, "+"))
   .refine((v) => v === "" || /^\+[1-9]\d{7,14}$/.test(v), "Usa el formato internacional, p. ej. +34600111222.")
   .transform((v) => (v === "" ? null : v));
 

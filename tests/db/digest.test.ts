@@ -51,6 +51,26 @@ describe("resumen diario", () => {
     const d = await gatherDigest({ id: user.id, role: "MEMBER" }, now, now.toISOString().slice(0, 10));
     assert.deepEqual(d.done.filter((x) => [f.project.id, foreign.project.id].includes(x.projectId)).map((x) => x.title).sort(), ["Terminada", "Terminada y archivada"]);
   });
+
+  test("lo que pasa mientras se envían los demás resúmenes sale en el siguiente, una sola vez", async () => {
+    const [user, other] = [await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [user, other] });
+    const pass = new Date();
+    // La pasada empezó en `pass` y a esta persona le llega el turno un minuto después.
+    const task = await makeTask(f, { title: "Durante la pasada", createdById: other.id });
+    const at = new Date(pass.getTime() + 30_000);
+    await db.task.update({ where: { id: task.id }, data: { createdAt: at, assigneeId: user.id } });
+    await db.taskEvent.create({ data: { taskId: task.id, projectId: f.project.id, userId: other.id, userName: "Otra", code: "done", label: "Terminó la tarea", createdAt: at } });
+    await db.task.update({ where: { id: task.id }, data: { columnId: f.columns.done } });
+    await db.taskComment.create({ data: { taskId: task.id, authorId: other.id, body: "x", createdAt: at } });
+    await db.notification.createMany({ data: (["ASSIGNED", "MENTION", "DUE_CHANGED"] as const).map((type) => ({ userId: user.id, actorId: other.id, taskId: task.id, type, excerpt: "", createdAt: at })) });
+    const titles = async (now: Date, last: Date | null) => {
+      const d = await gatherDigest({ id: user.id, role: "MEMBER" }, now, "2000-01-01", last);
+      return [d.created, d.done, d.assigned, d.comments, d.mentions, d.changes].map((l) => l?.length ?? 0);
+    };
+    assert.deepEqual(await titles(pass, null), [0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(await titles(new Date(pass.getTime() + 86_400_000), pass), [1, 1, 1, 1, 1, 1]);
+  });
 });
 
 /** Cuenta las consultas SQL mientras corre `fn` (como en calendar-feed.test.ts). */

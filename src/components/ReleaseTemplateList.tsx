@@ -5,12 +5,13 @@ import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, Trash2, X } from "lucide-
 import { Fragment, useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
 import { DescriptionField } from "@/components/ui/DescriptionField";
+import { TooLongNotice } from "@/components/ui/DescriptionTools";
 import { LazyMarkdown } from "@/components/ui/LazyMarkdown";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import type { EditorModeValue, TemplateOption } from "@/lib/types";
-import type { TemplateKindValue } from "@/lib/constants";
+import { MAX_TEMPLATE, type TemplateKindValue } from "@/lib/constants";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
@@ -106,7 +107,7 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
       const next = items.slice();
       [next[index], next[target]] = [next[target]!, next[index]!];
       setItems(next);
-      const res = await actions.move(id, dir);
+      const res = await actions.move(id, dir).catch((e) => actionThrowResult(e, t));
       if (!res.ok) {
         setItems(previous);
         toast(res.error, "error");
@@ -199,10 +200,11 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
       {preview && editorMode === "MARKDOWN" ? (
         <div className="min-h-24 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"><LazyMarkdown>{form.content}</LazyMarkdown></div>
       ) : (
-        <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-28 font-mono text-[13px]" value={form.content} onValueChange={(content) => setForm((f) => ({ ...f, content: content.slice(0, 20000) }))} users={NO_USERS} placeholder={placeholder} />
+        <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-28 font-mono text-[13px]" value={form.content} onValueChange={(content) => setForm((f) => ({ ...f, content }))} users={NO_USERS} placeholder={placeholder} />
       )}
+      <TooLongNotice value={form.content} max={MAX_TEMPLATE} text={t("La plantilla es demasiado larga.")} />
       <div className="flex gap-2">
-        <button type="button" className="btn-primary py-1.5" onClick={save} disabled={pending || !form.name.trim()}><Check size={15} /> {t("Guardar")}</button>
+        <button type="button" className="btn-primary py-1.5" onClick={save} disabled={pending || !form.name.trim() || form.content.length > MAX_TEMPLATE}><Check size={15} /> {t("Guardar")}</button>
         <button type="button" className="btn-ghost py-1.5" onClick={cancel}><X size={15} /> {t("Cancelar")}</button>
       </div>
     </li>

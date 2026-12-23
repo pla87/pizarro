@@ -5,7 +5,7 @@ import { z } from "zod";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { storedText } from "@/lib/log-legacy";
-import { acceptBackupShrink, backupDestinationsInfo, backupKey, createBackup, startExternalCopy } from "@/lib/backup";
+import { acceptBackupShrink, backupDestinationsInfo, backupKey, createBackup, latestUploadableCopy, startExternalCopy } from "@/lib/backup";
 import { issueBackupDownloadToken } from "@/lib/backup-download";
 import { db } from "@/lib/db";
 import { getT } from "@/i18n/server";
@@ -42,6 +42,7 @@ export async function copyToExternalNow() {
     if (!backupKey()) throw new AppError("Las copias de seguridad están desactivadas: falta una BACKUP_KEY válida.");
     const info = backupDestinationsInfo();
     if (info.external.length === 0) throw new AppError(info.errors[0] ?? "No hay ningún destino externo configurado.");
+    if (!(await latestUploadableCopy())) throw new AppError("Todavía no hay ninguna copia que subir. Pulsa antes «Crear copia ahora».");
     if (!startExternalCopy()) throw new AppError("Ya hay una copia en curso.");
     describeAction("Empezó a subir la última copia a los destinos externos");
     revalidatePath("/admin/backups");

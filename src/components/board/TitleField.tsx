@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { insertDictation } from "@/lib/dictation";
 import { MAX_TITLE } from "@/lib/constants";
@@ -12,6 +12,7 @@ import { DictationButton, insertIntoField } from "../ui/DictationButton";
 import { MentionTextarea } from "../ui/MentionTextarea";
 import { pasteAsOneLine } from "../ui/textarea-edit";
 import { useToast } from "../ui/Toast";
+import { useMediaQuery } from "../ui/useMediaQuery";
 import { cn } from "../ui/cn";
 import { overTitleLimit, TITLE_INPUT_LIMIT, TITLE_INVALID_CLASSES, TitleLimitHint } from "./TitleLimit";
 
@@ -19,19 +20,8 @@ import { overTitleLimit, TITLE_INPUT_LIMIT, TITLE_INVALID_CLASSES, TitleLimitHin
 // micrófono no se ve): así el texto no se recoloca al entrar o salir del campo y el título no cambia de alto.
 const CLASSES = "field-sizing-content w-full min-w-0 resize-none rounded-md bg-transparent py-0.5 pr-9 pl-1 text-lg font-semibold outline-none focus:bg-slate-50 dark:focus:bg-slate-800";
 
-const NARROW = "(max-width: 639px)";
-/** true por debajo de sm (móvil). En el servidor, false. */
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(NARROW);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(NARROW).matches,
-    () => false,
-  );
-}
+/** Por debajo de sm (móvil). */
+const NARROW_QUERY = "(max-width: 639px)";
 
 /**
  * Título de la tarea en una línea, con @menciones. Al editar se ve el texto con las menciones tal como
@@ -47,7 +37,7 @@ export function TitleField({ value, onChange, onCommit, users }: {
   const toast = useToast();
   const hintId = useId();
   const [editing, setEditing] = useState(false);
-  const narrow = useNarrow();
+  const narrow = useMediaQuery(NARROW_QUERY);
   const over = overTitleLimit(value);
   const hasMentions = splitMentions(value).some((p) => typeof p !== "string");
   const ref = useRef<HTMLTextAreaElement>(null);

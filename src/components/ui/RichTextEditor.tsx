@@ -6,7 +6,7 @@ import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
-import { AtSign, Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Minus, Pilcrow, Quote, Strikethrough, Underline, Unlink, X } from "lucide-react";
+import { Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Minus, Pilcrow, Quote, Strikethrough, Underline, Unlink, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
@@ -23,28 +23,22 @@ import { COPY_MARKER } from "@/lib/markdown-copy";
 import { markdownFromPaste } from "@/lib/markdown-paste";
 import { htmlHasText } from "@/lib/clipboard-files";
 import { replaceHtmlTables } from "@/lib/paste-table";
+import { mentionOptions, type MentionOption } from "@/lib/mention-options";
 import type { UserOption } from "@/lib/types";
-import { normalizeSearch } from "@/lib/search-accents";
-import { Avatar } from "./Avatar";
-import { GOOGLE_COMMANDS as COMMANDS, GoogleFileIcon } from "./googleFiles";
 import { cn } from "./cn";
 import { DictationButton, insertIntoEditor } from "./DictationButton";
 import { registerDragEditor } from "./dragMove";
 import { pastedFiles } from "./pasteFiles";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
-import { scrollActiveOption, suggestionsStyle } from "./suggestionsPopup";
+import { SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
 import type { MentionCommand } from "./MentionTextarea";
 
-type Option =
-  | { kind: "user"; id: string; label: string }
-  | { kind: "command"; id: MentionCommand; label: string; hint: string };
-
-
 interface Popup {
-  items: Option[];
+  items: MentionOption[];
   active: number;
-  rect: DOMRect | null;
 }
+
+const NO_OPTIONS: MentionOption[] = [];
 
 interface Props {
   /** Markdown actual. El editor es la fuente de verdad mientras se escribe. */
@@ -158,8 +152,9 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
   const [popup, setPopup] = useState<Popup | null>(null);
   // Barra del enlace (dirección): se abre con el botón o con Ctrl+K.
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
-  // Espejo síncrono del popup para el manejo de teclado y clic.
-  const popupRef = useRef<{ popup: Popup; run: (o: Option) => void } | null>(null);
+  // Espejo síncrono del popup para el manejo de teclado y clic. Sigue aquí si la lista se esconde al salir del editor.
+  const popupRef = useRef<{ popup: Popup; run: (o: MentionOption) => void; rect: () => DOMRect | null } | null>(null);
+  const { style: listStyle, listRef } = useSuggestionsStyle(!!popup, popup?.items ?? NO_OPTIONS, () => popupRef.current?.rect());
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -177,20 +172,12 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         suggestion: {
           char: "@",
           allowedPrefixes: [" ", "("],
-          items: ({ query }): Option[] => {
-            const q = normalizeSearch(query);
-            const { users: list = [], onCommand: cmd } = mentionData.current;
-            const cmds: Option[] = cmd
-              ? COMMANDS.filter((c) => !q || c.keys.some((k) => k.startsWith(q))).map((c) => ({ kind: "command", id: c.id, label: c.label, hint: c.hint }))
-              : [];
-            const people: Option[] = list
-              .filter((u) => !q || normalizeSearch(u.name).split(/\s+/).some((part) => part.startsWith(q)) || normalizeSearch(u.name).startsWith(q))
-              .slice(0, 6)
-              .map((u) => ({ kind: "user", id: u.id, label: u.name }));
-            return [...people, ...cmds];
+          items: ({ query }): MentionOption[] => {
+            const { users: list, onCommand: cmd } = mentionData.current;
+            return mentionOptions(query, list ?? [], !!cmd);
           },
           command: ({ editor: ed, range, props }) => {
-            const opt = props as Option;
+            const opt = props as MentionOption;
             if (opt.kind === "user") {
               // Detrás, un espacio para seguir escribiendo; si el texto ya sigue con uno, no se pone otro y el cursor pasa detrás.
               const after = ed.state.doc.textBetween(range.to, Math.min(range.to + 1, ed.state.doc.content.size), "\n", "\n");
@@ -206,11 +193,11 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
             }
           },
           render: () => {
-            const sync = (p: { items: Option[]; clientRect?: (() => DOMRect | null) | null; command: (o: Option) => void }, keepActive: boolean) => {
+            const sync = (p: { editor: Editor; items: MentionOption[]; clientRect?: (() => DOMRect | null) | null; command: (o: MentionOption) => void }, keepActive: boolean) => {
               const active = keepActive ? Math.min(popupRef.current?.popup.active ?? 0, Math.max(p.items.length - 1, 0)) : 0;
-              const next: Popup = { items: p.items, active, rect: p.clientRect?.() ?? null };
-              popupRef.current = { popup: next, run: (o) => p.command(o) };
-              setPopup(p.items.length ? next : null);
+              const next: Popup = { items: p.items, active };
+              popupRef.current = { popup: next, run: (o) => p.command(o), rect: () => p.clientRect?.() ?? null };
+              setPopup(p.items.length && p.editor.view.hasFocus() ? next : null);
             };
             return {
               onStart: (p) => sync(p as never, false),
@@ -320,6 +307,9 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         return false;
       },
     },
+    // La lista de «@» se esconde al irse a otra cosa y vuelve con el foco (los botones de la lista no lo quitan).
+    onBlur: () => setPopup(null),
+    onFocus: () => setPopup(popupRef.current?.popup.items.length ? popupRef.current.popup : null),
     onUpdate: ({ editor: ed }) => {
       if (handlers.current.onEdit) return handlers.current.onEdit(ed);
       const md = normalizeEditorMarkdown(ed.getMarkdown());
@@ -474,50 +464,19 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         </div>
       )}
       <EditorContent editor={editor} />
-      {popup && popup.items.length > 0 && typeof document !== "undefined" &&
+      {popup && listStyle && typeof document !== "undefined" &&
         createPortal(
-          <ul
-            role="listbox"
-            // Debajo del cursor o, si no cabe, encima (suggestionsStyle).
-            style={suggestionsStyle({ top: popup.rect?.top ?? 0, bottom: popup.rect?.bottom ?? 0, left: popup.rect?.left ?? 0 }, popup.items)}
-            data-dictation-keep className="z-[100] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-          >
-            {popup.items.map((o, i) => (
-              <li key={`${o.kind}-${o.id}`} ref={i === popup.active ? scrollActiveOption : undefined} role="option" aria-selected={i === popup.active}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    popupRef.current?.run(o);
-                  }}
-                  // onMouseMove y no onMouseEnter: al desplazar la lista con ↑↓, el navegador lanza mouseenter en la
-                  // opción que queda bajo el puntero quieto y la activa saltaría hacia atrás.
-                  onMouseMove={() => {
-                    if (i === popup.active) return;
-                    if (popupRef.current) popupRef.current.popup = { ...popupRef.current.popup, active: i };
-                    setPopup((p) => (p ? { ...p, active: i } : p));
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
-                    i === popup.active ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-slate-50 dark:hover:bg-slate-800",
-                  )}
-                >
-                  {o.kind === "user" ? (
-                    <Avatar id={o.id} name={o.label} />
-                  ) : (
-                    <GoogleFileIcon kind={o.id} size={20} />
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{o.kind === "command" ? t(o.label) : o.label}</span>
-                    {o.kind === "command" && <span className="block truncate text-xs text-slate-500">{t(o.hint)}</span>}
-                  </span>
-                </button>
-              </li>
-            ))}
-            <li className="flex items-center gap-1 px-2 pt-1 pb-0.5 text-[11px] text-slate-500">
-              <AtSign size={11} /> {t("↑↓ para elegir · Enter para insertar")}
-            </li>
-          </ul>,
+          <SuggestionsList
+            listRef={listRef}
+            style={listStyle}
+            options={popup.items}
+            active={popup.active}
+            onActive={(i) => {
+              if (popupRef.current) popupRef.current.popup = { ...popupRef.current.popup, active: i };
+              setPopup((p) => (p ? { ...p, active: i } : p));
+            }}
+            onChoose={(o) => popupRef.current?.run(o)}
+          />,
           document.body,
         )}
     </div>

@@ -8,6 +8,18 @@ const MENTION_MD_RE = /^@\[([^\]\n]{1,80})\]\(user:([a-z0-9]{1,40})\)/i;
  * (ver src/lib/mentions.ts). La sugerencia (`@`) se configura desde el editor.
  */
 export const MentionChip = Mention.extend({
+  // Pegada como HTML: solo si con su nombre y su id sale una mención de verdad; si no, queda el texto que se ve.
+  parseHTML() {
+    return [
+      {
+        tag: `span[data-type="${this.name}"]`,
+        getAttrs: (el) => {
+          const token = mentionToken(el.getAttribute("data-label") ?? "", el.getAttribute("data-id") ?? "");
+          return MENTION_MD_RE.exec(token)?.[0] === token ? null : false;
+        },
+      },
+    ];
+  },
   markdownTokenName: "mention",
   markdownTokenizer: {
     name: "mention",

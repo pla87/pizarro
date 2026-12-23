@@ -85,6 +85,18 @@ describe("asistente de primer arranque", () => {
     assert.ok(lines.some((l) => l.includes(`Abre https://pizarro-production.up.railway.app/setup e introduce el código: ${code}`)), lines.join("\n"));
   });
 
+  test("SETUP_TOKEN: el log solo dice que vale si es así; con menos de 8 caracteres, avisa", async () => {
+    const boot = async (SETUP_TOKEN: string) => {
+      const lines: string[] = [];
+      await announceSetup(db, (m) => lines.push(m), { ...ENV, SETUP_TOKEN });
+      return lines.filter((l) => l.includes("SETUP_TOKEN"));
+    };
+    assert.deepEqual(await boot("abc123"), ["[setup] SETUP_TOKEN no se usa: tiene menos de 8 caracteres."]);
+    assert.equal(await checkSetupCode(db, "abc123", Date.now(), { ...ENV, SETUP_TOKEN: "abc123" }), false);
+    assert.deepEqual(await boot("abc12345"), ["[setup] También vale el valor de SETUP_TOKEN."]);
+    assert.equal(await checkSetupCode(db, "abc12345", Date.now(), { ...ENV, SETUP_TOKEN: "abc12345" }), true);
+  });
+
   test("un código incorrecto no crea nada", async () => {
     await assert.rejects(completeSetup(db, input("AAAA-AAAA"), ENV), /código/);
     assert.equal(await db.user.count(), 0);
@@ -142,6 +154,22 @@ describe("asistente de primer arranque", () => {
     await db.project.deleteMany();
     await seed(db, () => {});
     assert.equal(await db.project.count(), 0, "el ejemplo no reaparece");
+  });
+
+  test("si el primer arranque se corta al crear el ejemplo, no queda a medias y el siguiente lo crea entero", async () => {
+    await db.appState.deleteMany({ where: { key: "exampleProjectSeeded" } });
+    // Falla en la tercera tarea (la que lleva subtareas), con el proyecto y dos tareas ya creados.
+    await db.$executeRawUnsafe(`CREATE FUNCTION pz_corte() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte'; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER pz_corte BEFORE INSERT ON "Subtask" FOR EACH ROW EXECUTE FUNCTION pz_corte()`);
+    try {
+      await assert.rejects(seed(db, () => {}), /corte/);
+    } finally {
+      await db.$executeRawUnsafe("DROP FUNCTION pz_corte() CASCADE");
+    }
+    assert.equal(await db.project.count(), 0);
+    await seed(db, () => {});
+    assert.deepEqual([await db.project.count(), await db.task.count(), await db.subtask.count()], [1, 6, 3]);
+    await db.project.deleteMany();
   });
 
   test("una segunda ejecución se bloquea (también con el código válido o SETUP_TOKEN)", async () => {

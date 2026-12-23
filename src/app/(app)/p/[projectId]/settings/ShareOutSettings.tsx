@@ -5,6 +5,7 @@ import { setProjectShareOut } from "@/actions/share-out";
 import { countProjectShareLinks } from "@/actions/share-out-count";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useServerState } from "@/components/useDraft";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 
@@ -17,7 +18,7 @@ export function ShareOutSettings({ projectId, enabled: initial }: { projectId: s
   const t = useT();
   const toast = useToast();
   const confirm = useConfirm();
-  const [enabled, setEnabled] = useState(initial);
+  const [enabled, setEnabled] = useServerState(initial);
   const [asking, setAsking] = useState(false);
   const [pending, start] = useActionTransition();
 

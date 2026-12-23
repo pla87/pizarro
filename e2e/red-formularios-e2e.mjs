@@ -76,6 +76,20 @@ if (only.includes("profile")) {
   L.eq("PROFILE: lo escrito sigue ahí", await name.inputValue(), "Nombre sin red");
   L.eq("PROFILE: el nombre no ha cambiado", (await L.q(`SELECT name FROM "User" WHERE email=$1`, [L.ADMIN]))[0].name, before.name);
   await ctx.setOffline(false);
+  // Reordenar plantillas sin red: la lista vuelve al orden guardado (se quedaba en el nuevo, que no se había guardado).
+  await L.q(`DELETE FROM "ReleaseTemplate" WHERE id LIKE 'r91-%'`);
+  for (const [i, n] of ["r91-a", "r91-b"].entries())
+    await L.q(`INSERT INTO "ReleaseTemplate"(id,"userId",kind,name,content,position) SELECT $1,id,'HEADER',$1,'',$2 FROM "User" WHERE email=$3`, [n, 1e9 + i, L.ADMIN]);
+  await page.goto(`${L.BASE}/settings?tab=plantillas`);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  const order = () => page.locator('[aria-label^="Editar r91-"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  await page.getByRole("button", { name: "Bajar r91-a" }).waitFor({ timeout: 20000 });
+  await ctx.setOffline(true);
+  await page.getByRole("button", { name: "Bajar r91-a" }).click();
+  await L.eqEventually("PROFILE: reordenar plantillas sin red avisa", async () => (await bodyText(page)).includes(OFFLINE), true, { timeout: 10000 });
+  await L.eqEventually("PROFILE: …y la lista vuelve al orden guardado", order, ["Editar r91-a", "Editar r91-b"]);
+  await ctx.setOffline(false);
+  await L.q(`DELETE FROM "ReleaseTemplate" WHERE id LIKE 'r91-%'`);
   await ctx.close();
 }
 
@@ -192,6 +206,42 @@ if (only.includes("reintento")) {
   L.eq("REINTENTO: al repetir, sigue habiendo un solo entregable", await count("Deliverable", "r90-entrega"), 1);
   L.eq("REINTENTO: y sale una vez en la lista", await page.getByRole("button", { name: "Editar r90-entrega" }).count(), 1);
   await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+
+  // «Varias tareas»: la lista entera, una sola vez.
+  const tasks = (like) => L.q(`SELECT title FROM "Task" WHERE "projectId"=$1 AND title LIKE $2 ORDER BY title`, [p.id, like]).then((x) => x.map((t) => t.title));
+  await L.goto(page, `${L.BASE}/p/${p.id}`);
+  await page.getByRole("button", { name: "Varias tareas" }).first().click();
+  await dialog.locator("#bt-text").fill("r91-uno\nr91-dos");
+  for (const line of ["r91-uno", "r91-dos"]) await dialog.getByLabel(`Tipo de «${line}»`).selectOption({ index: 1 });
+  await loseNext();
+  await dialog.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.eqEventually("REINTENTO: «Varias tareas» las guarda aunque se pierda la respuesta", () => tasks("r91-%"), ["r91-dos", "r91-uno"], { timeout: 10000 });
+  await L.checkEventually("REINTENTO: … y el diálogo sigue abierto para repetir", () => dialog.getByRole("button", { name: "Crear 2 tareas" }).isEnabled(), { timeout: 10000 });
+  await page.unroute("**/*");
+  await dialog.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("REINTENTO: al repetir no se duplican", await tasks("r91-%"), ["r91-dos", "r91-uno"]);
+
+  // Varias subtareas pegadas en el detalle.
+  await L.cardLoc(page, "r91-uno").click();
+  const newSub = dialog.getByPlaceholder("Añadir subtarea…");
+  await newSub.waitFor();
+  const pasteLines = () => newSub.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "paso 1\npaso 2");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const steps = () => L.q(`SELECT s.title FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='r91-uno' ORDER BY s.position`).then((x) => x.map((r) => r.title));
+  await L.waitFor(() => newSub.isEnabled(), { timeout: 10000 });
+  await loseNext();
+  await pasteLines();
+  await L.eqEventually("REINTENTO: las subtareas pegadas se guardan aunque se pierda la respuesta", steps, ["paso 1", "paso 2"], { timeout: 10000 });
+  await L.checkEventually("REINTENTO: … y avisa", async () => (await bodyText(page)).includes(OFFLINE), { timeout: 10000 });
+  await page.unroute("**/*");
+  await pasteLines();
+  await L.checkEventually("REINTENTO: volver a pegarlas responde como la primera vez", async () => (await bodyText(page)).includes("2 subtareas añadidas"), { timeout: 10000 });
+  L.eq("REINTENTO: … sin repetirlas", await steps(), ["paso 1", "paso 2"]);
+  await L.q(`DELETE FROM "Task" WHERE "projectId"=$1 AND title LIKE 'r91-%'`, [p.id]);
   await ctx.close();
 }
 
@@ -215,6 +265,20 @@ if (only.includes("ajustes")) {
   await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
   await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
 
+  // Crear, borrar y volver a crear la misma etiqueta: la segunda existe de verdad (salía la primera, ya borrada).
+  const newLabel = async () => {
+    await page.getByPlaceholder("Nueva etiqueta").fill("r90-otra vez");
+    await page.getByPlaceholder("Nueva etiqueta").press("Enter");
+    await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).waitFor({ timeout: 10000 });
+    return (await L.q(`SELECT id FROM "Label" WHERE "projectId"=$1 AND name='r90-otra vez'`, [p.id]))[0]?.id;
+  };
+  const firstId = await newLabel();
+  await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).click();
+  await page.getByRole("button", { name: "Borrar r90-otra vez", exact: true }).waitFor({ state: "detached", timeout: 10000 });
+  const secondId = await newLabel();
+  L.check("AJUSTES: la etiqueta borrada y vuelta a crear está en la base", !!secondId && secondId !== firstId, `${firstId} ${secondId}`);
+
   await page.getByRole("button", { name: "Añadir entregable" }).click();
   await page.getByRole("dialog").getByLabel("Nombre").fill("r90-sin guardar");
   await page.keyboard.press("Escape");
@@ -227,6 +291,34 @@ if (only.includes("ajustes")) {
 
   // «General» solo la ven los administradores en un proyecto de equipo.
   await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  // Los datos nuevos que llegan al refrescarse la página entran sin llevarse lo marcado aquí y aún sin guardar.
+  const [{ taskFields: fieldsBefore }] = await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{hours}' WHERE id=$1`, [p.id]);
+  // Cuántas tareas tiene cada tipo propio y cada entregable.
+  await L.q(`INSERT INTO "TaskKind"(id,"projectId",name,color,position) VALUES ('r90-tipo',$1,'r90-tipo','#64748b',99)`, [p.id]);
+  await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,position,"updatedAt") VALUES ('r90-contado',$1,'r90-contado',99,NOW())`, [p.id]);
+  const counted = await L.seedTasks(Object.keys(await L.columnIds())[0], ["r90 uno", "r90 dos"], { kindId: "r90-tipo" });
+  await L.q(`UPDATE "Task" SET "deliverableId"='r90-contado' WHERE id=$1`, [counted[0]]);
+  await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
+  await page.waitForLoadState("networkidle");
+  L.check("AJUSTES: cada tipo propio dice cuántas tareas tiene", /2 tareas/.test(await page.locator("#kinds li", { hasText: "r90-tipo" }).first().innerText()));
+  L.check("AJUSTES: y cada entregable, cuántas tarjetas", /1 tarjeta(?!s)/.test(await page.locator("#deliverables li", { hasText: "r90-contado" }).first().innerText()));
+  await L.q(`DELETE FROM "Task" WHERE id = ANY($1)`, [counted]);
+  await L.q(`DELETE FROM "TaskKind" WHERE id='r90-tipo'`);
+  await page.locator("#taskfield-priority").check();
+  // Otra persona apaga «Horas» y crea una etiqueta; añadir un entregable refresca esta página.
+  await L.q(`UPDATE "Project" SET "taskFields"='{}' WHERE id=$1`, [p.id]);
+  await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ('r90-ajena',$1,'r90-ajena','#64748b')`, [p.id]);
+  await page.getByRole("button", { name: "Añadir entregable" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("r90-refresco");
+  await page.getByRole("dialog").getByRole("button", { name: "Añadir", exact: true }).click();
+  await L.checkEventually("AJUSTES: al refrescarse, sale la etiqueta que ha creado otra persona", async () => (await page.getByRole("button", { name: "Editar r90-ajena", exact: true }).count()) === 1, { timeout: 10000 });
+  L.eq("AJUSTES: el campo que ha apagado otra persona se ve apagado, y lo marcado aquí sigue", [await page.locator("#taskfield-hours").isChecked(), await page.locator("#taskfield-priority").isChecked()], [false, true]);
+  await page.locator("section", { has: page.locator("#taskfield-hours") }).getByRole("button", { name: "Guardar", exact: true }).click();
+  await L.eqEventually("AJUSTES: guardar no vuelve a encender lo que apagó otra persona", async () => (await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]))[0].taskFields, ["priority"], { timeout: 10000 });
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, fieldsBefore]);
+  await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+
   await page.goto(`${L.BASE}/p/${p.id}/settings`);
   // Con la página ya activa: escribir justo mientras React toma el campo mezcla lo escrito con lo que había.
   await page.waitForLoadState("networkidle");
@@ -246,7 +338,7 @@ if (only.includes("ajustes")) {
   await page.locator("#pf-name").fill(mine);
   L.assertNoErrors("AJUSTES", [s]);
   await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
-  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND id LIKE 'r90-%'`, [p.id]);
+  await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
   await ctx.close();
 }
 

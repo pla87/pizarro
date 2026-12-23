@@ -74,6 +74,21 @@ describe("Trello", () => {
     assert.equal(compactTrelloBoard("title\nA"), null);
   });
 
+  test("tarjetas con la fecha marcada como cumplida: entran con su fecha y un aviso dice cuántas son (sin las archivadas)", () => {
+    const card = (id: string, extra: object) => ({ id, idList: "l", name: id, due: "2026-01-15T10:00:00.000Z", ...extra });
+    const board = (...cards: object[]) => JSON.stringify({ name: "T", lists: [{ id: "l", name: "Lista" }], cards });
+    const text = board(card("a", { dueComplete: true }), card("b", { dueComplete: false }), card("c", { dueComplete: true }), card("d", { dueComplete: true, closed: true }), card("e", { dueComplete: true, due: null }));
+    const r = read(text);
+    assert.deepEqual(r.tasks.map((x) => x.task.dueDate), ["2026-01-15", "2026-01-15", "2026-01-15", undefined]);
+    const many = "2 tarjetas tenían la fecha marcada como cumplida en Trello: aquí pueden salir como vencidas. Revísalas.";
+    assert.ok(r.warnings.includes(many), r.warnings.join(" | "));
+    // Compactado (un tablero muy grande), igual.
+    assert.ok(read(compactTrelloBoard(text)!).warnings.includes(many));
+    const one = parseTasksText(board(card("a", { dueComplete: true })), { t: en }).warnings;
+    assert.deepEqual(one, ["1 card had its date marked as complete in Trello: it may show as overdue here. Check it."]);
+    assert.deepEqual(read(board(card("b", {}))).warnings, []);
+  });
+
   test("un tablero con un anidamiento muy profundo se lee (no se vuelve a convertir en texto) y compactarlo no lanza", () => {
     // JSON.parse lo lee, pero JSON.stringify agota la pila (RangeError): antes rompía el diálogo con «Algo ha fallado».
     const deep = `${"[".repeat(200_000)}${"]".repeat(200_000)}`;
@@ -207,6 +222,19 @@ describe("CSV", () => {
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
   });
 
+  test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {
+    const r = read(
+      "Task ID,Task Name,Date Created,Due Date,Due Date Text\n" +
+        "a,Uno,1796083200000,1798675200000,\"12/31/2026, 1:00:00 AM GMT+1\"\n" +
+        "b,Dos,1796083200000,x9,2027-01-05\n" +
+        "c,Tres,1796083200000,,\n",
+    );
+    assert.equal(r.source, "CSV de ClickUp");
+    assert.deepEqual(r.tasks.map((x) => x.task.dueDate), ["2026-12-31", "2027-01-05", undefined]);
+    assert.ok(!r.warnings.some((w) => /fecha|Due Date/.test(w)), r.warnings.join(" | "));
+    assert.deepEqual(tasks("Task ID,Task Name,Date Created,Due Date Text\na,Uno,1,2027-01-05\n")[0]!.dueDate, "2027-01-05");
+  });
+
   test("Todoist: secciones como columna, sangría como subtareas, prioridad 1 = la más alta, @etiquetas y notas que no se traen", () => {
     const r = read(
       "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE\n" +
@@ -254,8 +282,27 @@ describe("CSV", () => {
     assert.equal(decodeText(new Uint8Array([0x50, 0x65, 0x70, 0x61, 0xc3])), "Pepa");
   });
 
+  test("subtareas de un CSV sin columna de completada: las hechas se saben por el estado; con ella, manda ella", () => {
+    const subs = (text: string) => tasks(text).map((x) => x.subtasks);
+    assert.deepEqual(subs("Title,Status,Parent task\nA,En curso,\nB,Hecho,A\nC,Por hacer,A\nD,,A\n"), [[{ text: "B", done: true }, { text: "C", done: false }, { text: "D", done: false }]]);
+    assert.deepEqual(subs("Title,Status,Completed,Parent task\nA,En curso,,\nB,Hecho,no,A\nC,Por hacer,yes,A\nD,Hecho,,A\n"), [[{ text: "B", done: false }, { text: "C", done: true }, { text: "D", done: true }]]);
+    // En el CSV de Jira en español, «Resolución: Sin resolver» no es una subtarea hecha.
+    assert.deepEqual(subs("Resumen,Clave de incidencia,Estado,Resolución,Parent task\nA,WEB-1,En curso,Sin resolver,\nB,WEB-2,Por hacer,Sin resolver,A\nC,WEB-3,Cerrada,Corregida,A\n"), [[{ text: "B", done: false }, { text: "C", done: true }]]);
+  });
+
   test("foreignPriority: las del prototipo («constructor», «toString») no son prioridades", () => {
     assert.deepEqual(["constructor", "toString", "__proto__", "High", "p0"].map(foreignPriority), [null, null, null, "ALTA", "URGENTE"]);
+  });
+
+  test("prioridades: los mismos nombres en un CSV y en el JSON de Pizarro; las cifras y P0-P4, solo en el CSV", () => {
+    const json = (priority: string) => tasks(JSON.stringify({ title: "A", priority }))[0]!.priority;
+    const names: [string, string][] = [
+      ["Más alta", "URGENTE"], ["Muy alta", "URGENTE"], ["highest", "URGENTE"], ["Crítico", "URGENTE"], ["Bloqueante", "URGENTE"], ["Very high", "URGENTE"], ["Important", "ALTA"], ["Importante", "ALTA"],
+      ["Alta", "ALTA"], ["high", "ALTA"], ["Media", "MEDIA"], ["normal", "MEDIA"], ["Baja", "BAJA"], ["Más baja", "BAJA"], ["Muy baja", "BAJA"], ["lowest", "BAJA"], ["urgent", "URGENTE"],
+    ];
+    for (const [name, want] of names) assert.deepEqual([foreignPriority(name), json(name)], [want, want], name);
+    for (const [name, want] of [["0", "BAJA"], ["3", "URGENTE"], ["P1", "ALTA"], ["P4", "BAJA"]] as const) assert.deepEqual([foreignPriority(name), json(name)], [want, undefined], name);
+    for (const name of ["rarísima", "constructor", "toString"]) assert.deepEqual([foreignPriority(name), json(name)], [null, undefined], name);
   });
 });
 
@@ -304,6 +351,31 @@ describe("Jira", () => {
     const search = read(JSON.stringify({ startAt: 0, total: 2, issues: [issue, { key: "WEB-10", fields: { summary: "Otra", description: "Texto *wiki* de la v2" } }] }));
     assert.deepEqual(search.tasks.map((x) => [x.task.title, x.task.description]), [["Migrar el servidor", one.tasks[0]!.task.description], ["Otra", "Texto *wiki* de la v2\n\n_Referencia original: WEB-10_"]]);
   });
+  test("descripción ADF: enlaces, tarjetas de enlace, casillas, títulos y listas numeradas o anidadas se conservan", () => {
+    const text = (s: string, href?: string) => ({ type: "text", text: s, ...(href ? { marks: [{ type: "link", attrs: { href } }] } : {}) });
+    const p = (...content: unknown[]) => ({ type: "paragraph", content });
+    const li = (...content: unknown[]) => ({ type: "listItem", content });
+    const describe_ = (...content: unknown[]) => tasks(JSON.stringify({ key: "X-1", fields: { summary: "S", description: { type: "doc", content } } }))[0]!.description!.replace(/\n\n_Referencia original: X-1_$/, "");
+    assert.equal(describe_(p(text("Ver "), text("la guía ", "https://example.com/guia_(v2)"), text("y "), { type: "inlineCard", attrs: { url: "https://example.com/doc" } }, text("."))), "Ver [la guía](https://example.com/guia_%28v2%29) y https://example.com/doc.");
+    assert.equal(describe_(p(text("https://example.com/a", "https://example.com/a"), text(" "), text("malo", "javascript:alert(1)"))), "https://example.com/a malo");
+    assert.equal(describe_({ type: "heading", attrs: { level: 2 }, content: [text("Pasos")] }, p(text("Texto")), { type: "blockCard", attrs: { url: "https://example.com/t" } }), "## Pasos\n\nTexto\n\nhttps://example.com/t");
+    assert.equal(
+      describe_({ type: "bulletList", content: [li(p(text("Uno")), { type: "bulletList", content: [li(p(text("hijo")))] }), li(p(text("Dos")), p(text("más de dos")))] }),
+      "- Uno\n  - hijo\n- Dos\n\n  más de dos",
+    );
+    assert.equal(describe_({ type: "orderedList", attrs: { order: 3 }, content: [li(p(text("Tres")), { type: "bulletList", content: [li(p(text("a")))] }), li(p(text("Cuatro")))] }), "3. Tres\n   - a\n4. Cuatro");
+    const item = (state: string, s: string) => ({ type: "taskItem", attrs: { state }, content: [text(s)] });
+    assert.equal(
+      describe_({ type: "taskList", content: [item("DONE", "Llamar"), { type: "taskList", content: [item("TODO", "Buscar el número")] }, item("TODO", "Enviar")] }, p(text("Fin"))),
+      "- [x] Llamar\n  - [ ] Buscar el número\n- [ ] Enviar\n\nFin",
+    );
+  });
+  test("enlace a la incidencia de un Jira propio publicado bajo una ruta", () => {
+    const link = (self: string) => tasks(JSON.stringify({ key: "AB-1", self, fields: { summary: "S" } }))[0]!.link;
+    assert.equal(link("https://jira.example.com/jira/rest/api/2/issue/10001"), "https://jira.example.com/jira/browse/AB-1");
+    assert.equal(link("https://example.atlassian.net/rest/api/3/issue/10001"), "https://example.atlassian.net/browse/AB-1");
+    assert.equal(link("https://jira.example.com/otra/cosa"), "https://jira.example.com/browse/AB-1");
+  });
   // Antes entraban como pendientes; ahora, como las cerradas de GitHub o las completadas de Asana, no se importan (con aviso).
   test("las incidencias resueltas (categoría de estado «done») no se importan, con aviso contado", () => {
     const done = (key: string) => ({ key, fields: { summary: `Hecha ${key}`, status: { name: "Done", statusCategory: { key: "done" } } } });
@@ -321,6 +393,11 @@ describe("Jira", () => {
     const text = `{"key":"X-1","fields":{"summary":"Profunda","description":{"type":"doc","content":[${node}]}}}`;
     const r = assertFast(500, () => read(text));
     assert.deepEqual([r.tasks[0]!.task.title, r.tasks[0]!.task.description], ["Profunda", "_Referencia original: X-1_"]);
+    // Listas dentro de listas con un texto enorme de muchas líneas: la sangría de cada nivel no lo multiplica.
+    let list: unknown = { type: "text", text: "a\n".repeat(1_000_000) };
+    for (let i = 0; i < 18; i++) list = { type: "orderedList", attrs: { order: 999_999_999 }, content: [{ type: "listItem", content: [list] }] };
+    const long = JSON.stringify({ key: "X-1", fields: { summary: "Larga", description: { type: "doc", content: [list] } } });
+    assert.equal(assertFast(1500, () => read(long)).tasks.length, 1);
   });
 });
 
@@ -337,6 +414,20 @@ describe("Asana", () => {
     assert.deepEqual(titles(JSON.stringify({ data: { gid: "3", name: "Una sola", html_notes: "<body>Con <b>HTML</b></body>" } })), ["Una sola"]);
     assert.equal(tasks(JSON.stringify({ data: { gid: "3", name: "Una sola", html_notes: "<body>Con <b>HTML</b></body>" } }))[0]!.description, "Con HTML");
   });
+});
+
+test("Asana: las subtareas y el email del responsable llegan; las tareas sin título (también en GitHub) se cuentan en un aviso", () => {
+  const r = read(JSON.stringify({ data: [
+    { gid: "1", name: "Lanzar", assignee: { name: "Ana Ejemplo", email: " Ana@Example.com " }, subtasks: [{ gid: "2", name: "Preparar", completed: true }, { gid: "3", name: "Avisar", completed: false }, { gid: "4", name: " " }] },
+    { gid: "5", name: "  " }, { gid: "6", name: "Solo email", assignee: { gid: "u", email: "luis@example.com" } },
+  ] }));
+  assert.deepEqual(r.tasks.map((x) => x.task), [
+    { title: "Lanzar", assignee: { name: "Ana Ejemplo", email: "ana@example.com" }, subtasks: [{ text: "Preparar", done: true }, { text: "Avisar", done: false }] },
+    { title: "Solo email", assignee: { email: "luis@example.com" } },
+  ]);
+  assert.deepEqual(r.warnings, ["1 tarea no tenía título y se ha ignorado."]);
+  const issue = (title: string) => ({ title, body: "x", state: "open" });
+  assert.deepEqual(read(JSON.stringify([issue("Una"), issue(" "), issue("")])).warnings, ["2 incidencias no tenían título y se han ignorado."]);
 });
 
 describe("JSON de Pizarro", () => {

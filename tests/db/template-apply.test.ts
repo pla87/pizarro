@@ -248,6 +248,20 @@ test("el deshacer caduca a las 24 horas", async () => {
   expectOk(await undoTemplateChange(f.project.id));
 });
 
+test("deshacer no devuelve una etiqueta que ya hay, aunque cambie en mayúsculas", async () => {
+  const { owner, f } = await setup();
+  await db.label.create({ data: { projectId: f.project.id, name: "Vieja", color: "#64748b" } });
+  await loginAs(owner);
+  expectOk(await applyTemplateChange(f.project.id, await builtinRef("eventos-viajes"), "REPLACE"));
+  assert.ok(!(await state(f.project.id)).labels.includes("Vieja"), "sin usar: el cambio la quita");
+  // Una de las que añadió la plantilla pasa a llamarse igual (salvo mayúsculas) y se usa: se queda.
+  const added = await db.label.findFirstOrThrow({ where: { projectId: f.project.id, tasks: { none: {} } } });
+  await db.label.update({ where: { id: added.id }, data: { name: "VIEJA" } });
+  await db.taskLabel.create({ data: { taskId: (await db.task.findFirstOrThrow({ where: { projectId: f.project.id } })).id, labelId: added.id } });
+  expectOk(await undoTemplateChange(f.project.id));
+  assert.deepEqual((await state(f.project.id)).labels.filter((l) => l.toLowerCase() === "vieja"), ["VIEJA"]);
+});
+
 test("una columna de presupuesto de la plantilla activa el coste; al deshacer vuelven los campos de antes", async () => {
   const { owner, f } = await setup();
   await loginAs(owner);

@@ -226,10 +226,10 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
   );
   const items = useMemo<FormatItems>(
     () => [
-      { title: "Negrita (Ctrl+B)", icon: Bold, run: () => run((v, s, e) => toggleWrap(v, s, e, "**", "**", "negrita")) },
-      { title: "Cursiva (Ctrl+I)", icon: Italic, run: () => run((v, s, e) => toggleWrap(v, s, e, "*", "*", "cursiva")) },
-      { title: "Subrayado (Ctrl+U)", icon: Underline, run: () => run((v, s, e) => toggleWrap(v, s, e, "++", "++", "subrayado")) },
-      { title: "Tachado", icon: Strikethrough, run: () => run((v, s, e) => toggleWrap(v, s, e, "~~", "~~", "tachado")) },
+      { title: "Negrita (Ctrl+B)", icon: Bold, run: () => run((v, s, e) => toggleWrap(v, s, e, "**", "**", t("negrita"))) },
+      { title: "Cursiva (Ctrl+I)", icon: Italic, run: () => run((v, s, e) => toggleWrap(v, s, e, "*", "*", t("cursiva"))) },
+      { title: "Subrayado (Ctrl+U)", icon: Underline, run: () => run((v, s, e) => toggleWrap(v, s, e, "++", "++", t("subrayado"))) },
+      { title: "Tachado", icon: Strikethrough, run: () => run((v, s, e) => toggleWrap(v, s, e, "~~", "~~", t("tachado"))) },
       null,
       { title: "Título", icon: Heading2, run: () => run((v, s, e) => toggleLinePrefix(v, s, e, "h2")) },
       { title: "Subtítulo", icon: Heading3, run: () => run((v, s, e) => toggleLinePrefix(v, s, e, "h3")) },
@@ -240,12 +240,12 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
       { title: "Reducir sangría (Mayús+Tab)", icon: IndentDecrease, run: () => run((v, s, e) => indentLines(v, s, e, -1)) },
       null,
       { title: "Cita", icon: Quote, run: () => run((v, s, e) => toggleLinePrefix(v, s, e, "quote")) },
-      { title: "Código", icon: Code, run: () => run((v, s, e) => toggleWrap(v, s, e, "`", "`", "código")) },
+      { title: "Código", icon: Code, run: () => run((v, s, e) => toggleWrap(v, s, e, "`", "`", t("código"))) },
       { title: "Bloque de código", icon: Code2, run: () => run(toggleCodeBlock) },
       { title: "Línea horizontal", icon: Minus, run: () => run(insertRule) },
-      { title: "Enlace (Ctrl+K)", icon: Link2, run: () => run(insertLink) },
+      { title: "Enlace (Ctrl+K)", icon: Link2, run: () => run((v, s, e) => insertLink(v, s, e, t("texto"))) },
     ],
-    [run],
+    [run, t],
   );
 
   // Modo Markdown: el cursor en el punto del doble clic, sin desplazar (con `autoFocus` iba al principio y el navegador
@@ -310,7 +310,7 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
           if (mod && (key === "b" || key === "i" || key === "u" || key === "k")) {
             e.preventDefault();
             const mark = ({ b: "**", i: "*", u: "++" } as Record<string, string>)[key];
-            run(mark ? (v, s, en) => toggleWrap(v, s, en, mark, mark) : insertLink);
+            run(mark ? (v, s, en) => toggleWrap(v, s, en, mark, mark) : (v, s, en) => insertLink(v, s, en, t("texto")));
             return;
           }
           // Tab / Mayús+Tab: solo sangran si hay algo que sangrar; si no, siguen su camino (mover el foco).

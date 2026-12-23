@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { maskEmail } from "@/lib/mask-email";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { equalConstantTime } from "@/lib/constant-time";
 import { db } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
 import { GOOGLE_LOGIN_COOKIE } from "@/lib/google-id-token";
@@ -11,7 +11,7 @@ import { logEvent, logText } from "@/lib/log";
 import { appUrl } from "@/lib/mail";
 import { rateIp, rateLimit } from "@/lib/rate-limit";
 import { ACCOUNT_DELETE_PURPOSE, accountDeleteReturn, reauthFreshness } from "@/lib/google-reauth";
-import { safeNextPath } from "@/lib/redirect";
+import { loginUrl, safeNextPath } from "@/lib/redirect";
 import { currentSessionId, getCurrentUser } from "@/lib/session";
 import { confirmAccountDeleteWithGoogle, secondStepFor, sendEmailCode, startChallenge } from "@/lib/two-factor";
 import { clientIp } from "@/lib/request";
@@ -19,12 +19,6 @@ import type { Label } from "@/lib/undo-label";
 import { cookieSecure } from "@/lib/session-config";
 
 export const runtime = "nodejs";
-
-// Se comparan bytes, no caracteres: con multibyte las longitudes difieren y timingSafeEqual lanzaría.
-const safeEqual = (a: string, b: string) => {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-};
 
 /** Vuelta de Google: valida state, intercambia el código (PKCE), verifica el id_token y abre sesión con una cuenta EXISTENTE. */
 export async function GET(req: Request) {
@@ -34,13 +28,14 @@ export async function GET(req: Request) {
   // Un solo uso, pase lo que pase (con su misma ruta: un delete en «/» no la borraría).
   store.set(GOOGLE_LOGIN_COOKIE, "", { path: "/api/auth/google", maxAge: 0, httpOnly: true, secure: cookieSecure() });
   const [state, nonce, verifier, nextB64, ...rest] = raw.split(".");
+  const next = safeNextPath(Buffer.from(nextB64 ?? "", "base64url").toString("utf8"));
   // Volver a entrar con Google para borrar la cuenta («….<inicio>.account-delete»): los fallos regresan a «Borrar mi
   // cuenta», no al acceso.
   const reauth = rest.at(-1) === ACCOUNT_DELETE_PURPOSE;
   const reauthStartedAt = reauth && rest.length === 2 ? Number(rest[0]) : Number.NaN;
   const fail = (code: string, message: string | Label, extra: Record<string, unknown> = {}): never => {
     logEvent({ level: "warn", category: "auth", action: reauth ? "auth.googleReauthFailed" : "auth.googleLoginFailed", label: { k: reauth ? "Confirmación con Google para borrar la cuenta no completada: {why}" : "Acceso con Google no completado: {why}", p: { why: typeof message === "string" ? logText(message) : message } }, path: "/api/auth/google/callback", ip, details: { reason: code, ...extra } });
-    redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}/login?error=${code}`);
+    redirect(reauth ? `${appUrl()}${accountDeleteReturn("google_failed")}` : `${appUrl()}${loginUrl(next, code)}`);
   };
 
   if (!googleEnabled()) return fail("google_disabled", "Google no está configurado");
@@ -48,7 +43,7 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const given = url.searchParams.get("state") ?? "";
-  if (!state || !nonce || !verifier || !given || !safeEqual(state, given)) return fail("google_state", "state no válido o caducado");
+  if (!state || !nonce || !verifier || !given || !equalConstantTime(state, given)) return fail("google_state", "state no válido o caducado");
   if (url.searchParams.get("error")) return fail("google_cancelled", "cancelado en Google");
   const code = url.searchParams.get("code");
   if (!code || code.length > 2000) return fail("google_failed", "sin código de autorización");
@@ -95,7 +90,6 @@ export async function GET(req: Request) {
   // Sin cuenta: el email es de alguien que quizá no es usuario, enmascarado (como el acceso con contraseña).
   if (!user) return fail("google_noaccount", "sin cuenta asociada", { email: maskEmail(result.identity.email) });
 
-  const next = safeNextPath(Buffer.from(nextB64 ?? "", "base64url").toString("utf8"));
   // Tras Google, la verificación en dos pasos de Pizarro: obligatoria para los administradores (la de Google no basta para
   // administrar) y para quien la haya activado (si no, entrar con Google se la saltaba). Misma pantalla y mismo estado
   // pendiente que tras la contraseña; hasta superarla no hay sesión. Un dispositivo recordado la omite, como allí.

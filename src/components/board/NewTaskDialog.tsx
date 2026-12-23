@@ -3,7 +3,7 @@
 import { File as FileIcon, Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { createTask, getProjectFormData } from "@/actions/tasks";
+import { createTask } from "@/actions/tasks";
 import { ProjectsContext } from "../ProjectMenu";
 import { ProjectPicker } from "./ProjectPicker";
 import { DescriptionTools, descriptionTooLong } from "../ui/DescriptionTools";
@@ -19,7 +19,8 @@ import { Modal } from "../ui/Modal";
 import { useShortcut } from "./shortcuts";
 import { useToast } from "../ui/Toast";
 import { useDropGone } from "./useDropGone";
-import { boardClients, useBoard, useTasks } from "./context";
+import { useBoard } from "./context";
+import { useLostColumn, useProjectForm } from "./useProjectForm";
 import { fieldsError, fieldsForCreate, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { fieldsForDraft, fieldsFromDraft } from "@/lib/fields-form";
 import { DescriptionField } from "../ui/DescriptionField";
@@ -28,8 +29,8 @@ import { pasteAsOneLine } from "../ui/textarea-edit";
 import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { copyText } from "../ui/clipboard";
 import { appTimeZone, formatDate } from "@/lib/format";
-import { parseTasksText, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
-import { foldName } from "@/lib/closest-name";
+import { readOneTask, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
+import { labelNamed } from "@/lib/closest-name";
 import { fillNewTaskForm, newTaskFormJson, type FormProject } from "@/lib/task-json-form";
 import { acceptsPastedText, eventIsFor } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
@@ -48,10 +49,11 @@ import { batchErrorMessage, formatBytes, isImageFile, skippedMessage, uploadBatc
 import { planUploads } from "@/lib/upload-queue";
 import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
+import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
 import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
-import { fetchErrorMessage, loadWhenOnline } from "@/lib/connection";
+import { fetchErrorMessage } from "@/lib/connection";
 import { subtasksDidNotFit } from "./count-texts";
 import { RecurrencePicker } from "./RecurrencePicker";
 import { isAssignColumn } from "@/lib/column-assign-core";
@@ -154,20 +156,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   // Proyecto en el que se crea: por defecto el abierto; un borrador recuerda el elegido (si aún se puede usar).
   const initialProject = pickProject && d?.projectId && d.projectId !== board.project.id && projects.some((p) => p.id === d.projectId) ? d.projectId : board.project.id;
   const foreignInit = initialProject !== board.project.id;
-  const [projectId, setProjectId] = useState(initialProject);
-  // Opciones del proyecto elegido cuando no es el abierto (se piden al servidor y se guardan mientras el diálogo siga abierto).
-  const [other, setOther] = useState<ProjectFormData | null>(null);
-  const formCache = useRef(new Map<string, ProjectFormData>());
-  const wantedProject = useRef(initialProject);
-  const boardTasks = useTasks();
-  const boardForm = useMemo<ProjectFormData>(
-    () => ({ project: board.project, columns: board.columns, users: board.users, kinds: board.kinds, deliverables: board.deliverables, labels: board.labels, clients: boardClients(boardTasks) }),
-    [board.project, board.columns, board.users, board.kinds, board.deliverables, board.labels, boardTasks],
-  );
-  const pf = projectId === board.project.id ? boardForm : other?.project.id === projectId ? other : null;
-  // Mientras llegan las opciones de otro proyecto se muestran las del abierto, sin poder crear.
-  const loading = !pf;
-  const form = pf ?? boardForm;
+  const { projectId, form, loading, selectProject: pickOther, loadInitial, refreshForm } = useProjectForm(initialProject);
   const titleRef = useRef<HTMLInputElement>(null);
   // Archivos de entrada (pegar / soltar sobre «Nueva tarea»): mismos límites que al añadirlos dentro del diálogo.
   const [initialPlan] = useState(() => planUploads(initialFiles ?? [], { fileMaxBytes: board.project.fileMaxMb * 1024 * 1024, remainingBytes: board.project.attachMaxMb * 1024 * 1024 }));
@@ -311,7 +300,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const applyForm = (f: ProjectFormData, keep: { kindId: string; prevKind?: ProjectFormData["kinds"][number]; columnId: string; assigneeId: string; deliverableId: string; labelNames?: string[]; restoring?: boolean }) => {
     // Etiquetas: al cambiar de proyecto se quedan las que también existen en el nuevo (por nombre); las demás se quitan.
     const names = keep.labelNames;
-    if (names) setLabelIds(f.labels.filter((l) => names.some((n) => foldName(n) === foldName(l.name))).map((l) => l.id).slice(0, MAX_TASK_LABELS));
+    if (names) setLabelIds([...new Set(names.flatMap((n) => labelNamed(f.labels, n)?.id ?? []))].slice(0, MAX_TASK_LABELS));
     else setLabelIds((ids) => ids.filter((id) => f.labels.some((l) => l.id === id)));
     const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.lastColumnId ?? f.columns[0]?.id ?? "");
     // Si el tipo no existe en el proyecto nuevo, el que lo sustituye trae su automatización (salvo al recuperar un borrador);
@@ -331,45 +320,13 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const selectProject = async (id: string) => {
     if (id === projectId) return;
     const keep = { kindId, prevKind: form.kinds.find((k) => k.id === kindId), columnId: "", assigneeId, deliverableId: "", labelNames: form.labels.filter((l) => labelIds.includes(l.id)).map((l) => l.name) };
-    setProjectId(id);
-    wantedProject.current = id;
-    const ready = id === board.project.id ? boardForm : formCache.current.get(id);
-    if (ready) {
-      if (id !== board.project.id) setOther(ready);
-      return applyForm(ready, keep);
-    }
-    const res = await getProjectFormData(id).catch((e) => actionThrowResult(e, t));
-    if (wantedProject.current !== id) return;
-    if (!res.ok) {
-      toast(res.error, "error");
-      wantedProject.current = board.project.id;
-      setProjectId(board.project.id);
-      return applyForm(boardForm, keep);
-    }
-    formCache.current.set(id, res.data);
-    setOther(res.data);
-    applyForm(res.data, keep);
+    await pickOther(id, (f) => applyForm(f, keep));
   };
   // Borrador de otro proyecto: se cargan sus opciones y se comprueba que el tipo, la columna, etc. sigan existiendo.
   useEffect(() => {
     if (!foreignInit || !d) return;
     // Sin red se pide al volver la conexión (antes el fallo se ignoraba y el formulario se quedaba cargando).
-    return loadWhenOnline(() => getProjectFormData(initialProject), (res) => {
-      if (wantedProject.current !== initialProject) return;
-      if (!res.ok) {
-        wantedProject.current = board.project.id;
-        setProjectId(board.project.id);
-        return applyForm(boardForm, { ...d, restoring: true });
-      }
-      formCache.current.set(initialProject, res.data);
-      setOther(res.data);
-      applyForm(res.data, { ...d, restoring: true });
-    }, () => {
-      if (wantedProject.current !== initialProject) return;
-      wantedProject.current = board.project.id;
-      setProjectId(board.project.id);
-      applyForm(boardForm, { ...d, restoring: true });
-    });
+    return loadInitial((f) => applyForm(f, { ...d, restoring: true }));
     // Solo al abrir con un borrador de otro proyecto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -420,33 +377,12 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     onClose();
     return true;
   };
-  // La columna elegida ya no existe (otra persona la borró con el diálogo abierto): el selector mostraba otra, pero se
-  // seguía enviando la borrada y crear fallaba siempre. Se pasa a una que exista (la de partida o la primera) y se avisa.
-  const [lostColumn, setLostColumn] = useState<{ name: string } | null>(null);
-  if (!loading && columnId && form.columns.length && !form.columns.some((c) => c.id === columnId)) {
-    const next = (form.project.id === board.project.id ? form.columns.find((c) => c.id === initialColumnId) : undefined) ?? form.columns[0]!;
-    setColumnId(next.id);
-    setLostColumn({ name: next.name });
-  }
-  useEffect(() => {
-    if (lostColumn) toast(t("La columna elegida ya no existe. La tarea se creará en «{name}».", { name: lostColumn.name }), "error");
-  }, [lostColumn, toast, t]);
+  useLostColumn({ form, loading, columnId, setColumnId, initialColumnId });
   useDropGone(loading ? [] : [
     { what: t("Tipo"), gone: !!kindId && form.kinds.length > 0 && !form.kinds.some((k) => k.id === kindId), drop: () => setKindId(initialKindId(board.currentUserId, form.project.id, form.kinds)) },
     { what: t("Responsable"), gone: !!assigneeId && !form.users.some((u) => u.id === assigneeId), drop: () => setAssigneeId("") },
     { what: t("Entregable"), gone: !!deliverableId && !form.deliverables.some((x) => x.id === deliverableId), drop: () => setDeliverableId("") },
   ]);
-  /**
-   * Crear ha fallado: puede que otra persona haya quitado la columna, el tipo, la persona… con el diálogo abierto. Se piden
-   * otra vez las opciones: en el tablero, su refresco; de otro proyecto, las suyas. Lo que ya no esté se cambia solo.
-   */
-  const refreshForm = async () => {
-    if (projectId === board.project.id) return board.refresh();
-    const res = await getProjectFormData(projectId).catch(() => null);
-    if (!res?.ok || wantedProject.current !== projectId) return;
-    formCache.current.set(projectId, res.data);
-    setOther(res.data);
-  };
   // La release y los planes de trabajo para IA tienen tareas fijas («Siempre en la release» / «Siempre en el plan»).
   const columnRole = form.columns.find((c) => c.id === columnId)?.role;
   const isReleaseColumn = hasEvergreenTasks(columnRole);
@@ -517,10 +453,16 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (added.length < lines.length) toast(subtasksDidNotFit(t, added.length, lines.length - added.length, MAX_NEW_SUBTASKS), "error");
   };
 
+  // La subtarea a medio escribir también se guarda al crear y al copiar. Si no cabe, se dice y se queda en su campo.
+  const pendingSubtask = cutText(subtaskDraft.trim(), MAX_TITLE);
+  const subtasksFull = () => {
+    if (!pendingSubtask || subtasks.length < MAX_NEW_SUBTASKS) return false;
+    toast(t("Una tarea nueva admite como mucho {max} subtareas. La que estás escribiendo no cabe.", { max: MAX_NEW_SUBTASKS }), "error");
+    return true;
+  };
   const addSubtaskDraft = () => {
-    const text = subtaskDraft.trim();
-    if (!text) return;
-    setSubtaskItems((l) => (l.length >= MAX_NEW_SUBTASKS ? l : [...l, subtaskItem(text.slice(0, 200))]));
+    if (!pendingSubtask || subtasksFull()) return;
+    setSubtaskItems((l) => [...l, subtaskItem(pendingSubtask)]);
     setSubtaskDraft("");
   };
 
@@ -532,16 +474,14 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (description.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     const fieldsErr = fieldsError(fieldsForm, form.project.taskFields, dueDate, t);
     if (fieldsErr) return toast(fieldsErr, "error");
+    if (subtasksFull()) return;
     // Enlace: la misma normalización que el detalle («example.com/x» → https://…) y la misma regla que el servidor.
     const link = normalizeLinkUrl(linkUrl);
     if (link && (link.length > 2000 || !isHttpUrl(link))) return toast(t("El enlace debe empezar por http:// o https://"), "error");
     setBusy(true);
     busyRef.current = true;
-    // Una subtarea a medio escribir también se guarda al crear.
     // Un título más largo que el máximo no se rechaza: se crea recortado y se avisa.
     const sent = clampTitle(title.trim());
-    const pending = subtaskDraft.trim().slice(0, 200);
-    const subtaskTitles = pending && subtasks.length < MAX_NEW_SUBTASKS ? [...subtasks, pending] : subtasks;
     const payload = {
       projectId, columnId, title: sent.value, kindId, description,
       assigneeId: assigneeId || null, dueDate: dueDate || null, deliverableId: deliverableId || null,
@@ -549,7 +489,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
       recurrence, recurrenceDay,
       color: color as never, linkUrl: link || null,
       labelIds: labelIds.filter((id) => form.labels.some((l) => l.id === id)),
-      subtasks: subtaskTitles,
+      subtasks: pendingSubtask ? [...subtasks, pendingSubtask] : subtasks,
       ...fieldsForCreate(fieldsForm, form.project.taskFields),
     };
     const res = await board.track(createTask({ ...payload, clientRequestId: retry.keyFor(payload) })).catch((e) => actionThrowResult(e, t));
@@ -593,9 +533,8 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   );
   /** Copia lo escrito como JSON de tarea (sin `info`: aún no es una tarea guardada). */
   const copyForm = async () => {
-    const pending = subtaskDraft.trim().slice(0, 200);
     const json = newTaskFormJson(
-      { title, kindId, description, columnId, assigneeId, dueDate, deliverableId, recurrence, recurrenceDay, subtasks: pending ? [...subtasks, pending] : subtasks, fields: fieldsForm, labelIds, color, linkUrl },
+      { title, kindId, description, columnId, assigneeId, dueDate, deliverableId, recurrence, recurrenceDay, subtasks: pendingSubtask ? [...subtasks, pendingSubtask] : subtasks, fields: fieldsForm, labelIds, color, linkUrl },
       formProject,
     );
     if (await copyText(stringifyTaskJson(json))) toast(t("Tarea copiada"));
@@ -608,20 +547,12 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const importForm = async (text: string): Promise<boolean> => {
     // Con la zona horaria de la aplicación, como el resto de importaciones: la fecha límite de Trello (un instante UTC)
     // cae en su día de aquí, no en el de UTC.
-    const read = parseTasksText(text, { t, timeZone: appTimeZone(), locale: uiLocale });
-    if (read.error) {
+    const read = readOneTask(text, { t, timeZone: appTimeZone(), locale: uiLocale });
+    if ("error" in read) {
       toast(read.error, "error");
       return false;
     }
-    if (read.tasks.length > 1 || read.tooMany) {
-      toast(t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }), "error");
-      return false;
-    }
-    const one = read.tasks[0];
-    if (!one) {
-      toast(read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON."), "error");
-      return false;
-    }
+    const one = read.task;
     if (loading || busyRef.current) return false;
     if (isDirty() && !(await confirm({ title: t("Sustituir lo escrito"), message: t("La nueva tarea ya tiene contenido. ¿Sustituirlo por la tarea importada?"), confirmLabel: t("Sustituir"), danger: true }).catch(() => false))) return false;
     const { form: fill, notices } = fillNewTaskForm(one.task, one.problems, formProject, MAX_NEW_SUBTASKS, t);

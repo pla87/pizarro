@@ -153,7 +153,15 @@ if (only.includes("feedback")) {
     L.eq("FEEDBACK: … y se descarga con ese nombre", download.suggestedFilename(), "captura-pizarro.jpg");
     await dlg.getByRole("button", { name: "Quitar la captura" }).click();
     L.eq("FEEDBACK: «Quitar la captura» la quita", [await preview.count(), await dlg.getByLabel("Incluir una captura de la pantalla").isChecked()], [0, false]);
+    // Con texto escrito, cerrar pregunta antes; lo ya copiado entero no se pierde y no pregunta.
+    const ask = s.page.getByRole("dialog", { name: "Descartar lo escrito" });
+    await s.page.keyboard.press("Escape");
+    await ask.waitFor({ timeout: 10000 });
+    await ask.getByRole("button", { name: "Seguir editando" }).click();
+    await ask.waitFor({ state: "detached" });
+    L.eq("FEEDBACK: Escape con texto escrito pregunta y «Seguir editando» lo conserva", await dlg.getByLabel("¿Qué te gustaría?").inputValue(), "Vista por semanas");
     await dlg.getByRole("button", { name: "Cancelar" }).click();
+    await ask.getByRole("button", { name: "Descartar" }).click();
     await dlg.waitFor({ state: "detached" });
     // Historial de versiones abre el mismo diálogo.
     await L.goto(s.page, `${L.BASE}/changelog`);
@@ -391,9 +399,26 @@ if (only.includes("cal")) {
     const mine = await s.page.evaluate(() => { const d = document.createElement("div"); d.className = "bg-red-600"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
     L.eq("CAL: una vencida del mes lleva el borde del mismo rojo que «Mis tareas»", [await chip.getAttribute("data-overdue"), red], ["true", mine]);
   }
+  if (dueDay > 2) {
+    // Una vencida con fecha de inicio se dibuja como franja: también se marca, en el tramo en que acaba.
+    const [{ taskFields }] = await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]);
+    await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [p.id]);
+    const [range] = await L.seedTasks(COL.backlog, ["Franja vencida r91"]);
+    await L.q(`UPDATE "Task" SET "startDate"=$2, "dueDate"=$3 WHERE id=$1`, [range, day(1), day(dueDay - 1)]);
+    await L.goto(s.page, `${L.BASE}/calendar`);
+    const last = s.page.locator(`[data-band="${range}"]`).last();
+    await last.waitFor({ timeout: 15000 });
+    L.eq("CAL: una franja vencida lleva la marca roja y lo dice al pasar el ratón y al lector de pantalla",
+      [await last.evaluate((el) => getComputedStyle(el).borderLeftWidth), /Plazo vencido$/.test(await last.getAttribute("title")), (await last.textContent()).includes("(Plazo vencido)")], ["3px", true, true]);
+    await L.q(`DELETE FROM "Task" WHERE id=$1`, [range]);
+    await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, taskFields]);
+  }
   L.eq("CAL: las de hoy en adelante no van en rojo", await s.page.locator(`[data-day="${today}"] [data-chip][data-overdue]`).count(), 0);
   await s.ctx.close();
   const m = await L.session({ viewport: { width: 393, height: 852 }, mobile: true });
+  // Las tareas a la vista no piden su página por adelantado (cada una era una petición al servidor).
+  const prefetched = [];
+  m.page.on("request", (r) => { if (/\/p\/[^/]+\?.*task=/.test(r.url())) prefetched.push(r.url()); });
   await L.goto(m.page, `${L.BASE}/calendar`);
   const todayRow = m.page.locator(`[data-mobile-day="${today}"]`);
   await todayRow.waitFor({ timeout: 15000 });
@@ -405,6 +430,10 @@ if (only.includes("cal")) {
   const mBox = m.page.getByTestId("cal-overdue");
   const boxTop = await mBox.evaluate((el) => el.getBoundingClientRect().top - el.closest("main").getBoundingClientRect().top);
   L.check("CAL móvil: con vencidas de antes, el aviso queda a la vista (no baja solo hasta hoy)", boxTop >= -2 && boxTop < 400, `top=${boxTop}`);
+  await mBox.locator("summary").click();
+  await sleep(1000);
+  L.eq("CAL móvil: ninguna tarea de la lista (ni de las vencidas) se precarga", prefetched.length, 0);
+  await mBox.locator("summary").click();
   await m.page.screenshot({ path: `${SHOTS}/r56-cal-movil.png` });
   await m.page.getByTestId("cal-go-today").click();
   await sleep(300);
@@ -610,6 +639,14 @@ if (only.includes("tema")) {
   await s.page.getByRole("button", { name: "Sistema", exact: true }).click();
   await L.eqEventually("TEMA: con «Sistema», los dos colores con su media", metas, ["#f8fafc", "#020617"]);
   await L.eqEventually("TEMA: … y vale el del sistema (claro)", active, "#f8fafc");
+  // Pulsar la opción que ya está no guarda nada (dejaba en Logs «Cambió el tema…» sin haber cambiado).
+  let saves = 0;
+  s.page.on("request", (r) => { if (r.method() === "POST" && r.headers()["next-action"]) saves++; });
+  await s.page.waitForTimeout(800);
+  saves = 0;
+  await s.page.getByRole("button", { name: "Sistema", exact: true }).click();
+  await s.page.waitForTimeout(1200);
+  L.eq("TEMA: elegir el que ya está no guarda nada", saves, 0);
   L.assertNoErrors("TEMA", [s]);
   await s.ctx.close();
   await L.q(`UPDATE "User" SET theme='SYSTEM' WHERE id=$1`, [admin.id]);

@@ -1,7 +1,7 @@
 // Aviso de una descarga de columna (PDF del plan, de la semana, de la lista, programa) que el servidor rechaza.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { downloadErrorText } from "../src/components/board/download-error";
+import { downloadErrorText, fileNameOf } from "../src/components/board/download-error";
 import { isSessionExpiredMessage, SESSION_EXPIRED } from "../src/components/ui/session-expired";
 
 const t = (s: string) => s;
@@ -27,4 +27,12 @@ test("otro error: su texto si es corto (el de un JSON con «error»); si no, el 
   assert.equal(downloadErrorText(502, "<html><body>Bad gateway</body></html>", FAILED, t), FAILED);
   assert.equal(downloadErrorText(500, "x".repeat(300), FAILED, t), FAILED);
   assert.equal(downloadErrorText(500, "  ", FAILED, t), FAILED);
+});
+
+test("el nombre del fichero sale de Content-Disposition, con o sin comillas; si no lo trae, el de reserva", () => {
+  const name = (value?: string) => fileNameOf(new Response("", value ? { headers: { "Content-Disposition": value } } : {}), "reserva.pdf");
+  assert.equal(name('attachment; filename="informe 1.pdf"'), "informe 1.pdf");
+  assert.equal(name("inline; filename=plan.pdf; size=3"), "plan.pdf");
+  assert.equal(name("attachment"), "reserva.pdf");
+  assert.equal(name(), "reserva.pdf");
 });

@@ -10,7 +10,8 @@ import { externalUndoWhere, revokeUnsharedLinks } from "./share-out-core";
 import { excerpt } from "./mentions";
 import { setCommentNoticesText } from "./notify";
 import { db } from "./db";
-import { assertTaskCapacity, lockProject } from "./caps";
+import { assertTaskCapacity, lockProject, touchProject } from "./caps";
+import { labelKey } from "./name-spaces";
 import { releaseNumberFree } from "./release-number";
 import { blockProblem, lockBlocking } from "./blocking";
 import { lockAssignable } from "./access";
@@ -78,7 +79,7 @@ type LinkRow = { id: string; taskId: string; kind: string; title: string; url: s
 /** Etiqueta del proyecto (para devolverla al rehacer lo que la creó). */
 type LabelRow = { id: string; projectId: string; name: string; color: string };
 /** Una release tal como estaba al deshacerla (texto, número y fecha incluidos), con sus tareas y sus copias de adjuntos. */
-export type ReleaseRow = {
+type ReleaseRow = {
   id: string; number: number; title: string; content: string; createdById: string | null; deployedAt: string;
   tasks: { id: string; taskId: string | null; title: string; kindName: string }[];
   attachments: { id: string; fileName: string; size: number; isImage: boolean; position: number; createdAt: string }[];
@@ -89,7 +90,7 @@ type ColumnRow = { id: string; projectId: string; name: string; position: number
  * Desde cuándo está la tarea en su columna y si ya se avisó de que espera («Esperando · N días»). Un disparador lo pone a
  * cero al cambiar de columna: al deshacer el cambio vuelve con ella (restoreEntered). Va aparte de `data`: no entra en la huella.
  */
-export type ColumnEntered = { at: string; notified: string | null };
+type ColumnEntered = { at: string; notified: string | null };
 
 /** Todo lo necesario para recrear una tarea borrada con sus hijos. */
 interface TaskSnapshot {
@@ -166,6 +167,21 @@ export function addUndo(...ops: UndoOp[]): void {
 }
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+// La copia de una fila hija para deshacer: una función por tipo, para que un campo nuevo no se olvide en alguno de sus sitios.
+type WithDates<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? Date | null : Date };
+export const commentRow = (c: WithDates<Required<CommentRow>, "createdAt" | "editedAt" | "deletedAt">): CommentRow => ({
+  id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, parentId: c.parentId,
+  createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), deletedAt: iso(c.deletedAt),
+});
+export const attachmentRow = (a: WithDates<AttachmentRow, "createdAt">): AttachmentRow => ({
+  id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage,
+  width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString(),
+});
+export const linkRow = (l: WithDates<Required<LinkRow>, "createdAt">): LinkRow => ({
+  id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById,
+  shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString(),
+});
 const date = (s: string | null | undefined) => (s ? new Date(s) : null);
 
 const TASK_SELECT = {
@@ -275,12 +291,9 @@ export async function snapshotTasks(ids: string[], tx: Prisma.TransactionClient 
       entered: enteredOf(r),
       labelIds: r.labels.map((l) => l.labelId),
       subtasks: r.subtasks.map((s) => ({ id: s.id, taskId: s.taskId, title: s.title, done: s.done, position: s.position })),
-      comments: r.comments.map((c) => ({ id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), parentId: c.parentId, deletedAt: iso(c.deletedAt) })),
-      attachments: r.attachments.map((a) => ({
-        id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage,
-        width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString(),
-      })),
-      links: r.links.map((l) => ({ id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() })),
+      comments: r.comments.map(commentRow),
+      attachments: r.attachments.map(attachmentRow),
+      links: r.links.map(linkRow),
       releaseTaskIds: r.releases.map((x) => x.id),
       followers: r.followers.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() })),
       events: r.events.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
@@ -463,7 +476,7 @@ export function touchEverything(
 }
 
 /** Cómo quedó la columna tras la acción (solo lo que la acción tocó): si al deshacer está de otra forma, la cambió otra persona. */
-export type ColumnLeft = Partial<Record<(typeof COLUMN_LEFT_KEYS)[number], string | number | boolean | null>>;
+type ColumnLeft = Partial<Record<(typeof COLUMN_LEFT_KEYS)[number], string | number | boolean | null>>;
 /** Sin la posición: la recolocan también otras acciones (crear, borrar o mover otra columna). */
 export const COLUMN_LEFT_KEYS = ["name", "role", "isDone", "waitingDays", "routineTargetColumnId", "wipLimit", "assigneeId", "assignDueDays", "defaultKindId"] as const;
 
@@ -659,7 +672,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "comment.remove": {
         const c = once(`comment:${op.id}`) && (await db.taskComment.findFirst({ where: { id: op.id, ...inProject } }));
-        if (c) push({ t: "comment.restore", row: { id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), parentId: c.parentId, deletedAt: iso(c.deletedAt) } });
+        if (c) push({ t: "comment.restore", row: commentRow(c) });
         break;
       }
       case "comment.restore":
@@ -680,12 +693,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
       }
       case "attachment.remove": {
         const a = once(`attachment:${op.id}`) && (await db.taskAttachment.findFirst({ where: { id: op.id, ...inProject } }));
-        if (a) {
-          push({
-            t: "attachment.restore",
-            row: { id: a.id, taskId: a.taskId, originalName: a.originalName, mimeType: a.mimeType, isImage: a.isImage, width: a.width, height: a.height, size: a.size, createdById: a.createdById, createdAt: a.createdAt.toISOString() },
-          });
-        }
+        if (a) push({ t: "attachment.restore", row: attachmentRow(a) });
         break;
       }
       case "attachment.restore":
@@ -693,7 +701,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         break;
       case "link.remove": {
         const l = once(`link:${op.id}`) && (await db.taskLink.findFirst({ where: { id: op.id, ...inProject } }));
-        if (l) push({ t: "link.restore", row: { id: l.id, taskId: l.taskId, kind: l.kind, title: l.title, url: l.url, externalId: l.externalId, createdById: l.createdById, shareStatus: l.shareStatus, shareFailed: l.shareFailed, createdAt: l.createdAt.toISOString() } });
+        if (l) push({ t: "link.restore", row: linkRow(l) });
         break;
       }
       case "link.restore":
@@ -1013,6 +1021,13 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     }
   };
 
+  /**
+   * Etiquetas que no vuelven porque entretanto se creó otra igual salvo, como mucho, en mayúsculas (ver label.restore): las
+   * tareas de esta entrada que las llevaban se quedan con esa, una sola vez cada una.
+   */
+  const labelTwins = new Map<string, string>();
+  const currentLabels = (ids: string[]) => (labelTwins.size ? [...new Set(ids.map((id) => labelTwins.get(id) ?? id))] : ids);
+
   /** Una operación suelta; devuelve 1 si no se pudo aplicar. */
   const applyOne = async (op: UndoOp): Promise<number> => {
     let miss = 0;
@@ -1052,7 +1067,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           if (data.deliverableId && !(await db.deliverable.count({ where: { id: data.deliverableId } }))) data.deliverableId = null;
           if (data.assigneeId) data.assigneeId = assignable(data.assigneeId);
           if (data.position !== undefined || data.columnId !== undefined) placed.push(op.id);
-          const labelRows = op.labelIds ? await db.label.findMany({ where: { id: { in: op.labelIds }, projectId }, select: { id: true } }) : null;
+          const labelRows = op.labelIds ? await db.label.findMany({ where: { id: { in: currentLabels(op.labelIds) }, projectId }, select: { id: true } }) : null;
           await db.$transaction(async (tx) => {
             // El bloqueo solo vuelve si la tarea que bloqueaba sigue en el proyecto y no cierra un ciclo;
             // comprobación y escritura van juntas bajo el candado de bloqueos del proyecto.
@@ -1110,7 +1125,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             ? t.recurrenceFromId
             : null;
           const deliverableId = t.deliverableId && (await db.deliverable.count({ where: { id: t.deliverableId } })) ? t.deliverableId : null;
-          const labels = await db.label.findMany({ where: { id: { in: s.labelIds }, projectId }, select: { id: true } });
+          const labels = await db.label.findMany({ where: { id: { in: currentLabels(s.labelIds) }, projectId }, select: { id: true } });
           // Se crea sin bloqueo y se enlaza después (la que bloquea puede ser otra tarea que vuelve en esta misma entrada).
           const blockedById = t.blockedById ?? null;
           let linked = false;
@@ -1136,6 +1151,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
               linked = true;
             }
           });
+          if (!columnIds.has(t.columnId)) miss++; // vuelve en la primera columna: se cuenta, como en task.set
           placed.push(t.id);
           // La tarea de origen de una repetida, si vuelve después en esta misma entrada: se enlaza entonces.
           if (t.recurrenceFromId && !recurrenceFromId && returningIds.has(t.recurrenceFromId)) awaitingOrigin.set(t.recurrenceFromId, t.id);
@@ -1241,10 +1257,11 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const withPerson = withRole.assigneeId ? { ...withRole, assigneeId: known(withRole.assigneeId) } : withRole;
           // El tipo por defecto puede haberse borrado entretanto: la columna vuelve sin él.
           const data = withPerson.defaultKindId ? { ...withPerson, defaultKindId: await existingKind(withPerson.defaultKindId) } : withPerson;
-          const [, { count }] = await db.$transaction([
+          const [{ count }] = (await db.$transaction([
+            ...(data.name !== undefined ? [touchProject(db, projectId)] : []),
             db.column.updateMany({ where: uniqueRole ? { projectId, role: uniqueRole, id: { not: op.id } } : { id: "" }, data: { role: "NONE" } }),
             db.column.updateMany({ where: { id: op.id, projectId }, data: data as Prisma.ColumnUncheckedUpdateManyInput }),
-          ]);
+          ])).slice(-1) as [{ count: number }];
           if (count && op.entered?.length) await db.$transaction((tx) => restoreEntered(tx, op.entered!.map(({ id, ...entered }) => ({ id, columnId: op.id, entered }))));
           if (!count) miss++;
           else if (op.data.role === "BUDGET") await ensureCostField(projectId);
@@ -1302,13 +1319,16 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           break;
         case "label.restore": {
           // Bajo el bloqueo del proyecto, como al crear etiquetas (assertLabelCapacity): si sigue existiendo (otra persona
-          // la usó y por eso deshacer no la borró), no hay nada que hacer y no es un fallo. Si el proyecto ya tiene el
-          // máximo de etiquetas, o entretanto se creó otra con el mismo nombre, no vuelve: las tareas que la llevaban se
-          // quedan sin ella (cuenta como parte que no se pudo aplicar).
+          // la usó y por eso deshacer no la borró), no hay nada que hacer y no es un fallo. Tampoco si entretanto se creó
+          // otra con el mismo nombre, aunque cambie en mayúsculas: las tareas que la llevaban se quedan con esa. Si el
+          // proyecto ya tiene el máximo de etiquetas, no vuelve y se quedan sin ella (cuenta como parte no aplicada).
           const done = await db.$transaction(async (tx) => {
             await lockProject(tx, projectId);
-            if (await tx.label.count({ where: { id: op.row.id, projectId } })) return true;
-            if ((await tx.label.count({ where: { projectId } })) >= MAX_LABELS_PER_PROJECT) return false;
+            const now = await tx.label.findMany({ where: { projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+            if (now.some((l) => l.id === op.row.id)) return true;
+            const twin = now.find((l) => labelKey(l.name) === labelKey(op.row.name));
+            if (twin) { labelTwins.set(op.row.id, twin.id); return true; }
+            if (now.length >= MAX_LABELS_PER_PROJECT) return false;
             const { count } = await tx.label.createMany({ data: [{ ...op.row, projectId }], skipDuplicates: true });
             return count > 0;
           });
@@ -1360,7 +1380,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     let s = 0;
     const kindIds = [...new Set(run.flatMap((op) => (op.data.kindId ? [op.data.kindId] : [])))];
     const deliverableIds = [...new Set(run.flatMap((op) => (op.data.deliverableId ? [op.data.deliverableId] : [])))];
-    const labelIds = [...new Set(run.flatMap((op) => op.labelIds ?? []))];
+    const labelIds = [...new Set(run.flatMap((op) => currentLabels(op.labelIds ?? [])))];
     const [present, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: run.map((op) => op.id) }, projectId }, select: { id: true } }),
       kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds } }, select: { id: true } }) : [],
@@ -1387,7 +1407,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       const keys = (Object.keys(data) as TaskField[]).filter((k) => TASK_DATA_KEYS.has(k) && data[k] !== undefined).sort();
       const key = `${keys.join(",")}|${op.labelIds ? "L" : ""}`;
       const g = groups.get(key) ?? { keys, withLabels: !!op.labelIds, rows: [] };
-      g.rows.push({ op, data, labelIds: (op.labelIds ?? []).filter((id) => labelOk.has(id)), columnGone });
+      g.rows.push({ op, data, labelIds: currentLabels(op.labelIds ?? []).filter((id) => labelOk.has(id)), columnGone });
       groups.set(key, g);
     }
     const now = new Date();
@@ -1457,7 +1477,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       db.task.findMany({ where: { id: { in: snaps.map((x) => x.task.id) } }, select: { id: true } }),
       db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] } }, select: { id: true } }),
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
-      db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => x.labelIds))] }, projectId }, select: { id: true } }),
+      db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => currentLabels(x.labelIds)))] }, projectId }, select: { id: true } }),
     ]);
     const exists = new Set(existing.map((t) => t.id));
     const kindOk = new Set(kinds.map((k) => k.id));
@@ -1490,7 +1510,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         const can = await lockAssignable(tx, projectId, rows.map((r) => r.data.assigneeId));
         await tx.task.createMany({ data: rows.map((r) => ({ ...r.data, assigneeId: r.data.assigneeId && can.has(r.data.assigneeId) ? r.data.assigneeId : null })) });
         await restoreEntered(tx, ok.map((x) => ({ id: x.task.id, columnId: x.task.columnId, entered: x.entered })));
-        await tx.taskLabel.createMany({ data: ok.flatMap((x) => x.labelIds.filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
+        await tx.taskLabel.createMany({ data: ok.flatMap((x) => currentLabels(x.labelIds).filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
         await tx.subtask.createMany({ data: ok.flatMap((x) => x.subtasks) });
         await tx.taskComment.createMany({ data: ok.flatMap((x) => x.comments.map((c) => ({ ...c, authorId: known(c.authorId), createdAt: new Date(c.createdAt), editedAt: date(c.editedAt), deletedAt: date(c.deletedAt) }))) });
         await tx.taskAttachment.createMany({ data: ok.flatMap((x) => x.attachments.map((a) => ({ ...a, createdById: known(a.createdById), createdAt: new Date(a.createdAt) }))) });
@@ -1498,6 +1518,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         await restoreAround(tx, ok, existingIds);
         for (const x of ok) if (x.releaseTaskIds.length) await tx.releaseTask.updateMany({ where: { id: { in: x.releaseTaskIds } }, data: { taskId: x.task.id } });
       });
+      s += ok.filter((x) => !columnIds.has(x.task.columnId)).length; // como en applyOne
       placed.push(...ok.map((x) => x.task.id));
       if (awaitingBlocker.size) await linkAwaiting(ok.map((x) => x.task.id));
       if (awaitingOrigin.size) await linkOrigins(ok.map((x) => x.task.id));

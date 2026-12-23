@@ -8,6 +8,7 @@ import { MAX_DESCRIPTION } from "@/lib/constants";
 import { blankEmptyParagraphs } from "@/lib/markdown-entities";
 import { cn } from "./cn";
 import { copyText } from "./clipboard";
+import { useToast } from "./Toast";
 
 /**
  * Copia la descripción con formato (text/html) y como Markdown (text/plain); sin ClipboardItem, solo el Markdown. En el
@@ -18,11 +19,11 @@ async function copyDescription(stored: string): Promise<boolean> {
   const markdown = blankEmptyParagraphs(stored);
   try {
     if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-      const { markdownToHtml } = await import("@/lib/markdown-html");
-      const html = markdownToHtml(stored, location.origin);
+      // La promesa y no el HTML ya hecho: Safari solo deja escribir en el portapapeles dentro del clic (como copyTextLater).
+      const html = import("@/lib/markdown-html").then(({ markdownToHtml }) => new Blob([markdownToHtml(stored, location.origin)], { type: "text/html" }));
       await navigator.clipboard.write([
         new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
+          "text/html": html,
           "text/plain": new Blob([markdown], { type: "text/plain" }),
         }),
       ]);
@@ -45,6 +46,7 @@ const BTN = "btn-icon h-6 w-6 text-slate-300 hover:text-slate-600 focus-visible:
 export function DescriptionTools({ value, onClear, className, max }: { value: string; onClear: () => void; className?: string; max?: number }) {
   const t = useT();
   const locale = useIntlLocale();
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -69,7 +71,7 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
             data-testid="desc-copy"
             onMouseDown={(e) => e.preventDefault()}
             onClick={async () => {
-              if (!(await copyDescription(value))) return;
+              if (!(await copyDescription(value))) return toast(t("No se pudo copiar"), "error");
               setCopied(true);
               clearTimeout(timer.current);
               timer.current = setTimeout(() => setCopied(false), 1500);
@@ -82,6 +84,17 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
           </button>
       </span>
     </span>
+  );
+}
+
+/** Aviso con el recuento cuando un texto (una plantilla) pasa del límite, para no recortarlo en silencio; si cabe, nada. */
+export function TooLongNotice({ value, max, text }: { value: string; max: number; text: string }) {
+  const locale = useIntlLocale();
+  if (value.length <= max) return null;
+  return (
+    <p role="alert" data-testid="too-long" className="text-xs font-semibold text-brand-700 dark:text-brand-300">
+      {text} {value.length.toLocaleString(locale)} / {max.toLocaleString(locale)}
+    </p>
   );
 }
 

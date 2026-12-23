@@ -2,15 +2,16 @@
 // debe perder un envío, parar las copias en silencio ni decir que se ha hecho algo que no se ha hecho.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import { afterDone, db, expectFail, makeProject, makeUser, withSmtpDown } from "./helpers";
 import { requestPasswordReset } from "../../src/actions/auth";
 import { GET as pageGet } from "../../src/app/x/[token]/route";
 import { POST as actionPost } from "../../src/app/x/[token]/t/[taskId]/route";
-import { createBackup, dailyBackupJob, latestBackupTime } from "../../src/lib/backup";
+import { createBackup, dailyBackupJob, latestBackupPath, latestBackupTime, monthlyRestoreTestJob, runRestoreTest, syncExternal } from "../../src/lib/backup";
+import { parseSource, resolveStem } from "../../src/lib/backup-restore";
 import { computeBackupAlert, notifyBackupAlertIfDue } from "../../src/lib/backup-alert";
 import { runJob } from "../../src/lib/jobs";
 import { getPublicLegalSettings } from "../../src/lib/legal";
@@ -77,6 +78,37 @@ describe("reloj que estuvo adelantado", () => {
     assert.deepEqual(await computeBackupAlert(past), { active: true, reason: "none", lastAt: null });
     assert.deepEqual(await dailyBackupJob(Date.now()), { skipped: "alreadyToday" });
     assert.equal(await dailyBackupJob(past), undefined, "hace una copia en vez de saltársela");
+  });
+
+  test("tras corregir el reloj, la copia de hoy es la que sale fuera, se descarga y se prueba; la futura sigue ahí", async () => {
+    const external = await mkdtemp(path.join(tmpdir(), "pz-outage-ext-"));
+    process.env.BACKUP_EXTERNAL_DIR = external;
+    try {
+      await writeFile(path.join(dir, "a.bin"), "uno");
+      mock.timers.enable({ apis: ["Date"], now: Date.now() + 90 * DAY });
+      const ahead = await createBackup();
+      const sent = await syncExternal();
+      mock.timers.reset();
+      assert.deepEqual([ahead.ok, sent.map((r) => [r.ok, r.file])], [true, [[true, ahead.file!.replace(".pzbak", "")]]]);
+
+      const today = await createBackup();
+      const stem = today.file!.replace(".pzbak", "");
+      assert.ok(today.ok && today.file! < ahead.file!);
+      assert.deepEqual((await syncExternal()).map((r) => [r.ok, r.file]), [[true, stem]], "la de hoy sale al destino externo");
+      assert.deepEqual(await syncExternal(), [], "y ya no queda nada que subir");
+      assert.equal((await latestBackupPath())?.name, today.file);
+      assert.equal((await resolveStem(parseSource("external:latest", { localDir: path.join(dir, "backups") }))).stem, stem);
+      const test = await runRestoreTest();
+      assert.deepEqual([test.ok, test.file], [true, today.file], test.error);
+      // La prueba mensual, con la última marcada en el futuro: se hace ahora, no cuando llegue esa fecha.
+      assert.deepEqual(await monthlyRestoreTestJob(), { skipped: "notThisMonth" });
+      assert.equal(await monthlyRestoreTestJob(Date.now() - 2 * 3600_000), undefined);
+      for (const folder of [external, path.join(dir, "backups")]) assert.ok((await readdir(folder)).includes(ahead.file!), "no se borra ninguna");
+    } finally {
+      mock.timers.reset();
+      delete process.env.BACKUP_EXTERNAL_DIR;
+      await rm(external, { recursive: true, force: true });
+    }
   });
 
   test("aviso de copia atrasada con el correo caído: no gasta el turno del día", async () => {

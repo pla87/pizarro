@@ -205,6 +205,45 @@ describe("createGoogleFile: tope de documentos por tarea", () => {
     expectOk(await createGoogleFile(task.id, "GOOGLE_DOC", "Ahora sí"));
     assert.equal(await db.taskLink.count({ where: { taskId: task.id } }), MAX_TASK_DOCS);
   });
+
+  test("si mientras Google crea el archivo la tarea se archiva, se borra o se llena, no se enlaza y se dice dónde está", async () => {
+    const creator = await makeUser();
+    await connectGoogle(creator.id);
+    const f = await makeProject({ members: [creator] });
+    await loginAs(creator);
+    const during: [(id: string) => Promise<unknown>, RegExp][] = [
+      [(id) => db.task.update({ where: { id }, data: { archivedAt: new Date() } }), /archivada/],
+      [(id) => db.taskLink.createMany({ data: Array.from({ length: MAX_TASK_DOCS }, (_, i) => ({ taskId: id, kind: "GOOGLE_DOC" as const, title: `Doc ${i}`, url: `https://docs.google.com/document/d/d${i}/edit` })) }), /máximo de/],
+      [(id) => db.task.delete({ where: { id } }), /No encontrado/],
+    ];
+    for (const [change, why] of during) {
+      const task = await makeTask(f);
+      mockDrive();
+      const drive = globalThis.fetch;
+      let done = false;
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        if (!done) { done = true; await change(task.id); }
+        return drive(...args);
+      }) as typeof fetch;
+      const res = await createGoogleFile(task.id, "GOOGLE_DOC", "Doc de prueba");
+      expectFail(res, why);
+      expectFail(res, /^«Doc de prueba» se ha creado en tu Google Drive, pero no se ha enlazado a la tarea\. /);
+      assert.equal(await db.taskLink.count({ where: { externalId: "file1", taskId: task.id } }), 0);
+    }
+  });
+
+  test("en el historial, una mención del título sale con su nombre, no con su código", async () => {
+    const creator = await makeUser({ name: "Ana" });
+    await connectGoogle(creator.id);
+    const f = await makeProject({ members: [creator] });
+    const task = await makeTask(f, { title: `Llamar a @[Ana](user:${creator.id})` });
+    mockDrive();
+    await loginAs(creator);
+    expectOk(await createGoogleFile(task.id, "GOOGLE_DOC", "Doc"));
+    const event = await db.taskEvent.findFirstOrThrow({ where: { taskId: task.id } });
+    assert.match(event.label, /Llamar a @Ana/);
+    assert.doesNotMatch(event.label, /user:/);
+  });
 });
 
 describe("Google caído", () => {

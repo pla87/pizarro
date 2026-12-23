@@ -96,7 +96,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `shareBytesAllowed`, clave `share-out:bytes:`), contando todas las variantes (descarga, `?inline=1`, `thumb` y `open`)
   con el tamaño real servido; HEAD no cuenta y lo que no cabe se devuelve al contador. `?inline=open` (la miniatura que
   abre la imagen) cuenta como una descarga y va a Logs como `shareOut.view`. «Cambiar fecha» sin cambio devuelve `same`
-  (sin historial, deshacer ni aviso); antes del inicio, `early`. `o=comment` en la vuelta marca el aviso de un comentario.
+  (sin historial, deshacer ni aviso); antes del inicio, `early`.
 - (Ronda 71) «Releases» del menú y «Release con selección»: solo con una columna NEXT_RELEASE o alguna release
   (`releaseNav.ts`; el tablero lo apunta con sus columnas en vivo y el layout da el dato inicial; sin dato, se enseña).
 - (Ronda 71) «Añadir columna» va antes de la primera columna terminada (`personColumnSlots`, como «Organizar por
@@ -130,6 +130,18 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 90) Tarea, subtarea, comentario, adjunto o enlace: `lockActiveTask(tx, id)` dentro de la transacción, no solo
   `assertNotArchived` al empezar. Orden de candados: proyecto, columnas, `lockBlocking`, tareas, personas; quien quita el acceso a
   alguien bloquea antes sus tareas (`lockTasksAssigned`). Lo que se cambia en una columna pasa por `lockColumnAsRead`.
+- (Ronda 91) Etiquetas: en un proyecto no puede haber dos que solo cambien en mayúsculas. Se comparan con `labelKey`
+  (`name-spaces.ts`), se dan de alta o se renombran con el proyecto bloqueado y `assertLabelNameFree` (`caps.ts`), y al importar o
+  pegar se usa la que ya hay. Los proyectos de antes pueden tener dos: no se juntan solas.
+- (Ronda 91) Toda escritura del nombre de una columna llama a `touchProject` en su misma transacción: el calendario suscrito dice
+  la columna.
+- (Ronda 91) Tras guardar un movimiento o un archivado, la siguiente aparición se pide con `spawnNext`, nunca con
+  `spawnRecurrences` a pelo: un fallo ahí no puede dar por fallido lo que ya está guardado.
+- (Ronda 91) Toda forma de mover tarjetas pasa por `moveTurns` (`Board.tsx`): la respuesta de un movimiento no pisa otro posterior
+  de la misma tarjeta. Archivar desde el detalle pregunta antes con `confirmLeave` si hay algo sin guardar.
+- (Ronda 91) Las opciones del proyecto al crear tareas y la columna que ya no existe van en `useProjectForm` y `useLostColumn`,
+  para «Nueva tarea» y «Varias tareas».
+- (Ronda 91) Los días que se enseñan en el tablero usan `formatDate`, en la zona horaria de la app.
 
 ## Navegador e interfaz
 
@@ -211,6 +223,18 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   anterior no cierra el que se acaba de abrir.
 - (Ronda 90) Lo escrito sin guardar: `useUnsavedChangesGuard` (enlaces, recargar) o `trackDraft` (además, no recargar por versión
   nueva). Al borrar una fila con el teclado, `keepFocusNear(botón)`.
+- (Ronda 91) Lo que pasa del límite en un editor no se corta (`.slice`): `TooLongNotice` con el recuento y «Guardar» apagado.
+- (Ronda 91) Los botones de copiar usan `copyText`, que avisa si no puede y devuelve el foco a donde estaba.
+- (Ronda 91) La lista de «@» vive solo en `SuggestionsList.tsx` y `mention-options.ts`, para los dos editores.
+- (Ronda 91) Un aviso fijo fuera de `Modal` lleva `aria-live` o `data-pz-layer`: sin eso queda inerte bajo un diálogo.
+- (Ronda 91) Un botón que se usa seguido con el teclado lleva `aria-disabled` mientras trabaja, no `disabled`, que pierde el foco.
+- (Ronda 91) Un dato que se lee del HTML pegado y no se ve en pantalla se valida al leerlo (`parseHTML`) o se escapa al escribir
+  el Markdown.
+- (Ronda 91) Las opciones de Mi perfil que se guardan al pulsar usan `useChoice`; lo que sigue al servidor, `useServerState`,
+  `useToggleDraft` o `useDraft`. `retry.done()` solo cuando lo creado ha salido bien.
+- (Ronda 91) Si se rechaza un guardado y su campo ya está cerrado, `toastTypedNotSaved` («Copiar tu texto»). Una lista que no
+  carga dice su error con «Reintentar», nunca «No hay…».
+- (Ronda 91) «Cambios sin guardar» de un diálogo: `useConfirmDiscard`. Anchos de pantalla: `useMediaQuery`.
 
 ## Logs
 
@@ -235,6 +259,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   columna, la misma fecha) vuelve sin escribir, sin deshacer ni publicar (`skipPublish`) y lo dice. Las lecturas que hace un
   diálogo al abrirse van además en `UNLOGGED_READS` (`action.ts`). `isRowId` exige texto: `RegExp.test` convertía `null`.
 - (Ronda 79) Una acción de alguien de fuera del proyecto (pedir acceso) llama a `noteProject(id, isPrivate)` y `noteOutsider()`: el registro queda oculto si es privado, sin presencia (`noPresence`, que también viaja en el `LogEvent` de `logAction`) y sin refrescar tableros (`noPublish`).
+- (Ronda 91) Un valor de los detalles que es un texto de la aplicación va como `{ k: "…" }`, para que se traduzca al leerlo; los
+  nombres propios, tal cual.
 
 ## Migraciones y enums
 
@@ -308,12 +334,16 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   lo bloquea para escribir). Ajustes guardados en `AppState` por varias claves: `inTurn(nombre, …)`.
 - (Ronda 90) Una conexión abierta que deja de contestar se cierra sola (`closeWhenSilent`, `src/lib/db-pool.ts`): el aviso va con
   `stream.on("timeout")`, porque `setTimeout(ms, fn)` solo salta una vez. Una espera legítima más larga que ese plazo la cortaría.
+- (Ronda 91) Orden de candados: `lockColumns` siempre antes que la persona (`lockAssignable`). Toda alta o cambio de tipo repite
+  `assertKindsInProject(…, tx)` (`kind-lock.ts`) dentro de la transacción.
+- (Ronda 91) `ProjectDocument.updatedAt` es la fecha del texto de la nota: las demás escrituras (renombrar, fijar, papelera) pasan
+  `updatedAt: doc.updatedAt`.
 
 ## PDF y descargas
 
 - (Ronda 84) Release y plan para IA: los títulos pasan por `escapeInlineMarkdown` (`release.ts`), que deja tal cual `->`,
-  `x < 3`, `snake_case`, menciones, URLs y emails; los bloques de código se siguen con una sola regla (`FENCE_OPEN`/
-  `FENCE_CLOSE` y `fenceAfter`: «```js» no cierra) y el que queda abierto se cierra con la sangría de su apertura. La
+  `x < 3`, `snake_case`, menciones, URLs y emails; los bloques de código se siguen con una sola regla (`fenceTracker` de
+  `form-sections.ts`: «```js» no cierra) y el que queda abierto se cierra con la sangría de su apertura. La
   descripción va antes que la línea «Adjuntos:» (`withoutCitedAttachments` lee los dos órdenes). El tope del histórico
   (`RELEASE_CONTENT_MAX`) se avisa en el diálogo; con el editor con barra se recuenta al dejar de escribir (`DraftText.length`).
 - PDF largos (ronda 58, `src/lib/pdf-chunks.ts`): más de ~20 páginas se maquetan en tramos de varios `<Page>` cortados donde
@@ -333,6 +363,14 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   en `render.yaml`; Node ajusta su montón al límite del contenedor.
 - (Ronda 90) Informe PDF: los totales salen de la base (`report.ts`), nunca de las filas leídas, que tienen tope; el avance no llega a
   100% si falta algo (`progressPct`), y las personas se agrupan por id, no por nombre.
+- (Ronda 91) Cabecera y nombre al descargar un archivo subido, con una sola función cada uno: `contentDisposition`, `attachmentDownloadName`,
+  `captureName`.
+- (Ronda 91) `markdownToPlain` no lleva expresiones `^\s*X` con la marca obligatoria; cada expresión nueva entra en
+  `tests/ics-redos.test.ts`.
+- (Ronda 91) Los ZIP por paquetes se envían con `zipPartResponse` (`release-zip.ts`), que reserva y suelta el hueco; la ruta que
+  solo descarga el PDF de una columna, con `columnPdfRoute`, con el texto de Logs escrito entero en cada ruta.
+- (Ronda 91) `pdfPlacedRuns` (`tests/pdf-runs.ts`) da el sitio de cada texto del PDF, para probar que nada se sale de la hoja. Una
+  fila de tabla solo se parte entre páginas si es más alta que `PDF_ROW_WRAP_UNITS`.
 
 ## Subidas y Compartir
 
@@ -367,6 +405,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (`createAttachmentWithinLimit`) se vuelven a mirar con el archivo ya entero.
 - (Ronda 86) Una captura pegada sin red espera en memoria (`heldUploads.ts`) y se reenvía con la misma `X-Pizarro-Request-Key`
   (`TaskAttachment.clientRequestId`, única), para no crear dos adjuntos si la primera sí llegó.
+- (Ronda 91) Si una subida falla como si no hubiera red, `unreadableFileMessage` antes de decir «Sin conexión»: una carpeta
+  soltada o un archivo borrado fallan igual en Chrome.
 
 ## Importar y exportar
 
@@ -402,6 +442,12 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   (`stripHtmlOutsideCode`). Lo que sepa de bloques de código usa `fenceTracker()` (`src/lib/form-sections.ts`), que entiende los de
   dentro de una lista: comparar con «```» a mano se traga lo que sigue. Una referencia a un documento en un texto se reescribe
   también en las releases.
+- (Ronda 91) Los nombres de prioridad están en una sola tabla, `priorityByName` (`task-fields.ts`), para CSV y JSON. Qué columna
+  cuenta como terminada lo decide `isDoneName` (`foreign-import/text.ts`).
+- (Ronda 91) El progreso de exportar o importar se sigue con `pollJob`, que dice si no hay conexión o caducó la sesión: no
+  escribir otro sondeo.
+- (Ronda 91) La descripción de Jira en formato ADF tiene un tope de 100.000 caracteres por nodo: la sangría de las listas la
+  multiplicaba.
 
 ## i18n
 
@@ -489,6 +535,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   código ni las cabeceras de un error.
 - (Ronda 90) Las rutas de `/x/` contestan 503 con su propia página si la base no responde (`shareDownHtml`): esa página no puede
   consultar la base, ni para el idioma.
+- (Ronda 91) Si falla la lectura de un ajuste que está en memoria, vale el último valor conocido: vaciarlo antes de leer paraba el
+  bot de Telegram hasta reiniciar.
+- (Ronda 91) Los apartados del diagnóstico que leen la base usan `dbSection` (con plazo).
 
 ## Seguridad y límites
 
@@ -507,6 +556,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   tope impidió enviarlo (`emailCodeStatus`).
 - (Ronda 76) `Permissions-Policy`: `camera=()` (nada usa `getUserMedia`; «Hacer foto» es `<input capture>`), pero `microphone=(self)`: el dictado por voz lo necesita. Notas: `createNote` 30/min, `saveNote` 240/min, `searchNotes` 60/min por persona, con código `rate_limited`, que `NoteEditor` reintenta solo a los 15 s (copia antes al borrador local).
 - (Ronda 77) Peticiones de acceso: `resolvable` filtra por `visibleProjectsWhere` y excluye las propias; `NoProjectAccess` no lee nada del proyecto salvo que existe (ni nombre ni metadatos). `requestProjectAccess` 3/h por persona (`access-request:` en el mapa de seguridad). Rechazar conserva la fila con `rejectedAt` (no es pendiente: `approvableRequestsWhere`, `resolvable` y `NoProjectAccess` la ignoran); pedir de nuevo antes de 24 h del rechazo no avisa y borra `rejectedAt`.
+- (Ronda 91) Volver a la entrada, siempre con `loginUrl(next, error)` (la ruta, de `x-pz-path`). Comparar secretos, con
+  `equalConstantTime`; el origen, con `originMatches`; si un enlace de fuera está vivo, con `isLiveShare`.
+- (Ronda 91) Un campo cifrado nuevo se añade a `ENCRYPTED_FIELDS`: de ahí salen el cambio de clave y la comprobación al restaurar.
 
 ## Emails y mensajería
 
@@ -578,6 +630,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 90) Correo periódico: el día se reserva con `claimMail`, se confirma con `keepClaim` y se devuelve con `returnClaim`;
   `recoverClaims` recoge lo que dejó a medias un proceso muerto (`src/lib/mail-claims.ts`). Guardar «enviado hoy» antes de enviar
   pierde la semana entera si algo se corta.
+- (Ronda 91) Los avisos de fuera de la app pasan por `externalRoom` o `withinHourly` (el tope por hora, que deja una línea en
+  Logs) y se envían con `deliverLater`.
+- (Ronda 91) El resumen diario busca en `[anterior, ahora)`, con el mismo «ahora» que se guarda: sin el límite de arriba, lo que
+  pasa mientras se envía sale dos veces.
 
 ## Tareas de fondo y copias
 
@@ -605,6 +661,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   Si el volcado deja de ir en gzip, la marca saldría en todas.
 - (Ronda 90) Una marca de «última vez» del futuro (reloj adelantado y corregido) no cuenta: `isPastTime` (`backup-alert-core.ts`).
   Compararla sin más paraba las copias o el correo hasta esa fecha.
+- (Ronda 91) «La última copia» sale solo de `listStems`/`byAge` (`backup-dest.ts`): las de fecha futura cuentan como las más
+  antiguas y la limpieza las cuenta aparte.
+- (Ronda 91) Un fichero cortado en un destino se vuelve a guardar en las carpetas, no en S3 (allí una subida cortada no crea el
+  objeto y un bloqueo de retención haría fallar cada copia).
 
 ## Plantillas y tipos
 
@@ -670,6 +730,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `undoLast(proyecto, tarea)`, que deshace lo último de la tarea aunque sea otra cosa.
 - (Ronda 90) `column.set` lleva `entered` (`columnEntered`): sin él, deshacer un cambio de rol reinicia los días de «Esperando». La
   tarea borrada vuelve con su historial, sus seguidores y sus avisos; un dato nuevo que cuelgue de la tarea se añade a la instantánea.
+- (Ronda 91) Las filas de comentario, adjunto y enlace para deshacer salen de `commentRow`, `attachmentRow` y `linkRow`
+  (`undo.ts`): un campo nuevo se añade ahí.
 
 ## Pruebas y código sin uso
 
@@ -743,6 +805,8 @@ las bases `pizarro_test_<hex>`, `rm -rf .next/types` y la prueba de PDF con la C
   salida. Los agentes tampoco pueden descargar binarios (Caddy): el `Caddyfile` lo valida el job «Caddyfile» de CI.
 - `tests/report-render.test.ts` («sin memoria…») falla a veces con la CPU cargada por varios agentes; sola, y con
   `NODE_OPTIONS=--use-openssl-ca`, pasa.
+- (Ronda 91) Nada de `git stash` con varios worktrees: la pila es común y `pop` se lleva lo de otro. Para apartar cambios, `git
+  diff > fichero`.
 
 ## Compartir fuera
 
@@ -777,3 +841,5 @@ las bases `pizarro_test_<hex>`, `rm -rf .next/types` y la prueba de PDF con la C
   max-age=3600` solo para esa); `?inline=1` (imágenes de la descripción) sigue `no-store` y sin registrar; la descarga (sin
   `inline`) cuenta en el tope del enlace y en Logs. Las descargas y aperturas llevan «<columna> (fuera)» en Logs.
 - (Ronda 90) «Hecho» desde fuera se vuelve a mirar con la columna bloqueada: pulsado varias veces a la vez cuenta una.
+- (Ronda 91) Un comentario que no se pudo enviar vuelve con su texto (`shareUnsentHtml`), menos si falla `shareFormAllowed`:
+  entonces no se devuelve.

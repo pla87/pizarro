@@ -37,6 +37,9 @@ test("email de aviso: como mucho cada 24 h", () => {
   assert.equal(backupAlertMailDue(now - h(23), now), false);
   assert.equal(backupAlertMailDue(now - h(24), now), true);
   assert.equal(backupAlertMailDue(Number.NaN, now), true);
+  // Enviado con el reloj adelantado: no calla los avisos hasta esa fecha. Con unos minutos de diferencia, sí cuenta.
+  assert.equal(backupAlertMailDue(now + h(24 * 90), now), true);
+  assert.equal(backupAlertMailDue(now + h(0.5), now), false);
 });
 
 test("aviso de copia mucho menor que la última buena: después de «atrasada» y antes que la externa", () => {

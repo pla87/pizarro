@@ -49,8 +49,8 @@ export interface ReportInput {
    * Sin él, se cuentan las de `tasks` con el mismo criterio (deliverableProgress).
    */
   deliverables: { id: string; name: string; description: string; dueDate: string | null; progress?: DeliverableProgress }[];
-  releases: { number: number; title: string; deployedAt: string; taskCount: number }[];
-  archivedCount: number;
+  /** `day`: día del despliegue en la zona de la app (YYYY-MM-DD). */
+  releases: { number: number; title: string; day: string; taskCount: number }[];
   /** Campos opcionales que el proyecto tiene activados (el informe solo incluye esos). */
   taskFields?: TaskFieldKey[];
   /**
@@ -145,17 +145,17 @@ export interface Report {
     dueSoon: number;
     unassignedOpen: number;
     withoutDueOpen: number;
-    archived: number;
     /** Tareas fijas (fuera de todos los recuentos anteriores). */
     fixed: number;
   };
   /** `more`: tareas de la columna que no salen en `tasks` (por `listLimit`; 0 sin él). */
-  columns: { name: string; isDone: boolean; count: number; overdue: number; byType: { label: string; count: number }[]; tasks: ReportTask[]; more: number; share: string | null }[];
+  columns: { name: string; isDone: boolean; count: number; tasks: ReportTask[]; more: number; share: string | null }[];
   deliverables: { name: string; description: string; dueDate: string | null; daysLeft: number | null; total: number; done: number; pct: number; status: DeliverableStatus }[];
   overdue: ReportTask[];
   upcoming: ReportTask[];
-  people: { name: string; open: number; done: number; overdue: number }[];
-  types: { label: string; open: number; done: number }[];
+  /** Solo quien tiene pendientes, y solo los tipos con pendientes. */
+  people: { name: string; open: number; overdue: number }[];
+  types: { label: string; open: number }[];
   /** Terminadas con actividad en los últimos 14 días (más recientes primero). */
   recentDone: ReportTask[];
   releases: ReportInput["releases"];
@@ -249,8 +249,7 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
   const limit = fullInput.listLimit ?? Infinity;
   const columns = input.columns.map((c) => {
     const tasks = input.tasks.filter((t) => t.columnId === c.id).map(toReportTask);
-    const rows = counts.rows.filter((r) => r.columnId === c.id);
-    const count = sum(rows, (r) => r.count);
+    const count = sum(counts.rows.filter((r) => r.columnId === c.id), (r) => r.count);
     // Pendientes primero por plazo; sin plazo al final. Con tope, las primeras: las más urgentes.
     const shown = tasks.sort((a, b) => (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity)).slice(0, limit);
     return {
@@ -258,8 +257,6 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
       isDone: c.isDone,
       share: c.share ?? null,
       count,
-      overdue: c.isDone ? 0 : sum(rows, (r) => r.overdue),
-      byType: kindNames.map((kind) => ({ label: kind, count: sum(rows.filter((r) => r.kind === kind), (r) => r.count) })).filter((x) => x.count > 0),
       tasks: shown,
       // Las que no salen, contadas sobre todas (también las que el informe no lee, más allá de REPORT_MAX_TASKS).
       more: Number.isFinite(limit) ? Math.max(0, count - shown.length) : 0,
@@ -289,16 +286,13 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
     };
   });
 
-  const peopleMap = new Map<string, { name: string; open: number; done: number; overdue: number }>();
-  for (const r of counts.rows) {
+  const peopleMap = new Map<string, { name: string; open: number; overdue: number }>();
+  for (const r of openRows) {
     const name = r.assigneeName ?? tr("Sin responsable");
     const key = r.assigneeId ?? name;
-    const p = peopleMap.get(key) ?? { name, open: 0, done: 0, overdue: 0 };
-    if (rowDone(r)) p.done += r.count;
-    else {
-      p.open += r.count;
-      p.overdue += r.overdue;
-    }
+    const p = peopleMap.get(key) ?? { name, open: 0, overdue: 0 };
+    p.open += r.count;
+    p.overdue += r.overdue;
     peopleMap.set(key, p);
   }
 
@@ -316,7 +310,6 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
       dueSoon: sum(openRows, (r) => r.dueSoon),
       unassignedOpen: sum(openRows.filter((r) => !r.assigneeName), (r) => r.count),
       withoutDueOpen: sum(openRows, (r) => r.withoutDue),
-      archived: input.archivedCount,
       fixed: counts.fixed,
     },
     columns,
@@ -324,11 +317,7 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
     overdue: overdueShown,
     upcoming: upcomingShown,
     people: [...peopleMap.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name)),
-    types: kindNames.map((kind) => {
-      const rows = counts.rows.filter((r) => r.kind === kind);
-      const openN = sum(rows.filter((r) => !rowDone(r)), (r) => r.count);
-      return { label: kind, open: openN, done: sum(rows, (r) => r.count) - openN };
-    }).filter((x) => x.open + x.done > 0),
+    types: kindNames.map((kind) => ({ label: kind, open: sum(openRows.filter((r) => r.kind === kind), (r) => r.count) })).filter((x) => x.open > 0),
     recentDone: input.tasks
       // Fecha de cierre (historial); sin ella (p. ej. creada ya terminada), la última modificación.
       .map((t) => ({ t, at: t.doneAt ?? t.updatedAt }))

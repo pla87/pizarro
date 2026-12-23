@@ -9,7 +9,11 @@ import { formatDate } from "@/lib/format";
 import { formatSize } from "@/lib/format-size";
 import { mentionsToPlain } from "@/lib/mentions";
 import { actionThrowMessage, actionThrowResult } from "@/lib/stale-action";
-import type { ArchivedTask, CommentInfo, TaskDetail } from "@/lib/types";
+import { isWhite, onColor } from "@/lib/constants";
+import { cn } from "../ui/cn";
+import { formatDay } from "@/lib/dates";
+import { formatEuro, formatHours, PRIORITY_LABEL } from "@/lib/task-fields";
+import type { ArchivedCard, ArchivedTask, CommentInfo, TaskDetail } from "@/lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Markdown } from "../ui/Markdown";
 import { MentionText } from "../ui/MentionText";
@@ -136,6 +140,7 @@ export function ArchivedTaskView({ task, onClose, onRestore, restoring }: {
           <div className="flex justify-center py-10 text-slate-400"><Loader2 className="animate-spin" size={20} /></div>
         ) : (
           <>
+            {detail.card && <CardFields card={detail.card} />}
             <section className={section}>
               <h3 className={heading}>{t("Descripción")}</h3>
               {detail.description.trim() ? <Markdown>{detail.description}</Markdown> : <p className="text-sm text-slate-500">{t("Sin descripción.")}</p>}
@@ -213,5 +218,42 @@ export function ArchivedTaskView({ task, onClose, onRestore, restoring }: {
         )}
       </div>
     </Modal>
+  );
+}
+
+/** Responsable, fechas, etiquetas, enlace y campos opcionales del proyecto: solo los que tiene, para leerlos. */
+function CardFields({ card }: { card: ArchivedCard }) {
+  const { project, labels, today } = useBoard();
+  const t = useT();
+  const locale = useIntlLocale();
+  const on = project.taskFields;
+  const own = labels.filter((l) => card.labelIds.includes(l.id));
+  const rows: [string, React.ReactNode][] = [];
+  if (card.assignee) rows.push([t("Responsable"), <span key="a" className="inline-flex items-center gap-1.5"><Avatar id={card.assignee.id} name={card.assignee.name} /> {card.assignee.name}</span>]);
+  if (on.includes("startDate") && card.startDate) rows.push([t("Fecha de inicio"), formatDay(card.startDate, today, locale)]);
+  if (card.dueDate) rows.push([t("Fecha límite"), formatDay(card.dueDate, today, locale)]);
+  if (on.includes("priority") && card.priority) rows.push([t("Prioridad"), t(PRIORITY_LABEL[card.priority])]);
+  if (on.includes("cost") && card.cost !== null) rows.push([card.costPaid ? t("Coste (pagado)") : t("Coste (pendiente de pago)"), formatEuro(card.cost, locale)]);
+  if (on.includes("hours") && card.estimatedHours !== null) rows.push([t("Horas estimadas"), formatHours(card.estimatedHours, locale)]);
+  if (on.includes("hours") && card.actualHours !== null) rows.push([t("Horas reales"), formatHours(card.actualHours, locale)]);
+  if (on.includes("client") && card.client) rows.push([t("Cliente"), card.client]);
+  if (own.length) {
+    rows.push([t("Etiquetas"), (
+      <span key="l" className="flex flex-wrap gap-1">
+        {own.map((l) => <span key={l.id} className={cn("rounded px-1.5 py-0.5 text-xs font-medium", isWhite(l.color) && "ring-1 ring-inset ring-slate-300")} style={{ backgroundColor: l.color, color: onColor(l.color) }}>{l.name}</span>)}
+      </span>
+    )]);
+  }
+  if (card.linkUrl) rows.push([t("Enlace externo"), <a key="u" href={card.linkUrl} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand-600 hover:underline dark:text-brand-300">{card.linkUrl}</a>]);
+  if (!rows.length) return null;
+  return (
+    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm" data-archived-fields>
+      {rows.map(([name, value]) => (
+        <div key={name} className="min-w-0">
+          <dt className="text-xs text-slate-500">{name}</dt>
+          <dd className="min-w-0 break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

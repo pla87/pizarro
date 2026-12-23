@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
-  TASKS_TEXT_MAX_CHARS, tasksExportFileName, type TaskJsonSource, actionTextFits,
+  buildTaskJson, buildTasksJson, parseDayLoose, parseTaskJson, parseTasksText, readOneTask, severalTasksText, strictJsonFormat, stringifyTaskJson, TASK_JSON_MAX_CHARS, TASK_JSON_MAX_LABELS, TASKS_JSON_MAX,
+  TASKS_TEXT_MAX_CHARS, tasksExportFileName, tooManyTasksText, type TaskJsonSource, actionTextFits,
 } from "../src/lib/task-json";
 import { importPreview } from "../src/lib/task-json-form";
 import { decideDayOrder, parseDay } from "../src/lib/foreign-import/text";
@@ -269,6 +269,12 @@ test("varias tareas: topes de cantidad y de tamaño", () => {
   const many = JSON.stringify(Array.from({ length: TASKS_JSON_MAX + 20 }, (_, i) => ({ title: `T${i}` })));
   const r = parseTasksText(many);
   assert.deepEqual([r.total, r.tooMany, r.tasks.length], [TASKS_JSON_MAX + 20, true, TASKS_JSON_MAX]);
+  assert.equal(tooManyTasksText(r, esT), "Hay 520 tareas y se importan como mucho 500 de una vez.");
+  // Sueltas, una por línea: se deja de contar al pasar del tope, y el mensaje no da una cifra que no es.
+  const loose = parseTasksText(Array.from({ length: 900 }, (_, i) => JSON.stringify({ title: `T${i}` })).join("\n"));
+  assert.deepEqual([loose.tooMany, loose.tasks.length], [true, TASKS_JSON_MAX]);
+  assert.equal(tooManyTasksText(loose, esT), "Hay más de 500 tareas y se importan como mucho 500 de una vez.");
+  assert.equal(severalTasksText(loose, esT), "Hay más de 500 tareas. Para importar varias, usa «Importar» en el tablero.");
   assert.equal(parseTasksText("x".repeat(TASKS_TEXT_MAX_CHARS + 1)).tooLong, true);
 });
 
@@ -365,13 +371,15 @@ test("los diálogos que importan tareas leen con la zona horaria de la aplicaci�
   const { readFileSync } = await import("node:fs");
   for (const file of ["NewTaskDialog.tsx", "TaskDialog.tsx", "ImportTasksDialog.tsx"]) {
     const src = readFileSync(new URL(`../src/components/board/${file}`, import.meta.url), "utf8");
-    const calls = src.match(/parseTasksText\([^;]*?\}\)/g) ?? [];
+    const calls = src.match(/(?:parseTasksText|readOneTask)\([^;]*?\}\)/g) ?? [];
     assert.ok(calls.length > 0, file);
     for (const call of calls) assert.match(call, /, \{ t, timeZone: appTimeZone\(\), locale(?:: uiLocale)? \}\)$/, `${file}: ${call}`);
   }
-  // Y el error de un formato reconocido que no se puede leer se enseña (no «No hay ninguna tarea en JSON.»).
-  const form = readFileSync(new URL("../src/components/board/NewTaskDialog.tsx", import.meta.url), "utf8");
-  assert.match(form, /if \(read\.error\) \{\s*toast\(read\.error, "error"\);/);
+  // Y el error de un formato reconocido que no se puede leer se enseña (no «No hay ninguna tarea en JSON.»; ver readOneTask).
+  for (const file of ["NewTaskDialog.tsx", "TaskDialog.tsx"]) {
+    const form = readFileSync(new URL(`../src/components/board/${file}`, import.meta.url), "utf8");
+    assert.match(form, /if \("error" in read\) \{\s*toast\(read\.error, "error"\);/, file);
+  }
 });
 
 test("fechas con barras: un solo orden día/mes para todo el texto, decidido por las fechas y, si todas son ambiguas, por el idioma", () => {
@@ -457,4 +465,18 @@ test("subtareas copiadas por Pizarro: el texto va tal cual, aunque empiece por �
   const own = [{ text: "- 3 grados", done: false }, { text: "[x] revisar", done: false }, { text: "* nota", done: true }];
   assert.deepEqual(read(own), own);
   assert.deepEqual(read([{ text: "- [x] Uno" }, "- [ ] Dos", "* Tres"]), [{ text: "Uno", done: true }, { text: "Dos", done: false }, { text: "Tres", done: false }]);
+});
+
+test("readOneTask: la única tarea del texto o el aviso de por qué no", () => {
+  const one = (raw: string) => { const r = readOneTask(raw, { t: esT }); return "error" in r ? r.error : r.task.task.title; };
+  assert.equal(one('Mira esto: {"title":"Uno"}'), "Uno");
+  assert.equal(one('[{"title":"Uno"},{"title":"Dos"}]'), "Hay 2 tareas. Para importar varias, usa «Importar» en el tablero.");
+  assert.equal(one(JSON.stringify(Array.from({ length: TASKS_JSON_MAX + 5 }, () => ({ title: "x" })))), `Hay ${TASKS_JSON_MAX + 5} tareas. Para importar varias, usa «Importar» en el tablero.`);
+  assert.equal(one("[1]"), "El JSON de la tarea no es válido.");
+  assert.equal(one("x".repeat(TASKS_TEXT_MAX_CHARS + 1)), "El JSON de la tarea no es válido.");
+  assert.equal(one("hola"), "No hay ninguna tarea en JSON.");
+  // Un fichero reconocido de otra herramienta sin tareas: su propio aviso.
+  const empty = parseTasksText("Título,Descripción\n", { t: esT }).error;
+  assert.ok(empty);
+  assert.equal(one("Título,Descripción\n"), empty);
 });

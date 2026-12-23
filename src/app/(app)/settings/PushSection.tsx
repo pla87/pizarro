@@ -173,7 +173,8 @@ export function PushSection({ initial }: { initial: PushView }) {
         os === "windows"
           ? t("Aviso de prueba enviado. Si no lo ves, mira Configuración de Windows → Sistema → Notificaciones → {browser}.", { browser })
           : os === "mac"
-            ? t("Aviso de prueba enviado. Si no lo ves, mira Ajustes del Sistema → Notificaciones → {browser}.", { browser })
+            ? // Con Safari, macOS no pone el navegador en esa lista, sino cada web por su dirección.
+              t("Aviso de prueba enviado. Si no lo ves, mira Ajustes del Sistema → Notificaciones → {browser}.", { browser: browser === "Safari" ? window.location.hostname : browser })
             : t("Aviso de prueba enviado. Si no lo ves, revisa los permisos de notificaciones del sistema."),
         "success",
       );

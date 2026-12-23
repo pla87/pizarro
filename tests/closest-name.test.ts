@@ -18,3 +18,10 @@ test("labelNamed: «#web» es la etiqueta «#web» si existe y, si no, «web»",
   assert.equal(labelNamed([{ name: "Web" }], "#web")?.name, "Web");
   assert.equal(labelNamed([{ name: "web" }], "#"), undefined);
 });
+
+test("labelNamed: antes la que cambia solo en mayúsculas que la que cambia en tildes", () => {
+  const both = [{ name: "Crítica" }, { name: "critica" }];
+  assert.equal(labelNamed(both, "Critica")?.name, "critica");
+  assert.equal(labelNamed(both, "#CRÍTICA")?.name, "Crítica");
+  assert.equal(labelNamed([{ name: "Crítica" }], "critica")?.name, "Crítica");
+});

@@ -10,7 +10,7 @@ import {
   hashShareToken, inShareGrace, isShareNotice, isShareTokenShape, MAX_SHARE_PAGE_COMMENTS, newShareToken, parseShareDate,
   SHARE_LIMITS, SHARE_PAGE_CSP, SHARE_TOKEN_LENGTH, shareFormAllowed, shareIpKey, shareKeyOf, shareNotifyBucket, shareResponseHeaders, shareUrl,
 } from "../src/lib/share-out-core";
-import { shareAttachmentPath, shareExpiryDay, shareMarkdownHtml, shareMessageHtml, sharePageHtml, type SharePageData } from "../src/lib/share-out-page";
+import { shareAttachmentPath, shareExpiryDay, shareMarkdownHtml, shareMessageHtml, sharePageHtml, shareUnsentHtml, type SharePageData } from "../src/lib/share-out-page";
 import { excerpt } from "../src/lib/mentions";
 import { rateLimit } from "../src/lib/rate-limit";
 import { makeT } from "../src/i18n/core";
@@ -343,15 +343,13 @@ test("página: quién la comparte, imágenes como bloque, miniaturas de los adju
   assert.ok(thumb.endsWith("?inline=thumb"));
   assert.ok(files.includes(`<a href="${shareAttachmentPath(pageData().token, "a1", "open")}" target="_blank" rel="noopener noreferrer"><img src="${thumb}" alt="plano.webp" loading="lazy"></a>`), "miniatura de la imagen adjunta: abre la imagen en otra pestaña (no la descarga)");
   assert.ok(files.includes(`href="${shareAttachmentPath(pageData().token, "a1")}">plano.webp</a>`), "el nombre sigue siendo la descarga");
-  // «Cambiar fecha»: no antes de la fecha de inicio; avisos propios; y «copia tu texto» solo si falló un comentario.
+  // «Cambiar fecha»: no antes de la fecha de inicio; avisos propios.
   const dated = { ...pageData().tasks[0]!, startDate: "2026-12-01" };
   assert.ok(sharePageHtml(pageData({ tasks: [dated] }), t).includes('name="due" value="2026-12-03" min="2026-12-01"'));
   assert.ok(!sharePageHtml(pageData(), t).includes(' min="'));
   assert.ok(sharePageHtml(pageData({ notice: "early", noticeTaskId: "t1", tasks: [dated] }), t).includes("La fecha no puede ser anterior al 1 de diciembre de 2026."));
   assert.ok(sharePageHtml(pageData({ notice: "same", noticeTaskId: "t1" }), t).includes("La fecha no ha cambiado."));
-  assert.ok(sharePageHtml(pageData({ notice: "invalid", noticeTaskId: "t1", noticeFromComment: true }), t).includes("No se ha podido guardar: revisa los datos. Copia tu texto antes de volver a intentarlo."));
-  assert.ok(!sharePageHtml(pageData({ notice: "invalid", noticeTaskId: "t1" }), t).includes("Copia tu texto"));
-  assert.ok(!sharePageHtml(pageData({ notice: "comment", noticeTaskId: "t1", noticeFromComment: true }), t).includes("Copia tu texto"));
+  assert.ok(sharePageHtml(pageData({ notice: "invalid", noticeTaskId: "t1" }), t).includes("No se ha podido guardar: revisa los datos."));
   // El aviso, en la tarjeta de su tarea; sin tarea, arriba del todo.
   const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1" }), t);
   const card = here.slice(here.indexOf('<section class="card" id="t-t1">'));
@@ -359,6 +357,14 @@ test("página: quién la comparte, imágenes como bloque, miniaturas de los adju
   assert.equal(here.split("Tarea marcada como hecha.").length - 1, 1, "una sola vez");
   const top = sharePageHtml(pageData({ notice: "done" }), t);
   assert.ok(top.indexOf("Tarea marcada como hecha.") < top.indexOf('<section class="card"'));
+});
+
+test("comentario que no se ha guardado: la página dice por qué y devuelve el texto escrito, escapado", () => {
+  const html = shareUnsentHtml("es", t, "/x/abc#t-t1", "Hola </textarea><script>x</script>", "full");
+  assert.ok(html.includes("Tu comentario no se ha enviado") && html.includes("Esta tarea ya no admite más comentarios."), html);
+  assert.ok(html.includes("Hola &lt;/textarea&gt;&lt;script&gt;x&lt;/script&gt;</textarea>") && !html.includes("<script>x"));
+  assert.ok(html.includes('<a href="/x/abc#t-t1">Volver a la lista</a>'));
+  assert.ok(shareUnsentHtml("es", t, "/x/abc", "Hola", "rate").includes("Demasiados cambios seguidos. Espera un rato y vuelve a intentarlo."));
 });
 
 test("enlace revocado: la página no dice «ha caducado»", () => {

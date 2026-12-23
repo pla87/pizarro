@@ -12,7 +12,7 @@ import { appTimeZone } from "@/lib/format";
 import { actionThrowResult } from "@/lib/stale-action";
 import { isOfflineMessage } from "@/lib/connection";
 import { retryKeys } from "@/lib/retry-key";
-import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS } from "@/lib/task-json";
+import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "@/lib/task-json";
 import { importDiscardQuestion, importPreview } from "@/lib/task-json-form";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
@@ -176,7 +176,8 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
             onChange={(e) => setText(e.target.value)}
             placeholder={t("Pega aquí el JSON (lo que descarga «Exportar», una lista de tareas o varias seguidas), lo exportado de Trello, Jira, GitHub o Asana, o un CSV con cabecera; o arrastra un fichero .json, .csv o .txt")}
             spellCheck={false}
-            maxLength={TASKS_TEXT_MAX_CHARS}
+            // Uno más del máximo: el navegador recorta justo ahí sin avisar, y con ese carácter de más se dice que es demasiado largo.
+            maxLength={TASKS_TEXT_MAX_CHARS + 1}
             data-autofocus
           />
         </div>
@@ -198,7 +199,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
               {read.tooLong
                 ? t("El texto es demasiado largo para importarlo (máximo {mb} MB).", { mb: TASKS_TEXT_MAX_CHARS / 1_000_000 })
                 : read.tooMany
-                  ? t("Hay {n} tareas y se importan como mucho {max} de una vez.", { n: read.total, max: TASKS_JSON_MAX })
+                  ? tooManyTasksText(read, t)
                   : ready.length === 1 ? t("1 tarea detectada") : t("{n} tareas detectadas", { n: ready.length })}
               {!read.tooLong && unreadable > 0 && <span className="font-normal text-amber-700 dark:text-amber-400"> · {unreadable === 1 ? t("1 no se puede leer") : t("{n} no se pueden leer", { n: unreadable })}</span>}
             </div>

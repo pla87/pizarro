@@ -10,11 +10,13 @@ import { db, makeProject, makeTask, makeUser, withSmtpDown, withSmtpRejecting } 
 import { INSTANCE_ORG_KEY, invalidateInstance } from "../../src/lib/instance";
 import { flushLogs } from "../../src/lib/log";
 import { appTimeZone } from "../../src/lib/format";
+import { claimMail } from "../../src/lib/mail-claims";
 import { sendDueReports } from "../../src/lib/periodic-mail";
 import { generateProjectReportPdf, reportCounts } from "../../src/lib/report-build";
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "../../src/lib/report-render";
 import { localParts } from "../../src/lib/schedule";
 import { REPORT_MAX_TASKS, WEEKLY_REPORT_LIST_LIMIT } from "../../src/lib/report";
+import { pdfRuns } from "../pdf-runs";
 
 let outbox = "";
 const prevOutbox = process.env.MAIL_OUTBOX_DIR;
@@ -72,6 +74,20 @@ const fakePdf = (calls: string[]) => async (projectId: string, opts: { locale: s
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { id: true, name: true } });
   return { project: p, pdf: new Uint8Array([37, 80, 68, 70]), today: "2026-11-21", filename: "informe.pdf", taskCount: 0 };
 };
+
+test("el proceso murió con el informe reservado (dibujando el PDF): sale en una pasada posterior, una sola vez", async () => {
+  const u = await makeUser();
+  const f = await makeProject({ members: [u] });
+  await schedule(f, u, u.email);
+  const now = sameDayNow();
+  assert.equal(await claimMail("report", f.project.id, null, now), true);
+  const calls: string[] = [];
+  const pass = (minutes: number) => sendDueReports(new Date(now.getTime() + minutes * 60_000), { generate: fakePdf(calls) });
+  assert.equal(await pass(5), 0, "reciente: otro proceso puede estar en ello");
+  assert.equal(await pass(60), 1);
+  assert.equal(await pass(120), 0);
+  assert.equal((await mails()).length, 1);
+});
 
 describe("email del informe semanal", () => {
   test("a una persona de Pizarro, en su idioma; dice la organización y quién lo configuró, y que no se responda", async () => {
@@ -336,6 +352,24 @@ describe("informe semanal de un proyecto enorme", () => {
     assert.ok(emailBytes < 150 * 1024, `el email del informe semanal pesa ${emailBytes} bytes`);
     assert.ok(pdfBytes * 4 < fullBytes, `semanal ${pdfBytes} bytes, completo ${fullBytes} bytes`);
   });
+});
+
+test("la fecha de cada release es la de la zona de la app, como en la pantalla de Releases", async () => {
+  const u = await makeUser();
+  const f = await makeProject({ members: [u] });
+  // Las 00:30 del 11 de diciembre en Madrid.
+  await db.release.create({ data: { projectId: f.project.id, number: 1, title: "Nocturna", content: "", deployedAt: new Date("2025-12-10T23:30:00Z") } });
+  const prev = process.env.APP_TIMEZONE;
+  process.env.APP_TIMEZONE = "Europe/Madrid";
+  try {
+    const report = await generateProjectReportPdf(f.project.id, { generatedBy: "Ana", locale: "es" });
+    const text = pdfRuns(report!.pdf).join(" ").replace(/\s+/g, " ");
+    assert.match(text, /11 dic 2025/);
+    assert.doesNotMatch(text, /10 dic 2025/);
+  } finally {
+    if (prev === undefined) delete process.env.APP_TIMEZONE;
+    else process.env.APP_TIMEZONE = prev;
+  }
 });
 
 describe("recuentos del informe", () => {

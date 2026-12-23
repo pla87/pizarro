@@ -19,6 +19,7 @@ import { cn } from "../ui/cn";
 import { useToast } from "../ui/Toast";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { usePrompt } from "../ui/PromptDialog";
+import { useMediaQuery } from "../ui/useMediaQuery";
 import { Menu, MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { ColumnActionButton, ColumnActionMenu } from "./ColumnActionButton";
@@ -120,7 +121,7 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
   // La cabecera se arrastra para cambiar la columna de sitio (escritorio con ratón; si no, «Mover a la izquierda/derecha»
   // del menú o Alt+flechas sobre el nombre). No es un droppable: Board la reconoce por COLUMN_DRAG_PREFIX.
-  const dragEnabled = useColumnDragEnabled() && total > 1;
+  const dragEnabled = useMediaQuery(COLUMN_DRAG_QUERY) && total > 1;
   const { setNodeRef: setDragNode, listeners: dragListeners } = useDraggable({ id: COLUMN_DRAG_PREFIX + column.id, disabled: !dragEnabled });
   const moveColumnBy = useMoveColumn(column);
   // Tipo por defecto de la columna (si sigue entre los del proyecto): un punto de su color junto al recuento.
@@ -476,17 +477,6 @@ function useMoreBelow(listRef: RefObject<HTMLDivElement | null>, enabled: boolea
 
 /** Arrastrar cabeceras de columna: solo en escritorio con ratón (en el móvil hay pestañas; en táctil, el menú). */
 const COLUMN_DRAG_QUERY = "(min-width: 768px) and (pointer: fine)";
-function useColumnDragEnabled(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(COLUMN_DRAG_QUERY);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(COLUMN_DRAG_QUERY).matches,
-    () => false,
-  );
-}
 
 /**
  * Mueve la columna un puesto a la izquierda (-1) o a la derecha (+1): «Mover a la izquierda/derecha» del menú y Alt+flechas
@@ -865,25 +855,33 @@ function RoleItem({ choice, current, onPick, more }: { choice: ColumnRoleChoice 
 }
 
 /**
- * «Tipo por defecto…»: el tipo con el que se abre «Nueva tarea» desde esta columna (el «+» o la columna elegida en el
- * diálogo), o «Ninguno» para seguir con el último que usó cada persona.
+ * Diálogo de una columna con un solo desplegable. `change`: lo que cambia en la columna y cómo se guarda (null si queda
+ * igual); se pinta al momento y, si no se guarda, vuelve a lo de antes y avisa.
  */
-function DefaultKindDialog({ column, onClose }: { column: BoardColumn; onClose: () => void }) {
-  const { kinds, setColumns, track, refresh } = useBoard();
+function ColumnSelectDialog({ column, onClose, title, text, label, initial, options, change }: {
+  column: BoardColumn;
+  onClose: () => void;
+  title: string;
+  text: string;
+  label: string;
+  initial: string;
+  options: { id: string; name: string }[];
+  change: (value: string) => { patch: Partial<BoardColumn>; before: Partial<BoardColumn>; save: () => Promise<{ ok: true } | { ok: false; error: string }> } | null;
+}) {
+  const { setColumns, track, refresh } = useBoard();
   const toast = useToast();
   const t = useT();
-  const current = kinds.some((k) => k.id === column.defaultKindId) ? column.defaultKindId! : "";
-  const [value, setValue] = useState(current);
+  const [value, setValue] = useState(initial);
 
   const save = async () => {
     onClose();
-    const kindId = value || null;
-    if (kindId === (current || null)) return;
-    const before = column.defaultKindId;
-    setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, defaultKindId: kindId } : c)));
-    const res = await track(setColumnDefaultKind(column.id, kindId));
+    const next = change(value);
+    if (!next) return;
+    const apply = (patch: Partial<BoardColumn>) => setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, ...patch } : c)));
+    apply(next.patch);
+    const res = await track(next.save());
     if (!res.ok) {
-      setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, defaultKindId: before } : c)));
+      apply(next.before);
       toast(res.error, "error");
       refresh();
     }
@@ -894,7 +892,7 @@ function DefaultKindDialog({ column, onClose }: { column: BoardColumn; onClose: 
       open
       onClose={onClose}
       size="sm"
-      title={t("Tipo por defecto")}
+      title={title}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
@@ -902,55 +900,58 @@ function DefaultKindDialog({ column, onClose }: { column: BoardColumn; onClose: 
         </>
       }
     >
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">{t("Las tareas nuevas de «{name}» empiezan con este tipo. Con «Ninguno», con el último que hayas usado.", { name: column.name })}</p>
-      <select className="input w-full" value={value} onChange={(e) => setValue(e.target.value)} aria-label={t("Tipo por defecto")}>
-        <option value="">{t("Ninguno")}</option>
-        {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">{text}</p>
+      <select className="input w-full" value={value} onChange={(e) => setValue(e.target.value)} aria-label={label}>
+        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select>
     </Modal>
   );
 }
 
+/**
+ * «Tipo por defecto…»: el tipo con el que se abre «Nueva tarea» desde esta columna (el «+» o la columna elegida en el
+ * diálogo), o «Ninguno» para seguir con el último que usó cada persona.
+ */
+function DefaultKindDialog({ column, onClose }: { column: BoardColumn; onClose: () => void }) {
+  const { kinds } = useBoard();
+  const t = useT();
+  const current = kinds.some((k) => k.id === column.defaultKindId) ? column.defaultKindId! : "";
+  return (
+    <ColumnSelectDialog
+      column={column}
+      onClose={onClose}
+      title={t("Tipo por defecto")}
+      text={t("Las tareas nuevas de «{name}» empiezan con este tipo. Con «Ninguno», con el último que hayas usado.", { name: column.name })}
+      label={t("Tipo por defecto")}
+      initial={current}
+      options={[{ id: "", name: t("Ninguno") }, ...kinds]}
+      change={(value) => {
+        const defaultKindId = value || null;
+        if (defaultKindId === (current || null)) return null;
+        return { patch: { defaultKindId }, before: { defaultKindId: column.defaultKindId }, save: () => setColumnDefaultKind(column.id, defaultKindId) };
+      }}
+    />
+  );
+}
+
 /** Rutinas: a qué columna va la siguiente aparición de una tarea recurrente de esta columna. */
 function RoutineTargetDialog({ column, onClose }: { column: BoardColumn; onClose: () => void }) {
-  const { columns, setColumns, track, refresh } = useBoard();
-  const toast = useToast();
+  const { columns } = useBoard();
   const t = useT();
-  const [value, setValue] = useState(column.routineTargetColumnId ?? column.id);
-
-  const save = async () => {
-    const target = value === column.id ? null : value;
-    onClose();
-    if (target === column.routineTargetColumnId) return;
-    const before = column.routineTargetColumnId;
-    setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, routineTargetColumnId: target } : c)));
-    const res = await track(setColumnRoutineTarget(column.id, target));
-    if (!res.ok) {
-      setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, routineTargetColumnId: before } : c)));
-      toast(res.error, "error");
-      refresh();
-    }
-  };
-
   return (
-    <Modal
-      open
+    <ColumnSelectDialog
+      column={column}
       onClose={onClose}
-      size="sm"
       title={t("Destino de la siguiente aparición")}
-      footer={
-        <>
-          <button className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
-          <button className="btn-primary" onClick={save}>{t("Guardar")}</button>
-        </>
-      }
-    >
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">{t("Cuando una tarea recurrente de esta columna se termine o se archive, su siguiente aparición se creará en:")}</p>
-      <select className="input w-full" value={value} onChange={(e) => setValue(e.target.value)} aria-label={t("Columna destino")}>
-        {[...columns].sort((a, b) => a.position - b.position).map((c) => (
-          <option key={c.id} value={c.id}>{c.id === column.id ? t("{name} (esta columna)", { name: c.name }) : c.name}</option>
-        ))}
-      </select>
-    </Modal>
+      text={t("Cuando una tarea recurrente de esta columna se termine o se archive, su siguiente aparición se creará en:")}
+      label={t("Columna destino")}
+      initial={column.routineTargetColumnId ?? column.id}
+      options={[...columns].sort((a, b) => a.position - b.position).map((c) => ({ id: c.id, name: c.id === column.id ? t("{name} (esta columna)", { name: c.name }) : c.name }))}
+      change={(value) => {
+        const routineTargetColumnId = value === column.id ? null : value;
+        if (routineTargetColumnId === column.routineTargetColumnId) return null;
+        return { patch: { routineTargetColumnId }, before: { routineTargetColumnId: column.routineTargetColumnId }, save: () => setColumnRoutineTarget(column.id, routineTargetColumnId) };
+      }}
+    />
   );
 }

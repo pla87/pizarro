@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Loader2, MessageCircle, Send, Smartphone } from "lucide-react";
+import { Loader2, MessageCircle, Send, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { removeTelegramBot, saveTelegramBot, saveWhatsappSettings, setTelegramActive, setWhatsappActive, testTelegram, testWhatsapp } from "@/actions/messaging";
@@ -11,6 +11,7 @@ import { useT } from "@/i18n/client";
 import type { MessagingAdminView } from "@/lib/messaging";
 import { actionThrowResult } from "@/lib/stale-action";
 import { codeTemplateAdminText } from "@/lib/whatsapp-code-text";
+import { CopyButton } from "./CopyButton";
 
 /**
  * «Telegram y WhatsApp»: el administrador activa los avisos por mensajería. Va en Integraciones, junto al email y Google (las
@@ -44,25 +45,11 @@ function Status({ active, children }: { active: boolean; children: React.ReactNo
 
 /** Texto de la plantilla tal cual (con sus saltos de línea) y un botón para copiarlo. */
 function TemplateBox({ label, value }: { label: string; value: string }) {
-  const t = useT();
-  const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast(t("No se pudo copiar. Selecciónala y cópiala a mano."), "error");
-    }
-  };
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-slate-500">{label}</span>
-        <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={copy} aria-label={t("Copiar") + " " + label}>
-          {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? t("Copiada") : t("Copiar")}
-        </button>
+        <CopyButton label={label} value={value} />
       </div>
       <pre className="whitespace-pre-wrap break-words rounded-md bg-slate-100 px-2 py-1.5 font-mono text-xs dark:bg-slate-800">{value}</pre>
     </div>

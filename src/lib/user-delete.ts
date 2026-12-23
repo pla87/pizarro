@@ -29,7 +29,7 @@ import { getT } from "@/i18n/server";
  * misma cuenta que removeProjectMember (el último miembro activo no puede salir): al borrar la cuenta nadie activo
  * seguiría viéndolo, así que no puede quedarse privado.
  */
-const soloPrivateWhere = (userId: string): Prisma.ProjectWhereInput => ({
+export const soloPrivateWhere = (userId: string): Prisma.ProjectWhereInput => ({
   isPrivate: true,
   members: { some: { userId }, none: { userId: { not: userId }, user: { active: true } } },
 });

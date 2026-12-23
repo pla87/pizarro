@@ -19,6 +19,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { MessageWithLinks, useToast } from "@/components/ui/Toast";
 import { cn } from "@/components/ui/cn";
 import { useIntlLocale, useT } from "@/i18n/client";
+import type { T } from "@/i18n/core";
 import { DOCUMENT_PREVIEW_MAX_BYTES, DOCUMENT_TRASH_DAYS, decodeDocumentText, isPreviewable, NOTE_SEARCH_MIN_CHARS, type DocumentKindName } from "@/lib/document-kind";
 import type { DocumentRow, TrashedDocumentRow } from "@/lib/documents";
 import type { EditorModeValue, UserOption } from "@/lib/types";
@@ -114,8 +115,8 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     () => (created && !listedCreated && !trashed.some((d) => d.id === created.id) ? [created, ...listed] : listed),
     [created, listedCreated, listed, trashed],
   );
-  // Notas cuyo texto contiene lo buscado (lo pide al servidor; el nombre se filtra aquí).
-  const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> } | null>(null);
+  // Notas cuyo texto contiene lo buscado (lo pide al servidor; el nombre se filtra aquí). `ids` null: no se ha podido buscar.
+  const [noteHits, setNoteHits] = useState<{ q: string; ids: Set<string> | null } | null>(null);
   // Cola de subida en serie: cada archivo es una petición y el servidor aplica sus límites a cada una.
   const queue = useRef<Promise<void>>(Promise.resolve());
   // Los que no han salido por falta de red: se reintentan solos una vez al volver, y mientras tanto salir de la página avisa.
@@ -316,14 +317,22 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   useEffect(() => {
     const q = query.trim();
     if (q.length < NOTE_SEARCH_MIN_CHARS || !hasNotes) return;
+    let current = true;
     const timer = setTimeout(() => {
       void searchNotes(projectId, q).catch(() => null).then((res) => {
-        if (res?.ok) setNoteHits({ q, ids: new Set(res.data) });
+        // Una respuesta que llega tarde no quita la de lo último escrito.
+        if (current) setNoteHits({ q, ids: res?.ok ? new Set(res.data) : null });
       });
     }, NOTE_SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query, projectId, hasNotes]);
-  const textHits = noteHits && noteHits.q === query.trim() ? noteHits.ids : null;
+  const textSearch = noteHits && noteHits.q === query.trim() ? noteHits : null;
+  const textHits = textSearch?.ids ?? null;
+  const searchingNotes = hasNotes && query.trim().length >= NOTE_SEARCH_MIN_CHARS && !textSearch;
+  const notesNotSearched = hasNotes && textSearch !== null && textSearch.ids === null;
   const shown = needle ? documents.filter((d) => normalizeSearch(d.name).includes(needle) || (d.note && !!textHits?.has(d.id))) : documents;
   // Fijados arriba («Notas generales»), en el orden en que se fijaron; el resto, como siempre.
   const pinned = shown.filter((d) => d.pinnedAt).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!));
@@ -425,7 +434,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           <span className="min-w-0 flex-1">
             <span dir="auto" className="block truncate text-sm font-medium">{d.name}</span>
             <span className="block truncate text-xs text-slate-500">
-              {formatBytes(d.size, locale)} · {d.createdByName ?? t("Usuario eliminado")} · {formatDate(d.createdAt, "date", locale)}
+              {formatBytes(d.size, locale)} · {d.createdByName ?? t("Usuario eliminado")} · {docDates(d, t, locale)}
             </span>
           </span>
         </button>
@@ -610,8 +619,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+          {notesNotSearched && (
+            <p className="-mt-2 mb-4 text-xs text-red-600 dark:text-red-400" role="status" data-testid="docs-notes-not-searched">{t("No se ha podido buscar en el texto de las notas.")}</p>
+          )}
           {shown.length === 0 ? (
-            <p className="card p-6 text-center text-sm text-slate-500">{t("Ningún documento coincide con «{query}».", { query })}</p>
+            <p className="card p-6 text-center text-sm text-slate-500">
+              {searchingNotes ? t("Buscando en las notas…") : notesNotSearched ? t("Ningún nombre coincide con «{query}».", { query }) : t("Ningún documento coincide con «{query}».", { query })}
+            </p>
           ) : (
             <>
               {pinned.length > 0 && (
@@ -653,6 +667,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   );
 }
 
+/** Las fechas de un documento: la de alta y, en una nota editada otro día, la de su último cambio. */
+function docDates(d: Pick<DocumentRow, "createdAt" | "changedAt">, t: T, locale: string): string {
+  const created = formatDate(d.createdAt, "date", locale);
+  const changed = d.changedAt && formatDate(d.changedAt, "date", locale);
+  return changed && changed !== created ? `${created} · ${t("cambiada el {date}", { date: changed })}` : created;
+}
+
 /**
  * Visor en un modal: imagen, PDF del visor del navegador, texto plano, Markdown o HTML (aislado); el resto solo se descarga.
  * Una nota se ve y se edita aquí mismo (NoteEditor); `isNew`: recién creada, se abre ya en modo edición.
@@ -671,6 +692,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const [busy, setBusy] = useState(false);
   // El tamaño de una nota cambia al escribir (el de la lista llega con el refresco al cerrar).
   const [size, setSize] = useState(doc.size);
+  const [changedAt, setChangedAt] = useState(doc.changedAt);
   // Cerrado el visor, el guardado de lo último escrito puede llegar después: entonces refresca la lista (tamaño).
   const closed = useRef(false);
   const src = `/api/documents/${doc.id}`;
@@ -753,7 +775,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-slate-500">
-            {formatBytes(size, locale)} · {doc.createdByName ?? t("Usuario eliminado")} · {formatDate(doc.createdAt, "date", locale)}
+            {formatBytes(size, locale)} · {doc.createdByName ?? t("Usuario eliminado")} · {docDates({ createdAt: doc.createdAt, changedAt }, t, locale)}
           </span>
           <span className="flex flex-wrap gap-2">
             <button
@@ -781,6 +803,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
           onSaved={(n, newName) => {
             if (closed.current) return safeRefresh();
             setSize(n);
+            setChangedAt(new Date().toISOString());
             // Título automático (la primera línea): el del visor al momento y la lista con un refresco, sin recargar.
             if (newName) {
               setName(newName);

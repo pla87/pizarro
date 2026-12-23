@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { Clock, Copy, ExternalLink, Globe, Link2, Mail } from "lucide-react";
 import { setColumnShareOut } from "@/actions/columns";
 import { generateShareWeb, getShareLink, revokeShareLink, setShareExpiry } from "@/actions/share-out";
+import { formatDate } from "@/lib/format";
 import { compareTaskOrder } from "@/lib/positions";
 import { DEFAULT_SHARE_EXPIRY_DAYS, nextShareExpiry, shareExpiryLabel, shareHasUnpublished, shareMailto, shareStateText, type BoardShareInfo } from "@/lib/share-out-board";
 import type { BoardColumn } from "@/lib/types";
@@ -23,7 +24,7 @@ import { useBoard, useTasks } from "./context";
 
 function useDay() {
   const locale = useIntlLocale();
-  return (iso: string) => new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  return (iso: string) => formatDate(iso, "date", locale);
 }
 
 /** Marca discreta de la cabecera: hay enlace activo (y hasta cuándo), caducó o aún no se ha generado. */

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { promisify } from "node:util";
 import { backupStem, decryptChunks, encryptChunks, writeBackupFile, type TableBatch } from "../src/lib/backup-core";
 import { backupShrink, checkShrink, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
 import {
@@ -21,7 +23,7 @@ import {
   type FullManifest,
   type ManifestFile,
 } from "../src/lib/backup-files";
-import { parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
+import { checkObjects, parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
 import { isDeleteRefused, S3Client } from "../src/lib/backup-s3";
 import { startFakeS3 } from "./fake-s3";
 
@@ -445,6 +447,79 @@ test("copia cortada entre el volcado y el manifiesto: no es la última, no cuent
   const second = await pruneDestination(dest, key, { daily: 0, monthly: 0, recent: 2, now: now + 24 * 3600 * 1000 });
   assert.equal(second.removedBackups, 1);
   assert.deepEqual((await listStems(dest)).map((s) => s.stem), [good[1], good[0]]);
+});
+
+test("copia hecha con el reloj adelantado: no es «la última» si hay otras, y no se borra ni quita sitio a las demás", async () => {
+  const DAY = 24 * 3600 * 1000;
+  const root = await tmp();
+  for (let i = 0; i < 24; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(50));
+  const backups = path.join(root, "backups");
+  const dest = new DirDestination("dir", await tmp(), true);
+  const add = async (ms: number) => {
+    const b = await makeBackup(root, backups, new Date(ms));
+    await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+    return b.manifest.stem;
+  };
+  const latest = async () => (await resolveStem({ dest, stem: "latest" })).stem;
+  const now = Date.now();
+  // Solo copias futuras: se usan, la más reciente primero.
+  const far = await add(now + 91 * DAY);
+  const future = await add(now + 90 * DAY);
+  assert.equal(await latest(), far);
+  // Con copias normales, detrás de todas.
+  const old = await add(now - 2 * DAY);
+  const last = await add(now - DAY);
+  assert.deepEqual((await listStems(dest)).map((s) => s.stem), [last, old, far, future]);
+  assert.equal(await latest(), last);
+  assert.equal((await resolveStem({ dest, stem: future })).stem, future, "por su nombre se puede pedir igual");
+  // Una hora de diferencia entre relojes no es «del futuro».
+  assert.equal((await listStems(dest, { now: now - DAY - 30 * 60_000 }))[0]!.stem, last);
+  // checkShrink compara con la última de verdad, no con la futura.
+  const empty = await tmp();
+  const lost = await makeBackup(empty, path.join(empty, "backups"), new Date(now));
+  assert.equal((await checkShrink(dest, lost.manifest, key)).problem?.stem, last);
+  // La retención: las futuras no ocupan el sitio de las de ahora (con 1 diaria se queda la última de cada grupo).
+  assert.equal((await pruneDestination(dest, key)).removedBackups, 0);
+  await pruneDestination(dest, key, { daily: 1, monthly: 0, recent: 0 });
+  assert.deepEqual((await listStems(dest)).map((s) => s.stem), [last, far]);
+});
+
+test("última copia buena con una de fecha futura: la pérdida de datos se sigue avisando y confirmarla vale", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const c = (stem: string, core: number) => ({ stem: `pizarro-backup-${stem}T031500Z`, rows: 1000, fileCount: 0, core });
+  const [future, good, lost, next] = [c("20270320", 110), c("20261221", 112), c("20261222", 3), c("20261223", 4)];
+  const r = lastGoodCopy([future, good, lost], null, now);
+  assert.deepEqual([r.good, r.shrink?.stem, r.shrink?.goodStem], [good.stem, lost.stem, good.stem]);
+  assert.deepEqual(lastGoodCopy([future, good, lost, next], lost.stem, now), { good: next.stem, shrink: null });
+  // Confirmada sobre la futura: las normales, que son posteriores, se comparan con ella.
+  assert.deepEqual(lastGoodCopy([future, good], future.stem, now), { good: good.stem, shrink: null });
+});
+
+test("fichero de la copia cortado (apagón): la prueba mensual lo ve siempre y la copia siguiente lo repone", async () => {
+  const root = await tmp();
+  for (let i = 0; i < 40; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(100 + i));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const sync = async (at: string) => {
+    const b = await makeBackup(root, path.join(root, "backups"), new Date(at));
+    return { b, r: await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root }) };
+  };
+  const first = await sync("2026-11-05T03:00:00Z");
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 0, cut: 0, sampled: 0 });
+  const [a, b] = first.b.manifest.files.map((f) => path.join(dest.root, ...objectKey(f.o).split("/")));
+  await truncate(a!, 0);
+  await truncate(b!, 50);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 0, cut: 2, sampled: 0 });
+  await rm(b!);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 0), { objects: 40, missing: 1, cut: 1, sampled: 0 });
+  const second = await sync("2026-11-06T03:00:00Z");
+  assert.deepEqual([second.r.uploaded, second.r.skipped], [2, 38]);
+  assert.deepEqual(await checkObjects(dest, first.b.manifest, key, 40), { objects: 40, missing: 0, cut: 0, sampled: 40 }, "y la copia anterior también queda bien");
+});
+
+test("dist/restore.mjs -h enseña la ayuda, como --help", async () => {
+  for (const flag of ["-h", "--help"]) {
+    await assert.rejects(promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/restore.ts", flag]), (err: { stderr?: string }) => /^Uso: node dist\/restore\.mjs/.test(err.stderr ?? ""), flag);
+  }
 });
 
 test("BACKUP_EXTERNAL_DIR que no existe: no se crea sola y el error lo dice", async () => {

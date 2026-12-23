@@ -2,7 +2,7 @@ import "server-only";
 import { readFile, stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
 import type { T } from "@/i18n/core";
-import { toLocale } from "@/i18n/core";
+import { toLocale, type Locale } from "@/i18n/core";
 import { PALETTE, defaultColumns } from "../constants";
 import { db } from "../db";
 import { AppError, forbidden } from "../errors";
@@ -11,6 +11,7 @@ import { isoToDate } from "../dates";
 import { POSITION_STEP } from "../positions";
 import { freeProjectName, insertChunks, newId, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
 import { normalizeTaskFields } from "../task-fields";
+import { labelKey } from "../name-spaces";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign } from "./parse";
 import { cleanName, clip, isDoneName } from "./text";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignFormat, type ForeignPerson } from "./types";
@@ -21,6 +22,8 @@ interface ForeignImportOptions {
   /** Nombre del archivo sin extensión (nombre del proyecto si el archivo no trae uno). */
   fileName?: string;
   onProgress?: (p: ImportProgress) => void;
+  /** Idioma de quien importa, si ya se ha leído (si no, se lee). */
+  locale?: Locale;
 }
 
 /** Colores para etiquetas que vienen sin color (CSV): se reparten por orden de aparición, sin el blanco ni el gris. */
@@ -42,7 +45,7 @@ export async function importForeignFile(file: string, format: ForeignFormat, use
   // El idioma de quien importa desempata el orden día/mes de las fechas de un CSV («03/04/2026»).
   const locale = toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
   const board = parseForeign(text, format, { t: opts.t, timeZone: appTimeZone(), fileName: opts.fileName, locale });
-  return createProjectFromBoard(board, format, user, opts);
+  return createProjectFromBoard(board, format, user, { ...opts, locale });
 }
 
 /**
@@ -55,7 +58,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   assertBoardLimits(board);
   opts.onProgress?.({ phase: "base de datos" });
   const warnings = [...board.warnings];
-  const locale = toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
+  const locale = opts.locale ?? toLocale((await db.user.findUnique({ where: { id: user.id }, select: { locale: true } }))?.locale);
 
   // --- Personas: por email y, si no hay, por nombre exacto (sin distinguir mayúsculas) cuando es único.
   // Los nombres y emails vienen del archivo (el de Trello sin tocar): sin controles (un NUL rompe la consulta) y de longitud razonable.
@@ -86,8 +89,11 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const memberIds = new Set<string>();
 
   // --- Columnas (las del tablero o las de por defecto) y tipo de tarea.
-  const columnDefs = board.columns.length
-    ? board.columns.map((name) => ({ name, role: "NONE" as const, isDone: isDoneName(name) }))
+  // Tareas sin columna y solo columnas terminadas: van a una de pendientes nueva, delante; en la primera constarían como hechas.
+  const addTodo = board.columns.length > 0 && board.columns.length < FOREIGN_LIMITS.columns && board.columns.every(isDoneName) && board.tasks.some((x) => x.column === null && !x.archived);
+  const columnNames = addTodo ? [t("Por hacer"), ...board.columns] : board.columns;
+  const columnDefs = columnNames.length
+    ? columnNames.map((name) => ({ name, role: "NONE" as const, isDone: isDoneName(name) }))
     : defaultColumns(locale);
   const projectId = newId();
   const columnIds = columnDefs.map(() => newId());
@@ -101,7 +107,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const droppedLabelNames = new Set<string>();
   for (const task of board.tasks) {
     for (const l of task.labels) {
-      const key = l.name.toLowerCase();
+      const key = labelKey(l.name);
       if (labelIds.has(key)) continue;
       if (labelRows.length >= FOREIGN_LIMITS.labels) { droppedLabelNames.add(key); continue; }
       const id = newId();
@@ -121,7 +127,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const commentRows: Prisma.TaskCommentCreateManyInput[] = [];
   let extraLabels = 0;
   board.tasks.forEach((task, taskIndex) => {
-    const col = Math.min(task.column ?? 0, columnIds.length - 1);
+    const col = Math.min(task.column === null ? 0 : task.column + (addTodo ? 1 : 0), columnIds.length - 1);
     const pos = (nextPos.get(col) ?? 0) + POSITION_STEP;
     nextPos.set(col, pos);
     const id = newId();
@@ -150,7 +156,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     // Una tarea con más etiquetas de las que admite el editor (updateTask: 20) no se podría volver a guardar.
     const taskLabels = new Set<string>();
     for (const l of task.labels) {
-      const labelId = labelIds.get(l.name.toLowerCase());
+      const labelId = labelIds.get(labelKey(l.name));
       if (!labelId || taskLabels.has(labelId)) continue;
       if (taskLabels.size >= FOREIGN_LIMITS.labelsPerTask) { extraLabels++; continue; }
       taskLabels.add(labelId);

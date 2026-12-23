@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
+  attachmentDownloadName, confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
 } from "../src/lib/document-kind";
 import { classifyHtmlLink, htmlLinkTarget, resolveMarkdownUrl } from "../src/lib/html-doc-links";
 import { cleanOrphanFiles, parseUploadName } from "../src/lib/orphan-files";
 import { documentPath } from "../src/lib/uploads";
-import { documentFailuresMessage } from "../src/components/docs/uploadDocuments";
+import { documentFailuresMessage, notInTextMessage } from "../src/components/docs/uploadDocuments";
 import { isDefaultNoteName, NOTE_TITLE_MAX, noteAutoTitle } from "../src/lib/note-title";
+import { esT } from "../src/i18n/shared";
 
 test("detectDocumentKind: por extensión, sin distinguir mayúsculas", () => {
   assert.equal(detectDocumentKind("notas.txt", "text/plain"), "TEXT");
@@ -117,6 +118,9 @@ test("documentMime / documentDownloadName / isPreviewable", () => {
   assert.equal(documentDownloadName("Plano v1.2 final", "IMAGE"), "Plano v1.2 final.webp");
   assert.equal(documentDownloadName("Plano v1.2 final.JPEG", "IMAGE"), "Plano v1.2 final.webp");
   assert.equal(documentDownloadName("foto.webp", "IMAGE"), "foto.webp");
+  assert.equal(attachmentDownloadName({ originalName: "Factura nº 3.450", isImage: true }), "Factura nº 3.450.webp");
+  assert.equal(attachmentDownloadName({ originalName: "foto.jfif", isImage: true }), "foto.webp");
+  assert.equal(attachmentDownloadName({ originalName: "Plano v1.2 final", isImage: false }), "Plano v1.2 final");
   assert.equal(documentDownloadName("Acta de noviembre", "PDF"), "Acta de noviembre.pdf");
   assert.equal(documentDownloadName("Acta 12.11", "PDF"), "Acta 12.11.pdf");
   assert.equal(documentDownloadName("acta.PDF", "PDF"), "acta.PDF");
@@ -179,6 +183,21 @@ test("varios documentos sin subir: cuáles y por qué, agrupados por motivo", ()
   assert.equal(documentFailuresMessage(t, [{ name: "b.pdf", error: quota }], 2), `1 archivo no se ha subido a Documentación: «b.pdf»: ${quota}`);
   const many = Array.from({ length: 8 }, (_, i) => ({ name: `f${i}.pdf`, error: quota }));
   assert.match(documentFailuresMessage(t, many, 8)!, /^8 archivos .*«f4\.pdf» … \+3: Cuota/);
+});
+
+test("nota: lo soltado en el texto que no es una imagen sube a Documentación y se avisa de que no está en la nota", () => {
+  const t = esT;
+  assert.equal(notInTextMessage(t, []), null);
+  assert.equal(notInTextMessage(t, ["acta.pdf"]), "«acta.pdf» se ha subido a Documentación, pero no está en el texto de la nota");
+  assert.equal(notInTextMessage(t, ["a.pdf", "b.zip"]), "2 archivos se han subido a Documentación, pero no están en el texto de la nota: «a.pdf», «b.zip»");
+});
+
+test("looksLikeText: un texto largo en cualquier idioma, con la muestra cortada a mitad de un carácter", () => {
+  for (const unit of ["漢字の文章。", "中文长文本，", "Привет ", "👩‍🚀🇪🇸", "Camión "]) {
+    const long = unit.repeat(Math.ceil((70 * 1024) / Buffer.byteLength(unit)));
+    // El relleno mueve el corte (64 KB) por todas las posiciones posibles dentro de un carácter.
+    for (let pad = 0; pad < 12; pad++) assert.equal(confirmDocumentKind("MARKDOWN", Buffer.from("a".repeat(pad) + long)), "MARKDOWN", `${unit} ${pad}`);
+  }
 });
 
 test("looksLikeText: Latin-1/Windows-1252 y UTF-16 con BOM son texto; un binario sin nulos tampoco", () => {

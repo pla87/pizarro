@@ -439,21 +439,13 @@ export async function notifyNoteMentions(opts: { actorId: string; documentId: st
   });
   // Email al momento o aviso push, con el tope por hora de quien escribe (como los demás avisos que provoca una persona).
   const now = new Set(fresh.filter((p) => (emailEnabled() && emailWanted("MENTION", p)) || pushWanted("MENTION", p)).map((p) => p.id));
-  const toDeliver = created.filter((c) => now.has(c.userId) && rateLimit(`notify:${opts.actorId}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000)).map((c) => c.id);
+  const toDeliver = (await withinHourly(created.filter((c) => now.has(c.userId)), opts.actorId, () => opts.projectId)).map((c) => c.id);
   logEvent({
     category: "notify", action: "notify.note_mention", label: { k: "{n} aviso(s) de mención en una nota creados ({external} con envío externo al momento)", p: { n: created.length, external: toDeliver.length } },
     userId: opts.actorId, projectId: opts.projectId,
     details: { documentId: opts.documentId, recipients: created.map((c) => c.userId), skippedRecent: [...skip] },
   });
-  if (toDeliver.length) {
-    const send = () => deliver(toDeliver).catch((err) => console.error("[notify] envío", err));
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      // Fuera de una petición (pruebas, tareas de fondo) no hay `after`: se envía aquí mismo.
-      await send();
-    }
-  }
+  await deliverLater(toDeliver);
   return created.map((c) => c.userId);
 }
 
@@ -514,7 +506,7 @@ export async function notifyMentions(opts: {
  * `commentId` se localizan por él; los anteriores a esa columna, por la heurística de antes: del mismo autor, creados
  * en el primer minuto del comentario y con el extracto de su texto actual (`body`).
  */
-export function commentNoticesWhere(c: { id: string; taskId: string; authorId: string | null; createdAt: Date; body: string }): Prisma.NotificationWhereInput {
+function commentNoticesWhere(c: { id: string; taskId: string; authorId: string | null; createdAt: Date; body: string }): Prisma.NotificationWhereInput {
   const legacy: Prisma.NotificationWhereInput[] = c.authorId
     ? [{
         commentId: null, taskId: c.taskId, actorId: c.authorId, type: { in: ["COMMENT", "REPLY", "MENTION"] }, excerpt: makeExcerpt(c.body),
@@ -578,7 +570,7 @@ export async function notifyTask(opts: {
   });
   const createdIds = created.map((c) => c.id);
   // Por email, Telegram o WhatsApp solo si la persona lo quiere para este tipo (lo decide deliver).
-  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, created.map((c) => c.userId), createdIds);
+  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds);
   logEvent({
     category: "notify", action: `notify.${opts.type.toLowerCase()}`, label: { k: "{n} aviso(s) {type} creados ({external} con envío externo)", p: { n: createdIds.length, type: opts.type, external: external.size } },
     userId: opts.actorId ?? undefined, projectId: opts.projectId,
@@ -599,11 +591,41 @@ const DEDUPE_MINUTES = 10;
 const MAX_EXTERNAL_PER_HOUR = 40;
 
 /**
+ * Gasta uno de los envíos externos de la hora: de quien provoca el aviso (`by`), de quien lo recibe si es del sistema
+ * (`to`) o del enlace de «Compartir fuera» (`bucket`). Al llegar al tope devuelve false y deja una línea en Logs por hora.
+ */
+async function externalRoom(who: { by: string } | { to: string } | { bucket: { key: string; limit: number } }, projectId: string): Promise<boolean> {
+  const key = "bucket" in who ? `notify:${who.bucket.key}` : "by" in who ? `notify:${who.by}` : `notify:system:${who.to}`;
+  const max = "bucket" in who ? who.bucket.limit : MAX_EXTERNAL_PER_HOUR;
+  if (rateLimit(key, max, 60 * 60_000)) return true;
+  if (!rateLimit(`${key}:warned`, 1, 60 * 60_000)) return false;
+  const person = "bucket" in who ? null : await db.user.findUnique({ where: { id: "by" in who ? who.by : who.to }, select: { id: true, name: true } }).catch(() => null);
+  const name = person?.name ?? "";
+  logEvent({
+    category: "notify", level: "warn", action: "notify.externalRateLimited",
+    label: "bucket" in who
+      ? { k: "Tope de {max} avisos por hora con envío externo alcanzado en un enlace de «Compartir fuera»: los siguientes de esta hora solo quedan en la app", p: { max } }
+      : "by" in who
+        ? { k: "Tope de {max} avisos por hora con envío externo provocados por {name}: los siguientes de esta hora solo quedan en la app", p: { max, name } }
+        : { k: "Tope de {max} avisos por hora con envío externo alcanzado para {name}: los siguientes de esta hora solo quedan en la app", p: { max, name } },
+    userId: person?.id, userName: person?.name, projectId, details: { max },
+  });
+  return false;
+}
+
+/** De `rows`, los que caben en el tope por hora de quien provoca el aviso (`by`) o, si es del sistema, de cada destinatario. */
+async function withinHourly<R extends { userId: string }>(rows: R[], by: string | null, projectId: (row: R) => string): Promise<R[]> {
+  const out: R[] = [];
+  for (const r of rows) if (await externalRoom(by ? { by } : { to: r.userId }, projectId(r))) out.push(r);
+  return out;
+}
+
+/**
  * Los avisos en la app se crean siempre; el email, Telegram y WhatsApp (que puede costar dinero)
- * se limitan: uno por persona y tarea cada 10 minutos y un tope por hora: por autor o, en los avisos del sistema,
+ * se limitan: uno por persona y tarea cada 10 minutos (con otra fecha límite, sale siempre) y un tope por hora: por autor o, en los avisos del sistema,
  * por destinatario; lo hecho desde «Compartir fuera», por enlace (el cubo de la acción, ActionContext.notifyBucket).
  */
-async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, recipientIds: string[], newIds: string[]): Promise<Set<string>> {
+async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, projectId: string, excerpt: string, recipientIds: string[], newIds: string[]): Promise<Set<string>> {
   const since = new Date(Date.now() - DEDUPE_MINUTES * 60_000);
   const recent = await db.notification.findMany({
     where: {
@@ -614,6 +636,9 @@ async function externalAllowed(actorId: string | null, type: NotificationKind, t
       // Cualquier aviso previo reciente del mismo tipo (enviado o en curso) basta: así dos comentarios seguidos no
       // duplican, pero un comentario no silencia el email de una asignación.
       id: { notIn: newIds },
+      // Otra fecha límite no es una repetición: si no saliera, fuera quedaría escrita la que se corrigió (due-notices.ts ya
+      // agrupa los cambios seguidos).
+      ...(type === "DUE_CHANGED" ? { excerpt } : {}),
     },
     select: { userId: true },
   });
@@ -634,14 +659,8 @@ async function externalAllowed(actorId: string | null, type: NotificationKind, t
     // Los de una persona, con tope por autor (nadie inunda a los demás). Los del sistema (recordatorios de «Esperando»),
     // por destinatario: con uno solo para todos, a partir del 40.º de la hora nadie más recibía el email.
     // Con un cubo propio (lo hecho desde «Compartir fuera»: uno por enlace), el suyo, con su tope, para todos los destinatarios.
-    if (bucket) {
-      if (!rateLimit(`notify:${bucket.key}`, bucket.limit, 60 * 60_000)) {
-        console.error("[notify] Límite de envíos externos alcanzado para", bucket.key);
-        break;
-      }
-    } else if (!rateLimit(actorId ? `notify:${actorId}` : `notify:system:${id}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000)) {
-      console.error("[notify] Límite de envíos externos alcanzado para", actorId ?? `el sistema (destinatario ${id})`);
-      if (actorId) break;
+    if (!(await externalRoom(bucket ? { bucket } : actorId ? { by: actorId } : { to: id }, projectId))) {
+      if (bucket || actorId) break;
       continue;
     }
     allowed.add(id);
@@ -672,22 +691,14 @@ export async function notifyProjectsToTeam(projects: readonly { id: string }[], 
   ]);
   const wanted = new Set(prefs.filter((u) => externalWanted("PROJECT_TO_TEAM", u, messaging)).map((u) => u.id));
   // Mismo tope por hora que los avisos del sistema, por destinatario.
-  const toDeliver = created.filter((c) => wanted.has(c.userId) && rateLimit(`notify:system:${c.userId}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000)).map((c) => c.id);
+  const toDeliver = (await withinHourly(created.filter((c) => wanted.has(c.userId)), null, (c) => c.projectId!)).map((c) => c.id);
   for (const p of still) {
     logEvent({
       category: "notify", action: "notify.project_to_team", label: { k: "{n} aviso(s) a administradores: un proyecto privado ha pasado a ser de equipo", p: { n: admins.length } },
       projectId: p.id, details: { recipients: admins.map((a) => a.id), externalRecipients: created.filter((c) => c.projectId === p.id && toDeliver.includes(c.id)).map((c) => c.userId) },
     });
   }
-  if (toDeliver.length) {
-    const send = () => deliver(toDeliver).catch((err) => console.error("[notify] envío", err));
-    // Fuera de una petición no hay `after`: se envía aquí mismo.
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      await send();
-    }
-  }
+  await deliverLater(toDeliver);
   return created.map((c) => c.id);
 }
 
@@ -738,20 +749,12 @@ async function notifyProjectPerson(type: "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED"
   const messaging = await loadMessagingConfig();
   const wanted = externalWanted(type, person, messaging);
   // Mismo tope por hora que los avisos del sistema, por destinatario.
-  const external = wanted && rateLimit(`notify:system:${person.id}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000);
+  const external = wanted && (await externalRoom({ to: person.id }, projectId));
   logEvent({
     category: "notify", action: log.action, label: { k: external ? log.labelExternal : log.label },
     projectId, details: { recipients: [person.id], externalRecipients: external ? [person.id] : [] },
   });
-  if (external) {
-    const send = () => deliver([created.id]).catch((err) => console.error("[notify] envío", err));
-    // Fuera de una petición no hay `after`: se envía aquí mismo.
-    try {
-      after(() => trackInFlight(send));
-    } catch {
-      await send();
-    }
-  }
+  if (external) await deliverLater([created.id]);
   return created.id;
 }
 
@@ -802,15 +805,7 @@ export async function notifyAccessRequested(opts: { requesterId: string; project
   });
   const messaging = await loadMessagingConfig();
   const wanted = new Set(people.filter((p) => externalWanted("ACCESS_REQUEST", p, messaging)).map((p) => p.id));
-  const toDeliver: string[] = [];
-  for (const c of created) {
-    if (!wanted.has(c.userId)) continue;
-    if (!rateLimit(`notify:${opts.requesterId}`, MAX_EXTERNAL_PER_HOUR, 60 * 60_000)) {
-      console.error("[notify] Límite de envíos externos alcanzado para", opts.requesterId);
-      break;
-    }
-    toDeliver.push(c.id);
-  }
+  const toDeliver = (await withinHourly(created.filter((c) => wanted.has(c.userId)), opts.requesterId, () => project.id)).map((c) => c.id);
   logEvent({
     category: "notify", action: "notify.access_request", label: { k: "{n} aviso(s) de petición de acceso creados ({external} con envío externo)", p: { n: created.length, external: toDeliver.length } },
     userId: opts.requesterId, projectId: project.id,

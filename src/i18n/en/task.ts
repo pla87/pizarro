@@ -14,6 +14,7 @@ export const task: Record<string, string> = {
   "Tarea borrada": "Task deleted",
   "Tarea archivada": "Task archived",
   "¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después.": "Delete this task and its attachments? You can undo it right after.",
+  "¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después, pero lo que has escrito sin guardar se perderá.": "Delete this task and its attachments? You can undo it right after, but anything you typed without saving will be lost.",
   "La integración con Google no está configurada en el servidor.": "The Google integration is not configured on the server.",
   "Conecta tu cuenta de Google en «Mi perfil» para crear documentos.": "Connect your Google account in “My profile” to create documents.",
   "Hoja de cálculo creada": "Spreadsheet created",
@@ -29,6 +30,7 @@ export const task: Record<string, string> = {
   "Ver {name}": "View {name}",
   "Borrar adjunto": "Delete attachment",
   "Adjunto borrado": "Attachment deleted",
+  "Subtarea borrada": "Subtask deleted",
   "Cambios descartados": "Changes discarded",
   "Deshace los cambios hechos desde que abriste la tarea y la cierra": "Undoes the changes made since you opened the task and closes it",
   "Subiendo…": "Uploading…",
@@ -71,6 +73,7 @@ export const task: Record<string, string> = {
   "Título recortado a {max} caracteres": "Title shortened to {max} characters",
   "{n} títulos recortados a {max} caracteres": "{n} titles shortened to {max} characters",
   "Copiar tu texto": "Copy your text",
+  "Lo que has escrito no se ha guardado.": "What you typed has not been saved.",
   // Títulos recortados por el tope de unidades (emojis muy compuestos): sin el máximo de 210, que no es el real.
   "{n} títulos recortados: eran demasiado largos": "{n} titles shortened: they were too long",
   // Casilla de la tarea fija, sin la palabra interna «evergreen»

@@ -13,6 +13,7 @@ import { listKinds } from "./board";
 import { projectUsersWhere } from "./access";
 import { generalKindNames, localizeGeneralKind } from "./kinds-localize";
 import { foldName, labelNamed, sameNamed, withoutHash } from "./closest-name";
+import { cleanName, labelKey } from "./name-spaces";
 import { mentionsToPlain } from "./mentions";
 import { clampTitle } from "./title-clamp";
 import { ellipsize } from "./graphemes";
@@ -313,13 +314,13 @@ export class TaskJsonResolver {
     const ids = new Map<string, string>();
     const wanted: { key: string; name: string; clean: string | null }[] = [];
     const seen = new Set<string>();
-    /** Las pedidas que no existen, por su nombre plegado: «Urgente» y «#urgente» crean una sola. */
+    /** Las pedidas que no existen, por su nombre plegado y limpio: «Urgente» y «#urgente» crean una sola. */
     const missingKeys = new Map<string, string>();
     const labelName = v.name.max(40);
     for (const name of names) {
       const found = labelNamed(existing, name);
       if (found) { ids.set(name, found.id); continue; }
-      const key = foldName(withoutHash(name));
+      const key = foldName(cleanName(withoutHash(name)));
       missingKeys.set(name, key);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -332,17 +333,15 @@ export class TaskJsonResolver {
       const colors = PALETTE.filter((c) => !isWhite(c));
       const rows = await db.$transaction(async (tx) => {
         await lockProject(tx, this.projectId);
-        const room = Math.max(0, MAX_LABELS_PER_PROJECT - (await tx.label.count({ where: { projectId: this.projectId } })));
-        const batch = toCreate.slice(0, room);
-        if (!batch.length) return [];
+        // Las que otra pestaña haya creado entretanto, aunque cambien en mayúsculas: se usan las suyas.
+        const now = await tx.label.findMany({ where: { projectId: this.projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+        const theirs = toCreate.flatMap((w) => now.find((l) => labelKey(l.name) === labelKey(w.clean!)) ?? []);
+        const taken = new Set(theirs.map((l) => labelKey(l.name)));
+        const batch = toCreate.filter((w) => !taken.has(labelKey(w.clean!))).slice(0, Math.max(0, MAX_LABELS_PER_PROJECT - now.length));
         const made = await tx.label.createManyAndReturn({
           data: batch.map((w, i) => ({ projectId: this.projectId, name: w.clean!, color: colors[(existing.length + i) % colors.length]! })),
-          skipDuplicates: true,
           select: { id: true, name: true },
         });
-        // Otra pestaña la creó a la vez (mismo nombre): se usa la suya.
-        const missing = batch.filter((w) => !made.some((m) => m.name === w.clean)).map((w) => w.clean!);
-        const theirs = missing.length ? await tx.label.findMany({ where: { projectId: this.projectId, name: { in: missing } }, select: { id: true, name: true } }) : [];
         return [...made.map((m) => ({ ...m, mine: true })), ...theirs.map((m) => ({ ...m, mine: false }))];
       });
       for (const r of rows) {

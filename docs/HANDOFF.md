@@ -282,6 +282,10 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   fallos arreglados: dos personas a la vez, altas repetidas al perder la respuesta, lo escrito que se perdía sin preguntar, correo y
   copias con cortes o con el reloj adelantado, conexión muda con la base, importar, informe PDF y deshacer. Sin migraciones. 4045 e2e.
   Prueba en real: `docs/PRUEBAS.md` §39. Mejoras 26, 27 y 29 a 47 del registro, por decidir.
+- **Ronda 91 (sin publicar):** las propuestas de leer las 4000 funciones una por una (`docs/handoff/REVISION-FUNCIONES.md`): 147 de 149
+  aplicadas, más una de seguridad (en privado). Lo que más se nota: etiquetas sin gemelas en mayúsculas, avisos cuando algo no cabe o
+  no se guarda, lo escrito que ya no se pierde al archivar o renombrar, importar de Trello, Jira, Asana y ClickUp, y copias con el reloj
+  adelantado. Sin migraciones. 4202 e2e. Prueba en real: `docs/PRUEBAS.md` §40.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -295,7 +299,8 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47), y en `docs/FUTURO.md`.
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47) y en `docs/FUTURO.md`; ninguna se empieza sin que el
+propietario la elija.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al

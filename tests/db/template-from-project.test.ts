@@ -37,3 +37,15 @@ test("tipo por defecto de cada columna: la plantilla lo copia por nombre y el pr
     await db.taskKind.delete({ where: { id: general.id } });
   }
 });
+
+test("un proyecto con dos etiquetas que solo cambian en mayúsculas da una plantilla que se puede guardar y usar", async () => {
+  const admin = await makeUser({ role: "ADMIN" });
+  const f = await makeProject({ members: [] });
+  await loginAs(admin);
+  await db.label.createMany({ data: ["Urgente", "urgente", "Érase", "Erase"].map((name) => ({ projectId: f.project.id, name, color: "#ef4444" })) });
+  const input = expectOk(await templateFromProject(f.project.id));
+  assert.deepEqual(input.labels.map((l) => l.name.toLowerCase()).sort(), ["erase", "urgente", "érase"]);
+  const { id } = expectOk(await saveTemplate(input));
+  const project = expectOk(await createProject("Desde plantilla", { templateId: id }));
+  assert.equal(await db.label.count({ where: { projectId: project.id } }), 3);
+});

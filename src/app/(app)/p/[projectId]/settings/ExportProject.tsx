@@ -6,7 +6,7 @@ import { useIntlLocale, useT } from "@/i18n/client";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { announceQueued } from "@/components/transfer/client";
-import { TransferProgress } from "@/components/transfer/TransferProgress";
+import { TransferProgress, TransferTroubleNote } from "@/components/transfer/TransferProgress";
 import { DownloadButton, TransferJobs } from "@/components/transfer/TransferJobs";
 import { useTransferJob } from "@/components/transfer/useTransferJob";
 
@@ -27,7 +27,7 @@ interface Estimate {
 /** Progreso de una exportación en cola: se consulta cada 2 s y, al terminar, ofrece «Descargar». */
 function ExportProgress({ jobId, onClose }: { jobId: string; onClose: () => void }) {
   const t = useT();
-  const { job, gone } = useTransferJob(jobId);
+  const { job, gone, trouble } = useTransferJob(jobId);
   const result = job?.result;
   return (
     <div className="space-y-4" data-testid="export-progress">
@@ -40,7 +40,7 @@ function ExportProgress({ jobId, onClose }: { jobId: string; onClose: () => void
       ) : (
         <>
           <p className="text-sm text-slate-600 dark:text-slate-300">{t("Preparando el archivo en el servidor. Puedes cerrar esta ventana: te avisaremos cuando esté listo.")}</p>
-          {job ? <TransferProgress job={job} /> : <p className="text-sm text-slate-500">{t("Calculando…")}</p>}
+          {trouble ? <TransferTroubleNote trouble={trouble} /> : job ? <TransferProgress job={job} /> : <p className="text-sm text-slate-500">{t("Calculando…")}</p>}
         </>
       )}
       {job?.status === "DONE" && result && "missingFiles" in result && result.missingFiles > 0 && (

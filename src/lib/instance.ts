@@ -17,7 +17,7 @@ const TZ_GLOBAL = INSTANCE_TZ_GLOBAL;
 const TTL_MS = 30_000;
 const cache = ((globalThis as unknown as { __pzInstanceSettings?: { value: { value: InstanceSettings; at: number } | null } }).__pzInstanceSettings ??= { value: null });
 
-/** Ajustes de la instalación (con caché). Si la base de datos falla, valores por defecto: nunca rompe una página. */
+/** Ajustes de la instalación (con caché). Si la base de datos falla, los últimos leídos o, si no hay, los de fábrica: nunca rompe una página. */
 export async function getInstanceSettings(now: number = Date.now()): Promise<InstanceSettings> {
   const cached = cache.value;
   if (cached && now - cached.at < TTL_MS) return cached.value;
@@ -26,7 +26,7 @@ export async function getInstanceSettings(now: number = Date.now()): Promise<Ins
     const rows = await db.appState.findMany({ where: { key: { in: [INSTANCE_ORG_KEY, INSTANCE_LOCALE_KEY, INSTANCE_TZ_KEY] } }, select: { key: true, value: true } });
     value = parseInstance(rows);
   } catch {
-    return { orgName: "", locale: "es", timeZone: "" };
+    return cached?.value ?? { orgName: "", locale: "es", timeZone: "" };
   }
   cache.value = { value, at: now };
   (globalThis as unknown as Record<string, string>)[TZ_GLOBAL] = value.timeZone;

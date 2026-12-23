@@ -183,7 +183,7 @@ if (only.includes("flechas")) {
     // recorrido de arriba acaba en el azul, que es el que ya había: no queda nada que guardar.
     const savedIcon = async () => (await L.q(`SELECT value FROM "AppState" WHERE key='instance.appIcon'`))[0]?.value ?? null;
     // Cada guardado deja una línea en el registro (se escribe por tandas, unos segundos después): se comprueban todas al final.
-    const iconSaves = async () => (await L.q(`SELECT message FROM "AppLog" WHERE action='settings.saveAppIcon' AND "createdAt" > $1 ORDER BY "createdAt"`, [t0])).map((r) => r.message.replace(/^.* de (\w+) a (\w+)$/, "$1>$2"));
+    const iconSaves = async () => (await L.q(`SELECT message FROM "AppLog" WHERE action='settings.saveAppIcon' AND "createdAt" > $1 ORDER BY "createdAt"`, [t0])).map((r) => r.message.replace(/^.*icono de la app de (.+) a (.+)$/, "$1>$2"));
     await sleep(1200);
     L.eq("icono de la app: el recorrido con flechas que vuelve al color guardado no guarda nada", await savedIcon(), null);
     // Tres flechas seguidas: la vista previa va con cada una y se guarda una sola vez, el último.
@@ -217,7 +217,7 @@ if (only.includes("flechas")) {
     await sleep(1200);
     L.eq("icono de la app: ida y vuelta con flechas al color guardado, sigue el azul", await savedIcon(), "blue");
     // En total, cuatro guardados: uno por cada parada (no uno por flecha, que habrían sido más de veinte).
-    await L.eqEventually("icono de la app: un solo guardado por parada (registro)", iconSaves, ["blue>mustard", "mustard>mono", "mono>eva", "eva>blue"], { timeout: 12000 });
+    await L.eqEventually("icono de la app: un solo guardado por parada (registro)", iconSaves, ["Azul>Mostaza", "Mostaza>Blanco y negro", "Blanco y negro>Eva", "Eva>Azul"], { timeout: 12000 });
     // Recargar (o cerrar) la pestaña justo después de una flecha: la acción no llegaría, va con sendBeacon a /api/admin/app-icon.
     const t1 = new Date();
     await checkedOf(icons).focus();
@@ -230,8 +230,8 @@ if (only.includes("flechas")) {
     L.eq("icono de la app: tras recargar sale el guardado", await checkedOf(icons).getAttribute("data-app-icon"), "forest");
     await L.eqEventually(
       "icono de la app: el guardado por sendBeacon queda en el registro como settings.saveAppIcon",
-      async () => (await L.q(`SELECT message FROM "AppLog" WHERE action='settings.saveAppIcon' AND "createdAt" > $1`, [t1])).map((r) => r.message.replace(/^.* de (\w+) a (\w+)$/, "$1>$2")),
-      ["blue>forest"],
+      async () => (await L.q(`SELECT message FROM "AppLog" WHERE action='settings.saveAppIcon' AND "createdAt" > $1`, [t1])).map((r) => r.message.replace(/^.*icono de la app de (.+) a (.+)$/, "$1>$2")),
+      ["Azul>Verde bosque"],
       { timeout: 12000 },
     );
     // La ruta: otro origen (CSRF) o un color fuera de la lista no guardan nada.

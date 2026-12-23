@@ -13,3 +13,11 @@ export function safeNextPath(next: string): string {
     return "/";
   }
 }
+
+/** La pantalla de acceso, que lleva después a `next` (validado aquí; la portada no hace falta decirla). */
+export function loginUrl(next: string, error?: string): string {
+  const query = error ? [`error=${error}`] : [];
+  const to = safeNextPath(next);
+  if (to !== "/") query.push(`next=${encodeURIComponent(to)}`);
+  return query.length ? `/login?${query.join("&")}` : "/login";
+}

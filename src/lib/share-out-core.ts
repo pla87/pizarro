@@ -1,6 +1,7 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { labelledHmac, labelledHmacCandidates } from "./keyring";
+import { originMatches } from "./origin-match";
 import { isShareColumn } from "./share-out-board";
 
 // «Compartir fuera» (columna cuyas tareas se publican en /x/<token>, una página sin cuenta): la parte pura, sin base de
@@ -21,13 +22,6 @@ export const hashShareToken = (token: string, env?: Record<string, string | unde
 export const shareTokenHashes = (token: string): string[] => labelledHmacCandidates(SHARE_HMAC_LABEL, token);
 /** ¿Tiene la forma de un token nuestro? Descarta basura sin tocar la base de datos. */
 export const isShareTokenShape = (s: string): boolean => s.length === SHARE_TOKEN_LENGTH && /^[A-Za-z0-9_-]+$/.test(s);
-
-/** Comparación en tiempo constante de dos huellas hexadecimales. */
-export function sameHash(a: string, b: string): boolean {
-  const x = Buffer.from(a, "utf8");
-  const y = Buffer.from(b, "utf8");
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 /** Clave corta del enlace para el limitador y los registros (nunca el token en claro). */
 export const shareKeyOf = (token: string): string => createHash("sha256").update(`share-out:${token}`).digest("hex").slice(0, 16);
@@ -85,19 +79,7 @@ export function shareFormAllowed(h: { secFetchSite: string | null; origin: strin
   if (site) return site === "same-origin";
   const origin = h.origin;
   if (!origin || origin === "null") return true;
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host;
-  } catch {
-    return false;
-  }
-  let appHost: string | null = null;
-  try {
-    appHost = appUrl ? new URL(appUrl).host : null;
-  } catch {
-    appHost = null;
-  }
-  return originHost === h.host || (appHost !== null && originHost === appHost);
+  return originMatches(origin, h.host, appUrl);
 }
 
 /** Fecha de un formulario: «AAAA-MM-DD» válida (de 2000 a 2100), «» para quitarla, o undefined si no vale. */

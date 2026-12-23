@@ -98,7 +98,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     tRef.current = t;
   });
   const [items, setItems] = useState<ToastItem[]>([]);
-  const last = useRef<{ message: string; kind: ToastKind; at: number; id: number; timer: ReturnType<typeof setTimeout>; ms: number; group?: string } | null>(null);
+  const last = useRef<{ message: string; kind: ToastKind; at: number; id: number; timer: ReturnType<typeof setTimeout>; ms: number; group?: string; plain: boolean } | null>(null);
   // Aviso de sesión caducada visible: cada acción que falla después no apila otro igual, solo alarga el que hay.
   const sessionToast = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   // Con el ratón encima de la pila, o el foco del teclado dentro, no se cierra ni se recoloca nada (se iba el aviso que se
@@ -208,16 +208,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       cur.timer = setTimeout(() => expire(cur.id), cur.ms);
       return;
     }
+    // El mismo aviso, ahora con botón (sin red lo saca ya Board.track; luego quien llamó, con «Copiar tu texto»): sustituye
+    // al que no lo traía en vez de repetirse debajo.
+    const twin = action && last.current?.plain && last.current.message === message && last.current.kind === kind && now - last.current.at < 2000 ? last.current : null;
+    if (twin) clearTimeout(twin.timer);
     const id = nextId++;
     const ms = toastMs(kind, !!action);
     if (!options?.sticky) {
       const timer = setTimeout(() => expire(id), ms);
-      last.current = { message, kind, at: now, id, timer, ms, group: options?.replace };
+      last.current = { message, kind, at: now, id, timer, ms, group: options?.replace, plain: !action };
     }
     // Con muchos avisos seguidos se van los más antiguos, nunca el de sesión caducada (su temporizador sigue en marcha
     // y, si se quitara, durante 30 s no habría forma de volver a entrar).
     const pinned = sessionToast.current?.id ?? null;
-    setItems((prev) => placeToast(prev, { id, kind, message, action, group: options?.replace, pinned: options?.sticky }, pinned, max));
+    setItems((prev) => placeToast(twin ? prev.filter((x) => x.id !== twin.id) : prev, { id, kind, message, action, group: options?.replace, pinned: options?.sticky }, pinned, max));
   }, [expire]);
   return (
     <ToastContext.Provider value={show}>

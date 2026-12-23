@@ -2,6 +2,8 @@
 // precedencia (las variables GOOGLE_* del servidor ganan a lo guardado en Administración → Integraciones).
 // La usan el servidor, el diagnóstico y el script de rotación de claves.
 
+import { editVersion } from "./edit-conflict-core";
+
 export const GOOGLE_CLIENT_ID_KEY = "google.clientId";
 /** Secreto del cliente OAuth cifrado con ENCRYPTION_KEY (lib/keyring.ts); nunca viaja al cliente. */
 export const GOOGLE_SECRET_KEY = "google.clientSecretEnc";
@@ -18,6 +20,9 @@ export interface GoogleSettings {
   /** Email de contacto que se muestra en /privacy y /terms (vacío = «el administrador de esta instalación»). */
   publicContactEmail: string;
 }
+
+/** Versión de la configuración que se abrió, para el aviso «Otra persona ha cambiado esto…» (edit-conflict-core.ts). */
+export const googleSettingsVersion = (s: GoogleSettings): string => editVersion([s.clientId, s.workspaceDomain, s.hasSecret, s.publicContactEmail]);
 
 export const EMPTY_GOOGLE_SETTINGS: GoogleSettings = { clientId: "", workspaceDomain: "", hasSecret: false, publicContactEmail: "" };
 

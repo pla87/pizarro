@@ -31,11 +31,12 @@ import { UndoButton } from "../UndoButton";
 import { setBoardModalOpen, setBoardRefresh } from "../undo-context";
 import { PlusStack } from "../ui/PlusStack";
 import { useFloatingRect } from "../ui/useFloatingRect";
+import { useMediaQuery } from "../ui/useMediaQuery";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { cn } from "../ui/cn";
-import { BoardContext, useSelectionSize, type BoardApi } from "./context";
+import { BoardContext, boardClients, useSelectionSize, type BoardApi } from "./context";
 import { createBoardStores, createStore, mergeTasks, tasksById, useStableValue } from "./stores";
 import { ColumnView } from "./ColumnView";
 import { wipExceeded } from "@/lib/wip";
@@ -197,17 +198,6 @@ function setTaskHash(id: string): void {
 
 /** Pantalla táctil: las tarjetas se arrastran con su asa para que el resto de la tarjeta deje hacer scroll. */
 const COARSE_QUERY = "(pointer: coarse)";
-function useCoarsePointer(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(COARSE_QUERY);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(COARSE_QUERY).matches,
-    () => false,
-  );
-}
 
 function MobileTab({ active, onClick, over = false, title, children }: { active: boolean; onClick: () => void; /** La columna pasa de su límite de tarjetas (solo aviso). */ over?: boolean; title?: string; children: React.ReactNode }) {
   const t = useT();
@@ -483,7 +473,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     replaceUrlKeepingState(url);
   };
   const sc = useShortcut();
-  const dragHandle = useCoarsePointer();
+  const dragHandle = useMediaQuery(COARSE_QUERY);
 
   // Precarga de los diálogos cuando el navegador queda libre: abrirlos es instantáneo, también si luego se va la red. Si
   // la precarga falla (sin red), no pasa nada: se vuelven a pedir al abrirlos. Con «Ahorro de datos» no se precargan:
@@ -1112,7 +1102,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     [kinds, users, labels, clientEnabled],
   );
   const clientOptions = useMemo(
-    () => (clientEnabled ? [...new Set(tasks.map((x) => x.client).filter((c): c is string => Boolean(c)))].sort((a, b) => a.localeCompare(b)) : []),
+    () => (clientEnabled ? boardClients(tasks) : []),
     [clientEnabled, tasks],
   );
   // Filtros rápidos sin lo que ya no existe (etiqueta borrada, persona que dejó el proyecto…).
@@ -1125,19 +1115,18 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   );
   const filterCount = activeFilterCount(activeFilters);
   const filtering = terms.length > 0 || filterCount > 0;
-  const matchingIds = useMemo(() => {
-    if (!filtering) return null;
+  /** ¿Pasa la tarea el buscador y los filtros? La misma regla para lo que se ve y para «oculta por el filtro». */
+  const matches = useMemo(() => {
     const ctx = { currentUserId: data.currentUserId, today: data.today, doneColumnIds: new Set(columns.filter((c) => c.isDone).map((c) => c.id)) };
-    const ids = new Set<string>();
-    for (const task of tasks) {
+    return (task: BoardTask) => {
       if (terms.length) {
         const text = taskSearchText(task, searchNames);
-        if (!terms.every((w) => text.includes(w))) continue;
+        if (!terms.every((w) => text.includes(w))) return false;
       }
-      if (taskMatchesFilters(task, activeFilters, ctx)) ids.add(task.id);
-    }
-    return ids;
-  }, [filtering, terms, tasks, searchNames, data.currentUserId, data.today, columns, activeFilters]);
+      return taskMatchesFilters(task, activeFilters, ctx);
+    };
+  }, [terms, searchNames, data.currentUserId, data.today, columns, activeFilters]);
+  const matchingIds = useMemo(() => (filtering ? new Set(tasks.filter(matches).map((x) => x.id)) : null), [filtering, tasks, matches]);
   // `dragItems` lleva siempre las listas COMPLETAS (también con filtro): al soltar, los vecinos que se
   // envían al servidor son los reales, de modo que las tarjetas ocultas conservan su orden relativo.
   const items = useStableItems(useMemo(() => {
@@ -1208,12 +1197,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // ¿Oculta el buscador o el filtro activo a esta tarea? Lee lo último dibujado (se usa en manejadores, no al dibujar).
   const hiddenByFilterRef = useRef<(task: BoardTask) => boolean>(() => false);
   useLayoutEffect(() => {
-    hiddenByFilterRef.current = (task) => {
-      if (!filtering) return false;
-      if (terms.length && !terms.every((w) => taskSearchText(task, searchNames).includes(w))) return true;
-      const ctx = { currentUserId: data.currentUserId, today: data.today, doneColumnIds: new Set(columns.filter((c) => c.isDone).map((c) => c.id)) };
-      return !taskMatchesFilters(task, activeFilters, ctx);
-    };
+    hiddenByFilterRef.current = (task) => filtering && !matches(task);
   });
   const hiddenByFilter = useCallback((task: BoardTask) => hiddenByFilterRef.current(task), []);
   // Escritorio: sin cambiar de columna; solo se acerca la tarjeta con el menor desplazamiento («nearest»: si ya se ve, no
@@ -1322,6 +1306,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const skipped = mine([...before].filter(([id]) => !moved.has(id)));
     if (skipped.size) restoreTasks(skipped);
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     // Columna «Asignación a persona»: responsable y fecha que les ha puesto el servidor.
     for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
     if (assignedNotice(res.data.assigned, res.data.undo.id, res.data.moved.length)) return;
@@ -1501,17 +1486,22 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const optimistic = new Map(ordered.map((id) => [id, (pos += 1024)]));
     setTasks((prev) => prev.map((t) => (optimistic.has(t.id) ? { ...t, columnId, position: optimistic.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
     setSelected(new Set());
+    // Como en moveBlock: al responder, solo se tocan las que nadie ha vuelto a mover entretanto.
+    const turn = moveTurns.start(ids.filter((id) => before.get(id)?.columnId !== columnId));
+    const mine = <V,>(entries: Iterable<[string, V]>) => new Map([...entries].filter(([id]) => moveTurns.isLatest(id, turn)));
     const res = await track(moveTasks(ids, columnId));
     if (!res.ok) {
-      restoreTasks(before);
+      restoreTasks(mine(before));
       return toast(res.error, "error");
     }
-    const server = new Map(res.data.moved.map((m) => [m.id, m.position]));
+    const moved = new Set(res.data.moved.map((m) => m.id));
+    const server = mine(res.data.moved.map((m) => [m.id, m.position] as [string, number]));
     setTasks((prev) => prev.map((t) => (server.has(t.id) ? { ...t, columnId, position: server.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
     // Las que el servidor no ha movido (archivadas o borradas mientras tanto) vuelven a como estaban; el refresco las quita.
-    const skipped = new Map([...before].filter(([id]) => !server.has(id)));
+    const skipped = mine([...before].filter(([id]) => !moved.has(id)));
     if (skipped.size) restoreTasks(skipped);
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
     if (assignedNotice(res.data.assigned, res.data.undo.id, res.data.moved.length)) return;
     const name = sortedColumns.find((c) => c.id === columnId)?.name;
@@ -1531,6 +1521,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       return toast(res.error, "error");
     }
     res.data.spawned.forEach(upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     toast(res.data.archived === 1 ? t("1 tarea archivada") : t("{n} tareas archivadas", { n: res.data.archived }));
   };
 
@@ -1783,12 +1774,14 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (!(await confirmLeaveReview([id], columnId))) return;
     const position = Math.max(0, ...tasks.filter((t) => t.columnId === columnId).map((t) => t.position)) + 1024;
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId, position, evergreen: true } : t)));
+    const turn = moveTurns.start([id]);
     const res = await track(makeEvergreen(id, columnId));
+    const latest = moveTurns.isLatest(id, turn);
     if (!res.ok) {
-      setTasks((prev) => prev.map((t) => (t.id === id ? previous : t)));
+      if (latest) setTasks((prev) => prev.map((t) => (t.id === id ? previous : t)));
       return toast(res.error, "error");
     }
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId: res.data.columnId, position: res.data.position, evergreen: true } : t)));
+    if (latest) setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId: res.data.columnId, position: res.data.position, evergreen: true } : t)));
   };
 
   /**
@@ -1938,6 +1931,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     }
     if (res.ok) {
       res.data.spawned.forEach(upsertTask);
+      if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
       for (const a of res.data.assigned) patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
       assignedNotice(res.data.assigned, res.data.undo.id);
     }

@@ -18,6 +18,11 @@ function cut(text: string, max: number): string {
   return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 }
 
+/** Cabecera Content-Disposition de un fichero, con el nombre entero en UTF-8 (RFC 5987: también se codifican ' ( ) *). */
+export function contentDisposition(type: "inline" | "attachment", name: string): string {
+  return `${type}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}
+
 /**
  * Nombre de archivo para guardar y mostrar: sin caracteres prohibidos (pasan a «_») ni de control (tabuladores y saltos
  * de línea pasan a espacio; el resto se quita), espacios juntos en uno, sin puntos ni espacios al final y con `max`

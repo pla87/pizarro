@@ -2,6 +2,7 @@
 
 import { FileDown, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fileNameOf } from "@/components/board/download-error";
 import { Modal } from "@/components/ui/Modal";
 import { useT } from "@/i18n/client";
 import { fetchErrorMessage } from "@/lib/connection";
@@ -34,11 +35,11 @@ export function ReportButton({ projectId }: { projectId: string }) {
       const res = await fetch(endpoint, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status === 429 ? t("Demasiadas peticiones, espera un momento.") : t("No se pudo generar el informe."));
       const blob = await res.blob();
-      const name = /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+      const filename = fileNameOf(res, `informe-${new Date().toISOString().slice(0, 10)}.pdf`);
       if (run !== runRef.current) return;
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
-      setState({ status: "ready", url, filename: name ?? `informe-${new Date().toISOString().slice(0, 10)}.pdf` });
+      setState({ status: "ready", url, filename });
     } catch (err) {
       if (run !== runRef.current) return;
       setState({ status: "error", message: fetchErrorMessage(err, t("Sin conexión: no se ha podido generar el informe."), t("No se pudo generar el informe.")) });

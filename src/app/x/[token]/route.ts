@@ -61,6 +61,6 @@ async function servePage(req: Request, ctx: Ctx, head: boolean): Promise<Respons
   }
   const params = new URL(req.url).searchParams;
   const m = params.get("m");
-  const { data, t: pageT } = await loadSharePage(share, token, isShareNotice(m) ? m : null, params.get("t"), params.get("o") === "comment");
+  const { data, t: pageT } = await loadSharePage(share, token, isShareNotice(m) ? m : null, params.get("t"));
   return html(sharePageHtml(data, pageT), 200);
 }

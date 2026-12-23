@@ -142,6 +142,7 @@ export const mensajeria: Record<string, string> = {
   // Mi perfil → Avisos: se esperaba a «Iniciar» y el administrador cambió el bot (o se pidió otro enlace en otra pestaña)
   "Este enlace ya no vale: el administrador ha cambiado el bot de Telegram o se ha pedido otro enlace. Vuelve a pulsar «Conectar Telegram».":
     "This link is no longer valid: the administrator changed the Telegram bot or another link was requested. Press “Connect Telegram” again.",
+  "El enlace ha caducado. Vuelve a pulsar «Conectar Telegram».": "The link has expired. Press “Connect Telegram” again.",
 
   // Administración → Integraciones → WhatsApp: idioma en inglés de la plantilla de verificación
   "Idioma en inglés de la verificación": "English verification language",
@@ -201,6 +202,7 @@ export const mensajeria: Record<string, string> = {
   // Mi perfil → Avisos → WhatsApp: la plantilla de verificación no está lista
   "Ahora no se pueden enviar códigos por WhatsApp: el administrador de Pizarro tiene que crear (o revisar) en Meta la plantilla de verificación. Avísale y vuelve a intentarlo después.":
     "Codes cannot be sent by WhatsApp right now: your Pizarro administrator needs to create (or check) the verification template in Meta. Let them know and try again later.",
+  "Mientras tanto, los avisos te siguen llegando a {phone}.": "Meanwhile, you still get notifications at {phone}.",
   "Todavía no se ha podido enviar el código a {phone}. Cuando el administrador lo arregle, pulsa «Enviar otro código».":
     "The code could not be sent to {phone} yet. Once the administrator fixes it, press “Send another code”.",
   // Logs: lo que se anota al configurar y usar Telegram y WhatsApp
@@ -273,6 +275,12 @@ export const mensajeria: Record<string, string> = {
   "Fallo al enviar el aviso push a {name} ({service}): {error}": "Failed to send the push notification to {name} ({service}): {error}",
   "Tope de {max} avisos push por hora alcanzado para {name}: los siguientes avisos de esta hora solo quedan en la app":
     "Limit of {max} push notifications per hour reached for {name}: further notifications this hour only stay in the app",
+  "Tope de {max} avisos por hora con envío externo provocados por {name}: los siguientes de esta hora solo quedan en la app":
+    "Limit of {max} notifications sent outside per hour reached by {name}'s activity: further ones this hour only stay in the app",
+  "Tope de {max} avisos por hora con envío externo alcanzado para {name}: los siguientes de esta hora solo quedan en la app":
+    "Limit of {max} notifications sent outside per hour reached for {name}: further ones this hour only stay in the app",
+  "Tope de {max} avisos por hora con envío externo alcanzado en un enlace de «Compartir fuera»: los siguientes de esta hora solo quedan en la app":
+    "Limit of {max} notifications sent outside per hour reached on a “Share outside” link: further ones this hour only stay in the app",
   "Avisos push: no se pudo descifrar la clave de la instalación (¿cambió ENCRYPTION_KEY?) y se ha creado otra; se han quitado los {n} dispositivos suscritos y cada persona tiene que volver a activar los avisos en los suyos":
     "Push notifications: the installation key could not be decrypted (did ENCRYPTION_KEY change?) and a new one was created; the {n} subscribed devices were removed and everyone has to turn notifications on again on theirs",
   "{n} aviso(s) de mención en una nota creados ({external} con envío externo al momento)": "{n} note mention notification(s) created ({external} sent outside right away)",

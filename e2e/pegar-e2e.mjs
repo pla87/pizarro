@@ -213,6 +213,24 @@ try {
     }, c.md);
     await sleep(500);
   }
+  // Una tabla del propio editor, copiada y pegada con el teclado: conserva su alineación y su formato.
+  const own = "| a | b |\n|:-|-:|\n| `1` | **2** |";
+  await L.seedTasks(COL.backlog, ["Tabla propia"]);
+  await L.q('UPDATE "Task" SET description=$1 WHERE title=$2', [own, "Tabla propia"]);
+  await L.reload(p);
+  await U.openTask(p, "Tabla propia");
+  await U.dialog(p).getByRole("button", { name: "Editar" }).first().click();
+  const ownEd = U.dialog(p).locator("[contenteditable=true]").first();
+  await ownEd.waitFor();
+  await ownEd.focus();
+  await p.keyboard.press("Control+a");
+  await p.keyboard.press("Control+x");
+  await p.keyboard.press("Control+v");
+  await sleep(500);
+  L.eq("TABLA propia: cortada y pegada, sus celdas son las mismas", await ownEd.locator("table[data-md-table] td").allTextContents(), ["`1`", "**2**"]);
+  await p.keyboard.press("Control+Enter");
+  await L.eqEventually("TABLA propia: se guarda con su Markdown original", async () => ((await desc("Tabla propia")) ?? "").trim(), own);
+  await U.closeDialog(p);
   // Se ve como tabla en el detalle.
   await U.openTask(p, "Tabla web");
   L.eq("TABLA: en el detalle se pinta una tabla", await U.dialog(p).locator(".prose-md table th").allTextContents(), ["Plan", "Precio", "Notas"]);

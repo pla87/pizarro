@@ -24,7 +24,7 @@ import { importProjectFile } from "../../src/lib/project-export/import";
 import { rateLimit, releaseRateLimit } from "../../src/lib/rate-limit";
 import { shareReportStatus } from "../../src/lib/report-build";
 import { boardShareOf, SHARE_BOARD_SELECT } from "../../src/lib/share-out-board";
-import { countActiveShares, purgeEndedShares, revokeProjectShares } from "../../src/lib/share-out";
+import { countActiveShares, purgeEndedShares, revokeProjectShares, shareIpAllowed } from "../../src/lib/share-out";
 import { hashShareToken, MAX_SHARE_PAGE_COMMENTS, revokeUnsharedLinks, SHARE_LIMITS, shareKeyOf } from "../../src/lib/share-out-core";
 import { attachmentPath } from "../../src/lib/uploads";
 import { streamZip } from "../../src/lib/zip-stream";
@@ -363,7 +363,8 @@ describe("compartir fuera: lo que se hace desde fuera", () => {
     assert.equal(c.authorName, "Por hacer (fuera)");
     assert.equal(c.body, "Hola @Marta Ruiz", "la mención queda en texto plano");
     assert.equal(await db.notification.count({ where: { userId: me.id, type: "MENTION" } }), 0);
-    assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "x".repeat(2001) })), "invalid");
+    assert.equal((await post(token, t1.id, { op: "comment", body: "x".repeat(2001) })).status, 400);
+    assert.equal(await db.taskComment.count({ where: { taskId: t1.id } }), 1);
     assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "   " })), "invalid");
     assert.ok((await (await page(token)).text()).includes("Hola @Marta Ruiz"));
     // Ana (responsable) puede deshacer el comentario.
@@ -391,12 +392,17 @@ describe("compartir fuera: lo que se hace desde fuera", () => {
     assert.equal((await post(token, t1.id, { op: "done" }, { origin: "https://malo.example.com" })).status, 403);
     // Otra columna «Compartir fuera» con su propio enlace no toca las tareas de esta.
     const other = await makeTask(f, { title: "En curso", columnId: f.columns.doing });
-    assert.equal(noticeOf(await post(token, other.id, { op: "comment", body: "hola" })), "gone");
+    assert.equal(noticeOf(await post(token, other.id, { op: "done" })), "gone");
+    const gone = await post(token, other.id, { op: "comment", body: "hola" });
+    assert.equal(gone.status, 400);
+    assert.ok((await gone.text()).includes("Esa tarea ya no está en esta lista."));
+    assert.equal(await db.taskComment.count({ where: { taskId: other.id } }), 0);
     assert.equal(noticeOf(await post(token, "no$valido", { op: "comment", body: "hola" })), "gone");
     assert.equal(noticeOf(await post(token, t1.id, { op: "borrar" })), "invalid");
     // Tope: se agota el contador del enlace.
     for (let i = 0; i < SHARE_LIMITS.changes.limit; i++) rateLimit(`share-out:change:${shareKeyOf(token)}`, SHARE_LIMITS.changes.limit, SHARE_LIMITS.changes.windowMs);
-    assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "uno más" })), "rate");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "done" })), "rate");
+    assert.equal((await post(token, t1.id, { op: "comment", body: "uno más" })).status, 429);
     assert.equal(await db.taskComment.count({ where: { taskId: t1.id } }), 0);
   });
 
@@ -711,6 +717,31 @@ describe("compartir fuera: segunda vuelta de la revisión", () => {
     assert.equal((await file(token, img.id, "?inline=1")).status, 200, "cabe justo: pasa");
     for (const q of ["?inline=1", "?inline=thumb", "?inline=open", ""]) assert.equal((await file(token, img.id, q)).status, 429, q || "descarga");
     assert.equal((await fileHead(token, img.id)).status, 200, "HEAD no cuenta");
+  });
+
+  test("comentario que llega a un tope o no vale: la respuesta devuelve el texto escrito, solo a quien lo envía desde la página", async () => {
+    const { f, t1 } = await setup();
+    const token = tokenOf((await generate(f.columns.todo)).url);
+    const unsent = async (res: Response, status: number, text: string) => {
+      const html = await res.text();
+      assert.equal(res.status, status, html);
+      assert.ok(html.includes("Tu comentario no se ha enviado") && html.includes(text), html);
+      assert.match(res.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+      assert.equal(await db.taskComment.count({ where: { taskId: t1.id } }), 0);
+    };
+    // Demasiado largo (la página no lo deja escribir, pero puede llegar).
+    const long = `principio ${"x".repeat(2_100)}`;
+    await unsent(await post(token, t1.id, { op: "comment", body: long }), 400, long);
+    assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "   " })), "invalid");
+    // Tope del enlace.
+    for (let i = 0; i < SHARE_LIMITS.changes.limit; i++) rateLimit(`share-out:change:${shareKeyOf(token)}`, SHARE_LIMITS.changes.limit, SHARE_LIMITS.changes.windowMs);
+    await unsent(await post(token, t1.id, { op: "comment", body: "Mi <b>texto</b>" }), 429, "Mi &lt;b&gt;texto&lt;/b&gt;");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2027-01-01" })), "rate");
+    // Tope por dirección IP: también, y sin devolver nada a un formulario de otra web.
+    const from = "203.0.113.77";
+    for (let i = 0; i < SHARE_LIMITS.ip.limit; i++) shareIpAllowed(from);
+    await unsent(await post(token, t1.id, { op: "comment", body: "Otro texto" }, { "sec-fetch-site": "same-origin", origin: "null", "x-real-ip": from }), 429, "Otro texto");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "Otro texto" }, { "sec-fetch-site": "cross-site", origin: "https://otra.example", "x-real-ip": from })), "rate");
   });
 
   test("formulario multipart mal formado: vuelve con «no se ha podido» (sin 500 ni error en Logs)", async () => {

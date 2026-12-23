@@ -65,7 +65,7 @@ export async function handleFeedbackPost(req: Request, { to }: { to: string }): 
   if (latest && isNewerVersion(latest, pkg.version)) return json(409, { error: "outdated" });
   const ip = clientIp(req.headers);
   // Intentos (también los que no salen): como mucho 20 cada hora por persona, antes de leer nada.
-  if (!rateLimit(`feedback-try:${user.id}`, 20, 3600_000)) return json(429, { error: "rate_user" });
+  if (!rateLimit(`feedback-try:${user.id}`, 20, 3600_000)) return json(429, { error: "rate_tries" });
   const declared = declaredLength(req.headers);
   if (declared !== null && declared > FEEDBACK_BODY_MAX_BYTES) return json(413, { error: "too_big" });
   const limited = reserveFeedback(user.id);

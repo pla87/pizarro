@@ -184,7 +184,7 @@ consolidada» abierta; borrar la columna elegida en «Varias tareas» pasa a otr
 el aviso de un cambio ajeno: la página y lo escrito siguen).
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,filtros,vacio,lupa,movil,capas,cls,altp,rueda,axe,parche,tope,juntos,corte
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -225,9 +225,10 @@ En un proyecto privado propio con tres personas (lo crea y lo borra la suite, co
 - `en`: cabecera, menú, diálogo, nota de «New task» y PDF en inglés.
 
 Misma base y servidor (necesita `pdftotext`):
+Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`).
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,quitar,movil,en
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en
 ```
 
 ### Columna «Compartir fuera» (ronda 68)
@@ -259,10 +260,11 @@ iniciase sesión como administrador pasaría por la verificación en dos pasos),
   tareas ya no está disponible…» y la marca dice «Enlace revocado por <nombre>…».
 - `apagar`: apagarla en Ajustes (confirmando si hay enlaces) quita el pie y la opción del submenú.
 
-Misma base y servidor:
+
+Ronda 91: el día en que caduca el enlace, en la zona horaria de la app (`PART=zona`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-fuera-e2e.mjs   # PART=activar,rol,generar,fuera,nuevo,revocar,apagar
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-fuera-e2e.mjs   # PART=activar,rol,generar,fuera,nuevo,zona,revocar,apagar
 ```
 
 ## Detalle de la tarea
@@ -301,10 +303,12 @@ seleccionando (ronda 83); con la subida retenida (`page.route`), «Guardar descr
 cerrar con «Descartar cambios» no guarda nada al llegar la imagen, «Cancelar» y volver a abrir no hereda la subida ni la
 deja cerrar el editor nuevo, y el «Guardar» del pie espera a la imagen y la guarda en el texto; y el pie dice «Deshacer
 todo» a 1500 y 2100 px. Ronda 86: cada tarea conserva su borrador (`PART=borrador`) y una captura pegada sin red se
-reintenta sin duplicarse (`PART=captura`). Misma base y servidor:
+reintenta sin duplicarse (`PART=captura`).
+Ronda 91: la lista de «@» en los dos editores, que sigue al texto y se cierra al salir (`PART=arroba`), y el buscador de
+«Bloqueada por», con las terminadas detrás (`PART=bloqueo`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo
 ```
 
 
@@ -398,10 +402,12 @@ columna por nombre o la primera, checklist → subtareas, etiqueta nueva, respon
 en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción) y una tarjeta de Trello
 pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
 reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
-recargar). Misma base y servidor:
+recargar).
+Ronda 91: «Varias tareas» en otro proyecto, con fallo de carga y con la columna borrada (`PART=varias`), y el progreso
+de exportar sin conexión y con la sesión caducada (`PART=progreso`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
 ```
 
 ## Calendario
@@ -457,9 +463,11 @@ la respuesta perdida y reintentado deja un solo documento `_v1` (sin subir la ve
 guardar no se pueden mover las tareas por falta de red, un solo aviso («El plan se ha guardado en Documentación como…,
 pero sin conexión no se han podido mover las tareas…»), sin «no se ha guardado». Borra su proyecto al terminar. Misma
 base y servidor:
+Ronda 91: la columna de destino que se borra con el diálogo abierto y a quién se asignan las tareas movidas
+(`PART=destino`).
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry,destino
 ```
 
 ### Plan de trabajo: adjuntos, ritmo por columna, columnas vacías y enlaces del pie (ronda 52)
@@ -628,7 +636,7 @@ aviso de la campana (sin recargar) y cerrada con Atrás, otro Atrás vuelve a Av
 Adelante vuelve a abrir la nota con su `?doc=` (la dirección y el visor coinciden; recargar enseña lo mismo). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
 ```
 
 ## Cuentas
@@ -715,7 +723,7 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-invitar-e2
 Crea su propio proyecto privado (`acc77_proj`) y usa la segunda persona de QA como quien pide acceso. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,ctrl,noaccess,approve,reject,retry
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-acceso-e2e.mjs   # PART=url,hash,typed,ctrl,noaccess,approve,reject,retry
 ```
 
 ## Interfaz y textos

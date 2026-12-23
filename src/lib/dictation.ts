@@ -20,10 +20,10 @@ export function startsSentence(before: string): boolean {
   return /[.!?…]["»”)]?\s*$/.test(line);
 }
 
-/** Pone en mayúscula la primera letra del texto. */
+/** Pone en mayúscula la primera letra del texto, salvo que empiece por un número («3 de mayo»). */
 export function capitalizeFirst(text: string): string {
   const i = text.search(/\p{L}/u);
-  if (i < 0) return text;
+  if (i < 0 || /\d/.test(text.slice(0, i))) return text;
   return text.slice(0, i) + text[i]!.toLocaleUpperCase() + text.slice(i + 1);
 }
 

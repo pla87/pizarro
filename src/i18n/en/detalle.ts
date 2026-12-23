@@ -14,6 +14,8 @@ export const detalle: Record<string, string> = {
   "Añadió {subs} en «{task}»": "Added {subs} in “{task}”",
   // Cerrar el detalle con cambios sin guardar
   "La descripción tiene cambios sin guardar. ¿Cerrar la tarea y descartarlos?": "The description has unsaved changes. Close the task and discard them?",
+  "Hay cambios sin guardar en esta tarea. ¿Archivarla y descartarlos?": "This task has unsaved changes. Archive it and discard them?",
+  "No se ha podido guardar el título o el enlace. ¿Archivar la tarea y descartarlo?": "The title or the link couldn't be saved. Archive the task and discard it?",
   "Hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarla?": "There is a half-written subtask. Close the task and discard it?",
   "La descripción tiene cambios sin guardar y hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarlos?":
     "The description has unsaved changes and there is a half-written subtask. Close the task and discard them?",
@@ -30,6 +32,7 @@ export const detalle: Record<string, string> = {
   "1 subtarea añadida": "1 subtask added",
   "Se añadió 1 subtarea; 1 no cabe (máximo {max} por tarea).": "Added 1 subtask; 1 doesn't fit (maximum {max} per task).",
   "Se añadió 1 subtarea; {m} no caben (máximo {max} por tarea).": "Added 1 subtask; {m} don't fit (maximum {max} per task).",
+  "Una tarea nueva admite como mucho {max} subtareas. La que estás escribiendo no cabe.": "A new task can have at most {max} subtasks. The one you're typing doesn't fit.",
   "Se añadieron {n} subtareas; 1 no cabe (máximo {max} por tarea).": "Added {n} subtasks; 1 doesn't fit (maximum {max} per task).",
 
   // Título o enlace que no se pudieron guardar al cerrar el detalle

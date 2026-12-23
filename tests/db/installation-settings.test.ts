@@ -92,7 +92,7 @@ describe("ajustes de la instalación", () => {
     assert.equal(await getAppIcon(), "forest");
     await flushLogs();
     const log = await db.appLog.findFirst({ where: { action: "settings.saveAppIcon", userId: admin.id, message: { startsWith: "Cambió" } }, orderBy: { createdAt: "desc" } });
-    assert.equal(log?.message, "Cambió el color del icono de la app de blue a forest");
+    assert.deepEqual([log?.message, log?.messageEn], ["Cambió el color del icono de la app de Azul a Verde bosque", "Changed the app icon color from Blue to Forest green"]);
     // Un valor guardado que ya no existe (o estropeado) vuelve al azul.
     await db.appState.update({ where: { key: APP_ICON_KEY }, data: { value: "morado" } });
     assert.equal(await getAppIcon(Date.now() + 60_000), "blue"); // pasada la memoria de 30 s
@@ -117,6 +117,31 @@ describe("ajustes de la instalación", () => {
     assert.equal(await getAppIcon(Date.now() + 20 * 60_000), "blue");
   });
 
+  test("si la consulta falla, siguen los últimos valores leídos: ni otro nombre, ni otro idioma, ni otro icono", async () => {
+    await cleanup();
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectOk(await saveInstallationSettings({ orgName: "Acme", locale: "en", timeZone: "Europe/Lisbon" }));
+    expectOk(await saveAppIcon("forest"));
+    expectOk(await saveAppShortName("Acme IT", await appStateVersion([APP_SHORT_NAME_KEY])));
+    const read = async (at: number) => [await getInstanceSettings(at), await getAppIcon(at), await getAppShortName(at)];
+    const now = Date.now();
+    const before = await read(now);
+    assert.deepEqual(before.slice(1), ["forest", "Acme IT"]);
+    const real = { findUnique: db.appState.findUnique, findMany: db.appState.findMany };
+    const patched = db.appState as unknown as { findUnique: unknown; findMany: unknown };
+    patched.findUnique = patched.findMany = () => { throw new Error("sin base de datos"); };
+    try {
+      assert.deepEqual(await read(now + 60_000), before);
+      assert.deepEqual(await read(now + 60_000 + FAILURE_TTL_MS + 1), before, "también al segundo fallo");
+    } finally {
+      Object.assign(patched, real);
+    }
+    // Guardar también vacía la memoria, que se quedó con horas del futuro.
+    expectOk(await saveAppIcon("blue"));
+    expectOk(await saveAppShortName("", await appStateVersion([APP_SHORT_NAME_KEY])));
+    await cleanup();
+  });
+
   test("nombre bajo el icono: etiqueta propia de hasta 12 caracteres, vacía vuelve a la automática, sin pisar a otro administrador", async () => {
     await cleanup();
     await loginAs(await makeUser({ role: "ADMIN" }));
@@ -124,6 +149,9 @@ describe("ajustes de la instalación", () => {
     const saved = expectOk(await saveAppShortName("  Pruebas   de IT y más ", opened));
     assert.equal(saved.shortName, "Pruebas de I");
     assert.equal(await getAppShortName(), "Pruebas de I");
+    await flushLogs();
+    const log = await db.appLog.findFirst({ where: { action: "settings.saveAppShortName", message: { startsWith: "Cambió" } }, orderBy: { createdAt: "desc" } });
+    assert.equal(log?.messageEn, "Changed the name under the app icon from “automatic” to “Pruebas de I”");
     // Otro administrador con la página abierta desde antes: aviso, sin cambios.
     const other = await saveAppShortName("Otra", opened);
     assert.equal(other.ok, false);

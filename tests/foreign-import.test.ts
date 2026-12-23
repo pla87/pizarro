@@ -324,6 +324,15 @@ describe("CSV: tablero", () => {
   test("isDoneName: los nombres de columna terminada en español e inglés", () => {
     for (const name of ["Hecho", "Done", "Completed", "Completadas", "Cerrado", "Closed", "Resuelto", "En producción", "Terminado ✔", "  DONE  "]) assert.ok(isDoneName(name), name);
     for (const name of ["Por hacer", "En curso", "To Do", "Doing", "Not done", "Revisión"]) assert.ok(!isDoneName(name), name);
+    for (const name of [
+      "Listo", "Listos", "Listas", "Hechas", "✅ Hecho", "Done (2026)", "Done - sprint 4", "Done this week", "Done 2026", "Completed Q4", "Completed tasks", "Hecho esta semana", "Entregado al cliente", "Cerrado sin resolver",
+      "Closed won", "Released", "Released in v2", "Archivado", "Archivadas", "Archived", "Archive", "Production", "Production 🚀", "Complete", "En producción", "Terminado y entregado", "En producción (web)", "Resuelto por soporte", "Completed stories",
+    ]) assert.ok(isDoneName(name), name);
+    // Empiezan como una terminada, pero no lo son.
+    for (const name of [
+      "Release planning", "Release", "Production issues", "Complete profile", "Archivos por revisar", "Archivos", "Archive old files", "Lista de tareas", "Lista", "Listo para probar", "Listo para revisión",
+      "Done pending review", "Hecho, pendiente de revisar", "Terminado por revisar", "Doneness", "Listón",
+    ]) assert.ok(!isDoneName(name), name);
   });
 
   test("GitHub Projects / Wekan / Kanboard / Notion: cabeceras típicas reconocidas", () => {
@@ -402,6 +411,21 @@ describe("fechas, saneado y detección de formato", () => {
     assert.equal(parseDay("March 4, 2026"), "2026-03-04");
     assert.equal(parseDay("15/Jan/26 10:20 AM"), "2026-01-15");
     assert.equal(parseDay("2026-02-30"), null);
+    // Milisegundos (ClickUp), al día de la zona; hora y mes con una cifra; día de la semana delante.
+    assert.equal(parseDay("1798675200000", "Europe/Madrid"), "2026-12-31");
+    assert.equal(parseDay("1798671600000", "Europe/Madrid"), "2026-12-31"); // 23:00 UTC del 30
+    assert.equal(parseDay("1798671600000"), "2026-12-30");
+    assert.equal(parseDay("2026-12-31 9:05"), "2026-12-31");
+    assert.equal(parseDay("2026-1-5"), "2026-01-05");
+    assert.equal(parseDay("2026-3-4T9:30:00Z", "Asia/Tokyo"), "2026-03-04");
+    assert.equal(parseDay("2026-3-4T23:30:00Z", "Asia/Tokyo"), "2026-03-05");
+    assert.equal(parseDay("Tue Jan 15 2026"), "2026-01-15");
+    assert.equal(parseDay("Thursday, January 15, 2026"), "2026-01-15");
+    assert.equal(parseDay("jueves, 15 de enero de 2026"), "2026-01-15");
+    assert.equal(parseDay("mié., 14 ene 2026"), "2026-01-14");
+    assert.equal(parseDay("Thu 01/02/2026", "UTC", "mdy"), "2026-01-02");
+    assert.equal(parseDay("Mar 15 2026"), "2026-03-15"); // marzo, no martes
+    for (const bad of ["179867520000", "2026-13-1", "martes", "Tue Tue Jan 15 2026"]) assert.equal(parseDay(bad), null, bad);
     assert.equal(parseDay("pronto"), null);
   });
 
@@ -428,6 +452,8 @@ describe("fechas, saneado y detección de formato", () => {
     assert.deepEqual(dues("A,Hecho,03/04/2026\nB,Hecho,\n", "en"), ["2026-03-04", null]);
     assert.deepEqual(dues("A,Hecho,03/04/2026\nB,Hecho,2026-05-06\n", "es"), ["2026-04-03", "2026-05-06"]);
     assert.deepEqual(parseCsvBoard(head + "A,Hecho,03/04/2026\n", { t, locale: "en" }).warnings, []);
+    // El día de la semana delante no impide ver el orden.
+    assert.deepEqual(dues("A,Hecho,Tue 03/04/2026\nB,Hecho,Sat 03/21/2026\n"), ["2026-03-04", "2026-03-21"]);
     // Incompatibles: aviso (también al crear el proyecto: va en los avisos del tablero).
     const mixed = parseCsvBoard(head + "A,Hecho,21/03/2026\nB,Hecho,03/21/2026\nC,Hecho,03/04/2026\n", { t: makeT("en"), locale: "en" });
     assert.deepEqual(mixed.tasks.map((x) => x.due), ["2026-03-21", "2026-03-21", "2026-03-04"]);

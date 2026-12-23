@@ -229,4 +229,9 @@ test("título de la sesión: quita el comienzo automático de su tipo, salvo que
   assert.equal(sessionTitle("Sesión: ", "Sesión: "), "Sesión: ");
   assert.equal(sessionTitle("Repaso", "Sesión: "), "Repaso");
   assert.equal(sessionTitle("Session: Intro", ""), "Session: Intro");
+  // El comienzo tiene que ser una palabra entera: «Clases» no es «Clase» y algo más.
+  assert.equal(sessionTitle("Clases prácticas", "Clase "), "Clases prácticas");
+  assert.equal(sessionTitle("Clase práctica", "Clase "), "práctica");
+  assert.equal(sessionTitle("Tema 12", "Tema 1"), "Tema 12");
+  assert.equal(sessionTitle("Sesión:Fundamentos", "Sesión: "), "Fundamentos");
 });

@@ -9,6 +9,7 @@ import { AppError, forbidden } from "./errors";
 import { sessionSecret } from "./keyring";
 import { logEvent } from "./log";
 import { pageViewDue } from "./page-view";
+import { loginUrl } from "./redirect";
 import { revokeSession } from "./revoke";
 import { requestContext } from "./request-context";
 import { clientIp } from "./request";
@@ -194,10 +195,13 @@ export async function getPendingUser(): Promise<CurrentUser | null> {
   return rest;
 }
 
-/** Para Server Components: redirige a /login si no hay sesión. */
+/**
+ * Para Server Components: redirige a /login si no hay sesión. Con la cookie de una sesión ya cerrada el proxy deja pasar, así
+ * que la página que se iba a ver se recuerda aquí (de su cabecera, no del Referer, que puede ser otra).
+ */
 export async function requireUserPage(): Promise<CurrentUser> {
   const user = await getCurrentUser();
-  if (!user) redirect((await getPendingUser()) ? "/change-password" : "/login");
+  if (!user) redirect((await getPendingUser()) ? "/change-password" : loginUrl((await headers()).get("x-pz-path") ?? ""));
   await logPageView(user);
   return user;
 }

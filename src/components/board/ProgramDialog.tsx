@@ -11,7 +11,7 @@ import { retryKeys } from "@/lib/retry-key";
 import type { BoardColumn } from "@/lib/types";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
-import { downloadErrorText } from "./download-error";
+import { downloadErrorText, fileNameOf } from "./download-error";
 import { useBoard, useTasks } from "./context";
 
 type State =
@@ -83,7 +83,7 @@ export function ProgramDialog({ column, onClose }: { column: BoardColumn; onClos
       // Llegó entera: la siguiente publicación (si se vuelve a abrir el diálogo) es otra versión.
       retry.done();
       if (!alive.current) return;
-      const filename = /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? docName;
+      const filename = fileNameOf(res, docName);
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
       const version = Number(res.headers.get("X-Pizarro-Document-Version")) || null;

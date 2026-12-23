@@ -71,6 +71,33 @@ describe("notas: crear y guardar", () => {
     assert.ok(!logs.some((l) => l.action === "documents.saveNote"));
   });
 
+  test("la fecha de cambio de una nota es la de su texto: fijar, renombrar o pasar por la papelera no la mueven", async () => {
+    const m = await makeUser();
+    const f = await makeProject({ members: [m] });
+    await loginAs(m);
+    const note = expectOk(await createNote(f.project.id));
+    const changed = async () => (await listProjectDocumentsOf(f.project.id)).find((d) => d.id === note.id)!.changedAt;
+    assert.equal(await changed(), null, "sin editar");
+    expectOk(await saveNote(note.id, "Hola", 0));
+    assert.ok(Date.now() - new Date((await changed())!).getTime() < 60_000);
+    // Editada hace un mes.
+    const old = new Date(Date.now() - 30 * DAY);
+    await db.projectDocument.update({ where: { id: note.id }, data: { updatedAt: old } });
+    expectOk(await setDocumentPinned(note.id, true));
+    assert.equal(await changed(), old.toISOString(), "fijar");
+    expectOk(await setDocumentPinned(note.id, false));
+    expectOk(await renameDocument(note.id, "Otro nombre"));
+    assert.equal(await changed(), old.toISOString(), "desfijar y renombrar");
+    expectOk(await deleteDocument(note.id));
+    expectOk(await restoreDocument(note.id));
+    assert.equal(await changed(), old.toISOString(), "papelera y restaurar");
+    // Fijada antes de esta versión: la fecha era la de fijarla, así que no se da.
+    await db.projectDocument.update({ where: { id: note.id }, data: { pinnedAt: new Date(old.getTime() - 20), updatedAt: old } });
+    assert.equal(await changed(), null);
+    expectOk(await saveNote(note.id, "Hola otra vez", 1));
+    assert.ok(Date.now() - new Date((await changed())!).getTime() < 60_000, "guardar sí la mueve");
+  });
+
   test("dos personas a la vez: el guardado con una versión vieja no pisa nada y devuelve el texto de la otra", async () => {
     const a = await makeUser();
     const b = await makeUser();

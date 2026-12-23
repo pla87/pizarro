@@ -18,6 +18,10 @@ test("capitalizeFirst salta signos y respeta acentos", () => {
   assert.equal(capitalizeFirst("¿qué tal?"), "¿Qué tal?");
   assert.equal(capitalizeFirst("épico"), "Épico");
   assert.equal(capitalizeFirst("123"), "123");
+  // Si la frase empieza por un número, lo que le sigue va en minúscula.
+  assert.equal(capitalizeFirst("3 de mayo a las 5"), "3 de mayo a las 5");
+  assert.equal(capitalizeFirst("«2 kg de arroz»"), "«2 kg de arroz»");
+  assert.equal(insertDictation("Hola.", 5, 5, "20 personas")?.value, "Hola. 20 personas");
 });
 
 test("inserción en campo vacío: mayúscula, sin espacios", () => {

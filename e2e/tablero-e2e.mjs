@@ -18,7 +18,7 @@ import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
 const APP = process.env.APP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha").split(",");
+const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha,arch,filtro").split(",");
 
 await L.prepareUsers();
 
@@ -751,6 +751,16 @@ if (only.includes("det")) {
   L.eq("R43: el campo queda vacío tras pegar varias líneas", await newSub.inputValue(), "");
   await U.undoKey(p, "Control+z");
   await L.eqEventually("R43: un solo deshacer quita las 4", subs, []);
+  // Borrar una subtarea: el aviso trae «Deshacer», que devuelve justo esa.
+  await pasteInto(newSub, "Primera\nSegunda\nTercera\n");
+  await L.eqEventually("R91: tres subtareas", subs, ["Primera", "Segunda", "Tercera"]);
+  await d.locator("li", { hasText: "Segunda" }).hover();
+  await d.locator("li", { hasText: "Segunda" }).getByRole("button", { name: "Borrar subtarea" }).click();
+  await L.eqEventually("R91: la X borra la subtarea", subs, ["Primera", "Tercera"]);
+  const subGone = p.locator("[data-toasts] > *").filter({ hasText: "Subtarea borrada" });
+  await subGone.getByRole("button", { name: "Deshacer" }).click({ timeout: 5000 }).catch(() => {});
+  await L.eqEventually("R91: «Subtarea borrada · Deshacer» la devuelve en su sitio", subs, ["Primera", "Segunda", "Tercera"]);
+  L.eq("R91: … y se ve en el detalle", await d.locator("li span[tabindex='0']", { hasText: "Segunda" }).count(), 1);
   await pasteInto(newSub, "Una sola línea\n");
   L.eq("R43: una sola línea se pega en el campo", await newSub.inputValue(), "Una sola línea");
   await newSub.fill("");
@@ -867,6 +877,31 @@ if (only.includes("det")) {
   L.eq("R43M2: archivos por nombre en Nueva tarea", await U.dialog(n.page).locator("[title$='.txt']").evaluateAll((els) => els.map((e) => e.getAttribute("title"))), ["A.txt", "b.txt"]);
   await n.page.keyboard.press("Alt+s");
   await L.eqEventually("R43: Nueva tarea crea una subtarea por línea pegada", async () => (await L.q(`SELECT s.title FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='Nueva R43' ORDER BY s.position`)).map((r) => r.title), ["uno", "dos", "tres"]);
+  // Subtarea escrita a mano: los 210 caracteres del campo entran enteros (antes se cortaba a 200, con un emoji partido).
+  await U.dialog(n.page).waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await n.page.keyboard.press("Alt+n");
+  await nt.waitFor();
+  await nt.fill("Nueva R91");
+  const items = U.dialog(n.page).getByRole("button", { name: /^Quitar la subtarea/ });
+  const long = `${"a".repeat(199)}😀fin del texto`.slice(0, 210);
+  await ns.fill(long);
+  await ns.press("Enter");
+  L.check("R91: una subtarea larga entra entera", await U.dialog(n.page).getByText(long, { exact: true }).waitFor({ timeout: 3000 }).then(() => true, () => false));
+  // Con las 50 que admite, la siguiente se queda en su campo y se dice; crear tampoco la descarta en silencio.
+  await n.page.evaluate(() => navigator.clipboard.writeText(Array.from({ length: 49 }, (_, i) => `- s${i + 1}`).join("\n")));
+  await ns.focus();
+  await n.page.keyboard.press("Control+v");
+  await L.eqEventually("R91: 50 subtareas en la lista", () => items.count(), 50);
+  await ns.fill("la que no cabe");
+  await ns.press("Enter");
+  L.check("R91: con 50, avisa", await n.page.getByText("Una tarea nueva admite como mucho 50 subtareas").first().waitFor({ timeout: 3000 }).then(() => true, () => false));
+  L.eq("R91: … y lo escrito se queda", [await ns.inputValue(), await items.count()], ["la que no cabe", 50]);
+  await n.page.keyboard.press("Alt+s");
+  await sleep(800);
+  L.eq("R91: crear no la descarta: sigue abierto", [await ns.inputValue(), (await L.q(`SELECT count(*)::int n FROM "Task" WHERE title='Nueva R91'`))[0].n], ["la que no cabe", 0]);
+  await ns.fill("");
+  await n.page.keyboard.press("Alt+s");
+  await L.eqEventually("R91: sin ella, crea la tarea con las 50", async () => (await L.q(`SELECT count(*)::int n FROM "Subtask" s JOIN "Task" t ON t.id=s."taskId" WHERE t.title='Nueva R91'`))[0].n, 50);
   L.assertNoErrors("R43 nueva tarea", [n]);
   await n.ctx.close();
 }
@@ -1713,7 +1748,84 @@ if (only.includes("fecha")) {
   await quick("Sin fecha");
   await sleep(1200);
   L.eq("FECHA: «Sin fecha» sin fecha: ni cambio ni línea en Logs", [await due(), await updates()], [null, n]);
+  // Una cifra de más en el año no pasa (Chrome admite años de seis cifras si el campo no lleva máximo).
+  await open();
+  await typeDate("01", "01", "202555");
+  L.eq("FECHA: el año no pasa de cuatro cifras", (await panel.locator("input").inputValue()).length, 10);
+  await p.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  // Detalle, «Fecha de inicio» (campo opcional): escrita sobre una fecha puesta, un solo guardado al salir del campo.
+  const proj = await L.project();
+  const [{ f: fieldsBefore }] = await L.q(`SELECT "taskFields" f FROM "Project" WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Task" SET "startDate"='2026-12-20', "dueDate"=NULL WHERE id=$1`, [id]);
+  await L.reload(p);
+  await U.openTask(p, "Tarjeta fecha");
+  const startInput = U.dialog(p).getByLabel("Fecha de inicio", { exact: true });
+  await startInput.waitFor();
+  const start = async () => (await L.q(`SELECT to_char("startDate",'YYYY-MM-DD') d FROM "Task" WHERE id=$1`, [id]))[0].d;
+  const changes = async () => (await L.q(`SELECT count(*)::int n FROM "UndoEntry" WHERE "projectId"=$1`, [proj.id]))[0].n;
+  const c0 = await changes();
+  await startInput.focus();
+  await typeDate("15", "11", "2027");
+  await sleep(800);
+  L.eq("FECHA: la de inicio no se guarda a medio escribir", await start(), "2026-12-20");
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FECHA: … se guarda con Intro", start, "2027-11-15");
+  await sleep(500);
+  L.eq("FECHA: … como un solo cambio", (await changes()) - c0, 1);
+  await U.closeDialog(p);
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
   L.assertNoErrors("FECHA", [s]);
+  await s.ctx.close();
+}
+
+// --- Tarea archivada: sus campos se leen sin restaurarla -----------------------------------------------------------------
+if (only.includes("arch")) {
+  L.scenario("ARCH: la vista de una tarea archivada enseña responsable, fecha límite, enlace y los campos opcionales activados");
+  await L.cleanBoard();
+  const proj = await L.project();
+  const [{ f: fieldsBefore }] = await L.q(`SELECT "taskFields" f FROM "Project" WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{priority}' WHERE id=$1`, [proj.id]);
+  const [id] = await L.seedTasks(COL.backlog, ["Archivada con datos"]);
+  await L.q(`UPDATE "Task" SET "archivedAt"=NOW(), "archivedFromColumnId"="columnId", "assigneeId"=(SELECT id FROM "User" WHERE email=$2), "dueDate"='2026-11-20', "linkUrl"='https://example.com/x', priority='ALTA', cost=12.5 WHERE id=$1`, [id, L.ADMIN]);
+  const [{ name }] = await L.q(`SELECT name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const s = await L.session();
+  await s.page.getByRole("button", { name: "Archivadas" }).first().click();
+  await s.page.getByRole("button", { name: "Archivada con datos", exact: true }).click();
+  const fields = s.page.locator("[data-archived-fields]");
+  await fields.waitFor({ timeout: 8000 });
+  L.eq("ARCH: los que tiene, y solo los activados del proyecto", await fields.locator("dt").allInnerTexts(), ["Responsable", "Fecha límite", "Prioridad", "Enlace externo"]);
+  const text = await fields.innerText();
+  L.check("ARCH: con sus valores", text.includes(name) && text.includes("20 nov") && text.includes("Alta") && text.includes("https://example.com/x"), text);
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
+  L.assertNoErrors("ARCH", [s]);
+  await s.ctx.close();
+}
+
+// --- Crear una tarea que el buscador oculta: el aviso y el tablero dicen lo mismo ------------------------------------------
+if (only.includes("filtro")) {
+  L.scenario("FILTRO: al crear con el buscador puesto, «oculta por el filtro» solo si no se ve en el tablero");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Zanahoria uno", "Pepino"]);
+  const s = await L.session();
+  const { page: p } = s;
+  await p.locator("input[aria-label='Filtrar tarjetas']:visible").first().fill("zanahoria");
+  await L.eqEventually("FILTRO: el buscador deja una", () => p.locator("[data-task-card]").count(), 1);
+  const create = async (title) => {
+    await L.colLoc(p, COL.backlog).getByRole("button", { name: `Añadir tarea en ${COL.backlog}` }).first().click();
+    await p.locator('input[id$="-title"]').first().fill(title);
+    await p.keyboard.press("Alt+s");
+    await U.dialog(p).waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  };
+  const said = (text) => p.locator("[data-toasts] > div").getByText(text, { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+  await create("Calabaza");
+  L.check("FILTRO: la que no coincide: «oculta por el filtro»", await said("Tarea creada (oculta por el filtro)"));
+  L.eq("FILTRO: … y no se ve", await L.cardLoc(p, "Calabaza").count(), 0);
+  await create("Zanahoria dos");
+  L.check("FILTRO: la que coincide: «Tarea creada»", await said("Tarea creada"));
+  await L.eqEventually("FILTRO: … y se ve", () => L.cardLoc(p, "Zanahoria dos").count(), 1);
+  L.assertNoErrors("FILTRO", [s]);
   await s.ctx.close();
 }
 

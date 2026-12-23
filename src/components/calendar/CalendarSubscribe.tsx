@@ -6,6 +6,7 @@ import { calendarFeedUsage, createCalendarFeed, disableCalendarFeed, setCalendar
 import { formatAgo, formatDate } from "@/lib/format";
 import { actionThrowResult } from "@/lib/stale-action";
 import { useIntlLocale, useT } from "@/i18n/client";
+import { copyText } from "@/components/ui/clipboard";
 import { cn } from "@/components/ui/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Popover } from "@/components/ui/Popover";
@@ -143,13 +144,9 @@ export function CalendarSubscribe({ initialActive, initialScope, className }: { 
 
   const copy = async () => {
     if (!links) return;
-    try {
-      await navigator.clipboard.writeText(links.https);
-      setCopied(true);
-      toast(t("Enlace copiado"));
-    } catch {
-      toast(t("No se pudo copiar el enlace"), "error");
-    }
+    if (!(await copyText(links.https))) return toast(t("No se pudo copiar el enlace"), "error");
+    setCopied(true);
+    toast(t("Enlace copiado"));
   };
 
   return (

@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { findDocumentForUser, isNoteDocument, readNoteBody } from "@/lib/documents";
 import { documentDownloadName } from "@/lib/document-kind";
 import { ifNoneMatchHas } from "@/lib/etag";
+import { contentDisposition } from "@/lib/file-name";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
@@ -99,14 +100,13 @@ async function serve(req: Request, ctx: { params: Promise<{ documentId: string }
     : doc.kind === "PDF" ? "application/pdf"
     : doc.kind === "IMAGE" ? "image/webp"
     : "application/octet-stream"; // OTHER: siempre descarga, sin fiarse del tipo que declaró quien lo subió
-  const filename = encodeURIComponent(documentDownloadName(doc.name, doc.kind)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const fullHeaders = {
     ...headers,
     "Content-Type": contentType,
     "Content-Length": String(size),
     // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone.
     [DECLARED_LENGTH_HEADER]: String(size),
-    "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${filename}`,
+    "Content-Disposition": contentDisposition(download ? "attachment" : "inline", documentDownloadName(doc.name, doc.kind)),
   };
   if (head) return new Response(null, { headers: fullHeaders });
   if (isNote) {

@@ -25,6 +25,7 @@ export const wip: Record<string, string> = {
   "Elegir tarea…": "Choose task…",
   "Buscar tarea del proyecto…": "Search project tasks…",
   "Ninguna tarea coincide.": "No task matches.",
+  "y {n} más: sigue escribiendo": "and {n} more: keep typing",
   "Una tarea no puede bloquearse a sí misma.": "A task cannot block itself.",
   "Esa tarea ya está bloqueada por esta: no se pueden crear bloqueos en círculo.": "That task is already blocked by this one: circular blocks are not allowed.",
   "La tarea que bloquea no existe en este proyecto.": "The blocking task does not exist in this project.",

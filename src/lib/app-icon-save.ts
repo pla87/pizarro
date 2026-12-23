@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { describeAction } from "./action-context";
 import { APP_SHORT_NAME_KEY, getAppIcon, getAppShortName, setAppIcon, setAppShortName } from "./app-icon";
-import { APP_ICON_ACCENTS, cleanAppShortName } from "./app-icon-core";
+import { APP_ICON_ACCENTS, APP_ICON_LABEL, cleanAppShortName } from "./app-icon-core";
 import { appStateVersion, assertVersion } from "./edit-conflict";
 import { AppError } from "./errors";
 import { requireAdmin } from "./session";
@@ -19,7 +19,7 @@ export async function changeAppIcon(accent: string) {
   const next = z.enum(APP_ICON_ACCENTS, { error: "Color no válido." }).parse(accent);
   const prev = await getAppIcon();
   await setAppIcon(next);
-  describeAction("Cambió el color del icono de la app de {from} a {to}", { from: prev, to: next });
+  describeAction("Cambió el color del icono de la app de {from} a {to}", { from: { k: APP_ICON_LABEL[prev] }, to: { k: APP_ICON_LABEL[next] } });
   // El favicon y el apple-touch-icon van en el <head> de todas las páginas.
   revalidatePath("/", "layout");
   return { accent: next };
@@ -36,7 +36,7 @@ export async function changeAppShortName(label: string, since?: string) {
   const prev = await getAppShortName();
   const next = cleanAppShortName(label);
   await setAppShortName(next);
-  describeAction("Cambió el nombre bajo el icono de la app de «{from}» a «{to}»", { from: prev || "automático", to: next || "automático" });
+  describeAction("Cambió el nombre bajo el icono de la app de «{from}» a «{to}»", { from: prev || { k: "automático" }, to: next || { k: "automático" } });
   // Lo leen el manifiesto y el <head> de todas las páginas (apple-mobile-web-app-title).
   revalidatePath("/", "layout");
   return { shortName: next, version: await appStateVersion([APP_SHORT_NAME_KEY]) };

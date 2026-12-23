@@ -8,7 +8,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { db, waitForLockWaiter } from "./helpers";
+import { copyToExternalNow } from "../../src/actions/backups";
+import { db, expectFail, loginAs, makeUser, waitForLockWaiter } from "./helpers";
 
 const { acceptBackupShrink, backupPaused, createBackup, dailyBackupJob, externalBackupJob, listBackups, readStatus, syncExternal } = await import("../../src/lib/backup");
 const { computeBackupAlert } = await import("../../src/lib/backup-alert");
@@ -83,6 +84,34 @@ describe("copia casi vacía tras perder los datos", () => {
     assert.deepEqual((await listStems(dest)).map((s) => s.stem), [emptyStem, goodStem]);
     assert.deepEqual(await listObjectKeys(dest), goodObjects, "los objetos de la copia buena siguen");
     assert.equal((await readManifest(dest, goodStem, key)).fileCount, 30);
+  });
+});
+
+describe("subida al destino externo: lo que se cuenta", () => {
+  test("«Copiar ahora a destino externo» sin ninguna copia lo dice, en vez de «iniciada»", async () => {
+    process.env.UPLOAD_DIR = await tmp();
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectFail(await copyToExternalNow(), /Todavía no hay ninguna copia que subir\. Pulsa antes «Crear copia ahora»\./);
+  });
+
+  test("un fallo al limpiar el destino no tapa los demás avisos", async () => {
+    process.env.UPLOAD_DIR = await tmp();
+    const gone = path.join(process.env.UPLOAD_DIR, "borrado.bin");
+    await writeFile(gone, "x");
+    const run = await createBackup();
+    assert.equal(run.ok, true, run.error);
+    await rm(gone); // se borra después de la copia: ya no se puede subir
+    const root = await tmp();
+    const old = "pizarro-backup-20260101T000000Z";
+    for (const ext of [".pzbak", ".pzman"]) await writeFile(path.join(root, `${old}${ext}`), "ilegible");
+    class NoClean extends DirDestination {
+      override async cleanTemp(): Promise<number> {
+        throw new Error("sin permiso para borrar");
+      }
+    }
+    const [r] = await syncExternal({ config: { destinations: [new NoClean("dir", root, true)], errors: [] } });
+    assert.equal(r!.ok, true, r!.error);
+    assert.match(r!.warning ?? "", /^No se pudo comparar con la última copia del destino: .* · 1 ficheros ya borrados no se subieron .* · Retención: sin permiso para borrar$/);
   });
 });
 

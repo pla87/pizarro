@@ -83,8 +83,10 @@ export function programBlocks(input: ProgramPdfInput): ProgramPdfDocument {
 export function sessionTitle(title: string, prefix?: string | null): string {
   const p = (prefix ?? "").trim();
   if (!p || !title.startsWith(p)) return title;
-  const rest = title.slice(p.length).trim();
-  return rest || title;
+  const rest = title.slice(p.length);
+  // El comienzo no acaba ahí la palabra: «Clases prácticas» con el comienzo «Clase».
+  if (/[\p{L}\p{N}]$/u.test(p) && /^[\p{L}\p{N}]/u.test(rest)) return title;
+  return rest.trim() || title;
 }
 
 /** Sesiones del programa en el orden recibido (el de la columna), numeradas desde 1. Sin analizar el Markdown (programBlocks). */

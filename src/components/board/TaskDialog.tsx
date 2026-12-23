@@ -36,7 +36,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { copyText } from "../ui/clipboard";
 import { pasteAsOneLine } from "../ui/textarea-edit";
 import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
-import { actionTextFits, parseTasksText, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
+import { actionTextFits, readOneTask, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { acceptsPastedText, copyTextLater, eventIsFor, hasTextSelection, isCopyKey } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
 import { isSessionExpiredMessage, useToast } from "../ui/Toast";
@@ -75,6 +75,7 @@ import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
 import { subtasksDidNotFit } from "./count-texts";
+import { copyTypedAction, toastTypedNotSaved } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
@@ -164,6 +165,19 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    */
   const requestClose = (): Promise<boolean> => closeOr();
   const closeOr = async (next?: () => void): Promise<boolean> => {
+    if (!(await confirmLeave())) return false;
+    if (next) {
+      // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
+      closeGuard.current = "idle";
+      discardDraft();
+      next();
+      return true;
+    }
+    onClose();
+    return true;
+  };
+  /** Las preguntas antes de dejar el detalle con algo sin guardar (al cerrar, al ir a otra tarea y al archivar). `false`: seguir editando. */
+  const confirmLeave = async (archiving = false): Promise<boolean> => {
     if (closeGuard.current !== "idle") return false;
     const desc = descLive.current;
     const descDirty = desc !== null && desc !== (detail?.description ?? "") && (descDirtyCheck.current?.() ?? true);
@@ -173,7 +187,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       closeGuard.current = "confirming";
       const ok = await confirm({
         title: t("Cambios sin guardar"),
-        message: [descDirty, subDirty, commentDirty].filter(Boolean).length > 1
+        message: archiving ? t("Hay cambios sin guardar en esta tarea. ¿Archivarla y descartarlos?") : [descDirty, subDirty, commentDirty].filter(Boolean).length > 1
           ? descDirty && subDirty && !commentDirty
             ? t("La descripción tiene cambios sin guardar y hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarlos?")
             : t("Hay varios cambios sin guardar (descripción, subtareas o un comentario en edición). ¿Cerrar la tarea y descartarlos?")
@@ -182,7 +196,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             : subDirty
               ? t("Hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarla?")
               : t("Estás editando un comentario y tiene cambios sin guardar. ¿Cerrar la tarea y descartarlos?"),
-        confirmLabel: t("Descartar cambios"),
+        confirmLabel: archiving ? t("Archivar") : t("Descartar cambios"),
         cancelLabel: t("Seguir editando"),
         danger: true,
       }).catch(() => false);
@@ -204,22 +218,14 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       await textSaving.current;
       const ok = !unsavedAfterFailure() || await confirm({
         title: t("Cambios sin guardar"),
-        message: t("No se ha podido guardar el título o el enlace. ¿Cerrar la tarea y descartarlo?"),
-        confirmLabel: t("Descartar cambios"),
+        message: archiving ? t("No se ha podido guardar el título o el enlace. ¿Archivar la tarea y descartarlo?") : t("No se ha podido guardar el título o el enlace. ¿Cerrar la tarea y descartarlo?"),
+        confirmLabel: archiving ? t("Archivar") : t("Descartar cambios"),
         cancelLabel: t("Seguir editando"),
         danger: true,
       }).catch(() => false);
       closeGuard.current = "idle";
       if (!ok) return false;
     }
-    if (next) {
-      // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
-      closeGuard.current = "idle";
-      discardDraft();
-      next();
-      return true;
-    }
-    onClose();
     return true;
   };
   /**
@@ -492,7 +498,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? ""),
     ].filter((x) => x.trim());
     const text = parts.join("\n\n");
-    toast(gone, "error", text ? { label: t("Copiar tu texto"), onClick: () => void copyText(text).then((ok) => ok && toast(t("Copiado al portapapeles"))) } : undefined);
+    toast(gone, "error", text ? copyTypedAction(text, toast, t) : undefined);
     onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando desaparece
   }, [gone]);
@@ -699,7 +705,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       // pierde: el aviso permite copiarlo para volver a aplicarlo.
       const rejected = [patch.title, patch.description].filter((x): x is string => !!x?.trim()).join("\n\n");
       // Sin conexión ya lo ha avisado board.track, y lo escrito sigue en su campo: no se repite el aviso.
-      if (!offline) toast(res.error, "error", rejected && !expired ? { label: t("Copiar tu texto"), onClick: () => void copyText(rejected).then((ok) => ok && toast(t("Copiado al portapapeles"))) } : undefined);
+      if (!offline) toast(res.error, "error", rejected && !expired ? copyTypedAction(rejected, toast, t) : undefined);
       if (editsText && !expired && !offline) await reload();
       return false;
     }
@@ -735,6 +741,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     }
     if (latest) board.patchTask(task.id, { position: res.data.position });
     res.data.spawned.forEach(board.upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     // Columna «Asignación a persona»: responsable y fecha que le ha puesto el servidor, con el mismo aviso que al arrastrar
     // («Asignada a X · vence el …», con «Deshacer», que también recarga este detalle).
     for (const a of res.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
@@ -866,7 +873,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [dropInDesc, setDropInDesc] = useState(false);
 
   const remove = async () => {
-    if (!(await confirm({ title: t("Borrar tarea"), message: t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después."), confirmLabel: t("Borrar"), danger: true }))) return;
+    const message = typedUnsaved()
+      ? t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después, pero lo que has escrito sin guardar se perderá.")
+      : t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después.");
+    if (!(await confirm({ title: t("Borrar tarea"), message, confirmLabel: t("Borrar"), danger: true }))) return;
     // Optimista: el diálogo se cierra y la tarjeta desaparece al momento; si el servidor falla (o no hay red) vuelve a su sitio.
     const before = board.getTask(task.id);
     board.removeTask(task.id);
@@ -884,6 +894,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   };
 
   const archive = async () => {
+    // Con algo sin guardar se pregunta como al cerrar: al archivarse, el borrador se borra.
+    if (!(await confirmLeave(true))) return;
     // Optimista (como borrar): se cierra y desaparece al momento; si falla, la tarjeta vuelve y sale el aviso.
     const before = board.getTask(task.id);
     board.removeTask(task.id);
@@ -896,6 +908,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     res.data.spawned.forEach(board.upsertTask);
+    if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     discardDraft();
     toast(t("Tarea archivada"));
   };
@@ -1044,20 +1057,12 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    * texto alrededor. Varias tareas no: eso es «Importar» del tablero. `true` si se pegó.
    */
   const pasteTask = async (text: string): Promise<boolean> => {
-    const read = parseTasksText(text, { t, timeZone: appTimeZone(), locale: uiLocale });
-    if (read.error) {
+    const read = readOneTask(text, { t, timeZone: appTimeZone(), locale: uiLocale });
+    if ("error" in read) {
       toast(read.error, "error");
       return false;
     }
-    if (read.tasks.length > 1 || read.tooMany) {
-      toast(t("Hay {n} tareas. Para importar varias, usa «Importar» en el tablero.", { n: read.total }), "error");
-      return false;
-    }
-    const one = read.tasks[0];
-    if (!one) {
-      toast(read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON."), "error");
-      return false;
-    }
+    const one = read.task;
     // Pegar va por una acción de servidor (1 MB como mucho): uno más largo se rechaza aquí con el aviso de siempre.
     if (text.length > TASK_JSON_MAX_CHARS || !actionTextFits(text)) {
       toast(t("El JSON de la tarea es demasiado largo."), "error");
@@ -1085,6 +1090,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       textVersion.current = ownTextVersion.current = res.data.task.textVersion;
       board.upsertTask(res.data.task);
       res.data.spawned.forEach(board.upsertTask);
+      if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
       // Descripción, subtareas y documentos se vuelven a leer (y las etiquetas nuevas del proyecto, con el tablero). Lo
       // escrito en la descripción ya se aceptó descartarlo (arriba).
       await reload(true);
@@ -1535,6 +1541,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
               <input
                 id={id}
                 type="date"
+                min="1900-01-01"
+                max="2999-12-31"
                 className={cn(
                   "input md:px-2 md:py-1",
                   dueStatus(task.dueDate, board.columns.find((c) => c.id === task.columnId)?.isDone ?? false, board.today) === "overdue" &&
@@ -2247,7 +2255,10 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
             if (!placingFocus.current && e.target === e.currentTarget && focusFromElsewhere(e)) setEditing(true);
           }}
           onKeyDown={(e) => {
-            if (e.target === e.currentTarget && e.key === "Enter") setEditing(true);
+            if (e.target !== e.currentTarget || e.key !== "Enter") return;
+            // El editor se lleva el foco en el acto: sin esto, el mismo Intro metería en él una línea en blanco.
+            e.preventDefault();
+            setEditing(true);
           }}
         >
           <Markdown>{value}</Markdown>
@@ -2285,7 +2296,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   draftRef?: React.MutableRefObject<(() => boolean) | null>;
   /** `true` mientras se pregunta al cerrar el detalle (o tras descartar): salir del campo no guarda el renombrado. */
   blurHeld?: () => boolean;
-  /** Deshace la entrada indicada (el «Deshacer» del aviso tras pegar varias subtareas) y recarga. */
+  /** Deshace la entrada indicada (el «Deshacer» del aviso tras pegar varias subtareas o borrar una) y recarga. */
   onUndo?: (entryId?: string) => void;
 }) {
   const t = useT();
@@ -2337,13 +2348,15 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     e.preventDefault();
     void addMany(lines);
   };
+  const [manyRetry] = useState(retryKeys);
   const addMany = async (titles: string[]) => {
     const room = MAX_SUBTASKS - list.length;
     if (room <= 0) return toast(t("Una tarea no puede tener más de 100 subtareas."), "error");
     // Se envían como mucho MAX_SUBTASKS; las que se quedan fuera cuentan en el aviso de las que no caben.
     const { send, dropped } = subtaskBatch(titles, MAX_SUBTASKS);
-    const res = await board.track(addSubtasks(taskId, send));
+    const res = await board.track(addSubtasks(taskId, send, manyRetry.keyFor([taskId, send])));
     if (!res.ok) return toast(res.error, "error");
+    manyRetry.done();
     const { created, undo } = res.data;
     const skipped = res.data.skipped + dropped;
     update((l) => [...l, ...created.filter((c) => !l.some((x) => x.id === c.id))]);
@@ -2372,7 +2385,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const res = await board.track(updateSubtask(s.id, { title }));
     if (!res.ok) {
       update((l) => l.map((x) => (x.id === s.id ? { ...x, title: s.title } : x)));
-      toast(res.error, "error");
+      toastTypedNotSaved(title, res.error, toast, t);
       return false;
     }
     return true;
@@ -2447,8 +2460,10 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const res = await board.track(deleteSubtask(s.id));
     if (!res.ok) {
       update((l) => [...l, s].sort((a, b) => a.position - b.position));
-      toast(res.error, "error");
+      return toast(res.error, "error");
     }
+    const { undo } = res.data;
+    toast(t("Subtarea borrada"), "undo", onUndo ? { label: t("Deshacer"), onClick: () => onUndo(undo.id) } : undefined);
   };
 
   return (

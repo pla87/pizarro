@@ -4,10 +4,14 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { saveGoogleSettings } from "@/actions/google-settings";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import type { GoogleSettingsView } from "@/lib/google-config";
+import { isEditConflict } from "@/lib/edit-conflict-core";
+import { googleSettingsVersion } from "@/lib/google-config-core";
 import { actionThrowResult } from "@/lib/stale-action";
 import { CopyRow, GoogleGuide } from "./GoogleGuide";
 
@@ -15,6 +19,7 @@ import { CopyRow, GoogleGuide } from "./GoogleGuide";
 export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
   const t = useT();
   const toast = useToast();
+  const confirm = useConfirm();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(view.settings);
@@ -23,6 +28,8 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
   const [contact, setContact] = useState(view.settings.publicContactEmail);
   const [secret, setSecret] = useState("");
   const [replacing, setReplacing] = useState(!view.settings.hasSecret);
+  // Otro administrador guardó la configuración con esta página abierta.
+  const [conflict, setConflict] = useState(false);
 
   const contactChanged = contact.trim() !== saved.publicContactEmail;
   const domainChanged = !view.envDomain && domain.trim().toLowerCase().replace(/^@/, "") !== saved.workspaceDomain;
@@ -31,7 +38,8 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
 
   const save = (disable = false) =>
     start(async () => {
-      const res = await saveGoogleSettings({ clientId: disable ? "" : clientId, workspaceDomain: domain, publicContactEmail: contactChanged ? contact : undefined, secret: disable ? "" : secret }).catch((e) => actionThrowResult(e, t));
+      const res = await saveGoogleSettings({ clientId: disable ? "" : clientId, workspaceDomain: domain, publicContactEmail: contactChanged ? contact : undefined, secret: disable ? "" : secret, since: googleSettingsVersion(saved) }).catch((e) => actionThrowResult(e, t));
+      if (isEditConflict(res)) return setConflict(true);
       if (!res.ok) return toast(res.error, "error");
       const s = res.data.settings;
       setSaved(s);
@@ -40,9 +48,16 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
       setContact(s.publicContactEmail);
       setSecret("");
       setReplacing(!s.hasSecret);
+      setConflict(false);
       toast(s.clientId || view.envCredentials ? t("Configuración de Google guardada.") : t("Acceso con Google desactivado."), "success");
       router.refresh();
     });
+
+  // «Quitar» (el secreto) y «Desactivar» hacen lo mismo: sin secreto no hay acceso con Google.
+  const disable = async () => {
+    const message = t("Nadie podrá entrar con Google ni crear Docs, Sheets o Slides desde las tarjetas. Se borran el ID y el secreto de cliente: para volver a activarlo habrá que escribirlos otra vez.");
+    if (await confirm({ title: t("Desactivar el acceso con Google"), message, confirmLabel: t("Desactivar"), danger: true })) save(true);
+  };
 
   const status = view.active ? (
     <p className="rounded-md bg-emerald-50 p-3 text-xs text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
@@ -64,6 +79,7 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
         </p>
       </div>
       {status}
+      {conflict && <EditConflictNotice />}
 
       <div className="space-y-2" data-testid="google-public-url">
         <h3 className="flex items-center gap-1 text-sm font-semibold">
@@ -126,7 +142,7 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{t("guardado")}</span>
                 <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setReplacing(true)}>{t("Reemplazar")}</button>
-                <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => save(true)} disabled={pending}>{t("Quitar")}</button>
+                <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={disable} disabled={pending}>{t("Quitar")}</button>
               </div>
             ) : (
               <input id="google-secret" className="input mt-1 w-full" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" maxLength={500} placeholder={saved.hasSecret ? t("Secreto nuevo") : ""} />
@@ -162,7 +178,7 @@ export function GoogleSettingsSection({ view }: { view: GoogleSettingsView }) {
           {pending && <Loader2 size={15} className="animate-spin" />} {t("Guardar")}
         </button>
         {!view.envCredentials && saved.clientId !== "" && (
-          <button className="btn-secondary py-1.5" onClick={() => save(true)} disabled={pending}>{t("Desactivar el acceso con Google")}</button>
+          <button className="btn-secondary py-1.5" onClick={disable} disabled={pending}>{t("Desactivar el acceso con Google")}</button>
         )}
       </div>
     </section>

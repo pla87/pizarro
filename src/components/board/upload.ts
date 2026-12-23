@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { esT, type T } from "@/i18n/shared";
 import type { UploadedAttachment } from "@/lib/types";
-import { CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
-import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, withRetry, type SkippedFile } from "@/lib/upload-queue";
+import { captureName, CLIPBOARD_IMAGE_NAME } from "@/lib/clipboard-files";
+import { QueueStopped, runQueue, summarizeSkipped, uploadCap, uploadGate, unreadableFileMessage, withRetry, type SkippedFile } from "@/lib/upload-queue";
 import { shrinkImage } from "@/lib/image-shrink";
 import { isUntypedImage } from "@/lib/document-kind";
 import { pasteClaimed } from "../ui/pasteFiles";
@@ -49,14 +49,17 @@ class UploadError extends Error {
 /** `onCreate`: adjunto de una tarea recién creada (deshacer la creación se lo lleva, no cuenta aparte). Reintenta con calma ante 429/503. */
 async function uploadFile(taskId: string, file: File, onCreate = false, t: T = esT, signal?: AbortSignal, requestKey?: string): Promise<UploadedAttachment> {
   const isImage = isImageFile(file);
-  const fallback = isImage ? `${t("captura")}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png` : t("archivo");
-  const name = file.name && !(isImage && file.name === "image.png") ? file.name : fallback;
+  const fallback = isImage ? captureName(t) : t("archivo");
+  const name = file.name && !(isImage && file.name === CLIPBOARD_IMAGE_NAME) ? file.name : fallback;
   const blob = isImage ? await shrinkImage(file, { checkPixels: true }) : file;
   // Cada envío (también los reintentos) pasa por la puerta con el tope por persona que indica el servidor.
   return withRetry(() => uploadGate.run(async () => {
     const body = new FormData();
     body.append("file", blob, name);
-    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined });
+    const res = await fetch(`/api/tasks/${taskId}/attachments${onCreate ? "?alCrear=1" : ""}`, { method: "POST", body, headers: requestKey ? { "X-Pizarro-Request-Key": requestKey } : undefined }).catch(async (err) => {
+      const unreadable = await unreadableFileMessage(err, blob, name, t);
+      throw unreadable ? new UploadError(unreadable) : err;
+    });
     uploadCap.note(res.headers);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {

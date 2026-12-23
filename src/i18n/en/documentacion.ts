@@ -23,6 +23,9 @@ export const documentacion: Record<string, string> = {
   "Buscar por nombre…": "Search by name…",
   "Buscar documentos": "Search documents",
   "Ningún documento coincide con «{query}».": "No document matches “{query}”.",
+  "Ningún nombre coincide con «{query}».": "No name matches “{query}”.",
+  "Buscando en las notas…": "Searching the notes…",
+  "No se ha podido buscar en el texto de las notas.": "The text of the notes could not be searched.",
   "Texto": "Text",
   "Imagen": "Image",
   "Otro": "Other",
@@ -41,6 +44,7 @@ export const documentacion: Record<string, string> = {
   "Volver a la documentación": "Back to documentation",
   "A los {days} días se eliminan para siempre; hasta entonces ocupan espacio del proyecto.": "They are deleted forever after {days} days; until then they use project space.",
   "La papelera está vacía.": "The trash is empty.",
+  "cambiada el {date}": "changed on {date}",
   "Borrado por {name} el {date}": "Deleted by {name} on {date}",
   "se elimina hoy": "removed today",
   "queda 1 día": "1 day left",
@@ -55,6 +59,8 @@ export const documentacion: Record<string, string> = {
   "Restauró el documento «{name}» de la papelera": "Restored the document “{name}” from the trash",
   "Borró definitivamente el documento «{name}»": "Permanently deleted the document “{name}”",
   // Subir varios documentos: cuáles no se han subido y por qué.
+  "«{name}» se ha subido a Documentación, pero no está en el texto de la nota": "“{name}” was uploaded to Documentation, but it is not in the note text",
+  "{n} archivos se han subido a Documentación, pero no están en el texto de la nota: {list}": "{n} files were uploaded to Documentation, but they are not in the note text: {list}",
   "1 archivo no se ha subido a Documentación: {list}": "1 file was not uploaded to Documentation: {list}",
   "{n} archivos no se han subido a Documentación: {list}": "{n} files were not uploaded to Documentation: {list}",
   // Enlace «?doc=» a un documento que ya no está

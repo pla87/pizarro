@@ -282,6 +282,27 @@ describe("hilos de bcrypt: cierre sin uso", () => {
     await closeBcryptWorkers();
   });
 
+  test("fallos sueltos con aciertos entre medias no apagan los hilos; seguidos, sí", async () => {
+    await closeBcryptWorkers();
+    const err = console.error;
+    console.error = () => {};
+    // Un tope de 0 ms: el hilo «no responde» y se calcula en el principal.
+    const stuck = () => runBcrypt<boolean>({ op: "compare", plain: "una-clave-larga-123", hash: bcrypt.hashSync("x", 12) }, async () => true, { timeoutMs: 0 });
+    try {
+      for (let i = 0; i < 4; i++) {
+        await stuck();
+        assert.equal(bcryptPoolStats().failures, 1);
+        assert.equal(await check(60_000), true);
+        assert.equal(bcryptPoolStats().failures, 0);
+      }
+      for (let i = 0; i < 3; i++) await stuck();
+      assert.equal(bcryptWorkersEnabled(), false);
+    } finally {
+      console.error = err;
+      await closeBcryptWorkers();
+    }
+  });
+
   test("operaciones que llegan justo al vencer el plazo no se rompen ni caen al hilo principal", async () => {
     await closeBcryptWorkers();
     for (let i = 0; i < 25; i++) {

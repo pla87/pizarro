@@ -512,12 +512,16 @@ export async function acceptBackupShrink(by?: { id: string; name: string }, seen
   return shrink.stem;
 }
 
-/** Última copia local completa (con manifiesto): su manifiesto descifrado y sus bytes cifrados. */
+/** Raíz de la última copia local completa (con manifiesto), que es la que se sube fuera, o null si no hay ninguna. */
+export async function latestUploadableCopy(): Promise<string | null> {
+  return (await listStems(localDestination(), { sizes: false })).find((s) => s.hasManifest)?.stem ?? null;
+}
+
+/** El manifiesto descifrado de esa copia y sus bytes cifrados. */
 async function latestLocalManifest(key: Buffer): Promise<{ manifest: FullManifest; bytes: Buffer } | null> {
-  const local = localDestination();
-  const latest = (await listStems(local)).find((s) => s.hasManifest);
-  if (!latest) return null;
-  const bytes = await readFile(path.join(local.root, manifestKey(latest.stem)));
+  const stem = await latestUploadableCopy();
+  if (!stem) return null;
+  const bytes = await readFile(path.join(localDestination().root, manifestKey(stem)));
   return { manifest: await decodeManifest(bytes, key), bytes };
 }
 
@@ -562,7 +566,7 @@ export async function syncExternal(opts: { force?: boolean; config?: ExternalCon
  * syncExternal lo mira antes de abrir la conexión del bloqueo (lo normal en cada pasada horaria) y otra vez dentro.
  */
 async function nothingToUpload(destinations: BackupDestination[]): Promise<boolean> {
-  const stem = (await listStems(localDestination(), { sizes: false })).find((s) => s.hasManifest)?.stem;
+  const stem = await latestUploadableCopy();
   if (!stem) return true;
   const status = await readStatus();
   return destinations.every((d) => {
@@ -591,22 +595,24 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
       const started = Date.now();
       let run: ExternalRun;
       try {
-        let warning: string | undefined;
+        // Todo lo que haya que contar: un aviso no tapa a otro.
+        const warnings: string[] = [];
         // Antes de subir y podar: una copia casi vacía (base de datos o volumen perdidos) no sustituye a la buena.
         if (!opts.force) {
           const shrink = await checkShrink(dest, manifest, key);
           if (shrink.problem) throw new Error(shrinkMessage(shrink.problem, manifest.stem));
-          if (shrink.unreadable) warning = esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable });
+          if (shrink.unreadable) warnings.push(esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable }));
         }
         const sync = await syncBackup(dest, manifest, bytes, { size: manifest.db.bytes, open: () => createReadStream(dumpFile) }, { key, uploadRoot: uploadDir(), store });
+        if (sync.missing) warnings.push(esText("{n} ficheros ya borrados no se subieron (se borraron después de la copia)", { n: sync.missing }));
         let pruned = null;
         try {
           pruned = await pruneDestination(dest, key);
-          if (pruned.gcSkipped) warning = [warning, esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped })].filter(Boolean).join(" · ");
-          if (sync.missing) warning = [warning, esText("{n} ficheros ya borrados no se subieron (se borraron después de la copia)", { n: sync.missing })].filter(Boolean).join(" · ");
+          if (pruned.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
         } catch (err) {
-          warning = esText("Retención: {error}", { error: message(err) });
+          warnings.push(esText("Retención: {error}", { error: message(err) }));
         }
+        const warning = warnings.join(" · ") || undefined;
         run = { at: at(), ok: true, label: dest.label, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups, removedObjects: pruned?.removedObjects, ...(pruned?.retained ? { retained: pruned.retained } : {}), durationMs: Date.now() - started, warning };
         logEvent({
           level: warning ? "warn" : "info", category: "system", action: "backup.external",
@@ -761,6 +767,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
         const m = dest === local && manifest ? manifest : await readManifest(dest, last.stem, key);
         const check = await checkObjects(dest, m, key, 3);
         if (check.missing > 0) throw new Error(esText("Faltan {missing} de {objects} ficheros en {dest} (copia {stem}).", { missing: check.missing, objects: check.objects, dest: dest.label, stem: last.stem }));
+        if (check.cut > 0) throw new Error(esText("En {dest} hay ficheros incompletos: {n} de {objects} (copia {stem}). La próxima copia los repone.", { dest: dest.label, n: check.cut, objects: check.objects, stem: last.stem }));
         objectsChecked += check.objects;
         objectsSampled += check.sampled;
       }
@@ -832,7 +839,8 @@ export async function monthlyRestoreTestJob(now: number = Date.now()): Promise<J
   if (backupPaused()) return { skipped: "paused" };
   if ((await latestBackupTime()) === null) return { skipped: "noBackup" };
   const status = await readStatus();
-  const last = status.lastRestoreTest ? Date.parse(status.lastRestoreTest.at) : 0;
+  const lastAt = status.lastRestoreTest ? Date.parse(status.lastRestoreTest.at) : 0;
+  const last = isPastTime(lastAt, now) ? lastAt : 0;
   // Si la última prueba falló se repite al día siguiente en vez de esperar un mes.
   const failed = status.lastRestoreTest?.ok === false;
   if (now - last < (failed ? DAY_MS : RESTORE_TEST_EVERY_MS)) return { skipped: failed ? "retryTomorrow" : "notThisMonth" };

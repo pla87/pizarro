@@ -71,7 +71,7 @@ export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; 
   return { active: false, reason: null, lastAt };
 }
 
-/** ¿Toca enviar otro email? `lastMailAt` es el último envío guardado (ms) o null. */
+/** ¿Toca enviar otro email? `lastMailAt` es el último envío guardado (ms) o null. Uno del futuro no cuenta. */
 export function backupAlertMailDue(lastMailAt: number | null, now: number): boolean {
-  return lastMailAt === null || !Number.isFinite(lastMailAt) || now - lastMailAt >= BACKUP_ALERT_MAIL_EVERY_MS;
+  return lastMailAt === null || !isPastTime(lastMailAt, now) || now - lastMailAt >= BACKUP_ALERT_MAIL_EVERY_MS;
 }

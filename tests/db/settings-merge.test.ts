@@ -3,13 +3,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
+import { saveGoogleSettings } from "../../src/actions/google-settings";
 import { saveMailSettings } from "../../src/actions/mail-settings";
 import { saveChannelPrefs } from "../../src/actions/messaging";
-import { createLabel, setAttachmentLimits, updateLabel } from "../../src/actions/projects";
+import { createLabel, setAttachmentLimits, updateLabel, updateProject } from "../../src/actions/projects";
 import { savePushPrefs } from "../../src/actions/push";
 import { saveReportSchedule } from "../../src/actions/report-schedule";
+import { getGoogleSettingsView, refreshGoogleConfig } from "../../src/lib/google-config";
+import { googleSettingsVersion } from "../../src/lib/google-config-core";
 import { getMailSettingsView, refreshMailConfig } from "../../src/lib/mail-config";
 import { mailSettingsVersion } from "../../src/lib/mail-settings-core";
+import { flushLogs } from "../../src/lib/log";
 
 describe("ajustes abiertos por dos personas a la vez", () => {
   test("etiqueta: cambiar el color no devuelve el nombre de antes, y la respuesta trae la guardada", async () => {
@@ -21,6 +25,22 @@ describe("ajustes abiertos por dos personas a la vez", () => {
     assert.deepEqual(expectOk(await updateLabel(label.id, { color: "#ef4444" })), { id: label.id, name: "Dos", color: "#ef4444" });
     const other = expectOk(await createLabel(f.project.id, { name: "Tres", color: "#64748b" }));
     expectFail(await updateLabel(other.id, { name: "Dos" }), /Ya existe/);
+  });
+
+  test("proyecto: Logs dice qué cambió de verdad (el nombre, con el de antes; la descripción; los dos o nada)", async () => {
+    const u = await makeUser({ role: "ADMIN" });
+    const { project } = await makeProject();
+    await loginAs(u);
+    const old = project.name;
+    for (const input of [{ name: "Nuevo" }, { description: "Texto" }, { name: "Otro", description: "Más" }, { name: "Otro" }, {}]) expectOk(await updateProject(project.id, input));
+    await flushLogs();
+    const rows = await db.appLog.findMany({ where: { action: "projects.updateProject", projectId: project.id }, orderBy: { createdAt: "asc" }, select: { message: true } });
+    assert.deepEqual(rows.map((r) => r.message).slice(0, 3), [
+      `Cambió el nombre del proyecto «${old}» a «Nuevo»`,
+      "Cambió la descripción del proyecto «Nuevo»",
+      "Cambió el nombre del proyecto «Nuevo» a «Otro» y su descripción",
+    ]);
+    for (const r of rows.slice(3)) assert.doesNotMatch(r.message, /Cambió/);
   });
 
   test("topes de adjuntos: el que no se toca se queda como lo dejó la otra persona, y se comprueban juntos", async () => {
@@ -68,6 +88,34 @@ describe("ajustes abiertos por dos personas a la vez", () => {
       for (const [k, v] of before) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       await db.appState.deleteMany({ where: { key: { startsWith: "mail." } } });
       await refreshMailConfig();
+    }
+  });
+
+  test("acceso con Google: guardar el contacto desde una página abierta antes no apaga lo que otra persona acaba de configurar", async () => {
+    const keys = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_WORKSPACE_DOMAIN"] as const;
+    const before = keys.map((k) => [k, process.env[k]] as const);
+    try {
+      for (const k of keys) process.env[k] = "";
+      await loginAs(await makeUser({ role: "ADMIN" }));
+      const read = async () => (await getGoogleSettingsView()).settings;
+      const opened = await read();
+      const since = googleSettingsVersion(opened);
+      const clientId = "1234567890-abcdef.apps.googleusercontent.com";
+      expectOk(await saveGoogleSettings({ clientId, workspaceDomain: "empresa.example", secret: "secreto", since }));
+      const late = await saveGoogleSettings({ clientId: opened.clientId, workspaceDomain: opened.workspaceDomain, publicContactEmail: "privacidad@example.com", since });
+      assert.equal(!late.ok && late.code, "edit_conflict");
+      assert.deepEqual(await read(), { clientId, workspaceDomain: "empresa.example", hasSecret: true, publicContactEmail: "" });
+      // Con el ID y el secreto puestos por el servidor, el dominio y el contacto se comprueban igual.
+      process.env.GOOGLE_CLIENT_ID = "env-id.apps.googleusercontent.com";
+      process.env.GOOGLE_CLIENT_SECRET = "de-entorno";
+      const lateExtras = await saveGoogleSettings({ clientId: "", workspaceDomain: "", since });
+      assert.equal(!lateExtras.ok && lateExtras.code, "edit_conflict");
+      expectOk(await saveGoogleSettings({ clientId: "", workspaceDomain: "otra.example", since: googleSettingsVersion(await read()) }));
+      assert.equal((await read()).workspaceDomain, "otra.example");
+    } finally {
+      for (const [k, v] of before) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      await db.appState.deleteMany({ where: { key: { startsWith: "google." } } });
+      await refreshGoogleConfig();
     }
   });
 

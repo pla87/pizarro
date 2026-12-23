@@ -94,6 +94,25 @@ export async function rotateEncryptedSecrets(
 }
 
 /**
+ * ¿Abren las claves configuradas lo que hay cifrado? Prueba un valor de cada sitio (2FA, email, Google, Telegram…): basta
+ * uno que no se abra para que algo no funcione. Sin nada cifrado, sí. Con SQL propio: la usa la restauración, sin Prisma.
+ */
+export async function secretsReadable(sql: { $queryRawUnsafe<T>(query: string, ...values: unknown[]): Promise<T> }, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  for (const { model, field, where = {} } of ENCRYPTED_FIELDS) {
+    const table = model[0]!.toUpperCase() + model.slice(1);
+    const filter = Object.keys(where).map((k, i) => ` AND "${k}" = $${i + 1}`).join("");
+    const [row] = await sql.$queryRawUnsafe<{ s: string }[]>(`SELECT "${field}" AS s FROM "${table}" WHERE "${field}" <> ''${filter} LIMIT 1`, ...Object.values(where));
+    if (!row) continue;
+    try {
+      decryptSecretInfo(row.s, env);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * «Compartir fuera»: la huella con la que se busca cada enlace (tokenHash) es un HMAC con TOKEN_SECRET. Si esa clave
  * cambia, se rehace con la actual a partir del token cifrado (tokenEnc, que solo tienen los enlaces activos): así la
  * dirección sigue funcionando aunque se quite TOKEN_SECRET_PREVIOUS (o aunque no se pusiera). Un enlace sin token

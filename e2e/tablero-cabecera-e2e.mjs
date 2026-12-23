@@ -298,9 +298,23 @@ if (only.includes("tipos")) {
     await nd.locator("#project-start").selectOption({ label: "Casa y familia" });
     await nd.locator("#project-name").fill(NAME);
     const from = new URL(page.url()).pathname;
+    // Con la creación en marcha (la acción, retenida) no se puede cancelar: el proyecto se va a crear igual.
+    let letGo;
+    const held = new Promise((r) => { letGo = r; });
+    const hold = async (r) => {
+      if (r.request().method() === "POST") await held;
+      await r.continue().catch(() => {});
+    };
+    await page.route("**/p/**", hold);
     await nd.getByRole("button", { name: "Crear", exact: true }).click();
+    await L.eqEventually("TIPOS: mientras se crea el proyecto, «Cancelar» está desactivado", () => nd.getByRole("button", { name: "Cancelar", exact: true }).isDisabled(), true);
+    await page.keyboard.press("Escape");
+    L.eq("TIPOS: y Escape no cierra el diálogo", await nd.count(), 1);
+    letGo();
     // Ya se estaba en un tablero: se espera a otro (el del proyecto nuevo) o a sus ajustes.
     await page.waitForURL((u) => u.pathname !== from && /^\/p\/[^/]+/.test(u.pathname), { timeout: 15000 });
+    await page.unroute("**/p/**", hold);
+    await L.eqEventually("TIPOS: al llegar al proyecto nuevo, el diálogo se cierra", () => nd.count(), 0);
     L.check("TIPOS: con una plantilla, al crear el proyecto se abre su tablero (no los ajustes)", !page.url().includes("/settings"), page.url());
     const [proj] = await L.q(`SELECT id, description FROM "Project" WHERE name=$1`, [NAME]);
     L.check("TIPOS: el proyecto toma la descripción de la plantilla", /^Compras, tareas de casa/.test(proj?.description ?? ""), proj?.description);
@@ -475,6 +489,16 @@ if (only.includes("tipos")) {
     L.eq("TIPOS: plantilla sin nombre de columna: no se guarda", (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n, 0);
     await col3.fill("Revisión");
     L.check("TIPOS: plantilla: al escribir el nombre deja de estar marcada", (await col3.getAttribute("aria-invalid")) === null);
+    // Un texto inicial demasiado largo no se recorta en silencio: avisa al escribir y no se guarda.
+    await nw.getByRole("button", { name: "Añadir tipo" }).click();
+    await nw.getByLabel("Nombre del tipo 1").fill("Largo R91");
+    const kindRow = nw.locator("li").filter({ has: page.getByLabel("Nombre del tipo 1") });
+    await kindRow.locator("[contenteditable=true], textarea.min-h-14").first().click();
+    await page.keyboard.insertText("a".repeat(20001));
+    await L.eqEventually("TIPOS: plantilla: un texto inicial demasiado largo avisa con el recuento", async () => (await nw.getByTestId("too-long").count()) === 1 && (await nw.getByTestId("too-long").innerText()).includes("20.001 / 20.000"), true);
+    await nw.getByRole("button", { name: "Guardar" }).click();
+    L.check("TIPOS: plantilla: …y al guardar dice cuál y no se guarda", await page.getByText("Largo R91: El texto inicial es demasiado largo.").first().waitFor({ timeout: 5000 }).then(() => true, () => false) && (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n === 0);
+    await nw.getByRole("button", { name: "Quitar el tipo 1" }).click();
 
     // 8. rv7#4: el formulario va sin la comprobación del navegador (noValidate); un plazo de «Asignación a persona» fuera de
     // 1-365 o vacío no se guarda con otro número: dice cuál y lleva el foco a él.
@@ -514,6 +538,17 @@ if (only.includes("tipos")) {
       await sleep(300);
       L.eq(`TIPOS: editor de tipos: tras el Atrás n.º ${n} y «Seguir editando», lo escrito sigue`, await kd.locator("input").first().inputValue().catch((e) => e.message), "Tipo R83 a medias");
     }
+    // «Subtareas predefinidas»: lo que no se va a guardar entero se dice mientras se escribe.
+    const box = kd.getByLabel("Subtareas predefinidas");
+    const note = kd.locator("[data-subtask-lines-note]");
+    await box.fill(Array.from({ length: 50 }, (_, i) => `Paso ${i + 1}`).join("\n"));
+    L.eq("TIPOS: con 50 subtareas predefinidas no hay aviso", await note.count(), 0);
+    await box.fill([...Array.from({ length: 59 }, (_, i) => `Paso ${i + 1}`), "x".repeat(250)].join("\n"));
+    L.check("TIPOS: con 60, dice cuántas sobran", await note.getByText("Sobran 10 subtareas: solo se guardan las 50 primeras.").waitFor({ timeout: 3000 }).then(() => true, () => false));
+    await box.fill("x".repeat(250));
+    L.check("TIPOS: una línea de más de 200 caracteres: dice que se cortará", await note.getByText("1 línea pasa de 200 caracteres").waitFor({ timeout: 3000 }).then(() => true, () => false));
+    // Recargar o cerrar la pestaña con el formulario a medias: el aviso del navegador.
+    L.check("TIPOS: editor de tipos con cambios: recargar avisa", await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))));
     await kd.getByRole("button", { name: "Cancelar" }).click();
     await ask.waitFor({ timeout: 5000 });
     await ask.getByRole("button", { name: "Descartar cambios" }).click();

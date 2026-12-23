@@ -12,6 +12,9 @@
 // PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas. Misma base y servidor que tablero-e2e.mjs (por
 // HTTP, sin TLS):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
@@ -72,12 +75,43 @@ if (only.includes("down")) try {
   await L.seedTasks(L.COL.backlog, ["Caído 1", "Caído 2"]);
   const s = await L.session();
   const { page, ctx } = s;
-  await U.openTask(page, "Caído 1");
+  // Renombrar en la tarjeta (F2) y en la lista de subtareas: si no se guarda, un solo aviso, con «Copiar tu texto».
+  await L.q(`INSERT INTO "Subtask" (id, "taskId", title, position) SELECT 'subcaida1', id, 'Sub caída', 1024 FROM "Task" WHERE title='Caído 1'`);
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
+  await L.reload(page);
+  const copyTyped = page.locator("[data-toasts]").getByRole("button", { name: "Copiar tu texto" });
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await L.cardLoc(page, "Caído 2").focus();
   await ctx.route("**/*", (r) => r.abort("connectionrefused"));
+  await page.keyboard.press("F2");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Nombre tecleado con F2");
+  await page.keyboard.press("Enter");
+  await copyTyped.first().waitFor({ timeout: 6000 }).catch(() => {});
+  L.eq("DOWN: F2 sin guardar: un solo aviso «Sin conexión», con «Copiar tu texto»", [await copyTyped.count(), await page.locator("[data-toasts]").getByText("Sin conexión: no se ha guardado").count()], [1, 1]);
+  await copyTyped.first().click({ timeout: 3000 }).catch(() => {});
+  await L.eqEventually("DOWN: F2: copia lo tecleado", clip, "Nombre tecleado con F2");
+  await ctx.unroute("**/*");
+  await L.waitFor(async () => (await page.locator("[data-connection=offline]").count()) === 0, { timeout: 40000 }).catch(() => {});
+  await U.openTask(page, "Caído 1");
+  const subRow = page.locator("[role=dialog] li span[tabindex='0']", { hasText: "Sub caída" });
+  await subRow.waitFor({ timeout: 8000 });
+  await ctx.route("**/*", (r) => r.abort("connectionrefused"));
+  await subRow.dblclick();
+  await page.locator("[role=dialog] li input.input").fill("Subtarea tecleada");
+  await page.keyboard.press("Enter");
+  await copyTyped.first().click({ timeout: 6000 }).catch(() => {});
+  await L.eqEventually("DOWN: renombrar una subtarea sin guardar: copia lo tecleado", clip, "Subtarea tecleada");
+  L.eq("DOWN: … y la fila vuelve a su nombre", await subRow.count(), 1);
   await titleField(page).fill("Escrito con el servidor caído");
   await page.keyboard.press("Tab");
   await sleep(1500);
-  await page.keyboard.press("Alt+A"); // archivar: también falla
+  // Archivar: con el título sin guardar pregunta antes (al archivarse se perdería) y, sin servidor, también falla.
+  await page.keyboard.press("Alt+A");
+  const askTitle = page.locator("[role=dialog]").filter({ hasText: "¿Archivar la tarea y descartarlo?" });
+  await askTitle.waitFor({ timeout: 5000 }).catch(() => {});
+  L.check("DOWN: archivar con el título sin guardar pregunta antes", (await askTitle.count()) > 0);
+  await askTitle.getByRole("button", { name: "Archivar", exact: true }).click({ timeout: 3000 }).catch(() => {});
   await sleep(2500);
   L.check("DOWN: la página no se cambia por la de error del navegador", inApp(page), page.url());
   // Archivar desde el detalle es optimista (v1.55): el diálogo se cierra, el archivado falla y la tarjeta vuelve; al abrirla
@@ -443,6 +477,16 @@ if (only.includes("detail")) try {
   await ctx.setOffline(false);
   await L.waitFor(async () => (await U.dialog(page).getByText("Archivada sin red").count()) > 0, { timeout: 20000 });
   L.check("DETAIL: Archivadas abierta sin red carga su lista al volver", (await U.dialog(page).getByText("Archivada sin red").count()) > 0);
+  // El servidor responde con un error: se dice y se puede reintentar (no «Ninguna tarea coincide.» ni «No hay…»).
+  await page.route("**/p/**", (r) => (r.request().headers()["next-action"] ? r.fulfill({ status: 500, contentType: "text/plain", body: "fallo" }) : r.continue()));
+  const search = U.dialog(page).getByLabel("Buscar en las archivadas");
+  await search.fill("sin red");
+  const again = U.dialog(page).getByRole("button", { name: "Reintentar" });
+  L.check("DETAIL: Archivadas con un error del servidor: «Reintentar»", await again.waitFor({ timeout: 8000 }).then(() => true, () => false));
+  L.eq("DETAIL: … sin decir que no hay ninguna", await U.dialog(page).getByText(/Ninguna tarea coincide|No hay tareas archivadas/).count(), 0);
+  await page.unroute("**/p/**");
+  await again.click();
+  L.check("DETAIL: … y al reintentar sale la lista", await U.dialog(page).getByText("Archivada sin red").waitFor({ timeout: 8000 }).then(() => true, () => false));
   L.check("DETAIL: sigue en la app", inApp(page), page.url());
   L.assertNoErrors("DETAIL", [realErrors(s)]);
   await ctx.close();
@@ -591,10 +635,23 @@ if (only.includes("borrador")) try {
     await U.openTask(p, title);
     await typeDescription(text);
     await s.ctx.setOffline(true);
-    if (action === "archivar") await U.dialog(p).getByRole("button", { name: "Archivar" }).first().click();
-    else {
+    if (action === "archivar") {
+      const ask = p.locator("[role=dialog]").filter({ hasText: "¿Archivarla y descartarlos?" });
+      const press = async () => {
+        await p.locator("[role=dialog]").first().getByRole("button", { name: "Archivar", exact: true }).first().click();
+        await ask.waitFor({ timeout: 3000 }).catch(() => {});
+      };
+      await press();
+      L.check("archivar con la descripción sin guardar pregunta antes", (await ask.count()) > 0);
+      await ask.getByRole("button", { name: "Seguir editando" }).click();
+      await ask.waitFor({ state: "detached", timeout: 3000 });
+      L.check("archivar: «Seguir editando» deja la tarea abierta con lo escrito", (await U.dialog(p).locator("[role=textbox][contenteditable]").first().innerText()).includes(text));
+      await press();
+      await ask.getByRole("button", { name: "Archivar", exact: true }).click();
+    } else {
       // El de la tarea (con la descripción abierta también hay un «Borrar» del texto).
       await U.dialog(p).getByRole("button", { name: "Borrar", exact: true }).last().click();
+      L.check("borrar con la descripción sin guardar avisa de que lo escrito se pierde", await p.getByText("pero lo que has escrito sin guardar se perderá").waitFor({ timeout: 3000 }).then(() => true, () => false));
       await p.locator("[role=dialog]").filter({ hasText: "¿Borrar esta tarea" }).getByRole("button", { name: "Borrar", exact: true }).click();
     }
     await U.dialog(p).waitFor({ state: "detached", timeout: 3000 });
@@ -678,6 +735,19 @@ if (only.includes("subidas")) try {
   await ctx.setOffline(false);
   const attached = async () => (await L.q(`SELECT a."originalName" AS n FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title=$1 ORDER BY 1`, ["Con adjuntos sin red"])).map((a) => a.n);
   await L.eqEventually("SUBIDAS: al volver la red suben los dos", attached, ["acta.pdf", "pantalla.png"], { timeout: 40000 });
+  // Un archivo elegido que se borra antes de enviarse (o una carpeta soltada): Chrome da «Failed to fetch» con la red bien.
+  await page.locator("[data-connection=offline]").waitFor({ state: "detached", timeout: 20000 }).catch(() => {});
+  await U.closeDialog(page);
+  const lost = path.join(os.tmpdir(), "sinred-borrado.txt");
+  fs.writeFileSync(lost, "hola");
+  await page.keyboard.press("Alt+n");
+  await page.locator('input[id$="-title"]').first().fill("Con archivo borrado");
+  await U.dialog(page).locator("input[type=file][multiple]").first().setInputFiles(lost);
+  await U.dialog(page).getByText("sinred-borrado.txt").first().waitFor({ timeout: 5000 });
+  fs.rmSync(lost);
+  await page.keyboard.press("Alt+s");
+  await L.checkEventually("SUBIDAS: un archivo que ya no se puede leer lo dice", () => hasNotice(page, "No se puede leer «sinred-borrado.txt»"), { timeout: 10000 });
+  L.eq("SUBIDAS: … sin dar la conexión por perdida", await page.locator("[data-connection=offline]").count(), 0);
   s.errors = s.errors.filter((e) => !/Failed to fetch|Failed to load resource|ERR_|net::/i.test(e));
   L.assertNoErrors("SUBIDAS", [s]);
   await ctx.close();

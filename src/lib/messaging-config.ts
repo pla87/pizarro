@@ -106,10 +106,13 @@ export async function readMessagingConfigStrict(): Promise<MessagingConfig> {
   return config;
 }
 
-/** Tras guardar: se espera a una lectura en curso (con datos anteriores) y se vuelve a leer. */
+/**
+ * Tras guardar: se espera a una lectura en curso (con datos anteriores) y se vuelve a leer. Si la BD falla justo ahora vale la
+ * última conocida, como siempre: sin nada, el bucle que escucha al bot de Telegram terminaría y nadie lo relanza.
+ */
 export async function reloadMessagingConfig(): Promise<MessagingConfig> {
   const s = store();
-  s.config = null;
+  s.at = 0;
   if (s.loading) await s.loading.catch(() => {});
   return refreshMessagingConfig();
 }

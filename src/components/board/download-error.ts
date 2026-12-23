@@ -24,3 +24,8 @@ export function downloadErrorText(status: number, body: string, failed: string, 
   // Una página de error (HTML) tampoco se enseña tal cual.
   return text && text.length < 300 && !text.startsWith("<") ? text : failed;
 }
+
+/** Nombre del fichero que da el servidor en Content-Disposition (o `fallback`). */
+export function fileNameOf(res: Response, fallback: string): string {
+  return /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallback;
+}

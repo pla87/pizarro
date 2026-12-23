@@ -55,7 +55,7 @@ function maskForView(status: Awaited<ReturnType<typeof readStatus>>, destination
   const external = Object.fromEntries(
     Object.entries(status.external ?? {}).map(([id, st]) => {
       const last = st?.last;
-      return [id, last ? { ...st, last: { ...last, label: maskDestinationLabel(last.label), ...(last.error ? { error: tr(maskHostIn(last.error, last.label)) } : {}), ...(last.warning ? { warning: tr(last.warning) } : {}) } } : st];
+      return [id, last ? { ...st, last: { ...last, label: maskDestinationLabel(last.label), ...(last.error ? { error: tr(maskHostIn(last.error, last.label)) } : {}), ...(last.warning ? { warning: last.warning.split(" · ").map(tr).join(" · ") } : {}) } } : st];
     }),
   ) as typeof status.external;
   // El último error de las tareas programadas (la copia externa entre ellas) puede llevar el host de cualquier destino,

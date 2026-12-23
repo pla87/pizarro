@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addSubtask, addSubtasks, reorderSubtask } from "../../src/actions/tasks";
-import { undoLast } from "../../src/actions/undo";
+import { addSubtask, addSubtasks, deleteSubtask, reorderSubtask, updateSubtask } from "../../src/actions/tasks";
+import { undoEntry, undoLast } from "../../src/actions/undo";
 
 const titles = (taskId: string) => db.subtask.findMany({ where: { taskId }, orderBy: { position: "asc" } }).then((l) => l.map((s) => s.title));
 
@@ -25,6 +25,21 @@ describe("addSubtasks", () => {
     assert.equal(events.filter((e) => e.code === "subtask").length, 2, "una línea de historial por acción");
     expectOk(await undoLast(f.project.id, task.id));
     assert.deepEqual(await titles(task.id), ["Ya estaba"]);
+  });
+
+  test("borrar una subtarea devuelve su entrada de deshacer: la recupera en su sitio, marcada como estaba", async () => {
+    const u = await makeUser();
+    const f = await makeProject({ members: [u] });
+    const task = await makeTask(f, { title: "Borrar", subtasks: ["uno", "dos", "tres"] });
+    await loginAs(u);
+    const two = await db.subtask.findFirstOrThrow({ where: { taskId: task.id, title: "dos" } });
+    expectOk(await updateSubtask(two.id, { done: true }));
+    const res = expectOk(await deleteSubtask(two.id));
+    assert.deepEqual(await titles(task.id), ["uno", "tres"]);
+    assert.ok(res.undo.id, "devuelve la entrada de deshacer");
+    expectOk(await undoEntry(res.undo.id));
+    assert.deepEqual(await titles(task.id), ["uno", "dos", "tres"]);
+    assert.equal((await db.subtask.findUniqueOrThrow({ where: { id: two.id } })).done, true);
   });
 
   test("respeta el máximo de 100 subtareas: añade las que caben y dice cuántas no", async () => {

@@ -7,7 +7,7 @@
 // ejemplo y su columna de plan, todo en inglés a 390 px en modo oscuro, y el mismo aspecto del botón de acción en todas
 // las columnas especiales (claro, oscuro y móvil). «retry» (rv5): guardar con la respuesta perdida y reintentar deja una
 // sola versión; si mover las tareas falla sin red, un solo aviso. Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plan-ia-e2e.mjs   # PART=buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry,destino
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry").split(",");
+const only = (process.env.PART || "buttons,plan,move,tpl,rich,fixed,role,settings,curso,en,retry,destino").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "r51-plan-"));
 
 await L.prepareUsers();
@@ -413,6 +413,14 @@ if (only.includes("settings")) {
   L.eq("SET: una cabecera nueva empieza con el nombre y el texto de serie", await form.getByRole("textbox", { name: "Nombre" }).inputValue(), "Instrucciones para la IA");
   L.check("SET: …con el texto para Claude Code", (await form.locator("textarea").inputValue()).includes("Claude Code"));
   await form.getByRole("textbox", { name: "Nombre" }).fill("Cabecera e2e r51");
+  // Pasarse del límite no recorta en silencio: se avisa con el recuento y no se puede guardar hasta que quepa.
+  const starter = await form.locator("textarea").inputValue();
+  await form.locator("textarea").fill("a".repeat(20001));
+  await L.eqEventually("SET: una plantilla demasiado larga avisa con el recuento", async () => (await form.getByTestId("too-long").count()) && /20\.001 \/ 20\.000/.test(await form.getByTestId("too-long").innerText()), true);
+  L.eq("SET: …no se recorta", (await form.locator("textarea").inputValue()).length, 20001);
+  L.eq("SET: …y «Guardar» se apaga", await form.getByRole("button", { name: "Guardar" }).isDisabled(), true);
+  await form.locator("textarea").fill(starter);
+  await L.eqEventually("SET: al acortarla, «Guardar» vuelve", () => form.getByRole("button", { name: "Guardar" }).isDisabled(), false);
   await form.getByRole("button", { name: "Guardar" }).click();
   await L.eqEventually("SET: se guarda como cabecera del plan", async () => JSON.stringify((await L.q(`SELECT kind FROM "ReleaseTemplate" WHERE "userId"=$1 AND name='Cabecera e2e r51'`, [adm.id]))[0] ?? null), JSON.stringify({ kind: "PLAN_HEADER" }));
   await page.screenshot({ path: `${SHOTS}/r51-mi-perfil.png` });
@@ -576,6 +584,40 @@ if (only.includes("retry")) {
   L.eq("MOVE-OFF: las tareas siguen en el plan", (await L.q(`SELECT count(*)::int n FROM "Task" WHERE "columnId"='r51_plan'`))[0].n, 4);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   L.assertNoErrors("RETRY", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|ERR_INTERNET_DISCONNECTED|Failed to load resource|Failed to fetch/i.test(e)) }]);
+  await s.ctx.close();
+}
+
+// --- Mover a una columna «Asignación a persona» y a una que otra persona borra (r91) -----------------------------------------
+if (only.includes("destino")) {
+  L.scenario("destino: al mover a «Asignación a persona» dice a quién; si borran la columna elegida, pasa a otra y avisa");
+  await seed();
+  await L.q(`UPDATE "Column" SET "assigneeId"=$1, "assignDueDays"=3 WHERE id='r51_curso'`, [adm.id]);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('r51_tmp',$1,'Temporal r91',99999)`, [PID]);
+  const s = await L.session();
+  const { page } = s;
+  await openBoard(page);
+  const dlg = await openPlan(page);
+  await toStep2(dlg, await dlg.locator("ul li input:checked").count());
+  const target = dlg.getByLabel("Columna a la que se mueven las tareas");
+  await dlg.getByLabel("Al guardar, mover las tareas a").check();
+  await target.selectOption({ label: "Temporal r91" });
+  const b = await L.session();
+  await openBoard(b.page);
+  await L.colLoc(b.page, "Temporal r91").getByRole("button", { name: "Opciones de columna" }).click();
+  await b.page.getByRole("menuitem", { name: "Borrar columna" }).click();
+  await b.page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).click();
+  await L.checkEventually("DESTINO: avisa de que la columna ya no existe", async () => (await page.getByText("La columna elegida ya no existe. Las tareas se moverán a «Pendiente».").count()) > 0, { timeout: 15000 });
+  L.eq("DESTINO: el desplegable enseña la que se usará", await target.locator("option:checked").innerText(), "Pendiente");
+  await b.ctx.close();
+  await target.selectOption({ label: "En curso" });
+  await dlg.getByRole("button", { name: "Guardar en Documentación" }).click();
+  await dlg.waitFor({ state: "detached", timeout: 15000 });
+  const said = page.locator("[data-toasts] > div").filter({ hasText: "2 tareas asignadas a" });
+  L.check("DESTINO: el aviso dice a quién se han asignado, con «Deshacer»", await said.getByRole("button", { name: "Deshacer" }).waitFor({ timeout: 8000 }).then(() => true, () => false));
+  L.eq("DESTINO: las dos tareas son suyas", (await L.q(`SELECT "assigneeId" FROM "Task" WHERE "columnId"='r51_curso'`)).map((r) => r.assigneeId), [adm.id, adm.id]);
+  await said.getByRole("button", { name: "Deshacer" }).click({ timeout: 3000 }).catch(() => {});
+  await L.eqEventually("DESTINO: «Deshacer» las devuelve al plan", async () => (await L.q(`SELECT count(*)::int n FROM "Task" WHERE "columnId"='r51_plan'`))[0].n, 4);
+  L.assertNoErrors("DESTINO", [s]);
   await s.ctx.close();
 }
 

@@ -3,6 +3,7 @@ import { crc32 } from "node:zlib";
 import { streamZip, streamZipSize, type StreamZipEntry } from "./zip-stream";
 import { zipPlanToken } from "./zip-token";
 import { planPackages, zipEntryOverhead, type ZipPackage } from "./zip-plan";
+import { DECLARED_LENGTH_HEADER } from "./response-length";
 import { runQueue } from "./upload-queue";
 import type { T } from "@/i18n/core";
 
@@ -244,6 +245,54 @@ export function zipBodyStream(zip: Uint8Array | AsyncIterable<Uint8Array>, relea
 /** Cuerpo de respuesta de un paquete preparado con prepareZipPart: se escribe en flujo, fichero a fichero. */
 export function zipPartBody(part: ZipPart, release: (outcome: ZipSendOutcome) => void, opts: { signal?: AbortSignal; now?: Date } = {}): ReadableStream<Uint8Array> {
   return zipBodyStream(streamZip(part.entries, opts.now), release, opts);
+}
+
+/**
+ * Descarga de un paquete, común a las dos rutas de ZIP: reserva el hueco, prepara el paquete y lo envía en flujo. `onReady`
+ * recibe lo que se va a enviar (para anotarlo en Logs) y da el nombre del fichero; `onStart` y `onEnd`, cuando empieza a
+ * prepararse y cómo acaba el envío (el vale). Sin paquete con ese número o sin ficheros, 404; sin hueco libre, 429.
+ *
+ * El hueco se suelta al acabar de enviar el ZIP entero (o al cancelarse la descarga), no al terminar de prepararlo; si algo
+ * falla antes de empezar a enviarlo, en el momento.
+ */
+export async function zipPartResponse(t: T, opts: {
+  userId: string; entries: ZipEntry[]; packages: ZipPackage[]; part: number; signal: AbortSignal;
+  onStart?: () => void; onReady: (sent: { files: number; bytes: number }) => Promise<string>; onEnd?: (outcome: ZipSendOutcome) => void;
+}): Promise<Response> {
+  const pkg = opts.packages[opts.part - 1];
+  if (!pkg) return new Response(t("No encontrado"), { status: 404 });
+  // Uno a la vez por persona y pocos en todo el servidor (cada paquete se lee dos veces del disco y se envía en flujo).
+  const slot = acquireZipSlot(opts.userId);
+  if (!slot) return new Response(t("Ya se está preparando otro ZIP. Inténtalo de nuevo en unos segundos."), { status: 429, headers: { "Retry-After": "5" } });
+  try {
+    opts.onStart?.();
+    // Primera pasada en flujo: tamaño y CRC de cada fichero; el ZIP no se junta en memoria.
+    const zip = await prepareZipPart(opts.entries, pkg, opts.signal);
+    if (zip.entries.length === 0) {
+      slot();
+      return new Response(t("No hay adjuntos disponibles"), { status: 404 });
+    }
+    const name = await opts.onReady({ files: zip.entries.length, bytes: zip.bytes });
+    const release = (outcome: ZipSendOutcome) => {
+      slot();
+      opts.onEnd?.(outcome);
+    };
+    return new Response(zipPartBody(zip, release, { signal: opts.signal }), {
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Length": String(zip.bytes),
+        // Next quita el Content-Length; con este vuelve a salir y el navegador enseña el progreso (lib/response-length.ts).
+        [DECLARED_LENGTH_HEADER]: String(zip.bytes),
+        "Content-Disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "Cache-Control": "private, no-store",
+        "X-Zip-Parts": String(opts.packages.length),
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (err) {
+    slot();
+    throw err;
+  }
 }
 
 /**

@@ -3,17 +3,12 @@
 // Sin zod: también va al navegador.
 import { BARE_MARKER } from "./kinds-special";
 
-/** Apertura de un bloque de código: hasta 3 espacios y 3 o más ``` o ~~~ (con ```, sin más ` en la información). */
-export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-/** Cierre: el mismo carácter, al menos tantos como la apertura y nada más que espacios. */
-export const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
-
 /**
  * Sigue los bloques de código («```», «~~~») línea a línea, también dentro de listas, como CommonMark: el bloque de un punto
  * de la lista acaba en su cierre o en la primera línea que se sale del punto (menos sangría que su texto). Sin eso, un «```»
  * sin sangría parecía cerrar el de la lista cuando en realidad abre otro, que se tragaba el resto del plan o de la release.
  */
-export interface FenceTracker {
+interface FenceTracker {
   /** ¿Es esta línea parte de un bloque de código (también su apertura y su cierre)? Hay que pasarlas todas, en orden. */
   next(line: string): boolean;
   /** Cierre que falta (con su sangría), o null si no hay ningún bloque abierto. */

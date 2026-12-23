@@ -33,17 +33,26 @@ export interface DocumentRow {
   note: boolean;
   /** Fijado arriba en la lista («Notas generales»): cuándo; null si no. */
   pinnedAt: string | null;
+  /** Nota ya editada: cuándo se guardó su texto por última vez; null si no se ha editado, no se sabe o no es una nota. */
+  changedAt: string | null;
 }
 
 const SELECT = {
-  id: true, name: true, mimeType: true, size: true, kind: true, createdAt: true, pinnedAt: true, createdBy: { select: { name: true } },
+  id: true, name: true, mimeType: true, size: true, kind: true, createdAt: true, updatedAt: true, noteVersion: true, pinnedAt: true, createdBy: { select: { name: true } },
 } as const;
 
-type Row = { id: string; name: string; mimeType: string; size: number; kind: DocumentKindName; createdAt: Date; pinnedAt: Date | null; createdBy: { name: string } | null };
+type Row = { id: string; name: string; mimeType: string; size: number; kind: DocumentKindName; createdAt: Date; updatedAt: Date; noteVersion: number; pinnedAt: Date | null; createdBy: { name: string } | null };
+
+/**
+ * Cuándo cambió el texto de una nota: `updatedAt`, que solo mueve guardarla (fijar, renombrar y la papelera la escriben con
+ * la que tenía). Antes también la movían: si coincide con la hora en que se fijó, es la de fijarla y no se da ninguna.
+ */
+const noteChangedAt = (r: Row): string | null =>
+  r.noteVersion > 0 && !(r.pinnedAt && Math.abs(r.updatedAt.getTime() - r.pinnedAt.getTime()) < 5_000) ? r.updatedAt.toISOString() : null;
 
 const toDocumentRow = (r: Row, note: boolean): DocumentRow => ({
   id: r.id, name: r.name, mimeType: r.mimeType, size: r.size, kind: r.kind, createdAt: r.createdAt.toISOString(), createdByName: r.createdBy?.name ?? null,
-  note, pinnedAt: r.pinnedAt?.toISOString() ?? null,
+  note, pinnedAt: r.pinnedAt?.toISOString() ?? null, changedAt: note ? noteChangedAt(r) : null,
 });
 
 /**
@@ -104,7 +113,7 @@ export async function listTrashedDocumentsOf(projectId: string, now: Date = new 
 export async function findDocumentForUser(user: CurrentUser, documentId: string) {
   return db.projectDocument.findFirst({
     where: { id: documentId, project: visibleProjectsWhere(user) },
-    select: { id: true, name: true, mimeType: true, size: true, kind: true, projectId: true, deletedAt: true, noteVersion: true, pinnedAt: true },
+    select: { id: true, name: true, mimeType: true, size: true, kind: true, projectId: true, deletedAt: true, updatedAt: true, noteVersion: true, pinnedAt: true },
   });
 }
 
@@ -251,7 +260,7 @@ export async function trashDocumentRow(user: CurrentUser, documentId: string, no
   if (doc.deletedAt) throw alreadyTrashed();
   noteProject(doc.projectId);
   // updateMany con deletedAt null: si otra persona lo borró a la vez, no se pisa su fecha.
-  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { deletedAt: now, deletedById: user.id } });
+  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { deletedAt: now, deletedById: user.id, updatedAt: doc.updatedAt } });
   if (!count) throw alreadyTrashed();
   return doc;
 }
@@ -271,7 +280,7 @@ export async function restoreDocumentRow(user: CurrentUser, documentId: string) 
     if (count >= DOCUMENTS_MAX_PER_PROJECT) return "count" as const;
     // Sin comprobar la cuota: los bytes del documento ya cuentan en el uso (la papelera cuenta), así que restaurarlo no añade
     // nada. Bloquearlo con el proyecto por encima de la cuota impediría recuperar un documento justo cuando más falta hace.
-    const { count: n } = await tx.projectDocument.updateMany({ where: { id: doc.id, deletedAt: { not: null } }, data: { deletedAt: null, deletedById: null } });
+    const { count: n } = await tx.projectDocument.updateMany({ where: { id: doc.id, deletedAt: { not: null } }, data: { deletedAt: null, deletedById: null, updatedAt: doc.updatedAt } });
     return n ? ("ok" as const) : ("gone" as const);
   });
   if (res === "count") throw new AppError("No se puede restaurar: la documentación del proyecto ya tiene el máximo de documentos.");
@@ -316,7 +325,7 @@ export async function renameDocumentRow(user: CurrentUser, documentId: string, n
   if (!name) throw new AppError("El nombre no puede estar vacío.");
   // Una nota renombrada a mano ya no toma el nombre de su primera línea (saveNoteRow).
   // Solo si sigue fuera de la papelera: otra persona pudo moverlo entre la lectura y esto.
-  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, noteAutoName: false } });
+  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, noteAutoName: false, updatedAt: doc.updatedAt } });
   if (!count) throw alreadyTrashed();
   return { ...doc, name };
 }
@@ -472,7 +481,7 @@ export async function setDocumentPinnedRow(user: CurrentUser, documentId: string
   if (doc.deletedAt) throw alreadyTrashed();
   noteProject(doc.projectId);
   // Fijar uno ya fijado no le cambia el sitio (se ordenan por cuándo se fijaron).
-  if (pinned !== !!doc.pinnedAt) await db.projectDocument.update({ where: { id: doc.id }, data: { pinnedAt: pinned ? now : null } });
+  if (pinned !== !!doc.pinnedAt) await db.projectDocument.update({ where: { id: doc.id }, data: { pinnedAt: pinned ? now : null, updatedAt: doc.updatedAt } });
   return doc;
 }
 

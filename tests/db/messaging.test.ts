@@ -740,6 +740,25 @@ describe("WhatsApp: plantilla de verificación (autenticación)", () => {
     assert.equal((await getMyChannels(user.id)).whatsapp?.codeBlocked, false);
   });
 
+  test("cambiar un número confirmado cuando el código no puede salir: se queda el de antes y sigue recibiendo avisos", async () => {
+    await cleanConfig();
+    await whatsappOn();
+    const user = await makeUser();
+    await loginAs(user);
+    expectOk(await saveMyWhatsapp({ phone: "+34611000031", consent: true }));
+    expectOk(await confirmMyWhatsapp({ code: lastWhatsappCode() }));
+    const where = { userId_channel: { userId: user.id, channel: "WHATSAPP" as const } };
+    const before = await db.userChannel.findUniqueOrThrow({ where });
+    replies.graph = metaError(132001, "(#132001) Template name does not exist in the translation");
+    expectFail(await saveMyWhatsapp({ phone: "+34611000032", consent: true }), /Ahora no se pueden enviar códigos.*te siguen llegando a [^ ]*31\./);
+    const row = await db.userChannel.findUniqueOrThrow({ where });
+    assert.deepEqual([row.address, row.verifiedAt, row.consentAt, row.verifyCodeHash], [before.address, before.verifiedAt, before.consentAt, null]);
+    // Con un corte (puede haber salido), el número nuevo se queda pendiente de confirmar, como siempre.
+    replies.graph = () => new Response("", { status: 503 });
+    expectFail(await saveMyWhatsapp({ phone: "+34611000032", consent: true }));
+    assert.deepEqual((({ address, verifiedAt }) => [address, verifiedAt])(await db.userChannel.findUniqueOrThrow({ where })), ["+34611000032", null]);
+  });
+
   test("«Probar» de Ajustes envía las dos plantillas y dice cuál falla (una de utilidad con ese nombre: 132000)", async () => {
     await cleanConfig();
     await whatsappOn();
@@ -881,6 +900,22 @@ describe("cortes a mitad", () => {
       await setTelegramEnabled(false);
       await syncTelegram();
     }
+  });
+
+  test("la base falla justo tras guardar: se conserva la última configuración (el bot de Telegram dejaba de escuchar)", async () => {
+    await cleanConfig();
+    await telegramOn();
+    const state = db.appState as unknown as Record<string, unknown>;
+    const real = state.findMany;
+    state.findMany = async () => { throw new Error("Can't reach database server"); };
+    try {
+      await reloadMessagingConfig();
+      assert.equal((await loadMessagingConfig({ maxAgeMs: 600_000 })).telegram.active, true, "lo que lee el bucle que escucha al bot");
+    } finally {
+      state.findMany = real;
+    }
+    await db.appState.deleteMany({ where: { key: { startsWith: "telegram." } } });
+    assert.equal((await reloadMessagingConfig()).telegram.active, false, "con la base bien, manda lo guardado");
   });
 
   test("WhatsApp: un 200 que no confirma el mensaje (la página de un proxy) no se da por enviado", async () => {

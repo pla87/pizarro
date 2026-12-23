@@ -4,6 +4,7 @@ import { hasEvergreenTasks } from "./constants";
 import { addDaysIso, isoToDate, todayIso } from "./dates";
 import { appTimeZone } from "./format";
 import { POSITION_STEP } from "./positions";
+import { labelKey } from "./name-spaces";
 import { COLUMN_ORDER } from "./task-positions";
 import { GENERAL_KIND_IDS, type ResolvedExamples } from "./project-examples";
 import { normalizeRecurrence } from "./recurrence-date";
@@ -27,7 +28,7 @@ export async function createExampleContent(tx: Prisma.TransactionClient, project
     tx.label.findMany({ where: { projectId }, select: { id: true, name: true } }),
   ]);
   const kindByName = new Map(ownKinds.map((k) => [k.name.toLowerCase(), k.id]));
-  const labelByName = new Map(labels.map((l) => [l.name.toLowerCase(), l.id]));
+  const labelByName = new Map(labels.map((l) => [labelKey(l.name), l.id]));
   const generalIds = new Set(generalKinds.map((k) => k.id));
   const fallbackKind = ownKinds[0]?.id ?? generalKinds[0]?.id;
   const columnFor = (index: number) => {
@@ -59,7 +60,7 @@ export async function createExampleContent(tx: Prisma.TransactionClient, project
     nextPosition.set(column.id, position);
     const dueDate = t.dueInDays !== undefined ? addDaysIso(today, t.dueInDays) : null;
     const repeat = t.recurrence ? normalizeRecurrence(t.recurrence, t.recurrenceDay, dueDate, today) : null;
-    const labelIds = [example.exampleLabel, ...(t.labels ?? [])].flatMap((name) => labelByName.get(name.toLowerCase()) ?? []);
+    const labelIds = [example.exampleLabel, ...(t.labels ?? [])].flatMap((name) => labelByName.get(labelKey(name)) ?? []);
     await tx.task.create({
       data: {
         projectId,

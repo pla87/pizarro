@@ -45,6 +45,8 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
   // sin envío anterior, las últimas 24 h.
   const floor = now.getTime() - 2 * DAY_MS;
   const since = new Date(lastSentAt ? Math.min(now.getTime(), Math.max(lastSentAt.getTime(), floor)) : now.getTime() - DAY_MS);
+  // Hasta `now`, que es la marca que se guarda: lo que pase mientras se envían los demás resúmenes sale en el siguiente.
+  const period = { gte: since, lt: now };
   const working = workingProjectsWhere(user as CurrentUser);
   const live = { project: working, archivedAt: null };
   // Lo asignado a la persona sale aunque un admin no haya elegido ese proyecto (sigue pudiendo verlo).
@@ -57,21 +59,21 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
   const none = Promise.resolve([]);
   const [created, done, comments, assigned, assignedNew, due, noteMentions, taskMentions, dueNotices] = await Promise.all([
     // «Tareas nuevas»: las que crearon otras personas (las suyas ya las conoce, como sus comentarios).
-    db.task.findMany({ where: { ...live, createdAt: { gte: since }, OR: [{ createdById: null }, { createdById: { not: user.id } }] }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: taskSelect }),
+    db.task.findMany({ where: { ...live, createdAt: period, OR: [{ createdById: null }, { createdById: { not: user.id } }] }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: taskSelect }),
     // «Terminadas»: también las que se archivaron después de terminarlas (archivar lo terminado es lo normal antes del envío), y no las que se han vuelto a abrir.
-    db.taskEvent.findMany({ where: { code: "done", createdAt: { gte: since }, task: { project: working, OR: [{ archivedAt: { not: null } }, { column: { isDone: true } }] } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
+    db.taskEvent.findMany({ where: { code: "done", createdAt: period, task: { project: working, OR: [{ archivedAt: { not: null } }, { column: { isDone: true } }] } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
     // Solo las tareas que sigue (misma regla que notifyComment, ver followers.ts): una fila de seguimiento sin silenciar, o,
     // sin fila suya, haberla creado o tenerla asignada. Una fila silenciada gana al seguimiento implícito.
     !wants.comments ? none : db.taskComment.findMany({
       where: {
-        deletedAt: null, createdAt: { gte: since }, OR: [{ authorId: null }, { authorId: { not: user.id } }],
+        deletedAt: null, createdAt: period, OR: [{ authorId: null }, { authorId: { not: user.id } }],
         task: { ...live, OR: [{ followers: { some: { userId: user.id, muted: false } } }, { followers: { none: { userId: user.id } }, OR: [{ createdById: user.id }, { assigneeId: user.id }] }] },
       },
       orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { id: true, task: { select: taskSelect } },
     }),
     // «Asignadas a ti», de los avisos: solo si la tarea sigue siendo suya (si se la pasaron a otra persona, ya no).
     !wants.assigned ? none : db.notification.findMany({
-      where: { userId: user.id, type: "ASSIGNED", createdAt: { gte: since }, task: { ...mine, assigneeId: user.id } },
+      where: { userId: user.id, type: "ASSIGNED", createdAt: period, task: { ...mine, assigneeId: user.id } },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: { actorId: true, excerpt: true, createdAt: true, task: { select: { ...taskSelect, createdById: true, createdAt: true } } },
@@ -79,7 +81,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // …y las que otra persona creó ya asignadas a ella: un lote («Varias tareas», importar) lleva un solo aviso, enlazado
     // a la primera. Sin las copias de una tarea que se repite (siguen siendo suyas, no es una asignación nueva).
     !wants.assigned ? none : db.task.findMany({
-      where: { ...mine, assigneeId: user.id, createdAt: { gte: since }, recurrenceFromId: null, OR: [{ createdById: null }, { createdById: { not: user.id } }] },
+      where: { ...mine, assigneeId: user.id, createdAt: period, recurrenceFromId: null, OR: [{ createdById: null }, { createdById: { not: user.id } }] },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: taskSelect,
@@ -94,7 +96,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     }),
     wants.mentions
       ? db.notification.findMany({
-          where: { userId: user.id, type: "MENTION", createdAt: { gte: since }, document: { deletedAt: null, project: visibleProjectsWhere(user as CurrentUser) } },
+          where: { userId: user.id, type: "MENTION", createdAt: period, document: { deletedAt: null, project: visibleProjectsWhere(user as CurrentUser) } },
           orderBy: { createdAt: "desc" },
           take: MAX_ROWS,
           select: { document: { select: { id: true, name: true, project: { select: { id: true, name: true } } } } },
@@ -103,7 +105,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // Menciones en tareas (v1.79): las de tareas que sigue pudiendo ver y que no están archivadas.
     wants.mentions
       ? db.notification.findMany({
-          where: { userId: user.id, type: "MENTION", createdAt: { gte: since }, task: mine },
+          where: { userId: user.id, type: "MENTION", createdAt: period, task: mine },
           orderBy: { createdAt: "desc" },
           take: MAX_ROWS,
           select: { commentId: true, task: { select: taskSelect } },
@@ -112,7 +114,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // Cambios de fecha límite y recordatorios de «Esperando» (v1.79): con resumen diario ya no salen al momento, así que
     // llegan aquí (si «Cambios de fecha límite y recordatorios» está marcada), también los de tareas que ya no son suyas.
     !wants.due ? none : db.notification.findMany({
-      where: { userId: user.id, type: { in: ["DUE_CHANGED", "WAITING"] }, createdAt: { gte: since }, task: mine },
+      where: { userId: user.id, type: { in: ["DUE_CHANGED", "WAITING"] }, createdAt: period, task: mine },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: { task: { select: taskSelect } },
@@ -341,18 +343,10 @@ function reportMail(opts: { projectName: string; url: string; orgName: string; s
   return { subject, text, html };
 }
 
-/**
- * Aviso a quien configuró el informe de que esta semana no ha salido porque el PDF no cabe en la memoria del generador
- * (proyecto con muchísimas tareas): qué pasa y qué puede hacer, sin tecnicismos.
- */
-function reportTooLargeMail(opts: { name: string; projectName: string; url: string }, t: T) {
+/** Aviso a quien configuró el informe semanal de que esta vez no ha salido, con el motivo y qué puede hacer. */
+function reportNotSentMail(opts: { name: string; projectName: string; url: string }, body: string[], t: T) {
   const subject = t("No se ha podido enviar el informe semanal de «{project}»", { project: opts.projectName });
-  const paragraphs = [
-    t("Hola, {name}:", { name: opts.name }),
-    t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el proyecto tiene tantas tareas que el PDF no cabe en la memoria que Pizarro reserva para generarlo.", { project: opts.projectName }),
-    t("Para que vuelva a salir, haz el informe más corto: deja menos tareas pendientes (borra o termina las que ya no hagan falta) o archiva las tareas cerradas. El próximo informe se intentará el día y a la hora de siempre."),
-    t("Si necesitas el informe tal como está, pide a un administrador que dé más memoria al generador de PDF (PDF_WORKER_MAX_MB)."),
-  ];
+  const paragraphs = [t("Hola, {name}:", { name: opts.name }), ...body];
   const open = t("Abrir el proyecto");
   const noReply = noReplyNote(t);
   const text = `${paragraphs.join("\n\n")}\n\n${open}: ${opts.url}\n\n${noReply}\n`;
@@ -363,26 +357,24 @@ ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
   return { subject, text, html };
 }
 
+/** El PDF no cabe en la memoria del generador (proyecto con muchísimas tareas): sin tecnicismos. */
+function reportTooLargeMail(opts: { name: string; projectName: string; url: string }, t: T) {
+  return reportNotSentMail(opts, [
+    t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el proyecto tiene tantas tareas que el PDF no cabe en la memoria que Pizarro reserva para generarlo.", { project: opts.projectName }),
+    t("Para que vuelva a salir, haz el informe más corto: deja menos tareas pendientes (borra o termina las que ya no hagan falta) o archiva las tareas cerradas. El próximo informe se intentará el día y a la hora de siempre."),
+    t("Si necesitas el informe tal como está, pide a un administrador que dé más memoria al generador de PDF (PDF_WORKER_MAX_MB)."),
+  ], t);
+}
+
 /**
- * Aviso a quien configuró el informe de que el servidor de correo rechaza al destinatario: el nombre de la persona de
- * Pizarro si lo es (quien lo configuró puede no ver su email) y, si no, la dirección (externa: solo la pone un
- * administrador). Sin la respuesta del servidor de correo.
+ * El servidor de correo rechaza al destinatario: el nombre de la persona de Pizarro si lo es (quien configuró el informe
+ * puede no ver su email) y, si no, la dirección (externa: solo la pone un administrador). Sin la respuesta del servidor de correo.
  */
 function reportRejectedMail(opts: { name: string; projectName: string; recipient: string; url: string }, t: T) {
-  const subject = t("No se ha podido enviar el informe semanal de «{project}»", { project: opts.projectName });
-  const paragraphs = [
-    t("Hola, {name}:", { name: opts.name }),
+  return reportNotSentMail(opts, [
     t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el servidor de correo no acepta la dirección de {recipient}.", { project: opts.projectName, recipient: opts.recipient }),
     t("Comprueba el destinatario en los ajustes del proyecto (Informe semanal por email). Si no cambia, se volverá a intentar el día y a la hora de siempre."),
-  ];
-  const open = t("Abrir el proyecto");
-  const noReply = noReplyNote(t);
-  const text = `${paragraphs.join("\n\n")}\n\n${open}: ${opts.url}\n\n${noReply}\n`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
-${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
-<p><a href="${escapeHtml(opts.url)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">${escapeHtml(open)}</a></p>
-<p style="color:#64748b;font-size:12px">${escapeHtml(noReply)}</p></div>`;
-  return { subject, text, html };
+  ], t);
 }
 
 /** ¿Falló el PDF porque el generador se quedó sin memoria? (report-render.ts) */
@@ -400,6 +392,7 @@ type GenerateReport = typeof generateProjectReportPdf;
 export async function sendDueReports(now: Date = new Date(), opts: { generate?: GenerateReport } = {}): Promise<number> {
   if (!emailEnabled()) return 0;
   await getInstanceSettings();
+  await recoverClaims("report", now);
   const tz = appTimeZone();
   const schedules = await db.reportSchedule.findMany({ where: { enabled: true } });
   let sent = 0;

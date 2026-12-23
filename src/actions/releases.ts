@@ -11,7 +11,7 @@ import { appTimeZone, listKinds } from "@/lib/board";
 import { lockProject } from "@/lib/caps";
 import { AppError } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
-import { spawnRecurrences } from "@/lib/recurrence";
+import { spawnNext } from "@/lib/recurrence";
 import { lastPositionIn, lockColumns, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
 import { computeReleaseCodes, RELEASE_CODE_RE, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseTooLong, titleWithReleaseCode, zonedDayRange } from "@/lib/release";
 import { runReleaseAttachmentsJob, type PendingJob } from "@/lib/release-attachments";
@@ -104,22 +104,10 @@ async function assertNoneMissing(missing: number, moved = 0, renamed = 0, retype
   );
 }
 
-/** Cuántas de las tareas leídas no tienen ya el título con el que se generó el texto. */
-function renamedCount(rows: { id: string; title: string }[], expected: Map<string, string> | null): number {
+/** Cuántas de las tareas leídas ya no tienen el valor (`field`) con el que se generó el texto. */
+function changedCount<K extends "title" | "kindId" | "columnId">(rows: ({ id: string } & Record<K, string>)[], expected: Map<string, string> | null, field: K): number {
   if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.title).length;
-}
-
-/** Cuántas de las tareas leídas no tienen ya el tipo con el que se generó el texto. */
-function retypedCount(rows: { id: string; kindId: string }[], expected: Map<string, string> | null): number {
-  if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.kindId).length;
-}
-
-/** Cuántas de las tareas leídas no están en la columna en la que estaban al generar el texto. */
-function movedCount(rows: { id: string; columnId: string }[], expected: Map<string, string> | null): number {
-  if (!expected) return 0;
-  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.columnId).length;
+  return rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r[field]).length;
 }
 
 /**
@@ -145,7 +133,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     const expectedColumns = data.columns ? new Map(data.columns.map((c) => [c.taskId, c.columnId])) : null;
     const expectedTitles = data.titles ? new Map(data.titles.map((c) => [c.taskId, c.title])) : null;
     const expectedKinds = data.kinds ? new Map(data.kinds.map((c) => [c.taskId, c.kindId])) : null;
-    await assertNoneMissing(new Set(data.taskIds).size - tasks.length, movedCount(tasks, expectedColumns), renamedCount(tasks, expectedTitles), retypedCount(tasks, expectedKinds));
+    await assertNoneMissing(new Set(data.taskIds).size - tasks.length, changedCount(tasks, expectedColumns, "columnId"), changedCount(tasks, expectedTitles, "title"), changedCount(tasks, expectedKinds, "kindId"));
 
     // Deshacer: dónde estaba cada tarea (solo las de este proyecto); la release del histórico se quita (ver más abajo).
     // La columna de destino se busca a la vez.
@@ -191,7 +179,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       const still = ids.length
         ? await tx.$queryRaw<{ id: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>`SELECT "id", "columnId", "title", "kindId", "evergreen" FROM "Task" WHERE "id" IN (${Prisma.join(ids)}) AND "projectId" = ${data.projectId} AND "archivedAt" IS NULL ORDER BY "id" FOR UPDATE`
         : [];
-      await assertNoneMissing(ids.length - still.length, movedCount(still, expectedColumns), renamedCount(still, expectedTitles), retypedCount(still, expectedKinds));
+      await assertNoneMissing(ids.length - still.length, changedCount(still, expectedColumns, "columnId"), changedCount(still, expectedTitles, "title"), changedCount(still, expectedKinds, "kindId"));
       // Las que se acaban de fijar se quedan en su columna, y las que han dejado de serlo salen: lo de ahora, no lo leído antes.
       const evergreenNow = new Map(still.map((r) => [r.id, r.evergreen]));
       for (const t of tasks) {
@@ -262,7 +250,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     // La que otra persona ha fijado (o soltado) justo entonces: deshacer no toca esa marca.
     addUndo(...undo.map((op) => (op.t === "task.set" && refixed.has(op.id) ? { ...op, data: { ...op.data, evergreen: undefined } } : op)), { t: "release.remove", id: result.releaseId });
     // Recurrentes que salen terminadas (columna terminada de destino o archivo): nace su siguiente aparición.
-    const spawned = !target || target.isDone ? await spawnRecurrences(tasks.filter((t) => !t.evergreen).map((t) => t.id), user.id, new Map(tasks.map((t) => [t.id, t.title])), { asDone: !target }) : [];
+    const next = !target || target.isDone ? await spawnNext(tasks.filter((t) => !t.evergreen).map((t) => t.id), user.id, { titles: new Map(tasks.map((t) => [t.id, t.title])), asDone: !target }) : { spawned: [] };
     const fixed = tasks.filter((t) => t.evergreen).length;
     describeAction(
       "Desplegó la release «{title}» con {count}{archived}{fixed}",
@@ -287,7 +275,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     // Las copias del histórico se guardan sin comprobar la cuota (un despliegue no debe fallar por ella) pero sí cuentan:
     // si con ellas el proyecto se pasa, se avisa para que libere espacio.
     const storageWarning = await releaseStorageWarning(data.projectId, job);
-    return { ...result, spawned, ...(storageWarning ? { storageWarning } : {}) } as typeof result & { spawned: typeof spawned; storageWarning?: { usedMb: number; limitMb: number } };
+    return { ...result, ...next, ...(storageWarning ? { storageWarning } : {}) } as typeof result & Awaited<ReturnType<typeof spawnNext>> & { storageWarning?: { usedMb: number; limitMb: number } };
   });
 }
 

@@ -96,7 +96,7 @@ export async function pushWorkerReady(timeoutMs = 10_000): Promise<ServiceWorker
 
 /** Sistema y navegador, para decir dónde mirar si el aviso de prueba no se ve (los permisos del sistema lo bloquean aunque el navegador lo tenga permitido). */
 export function notificationSettingsHint(ua: string): { os: "windows" | "mac" | "other"; browser: string } {
-  const browser = /edg\//i.test(ua) ? "Microsoft Edge" : /firefox\//i.test(ua) ? "Firefox" : /opr\//i.test(ua) ? "Opera" : "Google Chrome";
+  const browser = /edg\//i.test(ua) ? "Microsoft Edge" : /firefox\//i.test(ua) ? "Firefox" : /opr\//i.test(ua) ? "Opera" : /version\/[\d.]+ safari\//i.test(ua) ? "Safari" : "Google Chrome";
   const os = /windows/i.test(ua) ? "windows" : /macintosh|mac os x/i.test(ua) && !/mobile/i.test(ua) ? "mac" : "other";
   return { os, browser };
 }

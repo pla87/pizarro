@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { equalConstantTime } from "../src/lib/constant-time";
 
 process.env.SESSION_SECRET = "x".repeat(48);
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
@@ -60,4 +61,13 @@ test("logs: el detalle de un privado solo es visible para sus miembros", () => {
   const f = { range: "24h", level: "error", category: "", userId: "", q: "", reads: true };
   const where = JSON.stringify(logWhere(f, ["p1"]));
   assert.ok(where.includes('"privateProjectId":null') && where.includes('"privateProjectId":{"in":["p1"]}'));
+});
+
+test("equalConstantTime: iguales byte a byte; distinto largo o con multibyte, falso sin lanzar", () => {
+  assert.equal(equalConstantTime("abcd", "abcd"), true);
+  assert.equal(equalConstantTime("abcd", "abce"), false);
+  assert.equal(equalConstantTime("abcd", "abc"), false);
+  assert.equal(equalConstantTime("ñ", "n"), false);
+  assert.equal(equalConstantTime("ñ", "ab"), false);
+  assert.equal(equalConstantTime("ñandú", "ñandú"), true);
 });

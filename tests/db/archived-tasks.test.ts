@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter } from "./helpers";
-import { archiveTask, archiveTasks, deleteSubtask, deleteTask, deleteTasks, getArchivedTasks, makeEvergreen, moveTask, moveTasks, reorderSubtask, restoreTask, updateSubtask } from "../../src/actions/tasks";
+import { archiveTask, archiveTasks, deleteSubtask, deleteTask, deleteTasks, getArchivedTasks, getTaskDetail, makeEvergreen, moveTask, moveTasks, reorderSubtask, restoreTask, updateSubtask } from "../../src/actions/tasks";
 
 describe("subtareas de tareas archivadas", () => {
   test("no se pueden editar, reordenar ni borrar", async () => {
@@ -62,6 +62,23 @@ describe("acciones múltiples y recuperar", () => {
     assert.equal(new Set([...p1.items, ...p2.items].map((i) => i.id)).size, 103);
     const found = expectOk(await getArchivedTasks(f.project.id, { query: "aguja" }));
     assert.deepEqual(found.items.map((i) => i.title), ["Aguja especial"]);
+  });
+});
+
+describe("leer una tarea archivada sin restaurarla", () => {
+  test("el detalle trae responsable, fechas, etiquetas, enlace, prioridad y coste; el de una tarea activa, no", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const task = await makeTask(f, { dueDate: new Date("2026-11-20T00:00:00Z") });
+    const label = await db.label.create({ data: { projectId: f.project.id, name: "Cocina", color: "#0ea5e9" } });
+    await db.task.update({ where: { id: task.id }, data: { assigneeId: user.id, linkUrl: "https://example.com/x", priority: "ALTA", cost: "12.5", costPaid: true, labels: { create: { labelId: label.id } } } });
+    assert.equal(expectOk(await getTaskDetail(task.id)).card, undefined);
+    expectOk(await archiveTask(task.id));
+    assert.deepEqual(expectOk(await getTaskDetail(task.id)).card, {
+      assignee: { id: user.id, name: user.name }, labelIds: [label.id], dueDate: "2026-11-20", linkUrl: "https://example.com/x",
+      cost: "12.50", costPaid: true, estimatedHours: null, actualHours: null, priority: "ALTA", client: null, startDate: null,
+    });
   });
 });
 

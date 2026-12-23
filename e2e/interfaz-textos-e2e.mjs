@@ -74,6 +74,78 @@ if (only.includes("admin")) {
     L.eq("INTEGRATIONS: email, Google y mensajería", await page.locator("section#avisos-email, section#acceso-google, section#mensajeria").count(), 3);
     L.eq("INTEGRATIONS: la pestaña activa", await page.getByRole("link", { name: "Integraciones", exact: true }).getAttribute("aria-current"), "page");
 
+    // Quitar el secreto de Google o apagar el email borra credenciales: se pregunta antes. Y quien abrió la página antes
+    // de un cambio de otra persona recibe el aviso al guardar.
+    const setState = (key, value) => L.q(`INSERT INTO "AppState"(key,value,"updatedAt") VALUES ($1,$2,NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [key, value]);
+    const stateOf = async (key) => (await L.q(`SELECT value FROM "AppState" WHERE key=$1`, [key]))[0]?.value;
+    const contactBefore = await stateOf("google.publicContactEmail");
+    try {
+      await setState("google.clientId", "1234567890-e2e.apps.googleusercontent.com");
+      await setState("google.clientSecretEnc", "no-descifrable");
+      await setState("mail.host", "smtp.example.com");
+      await setState("mail.fromAddress", "a@example.com");
+      await page.reload();
+      const google = page.locator("section#acceso-google");
+      await google.waitFor({ timeout: 20000 });
+      const ask = page.getByRole("dialog", { name: "Desactivar el acceso con Google" });
+      await google.getByRole("button", { name: "Quitar", exact: true }).click();
+      await ask.waitFor({ timeout: 10000 });
+      L.check("INTEGRATIONS: «Quitar» el secreto pregunta y dice qué se pierde", (await ask.innerText()).includes("Nadie podrá entrar con Google"));
+      await ask.getByRole("button", { name: "Cancelar" }).click();
+      await L.eqEventually("INTEGRATIONS: al cancelar se cierra…", () => ask.count(), 0);
+      L.eq("INTEGRATIONS: …y el secreto sigue guardado", await stateOf("google.clientSecretEnc"), "no-descifrable");
+      const mail = page.locator("section#avisos-email");
+      const askMail = page.getByRole("dialog", { name: "Desactivar el envío de emails" });
+      await mail.getByRole("button", { name: "Desactivar el envío de emails" }).click();
+      await askMail.waitFor({ timeout: 10000 });
+      await askMail.getByRole("button", { name: "Cancelar" }).click();
+      await L.eqEventually("INTEGRATIONS: «Desactivar el envío de emails» pregunta; al cancelar se cierra…", () => askMail.count(), 0);
+      L.eq("INTEGRATIONS: …y el servidor sigue guardado", await stateOf("mail.host"), "smtp.example.com");
+      // Con email configurado, al cambiar el de otra persona se dice que se avisará a la dirección antigua.
+      // Puesta aquí en la base (no con «Guardar»), el servidor tarda hasta 30 s en releerla: se abre otra vez hasta que la tiene.
+      const edit = page.getByRole("dialog", { name: "Editar usuario" });
+      const openEdit = async () => {
+        await page.goto(`${L.BASE}/admin/users`);
+        await page.getByRole("button", { name: "Editar Segunda Persona" }).click();
+        await edit.locator("#u-email").waitFor({ timeout: 10000 });
+      };
+      await openEdit();
+      const oldAddress = edit.getByText("Se avisará por email a la dirección antigua del cambio.");
+      L.eq("USERS: sin cambiar el email, sin aviso", await oldAddress.count(), 0);
+      await edit.locator("#u-email").fill("otra-direccion@example.com");
+      for (const end = Date.now() + 40000; !(await oldAddress.count()) && Date.now() < end; ) {
+        await L.sleep(3000);
+        await openEdit();
+        await edit.locator("#u-email").fill("otra-direccion@example.com");
+      }
+      await L.eqEventually("USERS: al cambiar el email de otra persona se dice que se avisará a la antigua", () => oldAddress.count(), 1);
+      await edit.getByRole("button", { name: "Cancelar" }).click();
+      await page.goto(`${L.BASE}/admin/integrations`);
+      await google.waitFor({ timeout: 20000 });
+      // Sin navigator.clipboard (la app abierta por http en una red local), «Copiar» también copia.
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+        for (const d of document.querySelectorAll("section#mensajeria details")) d.open = true;
+      });
+      await page.getByRole("button", { name: "Copiar Español (es)" }).click();
+      await L.eqEventually("INTEGRATIONS: sin https, «Copiar» funciona", () => page.getByRole("button", { name: "Copiar Español (es)" }).innerText().then((x) => x.trim()), "Copiada");
+      await setState("google.workspaceDomain", "otra-persona.example");
+      await google.locator("input[type=email]").fill("nuevo-contacto@example.com");
+      await google.getByRole("button", { name: "Guardar", exact: true }).click();
+      await L.eqEventually("INTEGRATIONS: Google cambiado por otra persona: aviso al guardar", () => google.getByTestId("edit-conflict").count(), 1);
+      L.eq("INTEGRATIONS: …sin pisar su cambio", await stateOf("google.workspaceDomain"), "otra-persona.example");
+      await page.reload();
+      await google.waitFor({ timeout: 20000 });
+      await google.getByRole("button", { name: "Desactivar el acceso con Google" }).click();
+      await ask.getByRole("button", { name: "Desactivar", exact: true }).click();
+      await L.eqEventually("INTEGRATIONS: al confirmar se apaga y se borra el secreto", () => stateOf("google.clientSecretEnc"), undefined);
+    } finally {
+      await L.q(`DELETE FROM "AppState" WHERE key LIKE 'google.%' OR key LIKE 'mail.%'`);
+      if (contactBefore !== undefined) await setState("google.publicContactEmail", contactBefore);
+      // La página relee la configuración: el servidor deja de creer que hay email y Google.
+      await page.reload();
+    }
+
     // Textos legales: «Partir del texto por defecto» con ese texto ya puesto no haría nada.
     await page.goto(`${L.BASE}/admin/legal`);
     const editor = page.getByTestId("legal-editor-privacy");
@@ -82,6 +154,28 @@ if (only.includes("admin")) {
     L.eq("LEGAL: con el texto vacío, «Partir del texto por defecto» está activo", await fromDefault.isEnabled(), true);
     await fromDefault.click();
     L.eq("LEGAL: con el texto por defecto ya puesto, se desactiva", await fromDefault.isEnabled(), false);
+    // Con un texto propio sin guardar, cambiarlo entero pregunta antes; vacío o con el de fábrica (arriba), no.
+    const restore = editor.getByRole("button", { name: "Restaurar texto por defecto" });
+    await restore.click();
+    L.eq("LEGAL: con el texto por defecto, «Restaurar» lo quita sin preguntar", [await page.getByRole("dialog").count(), await restore.isEnabled()], [0, false]);
+    const legalBox = editor.locator("[contenteditable=true], textarea").first();
+    await legalBox.click();
+    await page.keyboard.insertText("Texto propio sin guardar");
+    await restore.click();
+    const lose = page.getByRole("dialog", { name: "Cambios sin guardar" });
+    await lose.waitFor({ timeout: 10000 });
+    await lose.getByRole("button", { name: "Seguir editando" }).click();
+    await lose.waitFor({ state: "detached" });
+    L.check("LEGAL: con un texto propio sin guardar pregunta, y «Seguir editando» lo conserva", (await editor.innerText()).includes("Texto propio sin guardar") || (await legalBox.inputValue().catch(() => "")).includes("Texto propio sin guardar"));
+    await fromDefault.click();
+    await lose.getByRole("button", { name: "Descartar cambios" }).click();
+    await L.eqEventually("LEGAL: al aceptar, pone el texto por defecto", () => fromDefault.isEnabled(), false);
+    // Un texto que no cabe se queda entero (antes se cortaba sin decirlo), avisa con el recuento y no se puede guardar.
+    await restore.click();
+    await legalBox.click();
+    await page.keyboard.insertText("a".repeat(50_001));
+    await L.eqEventually("LEGAL: un texto demasiado largo avisa con el recuento", async () => (await editor.getByTestId("too-long").count()) && /50\.001 \/ 50\.000/.test(await editor.getByTestId("too-long").innerText()), true);
+    L.eq("LEGAL: … y no se puede guardar", await editor.getByRole("button", { name: "Guardar" }).isEnabled(), false);
 
     // Móvil: la nota cabe en la pantalla.
     await m.page.goto(`${L.BASE}/admin/users`);

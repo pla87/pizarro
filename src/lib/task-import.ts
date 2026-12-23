@@ -20,6 +20,7 @@ import { lastPositionIn, lockColumns } from "./task-positions";
 import { rateLimit } from "./rate-limit";
 import { isRetryKeyConflict } from "./retry-key-conflict";
 import { assertTaskCapacity } from "./caps";
+import { assertKindsInProject } from "./kind-lock";
 import { assertColumnRoom } from "./column-capacity";
 import { columnAssignment, newTaskAssignment, type ColumnAssignment } from "./column-assign";
 import { lockBlocking } from "./blocking";
@@ -32,7 +33,7 @@ import { notifyTask } from "./notify";
 import { fieldData, pickTaskFields, type taskFieldSchema } from "./task-field-input";
 import { excerpt as makeExcerpt, mentionsToPlain } from "./mentions";
 import { getLocale, getT } from "@/i18n/server";
-import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS } from "./task-json";
+import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "./task-json";
 import { withoutHash } from "./closest-name";
 import { checkPastedTask, foldName, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, type PastedTask, type ResolvedFields } from "./task-json-resolve";
 import type { BoardTask } from "./types";
@@ -143,7 +144,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     if (!rateLimit(`import-tasks:${user.id}`, 10, 60_000)) throw new AppError("Demasiadas importaciones seguidas. Espera un momento.");
     const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
     if (read.error) throw new AppError(read.error);
-    if (read.tooMany) throw new AppError(t("Hay {n} tareas y se importan como mucho {max} de una vez.", { n: read.total, max: TASKS_JSON_MAX }));
+    if (read.tooMany) throw new AppError(tooManyTasksText(read, t));
     const r = new TaskJsonResolver(user, pid, t, locale);
     const [columns, kinds] = await Promise.all([r.columns(), r.kinds()]);
     if (!columns.length || !kinds.length) throw new AppError("La columna no existe.");
@@ -277,6 +278,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
           rules.set(columnId, await columnAssignment(tx, room));
         }
         const can = await lockAssignable(tx, pid, items.map((it) => it.fields.assigneeId));
+        await assertKindsInProject(items.map((it) => it.kindId), pid, tx);
         const created = await tx.task.createManyAndReturn({
           data: items.map((it, i) => {
             const position = positionBetween(last.get(it.columnId) ?? null, null);

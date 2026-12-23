@@ -387,6 +387,21 @@ if (only.includes("capas")) {
   await floating("Deshacer la última acción en la tarea").click();
   await L.eqEventually("CAPAS escritorio: «Deshacer» flotante deshace con la tarea abierta", async () => (await L.dbTask("Alfa r56")).columnName, COL.backlog);
   L.eq("CAPAS escritorio: y el detalle sigue abierto", await d.page.locator("[role=dialog]").count(), 1);
+  // Con el teclado se deshacen dos seguidas: mientras deshace, el botón no pierde el foco.
+  const undoIdle = () => floating("Deshacer la última acción en la tarea").getAttribute("aria-disabled");
+  await L.eqEventually("CAPAS escritorio: «Deshacer» vuelve a estar listo", undoIdle, null);
+  for (const to of [COL.doing, COL.next]) {
+    // Cuando el desplegable ya enseña la columna de antes: elegir la que aún enseña no es un cambio.
+    await L.waitFor(async () => (await sel.locator("option:checked").innerText()) === (to === COL.doing ? COL.backlog : COL.doing), { timeout: 10000 });
+    await sel.selectOption({ label: to });
+    await L.eqEventually(`CAPAS escritorio: la tarea pasa a «${to}»`, async () => (await L.dbTask("Alfa r56")).columnName, to);
+  }
+  await floating("Deshacer la última acción en la tarea").focus();
+  for (const to of [COL.doing, COL.backlog]) {
+    await d.page.keyboard.press("Enter");
+    await L.eqEventually(`CAPAS escritorio: Intro en «Deshacer» la devuelve a «${to}»`, async () => (await L.dbTask("Alfa r56")).columnName, to);
+    await L.eqEventually("CAPAS escritorio: … y el foco sigue en el botón", async () => [await undoIdle(), await d.page.evaluate(() => document.activeElement?.getAttribute("aria-label"))], [null, "Deshacer la última acción en la tarea"]);
+  }
   // Ronda 65: la copia lleva el mismo texto que el botón de la cabecera (antes, «Nueva» por su ancho).
   const headerNew = await d.page.locator("button[aria-label='Nueva tarea']:not([data-pz-layer])").first().innerText();
   L.eq("CAPAS escritorio: la copia dice lo mismo que el botón de la cabecera («Nueva tarea»)", [(await floating("Abrir otra tarea nueva al lado").innerText()).trim(), headerNew.trim()], ["Nueva tarea", "Nueva tarea"]);
@@ -451,6 +466,15 @@ if (only.includes("capas")) {
   await ask.waitFor({ state: "detached" });
   L.eq("CAPAS escritorio: al cancelar, la copia vuelve entera", await onTop(floating("Abrir otra tarea nueva al lado")), [1, true, true]);
   L.assertNoErrors("capas escritorio", [d]);
+  // El aviso de versión nueva sigue usable con diálogos abiertos: «Recargar» recarga (antes el clic cerraba el diálogo).
+  await d.page.evaluate(() => {
+    window.__sinRecargar = true;
+    window.dispatchEvent(new Event("pz:new-version"));
+  });
+  const reloadBtn = d.page.getByRole("button", { name: "Recargar", exact: true });
+  L.eq("CAPAS escritorio: «Recargar» no queda inerte bajo un diálogo", await reloadBtn.waitFor({ timeout: 5000 }).then(() => true, () => false), true);
+  await reloadBtn.click();
+  await L.eqEventually("CAPAS escritorio: y recarga la página", () => d.page.evaluate(() => window.__sinRecargar === undefined).catch(() => false), true, { timeout: 15000 });
   await d.ctx.close();
   // Documentación en el móvil: «Nueva tarea» y «Varias tareas» van en el pie de la hoja, no flotando sobre la vista previa.
   const file = path.join(os.tmpdir(), "nota-r56.md");

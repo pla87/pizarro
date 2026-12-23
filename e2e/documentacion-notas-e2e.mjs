@@ -3,6 +3,9 @@
 // y en la lista sin recargar, y el título se cambia con el lápiz (y entonces ya no cambia solo); (mencion) mencionar con
 // @ a la segunda persona le deja el aviso en la campana («… te ha mencionado en la nota «…»»), que abre la nota; (recargar) tras recargar
 // la página la nota sigue con su texto (Markdown pintado) y lo escrito justo antes de cerrar el visor también llega;
+// (listo) «Listo» pulsado con el guardado automático en marcha cierra el
+// editor sin tener que repetirlo; (archivos) soltar en el texto una imagen y un PDF a la vez: la imagen queda en la nota, el PDF
+// sube a Documentación y un aviso lo dice;
 // (fijar) «Fijar en «Notas generales»» del menú ⋯ la sube a la sección «Notas generales» y el botón del visor la quita;
 // (buscar) el buscador encuentra la nota por una palabra de su texto sin tildes ni mayúsculas, y no por otra; (conflicto)
 // dos pestañas editando a la vez: la segunda recibe «Esta nota ha cambiado en otra pestaña o por otra persona…», con el foco, y «Quedarme con la mía» guarda
@@ -12,11 +15,11 @@
 // otra vez la nota desde la lista; abierta desde un aviso y cerrada con Atrás, ir y venir con Atrás y Adelante deja la
 // dirección y el visor de acuerdo (rv8); un `?doc=` que no existe avisa y también se quita. Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "mencion,recargar,enlace,fijar,buscar,conflicto,visual,papelera").split(",");
+const only = (process.env.PART || "mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -150,6 +153,60 @@ if (only.includes("recargar") && noteId) {
   L.assertNoErrors("RECARGAR", [s]);
 }
 
+// --- «Listo» con el guardado automático en marcha ---------------------------------------------------------------------------
+if (only.includes("listo") && noteId) {
+  L.scenario("listo: pulsado con un guardado en curso, cierra el editor a la primera");
+  await openById(page, noteId);
+  await U.dialog(page).getByTestId("note-edit").click();
+  const box = editorBox(page);
+  await box.waitFor();
+  // El guardado automático tarda: se retienen sus peticiones (las acciones de servidor van con la cabecera next-action).
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const hold = async (route) => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await gate;
+    await route.continue().catch(() => {});
+  };
+  await page.route("**/docs**", hold);
+  await box.press("Control+End");
+  await box.pressSequentially(" Uno", { delay: 5 });
+  await L.waitFor(async () => (await status(page).textContent())?.trim() === "Guardando…", { timeout: 10000 });
+  // Se sigue escribiendo mientras guarda: «Listo» tiene que mandar también esto.
+  await box.pressSequentially(" y dos.", { delay: 5 });
+  await U.dialog(page).getByRole("button", { name: "Listo" }).click();
+  await sleep(300);
+  release();
+  await L.checkEventually("LISTO: el editor se cierra sin volver a pulsar", async () => (await U.dialog(page).getByTestId("note-edit").count()) === 1);
+  await L.checkEventually("LISTO: y está guardado todo lo escrito", async () => (await noteById(noteId))?.noteContent?.endsWith(" Uno y dos."));
+  await page.unroute("**/docs**", hold);
+  await closeViewer(page);
+  L.assertNoErrors("LISTO", [s]);
+}
+
+// --- Imagen y PDF soltados a la vez en el texto -----------------------------------------------------------------------------
+if (only.includes("archivos")) {
+  L.scenario("archivos: una imagen y un PDF soltados en el texto de la nota");
+  const id = "e2enotaarchivos";
+  await L.q(`INSERT INTO "ProjectDocument"(id,"projectId",name,"mimeType",size,kind,"createdById","updatedAt","noteContent") VALUES ($3,$1,'Nota con archivos','text/markdown',4,'MARKDOWN',$2,NOW(),'hola')`, [p.id, admin.id, id]);
+  await openById(page, id);
+  await U.dialog(page).getByTestId("note-edit").click();
+  const box = editorBox(page);
+  await box.waitFor();
+  await box.evaluate((el) => {
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], "foto-nota.png", { type: "image/png" }));
+    dt.items.add(new File(["%PDF-1.4\n%%EOF\n"], "acta-nota.pdf", { type: "application/pdf" }));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await L.checkEventually("ARCHIVOS: un aviso dice que el PDF está en Documentación y no en la nota", async () => (await page.getByText("«acta-nota.pdf» se ha subido a Documentación, pero no está en el texto de la nota").count()) > 0, { timeout: 15000 });
+  L.eq("ARCHIVOS: el PDF está en Documentación", (await L.q(`SELECT count(*)::int n FROM "ProjectDocument" WHERE "projectId"=$1 AND name='acta-nota.pdf'`, [p.id]))[0].n, 1);
+  await L.checkEventually("ARCHIVOS: la imagen queda enlazada en la nota, y el PDF no", async () => /foto-nota/.test((await noteById(id)).noteContent) && !/acta-nota/.test((await noteById(id)).noteContent), { timeout: 10000 });
+  await closeViewer(page);
+  await L.q(`DELETE FROM "ProjectDocument" WHERE "projectId"=$1 AND (id=$2 OR name LIKE 'foto-nota%' OR name LIKE 'acta-nota%')`, [p.id, id]);
+  L.assertNoErrors("ARCHIVOS", [s]);
+}
+
 // --- Enlace: el `?doc=` con el que se entró se quita al cerrar el visor -----------------------------------------------------
 if (only.includes("enlace") && noteId) {
   L.scenario("enlace: al cerrar la nota abierta con ?doc=, la dirección lo pierde y recargar no la reabre");
@@ -244,6 +301,16 @@ if (only.includes("fijar") && noteId) {
   await L.checkEventually("FIJAR: desde el visor se quita", async () => !(await noteById(noteId))?.pinnedAt);
   await closeViewer(page);
   await L.checkEventually("FIJAR: sin fijadas no hay sección", async () => (await page.getByTestId("docs-pinned-list").count()) === 0);
+  // Creada un día y editada otro: la fila y el visor dicen las dos fechas.
+  const [{ createdAt, updatedAt }] = await L.q(`SELECT "createdAt"::text AS "createdAt", "updatedAt"::text AS "updatedAt" FROM "ProjectDocument" WHERE id=$1`, [noteId]);
+  await L.q(`UPDATE "ProjectDocument" SET "createdAt"='2026-01-05 12:00', "updatedAt"='2026-02-10 12:00' WHERE id=$1`, [noteId]);
+  await gotoDocs(page);
+  const noteRow = page.locator(`[data-doc-open="${noteId}"]`);
+  L.check("FECHAS: la fila de una nota editada dice cuándo se cambió", /cambiada el 10\b/.test(await noteRow.innerText()), await noteRow.innerText());
+  await noteRow.click();
+  await L.checkEventually("FECHAS: el visor, también", async () => /cambiada el 10\b/.test(await U.dialog(page).innerText()));
+  await closeViewer(page);
+  await L.q(`UPDATE "ProjectDocument" SET "createdAt"=$2::timestamp, "updatedAt"=$3::timestamp WHERE id=$1`, [noteId, createdAt, updatedAt]);
   L.assertNoErrors("FIJAR", [s]);
 }
 
@@ -257,8 +324,24 @@ if (only.includes("buscar") && noteId) {
   await L.checkEventually("BUSCAR: «CANCION» encuentra la nota que dice «Canción»", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1 && (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 0);
   await search.fill("palabra que no está");
   await L.checkEventually("BUSCAR: otra palabra no la encuentra", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 0);
+  // Mientras llega la búsqueda en las notas, y si falla, no se dice que no hay nada.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const cut = async (route) => {
+    if (route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.fallback();
+    await gate;
+    await route.abort("connectionreset").catch(() => {});
+  };
+  await page.route("**/docs**", cut);
+  await search.fill("cancion");
+  await L.checkEventually("BUSCAR: mientras busca en las notas, lo dice", async () => (await page.getByText("Buscando en las notas…").count()) === 1 && (await page.getByText("Ningún documento coincide").count()) === 0);
+  release();
+  await L.checkEventually("BUSCAR: si falla, dice que no se ha buscado en las notas", async () => (await page.getByTestId("docs-notes-not-searched").count()) === 1 && (await page.getByText("Ningún documento coincide").count()) === 0);
+  await page.unroute("**/docs**", cut);
   await search.fill("otra");
   await L.checkEventually("BUSCAR: por el nombre, como siempre", async () => (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 1);
+  // Los de la búsqueda cortada a propósito.
+  s.errors.splice(0, s.errors.length, ...s.errors.filter((e) => !/Failed to fetch|ERR_CONNECTION_RESET|net::/i.test(e)));
   L.assertNoErrors("BUSCAR", [s]);
 }
 

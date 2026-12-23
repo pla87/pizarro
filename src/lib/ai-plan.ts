@@ -9,6 +9,7 @@ import { formatDay } from "./dates";
 import { decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
 import { escapeInlineMarkdown, HTML_BLOCK, plainAttachmentFileNames, releaseTemplateText } from "./release";
+import { slugify } from "./search-accents";
 import { esT, type T } from "@/i18n/shared";
 import { MAX_RELEASE_CONTENT } from "./constants";
 
@@ -76,7 +77,7 @@ export const aiPlanZipRoot = (folder: string) => folder.slice(0, folder.indexOf(
 
 /** Parte de un título apta para el nombre de una carpeta: minúsculas, sin tildes, guiones entre palabras. */
 function folderSlug(title: string, locale: AiPlanLocale): string {
-  return mentionsToPlain(title).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || FOLDER_FALLBACK[locale];
+  return slugify(mentionsToPlain(title)).slice(0, 40).replace(/-+$/, "") || FOLDER_FALLBACK[locale];
 }
 
 /**

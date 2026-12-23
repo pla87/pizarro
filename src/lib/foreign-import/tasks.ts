@@ -18,8 +18,9 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
+import { labelKey } from "../name-spaces";
 import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows } from "./csv";
-import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
+import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
 
@@ -55,8 +56,8 @@ function labelNames(v: unknown): string[] | undefined {
   const seen = new Set<string>();
   for (const x of Array.isArray(v) ? v.slice(0, FOREIGN_LIMITS.labels * 2) : []) {
     const name = cleanName(isObj(x) ? str(x.name) : str(x), FOREIGN_LIMITS.labelName);
-    if (name && !seen.has(name.toLowerCase())) {
-      seen.add(name.toLowerCase());
+    if (name && !seen.has(labelKey(name))) {
+      seen.add(labelKey(name));
       out.push(name);
     }
   }
@@ -67,6 +68,13 @@ function labelNames(v: unknown): string[] | undefined {
 function put(o: TaskJsonInput, extra: Partial<TaskJsonInput>): TaskJsonInput {
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)) (o as Record<string, unknown>)[k] = v;
   return o;
+}
+
+/** Responsable por nombre, email o los dos (ninguno si no hay ni uno ni otro). */
+function person(rawName: unknown, rawEmail: unknown): TaskJsonInput["assignee"] {
+  const name = cleanName(str(rawName), 200);
+  const email = str(rawEmail).trim().toLowerCase().slice(0, 300);
+  return name || email ? { ...(name ? { name } : {}), ...(email ? { email } : {}) } : undefined;
 }
 
 /** El aviso de una cuenta, en singular o en plural (ninguno si es 0). */
@@ -141,23 +149,59 @@ const isJiraIssue = (d: unknown): d is Obj => isObj(d) && isObj(d.fields) && typ
 /** Nodos de una descripción de Jira en formato ADF que se recorren como mucho (y profundidad máxima). */
 const ADF_MAX_NODES = 20_000;
 const ADF_MAX_DEPTH = 40;
+/** Texto de cada nodo que se conserva: de sobra para una descripción (MAX_DESCRIPTION), y la sangría de las listas no lo multiplica. */
+const ADF_MAX_CHARS = 100_000;
 
-/** Descripción de Jira: texto (API v2, se deja tal cual) o documento ADF (API v3), del que se saca el texto por párrafos. */
+/** Texto de un nodo ADF con su enlace, si lo lleva: los espacios de los lados quedan fuera de los corchetes. */
+function adfText(n: Obj): string {
+  const text = str(n.text);
+  const link = objs(n.marks).find((m) => m.type === "link");
+  const url = link && isObj(link.attrs) ? safeHttpUrl(link.attrs.href) : null;
+  if (!url || !text.trim()) return text;
+  const start = text.length - text.trimStart().length;
+  return `${text.slice(0, start)}${text.trim() === url ? url : mdLink(text, url)}${text.slice(text.trimEnd().length)}`;
+}
+
+/** Un elemento de lista en Markdown: lo que ocupe más de una línea, con la sangría de su marca. */
+const adfItem = (mark: string, body: string) => `${mark} ${body.trim().replace(/\n(?=[^\n])/g, `\n${" ".repeat(mark.length + 1)}`)}\n`;
+const ADF_LISTS = new Set(["bulletList", "orderedList", "taskList"]);
+
+/**
+ * Descripción de Jira: texto (API v2, se deja tal cual) o documento ADF (API v3), del que se saca el texto por párrafos,
+ * con sus títulos, enlaces, listas y casillas en Markdown.
+ */
 function jiraText(v: unknown): string {
   if (typeof v === "string") return v;
   if (!isObj(v)) return "";
   let budget = ADF_MAX_NODES;
   const walk = (n: unknown, depth: number): string => {
     if (!isObj(n) || budget-- <= 0 || depth > ADF_MAX_DEPTH) return "";
-    if (n.type === "text") return str(n.text);
+    if (n.type === "text") return adfText(n);
     if (n.type === "hardBreak") return "\n";
     if (n.type === "mention" || n.type === "emoji") return isObj(n.attrs) ? str(n.attrs.text) : "";
-    const inner = objs(n.content).map((c) => walk(c, depth + 1));
+    const attrs = isObj(n.attrs) ? n.attrs : {};
+    if (n.type === "inlineCard") return safeHttpUrl(attrs.url) ?? "";
+    if (n.type === "blockCard" || n.type === "embedCard") return `${safeHttpUrl(attrs.url) ?? ""}\n\n`;
+    const content = objs(n.content);
+    const inner = content.map((c) => walk(c, depth + 1).slice(0, ADF_MAX_CHARS));
     switch (n.type) {
-      case "paragraph": case "heading": case "blockquote": return `${inner.join("")}\n\n`;
+      case "paragraph": case "blockquote": return `${inner.join("")}\n\n`;
+      case "heading": {
+        const title = inner.join("").replace(/\s+/g, " ").trim();
+        const level = typeof attrs.level === "number" && attrs.level >= 1 && attrs.level <= 6 ? Math.floor(attrs.level) : 1;
+        return title ? `${"#".repeat(level)} ${title}\n\n` : "";
+      }
       case "codeBlock": return `\`\`\`\n${inner.join("")}\n\`\`\`\n\n`;
-      case "listItem": return `- ${inner.join("").trim()}\n`;
-      case "bulletList": case "orderedList": return `${inner.join("")}\n`;
+      // Una lista dentro de un elemento va pegada a su texto, sin línea en blanco (saldría como una lista separada).
+      case "listItem": return inner.map((s, i) => (ADF_LISTS.has(str(content[i + 1]?.type)) ? `${s.trimEnd()}\n` : s)).join("");
+      case "bulletList": return `${inner.map((s) => adfItem("-", s)).join("")}\n`;
+      case "orderedList": {
+        const first = Number.isInteger(attrs.order) && (attrs.order as number) >= 0 ? (attrs.order as number) : 1;
+        return `${inner.map((s, i) => adfItem(`${first + i}.`, s)).join("")}\n`;
+      }
+      // Una lista de casillas dentro de otra va como hermana de la casilla a la que sigue.
+      case "taskList": return `${inner.map((s, i) => (content[i]!.type === "taskList" ? `  ${s.trimEnd().replace(/\n(?=[^\n])/g, "\n  ")}\n` : s)).join("")}\n`;
+      case "taskItem": return inner.join("").trim() ? adfItem("-", `[${attrs.state === "DONE" ? "x" : " "}] ${inner.join("").trim()}`) : "";
       default: return inner.join("");
     }
   };
@@ -169,7 +213,10 @@ function jiraBrowseUrl(self: unknown, key: string): string | undefined {
   const url = safeHttpUrl(self);
   if (!url) return undefined;
   try {
-    return `${new URL(url).origin}/browse/${key}`;
+    const { origin, pathname } = new URL(url);
+    // Un Jira propio puede estar publicado bajo una ruta: lo que haya antes de «/rest/».
+    const rest = pathname.indexOf("/rest/");
+    return `${origin}${rest > 0 ? pathname.slice(0, rest) : ""}/browse/${key}`;
   } catch {
     return undefined;
   }
@@ -195,7 +242,6 @@ function readJira(issues: Obj[], t: T, timeZone: string | undefined): ForeignTas
     const key = cleanName(str(issue.key), 80);
     const link = key && /^[A-Z][A-Z0-9_]*-\d+$/.test(key) ? jiraBrowseUrl(issue.self, key) : undefined;
     const description = cleanMarkdown([jiraText(f.description), key ? `_${t("Referencia original: {key}", { key })}_` : ""].filter((s) => s.trim()).join("\n\n"), undefined, clipped);
-    const assignee = isObj(f.assignee) ? { name: cleanName(str(f.assignee.displayName), 200), email: str(f.assignee.emailAddress).trim().toLowerCase().slice(0, 300) } : null;
     const subtasks = objs(f.subtasks).flatMap((s) => {
       const sf = isObj(s.fields) ? s.fields : {};
       const text = cleanTitle(str(sf.summary));
@@ -208,7 +254,7 @@ function readJira(issues: Obj[], t: T, timeZone: string | undefined): ForeignTas
       labels: labelNames(f.labels),
       dueDate: str(f.duedate) ? (parseDay(str(f.duedate), timeZone) ?? undefined) : undefined,
       priority: isObj(f.priority) ? (foreignPriority(str(f.priority.name)) ?? undefined) : undefined,
-      assignee: assignee && (assignee.name || assignee.email) ? { ...(assignee.name ? { name: assignee.name } : {}), ...(assignee.email ? { email: assignee.email } : {}) } : undefined,
+      assignee: isObj(f.assignee) ? person(f.assignee.displayName, f.assignee.emailAddress) : undefined,
       subtasks,
       link,
     }));
@@ -236,6 +282,7 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
   const tasks: TaskJsonInput[] = [];
   let closed = 0;
   let pulls = 0;
+  let noTitle = 0;
   let morePeople = 0;
   const clipped = { n: 0 };
   for (const i of issues) {
@@ -248,7 +295,10 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
       continue;
     }
     const title = cleanTitle(str(i.title), undefined, clipped);
-    if (!title) continue;
+    if (!title) {
+      noTitle++;
+      continue;
+    }
     const people = objs(i.assignees).length ? objs(i.assignees) : isObj(i.assignee) ? [i.assignee] : [];
     if (people.length > 1) morePeople++;
     const who = people[0] ? cleanName(str(people[0].name) || str(people[0].login), 200) : "";
@@ -263,6 +313,7 @@ function readGithub(issues: Obj[], t: T): ForeignTasksRead {
   const warnings = [
     ...counted(closed, t("1 incidencia cerrada no se importa."), t("{n} incidencias cerradas no se importan.", { n: closed })),
     ...counted(pulls, t("1 pull request no se importa."), t("{n} pull requests no se importan.", { n: pulls })),
+    ...counted(noTitle, t("1 incidencia no tenía título y se ha ignorado."), t("{n} incidencias no tenían título y se han ignorado.", { n: noTitle })),
     ...counted(morePeople, t("1 tarea tenía varios responsables: solo se asigna el primero (si existe aquí)."), t("{n} tareas tenían varios responsables: solo se asigna el primero (si existe aquí).", { n: morePeople })),
     ...counted(clipped.n, t("1 texto era más largo de lo permitido y se ha recortado."), t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n })),
   ];
@@ -277,6 +328,7 @@ const isAsanaTask = (d: unknown): d is Obj =>
 function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTasksRead {
   const tasks: TaskJsonInput[] = [];
   let done = 0;
+  let noTitle = 0;
   const clipped = { n: 0 };
   for (const a of list) {
     if (a.completed === true) {
@@ -284,7 +336,10 @@ function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTask
       continue;
     }
     const title = cleanTitle(str(a.name), undefined, clipped);
-    if (!title) continue;
+    if (!title) {
+      noTitle++;
+      continue;
+    }
     const section = objs(a.memberships).map((m) => (isObj(m.section) ? cleanName(str(m.section.name), FOREIGN_LIMITS.columnName) : "")).find(Boolean);
     const due = str(a.due_on) || str(a.due_at);
     tasks.push(put({ title }, {
@@ -292,12 +347,17 @@ function readAsana(list: Obj[], t: T, timeZone: string | undefined): ForeignTask
       column: section,
       labels: labelNames(a.tags),
       dueDate: due ? (parseDay(due, timeZone) ?? undefined) : undefined,
-      assignee: isObj(a.assignee) && cleanName(str(a.assignee.name), 200) ? { name: cleanName(str(a.assignee.name), 200) } : undefined,
+      assignee: isObj(a.assignee) ? person(a.assignee.name, a.assignee.email) : undefined,
+      subtasks: objs(a.subtasks).flatMap((s) => {
+        const text = cleanTitle(str(s.name));
+        return text ? [{ text, done: s.completed === true }] : [];
+      }),
       link: safeHttpUrl(a.permalink_url) ?? undefined,
     }));
   }
   const warnings = [
     ...counted(done, t("1 tarea completada no se importa."), t("{n} tareas completadas no se importan.", { n: done })),
+    ...counted(noTitle, t("1 tarea no tenía título y se ha ignorado."), t("{n} tareas no tenían título y se han ignorado.", { n: noTitle })),
     ...counted(clipped.n, t("1 texto era más largo de lo permitido y se ha recortado."), t("{n} textos eran más largos de lo permitido y se han recortado.", { n: clipped.n })),
   ];
   return { source: t("Asana"), tasks, warnings };
@@ -359,12 +419,12 @@ function csvTool(h: Set<string>, t: T): string {
 const CSV_RENAMES: [from: string, to: string][] = [
   ["issue key", "reference"], ["clave de incidencia", "reference"], ["parent summary", "parent task"], ["card description", "description"], ["list name", "list"],
   ["bucket name", "section"], ["subject", "title"], ["ref", "reference"], ["task content", "description"],
+  ["due date text", "due date"],
 ];
 /** Columnas de etiquetas: si se repiten (Jira pone una «Labels» por etiqueta), se juntan en la primera. */
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
 const PEOPLE_HEADERS = new Set(["assignee", "assignees", "assigned to", "owner", "members", "responsable", "asignado", "asignados"]);
 const NO_PRIORITY = new Set(["no priority", "none", "sin prioridad", "ninguna", "-"]);
-const EXTRA_PRIORITY: Record<string, string> = { important: "high", importante: "alta" };
 const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lime|pink|black)(?:_light|_dark)?\)$/i;
 
 /**
@@ -400,6 +460,9 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
   for (const [, from] of merges) head[from] = "";
   const trello = folded.includes("card name") || folded.includes("card id");
   const bracketed = folded.flatMap((h, i) => (LABEL_HEADERS.has(h) || PEOPLE_HEADERS.has(h) ? [i] : []));
+  // ClickUp pone la fecha en milisegundos y, al lado, el día legible: vale si la primera no se entiende.
+  const dueAt = folded.indexOf("due date");
+  const dueTextAt = folded.indexOf("due date text");
   const priorityAt = folded.findIndex((h) => h === "priority" || h === "prioridad");
   for (const row of out.slice(1)) {
     for (const [into, from] of merges) {
@@ -411,11 +474,8 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
       if (v && v.startsWith("[") && v.endsWith("]")) row[i] = v.slice(1, -1);
       if (trello && row[i] && LABEL_HEADERS.has(folded[i]!)) row[i] = row[i]!.split(",").map((p) => (p.length < 200 ? p.replace(TRELLO_COLOR_SUFFIX, "") : p)).join(",");
     }
-    if (priorityAt >= 0 && row[priorityAt] !== undefined) {
-      const p = fold(row[priorityAt]!);
-      if (NO_PRIORITY.has(p)) row[priorityAt] = "";
-      else if (EXTRA_PRIORITY[p]) row[priorityAt] = EXTRA_PRIORITY[p]!;
-    }
+    if (dueAt >= 0 && dueTextAt >= 0 && row[dueTextAt]?.trim() && !parseDay(row[dueAt] ?? "")) row[dueAt] = row[dueTextAt]!;
+    if (priorityAt >= 0 && NO_PRIORITY.has(fold(row[priorityAt] ?? ""))) row[priorityAt] = "";
   }
   return { rows: out, warnings: jira.warnings };
 }
@@ -425,8 +485,8 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
  * ya plegados con fold: «Sin resolución» se compara como «sin resolucion».
  */
 const JIRA_UNRESOLVED = new Set(["", "unresolved", "sin resolver", "sin resolucion", "no resuelta", "none", "-"]);
-/** Columnas de Jira que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
-const JIRA_READ_HEADERS = new Set(["status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
+/** Columnas de Jira y de ClickUp que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
+const READ_HEADERS = new Set(["due date text", "status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
 /** «Status Category» de una incidencia terminada (en inglés y como la traduce Jira al español). */
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 
@@ -532,7 +592,7 @@ function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRe
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
     const norm = normalizeCsv(rows, t);
-    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: JIRA_READ_HEADERS, parentRows: norm.parentRows });
+    const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: READ_HEADERS, parentRows: norm.parentRows });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });
     return { source, tasks, warnings: [...norm.warnings, ...warnings], ...(board.dateWarning ? { dateWarning: board.dateWarning } : {}) };
   } catch (e) {
@@ -590,7 +650,7 @@ export function compactTrelloBoard(raw: string): string | null {
       checklists: objs(data.checklists).map((c) => ({ ...pick(c, ["idCard", "name", "pos"]), checkItems: objs(c.checkItems).map((i) => pick(i, ["name", "state", "pos"])) })),
       cards: objs(data.cards).map((c) => (c.closed === true
         ? pick(c, ["id", "idList", "name", "closed"])
-        : { ...pick(c, ["id", "idList", "name", "desc", "closed", "pos", "due", "idLabels", "labels", "idMembers", "shortUrl"]), attachments: objs(c.attachments).filter((a) => a.isUpload !== true).map((a) => pick(a, ["name", "url"])) })),
+        : { ...pick(c, ["id", "idList", "name", "desc", "closed", "pos", "due", "dueComplete", "idLabels", "labels", "idMembers", "shortUrl"]), attachments: objs(c.attachments).filter((a) => a.isUpload !== true).map((a) => pick(a, ["name", "url"])) })),
     });
   } catch {
     return null;

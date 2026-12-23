@@ -9,7 +9,7 @@ import { importSummaryItems } from "@/lib/import-summary";
 import { personLine } from "@/lib/person-line";
 import { announceQueued } from "./transfer/client";
 import { TransferJobs } from "./transfer/TransferJobs";
-import { TransferProgress } from "./transfer/TransferProgress";
+import { TransferProgress, TransferTroubleNote } from "./transfer/TransferProgress";
 import { useTransferJob } from "./transfer/useTransferJob";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 
@@ -34,7 +34,6 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
   const locale = useIntlLocale();
   const router = useRouter();
   const safeRefresh = useSafeRefresh();
-  const input = useRef<HTMLInputElement>(null);
   const xhr = useRef<XMLHttpRequest | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -43,7 +42,7 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
   const [summary, setSummary] = useState<Summary | null>(null);
   // La importación en sí es un trabajo en segundo plano: tras subir el archivo se sigue su progreso por su id.
   const [jobId, setJobId] = useState<string | null>(null);
-  const { job, gone } = useTransferJob(jobId, (done) => {
+  const { job, gone, trouble } = useTransferJob(jobId, (done) => {
     setJobId(null);
     if (done.status === "DONE" && done.result && "counts" in done.result) {
       setSummary(done.result as Summary);
@@ -100,7 +99,7 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
     return (
       <div className="space-y-4" data-testid="import-progress">
         <p className="text-sm text-slate-600 dark:text-slate-300">{t("Importando el proyecto en el servidor. Puedes cerrar esta ventana: te avisaremos cuando termine.")}</p>
-        {gone ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{t("No se pudo importar el proyecto.")}</p> : job ? <TransferProgress job={job} /> : <p className="text-sm text-slate-500">{t("Procesando el archivo…")}</p>}
+        {gone ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{t("No se pudo importar el proyecto.")}</p> : trouble ? <TransferTroubleNote trouble={trouble} /> : job ? <TransferProgress job={job} /> : <p className="text-sm text-slate-500">{t("Procesando el archivo…")}</p>}
         <div className="flex justify-end">
           <button type="button" className="btn-secondary" onClick={onClose}>{t("Cerrar")}</button>
         </div>
@@ -163,7 +162,7 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
       <div>
         <label className="label" htmlFor="import-file">{t("Archivo (.zip, .json o .csv)")}</label>
         <input
-          id="import-file" ref={input} type="file" accept=".zip,.json,.csv,.tsv,.txt,application/zip,application/json,text/csv,text/plain" className="input" disabled={busy}
+          id="import-file" type="file" accept=".zip,.json,.csv,.tsv,.txt,application/zip,application/json,text/csv,text/plain" className="input" disabled={busy}
           onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(null); }}
         />
       </div>

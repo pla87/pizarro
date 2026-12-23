@@ -9,7 +9,7 @@ import { keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
 import { sameName } from "@/lib/name-spaces";
-import { useDraft } from "@/components/useDraft";
+import { useDraft, useServerState, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
 import {
   createDeliverable, createLabel, deleteDeliverable, deleteLabel, addProjectMember, deleteProject, removeProjectMember, setProjectVisibility, setAttachmentLimits, setGoogleShareMode, setTaskFields, updateDeliverable, updateLabel, updateProject,
@@ -118,11 +118,11 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const description = useDraft(project.description);
   const zipMb = useDraft(String(project.releaseZipMaxMb));
   const taskMb = useDraft(String(project.taskAttachMaxMb));
-  const [shareMode, setShareMode] = useState<GoogleShareMode>(project.googleShareMode);
+  const shareMode = useDraft(project.googleShareMode);
   const fileMb = useDraft(String(project.fileMaxMb));
-  const [visibility, setVisibility] = useState(project.visibility);
-  const [labels, setLabels] = useState(initialLabels);
-  const [taskFields, setTaskFieldsDraft] = useState<TaskFieldKey[]>(project.taskFields);
+  const visibility = useDraft(project.visibility);
+  const [labels, setLabels] = useServerState(initialLabels);
+  const [taskFields, setTaskFieldsDraft] = useToggleDraft(project.taskFields);
   const [confirmName, setConfirmName] = useState("");
   // Nombre, descripción o topes escritos sin guardar: se avisa antes de salir de la página o de esta pestaña.
   useUnsavedChangesGuard(
@@ -187,7 +187,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
         <Section id="members" title="Visibilidad">
           <div className="space-y-2">
             <label className="flex items-start gap-2 text-sm">
-              <input type="radio" name="visibility" className="mt-1" checked={visibility === "TEAM"} onChange={() => setVisibility("TEAM")} />
+              <input type="radio" name="visibility" className="mt-1" checked={visibility.value === "TEAM"} onChange={() => visibility.set("TEAM")} />
               <UsersIcon size={15} className="mt-0.5 shrink-0" />
               <span>
                 {t("Equipo")}
@@ -195,7 +195,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm">
-              <input type="radio" name="visibility" className="mt-1" checked={visibility === "PRIVATE"} onChange={() => setVisibility("PRIVATE")} />
+              <input type="radio" name="visibility" className="mt-1" checked={visibility.value === "PRIVATE"} onChange={() => visibility.set("PRIVATE")} />
               <EyeOff size={15} className="mt-0.5 shrink-0" />
               <span>
                 {t("Privado: solo sus miembros")}
@@ -203,7 +203,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               </span>
             </label>
           </div>
-          {visibility === project.visibility && (
+          {!visibility.changed && (
             <div className="mt-3">
               <div className="mb-1 flex items-center gap-1 text-xs font-medium text-slate-500">
                 {t("Miembros")}
@@ -212,16 +212,16 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               <MemberManager projectId={project.id} currentUserId={currentUserId} members={project.members} users={users} isPrivate={isPrivateProject} canInvite canResend={emailAvailable} />
             </div>
           )}
-          {visibility !== project.visibility && (
+          {visibility.changed && (
             <button
               className="btn-primary mt-4"
               disabled={pending}
               onClick={async () => {
-                if (visibility === "PRIVATE" && !(await confirm({ title: t("Hacer el proyecto privado"), message: project.members.some((m) => m.id !== currentUserId)
+                if (visibility.value === "PRIVATE" && !(await confirm({ title: t("Hacer el proyecto privado"), message: project.members.some((m) => m.id !== currentUserId)
                   ? t("¿Hacer el proyecto privado? Mantienen el acceso, con sus tarjetas: {names} (sus miembros, entre ellos quien lo creó, y tú). Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas. Después podrás quitar miembros.", { names: privateKeepNames(project.members, currentUserId, t, intlLocale) })
                   // Sin más miembros que tú, la lista sería solo «tú» y el paréntesis lo repetía («tú (…, y tú)»).
                   : t("¿Hacer el proyecto privado? Solo tú mantienes el acceso, con tus tarjetas. Los administradores que no sean miembros (los que lo veían solo por tenerlo en «Proyectos en los que trabajo») dejarán de verlo y se desasignarán sus tarjetas."), confirmLabel: t("Hacer privado"), danger: true }))) return;
-                run(() => setProjectVisibility(project.id, visibility), t("Visibilidad actualizada"));
+                run(() => setProjectVisibility(project.id, visibility.value), t("Visibilidad actualizada"));
               }}
             >
               {t("Guardar visibilidad")}
@@ -236,7 +236,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
-              run(async () => setGoogleShareMode(project.id, shareMode), t("Proyecto actualizado"));
+              run(async () => setGoogleShareMode(project.id, shareMode.value), t("Proyecto actualizado"));
             }}
           >
             {GOOGLE_SHARE_MODES.map((m) => {
@@ -244,7 +244,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               const unavailable = isDomainMode(m) && (isPrivateProject || !google.domain);
               return (
                 <label key={m} className={cn("flex items-start gap-2 text-sm", unavailable && "opacity-50")}>
-                  <input type="radio" name="google-share" className="mt-1" checked={shareMode === m} disabled={unavailable} onChange={() => setShareMode(m)} />
+                  <input type="radio" name="google-share" className="mt-1" checked={shareMode.value === m} disabled={unavailable} onChange={() => shareMode.set(m)} />
                   <span>{t(SHARE_MODE_LABEL[m])}</span>
                 </label>
               );
@@ -871,6 +871,8 @@ function NewLabel({ projectId, onCreated }: { projectId: string; onCreated: (l: 
         const res = await createLabel(projectId, { name, color: color ?? PALETTE[0] }, retry.keyFor([name, color])).catch((e) => actionThrowResult(e, t));
         setSaving(false);
         if (!res.ok) return toast(res.error, "error");
+        // Sin esto, borrarla y volver a crearla igual devolvía la primera, que ya no existe.
+        retry.done();
         onCreated(res.data);
         setName("");
       }}
@@ -898,13 +900,8 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
-  const [rows, setRows] = useState(initial);
   // La página se refresca al guardar (y al volver a la pestaña): entran los que ha añadido o cambiado otra persona.
-  const [shown, setShown] = useState(initial);
-  if (initial !== shown) {
-    setShown(initial);
-    setRows(initial);
-  }
+  const [rows, setRows] = useServerState(initial);
   // null: modal cerrado; "": nuevo entregable; id: edición.
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", description: "", dueDate: "" });

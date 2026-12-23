@@ -89,6 +89,9 @@ export const almacenamiento: Record<string, string> = {
   "Cambió las cuotas de almacenamiento: por proyecto de {from} a {to}; total del servidor de {fromTotal} a {toTotal}": "Changed the storage quotas: per project from {from} to {to}; server total from {fromTotal} to {toTotal}",
   "Cambió la cuota de almacenamiento del proyecto a {value}": "Changed the project's storage quota to {value}",
   "Borró definitivamente {n} {what} ({mb} MB liberados)": "Permanently deleted {n} {what} ({mb} MB freed)",
+  "adjuntos de tareas archivadas": "attachments of archived tasks",
+  "adjuntos de releases antiguas": "attachments of old releases",
+  "documentos de la papelera": "documents from the trash",
   "Borró definitivamente un fichero del proyecto ({mb} MB liberados)": "Permanently deleted a project file ({mb} MB freed)",
 
   // Subidas (adjuntos, documentación) que no caben en el disco del servidor

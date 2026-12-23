@@ -3,6 +3,7 @@
 import { Download, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { saveMaxCommentsPerTask } from "@/actions/settings";
+import { fileNameOf } from "@/components/board/download-error";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
@@ -58,7 +59,7 @@ export function SettingsAdmin({ maxComments, storage, installation, appIcon, app
     try {
       const res = await fetch("/api/admin/doctor", { cache: "no-store" });
       if (!res.ok) return toast((await res.text()) || t("Error inesperado. Inténtalo de nuevo."), "error");
-      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "diagnostico-pizarro.json";
+      const name = fileNameOf(res, "diagnostico-pizarro.json");
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;

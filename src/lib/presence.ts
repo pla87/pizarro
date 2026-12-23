@@ -387,23 +387,20 @@ function sweepViewers(now: number): void {
 }
 
 /** Quita a un usuario de la presencia (pierde acceso): deja de aparecer en cabeceras y diálogos. */
-export function dropUserPresence(userId: string, projectId?: string): void {
+export function dropUserPresence(userId: string): void {
   for (const [pid, users] of state) {
-    if (projectId && pid !== projectId) continue;
     if (users.delete(userId)) notifyPresence(pid);
     if (users.size === 0) state.delete(pid);
   }
   // Sus canales ya se han cortado (revoke.ts); por si quedara alguno, deja de contar.
   for (const [id, s] of [...liveStreams]) {
-    if (s.userId !== userId || (projectId && s.projectId !== projectId)) continue;
+    if (s.userId !== userId) continue;
     deleteLiveStream(id);
     notifyPresence(s.projectId);
   }
-  if (!projectId) {
-    for (const [taskId, v] of viewers) {
-      if (v.users.delete(userId)) notifyPresence(v.projectId);
-      if (v.users.size === 0) deleteViewers(taskId);
-    }
+  for (const [taskId, v] of viewers) {
+    if (v.users.delete(userId)) notifyPresence(v.projectId);
+    if (v.users.size === 0) deleteViewers(taskId);
   }
 }
 

@@ -123,6 +123,8 @@ export const proyectos: Record<string, string> = {
   "Guardando en la base de datos…": "Saving to the database…",
   "Preparando…": "Preparing…",
   "Progreso": "Progress",
+  "Tu sesión ha caducado: inicia sesión para ver cómo va. El trabajo sigue en el servidor.": "Your session has expired: sign in to see how it is going. The job is still running on the server.",
+  "No hay conexión con el servidor. El trabajo sigue allí: el progreso volverá a verse solo.": "There is no connection to the server. The job is still running there: the progress will come back on its own.",
   "No hay espacio suficiente en el disco del servidor para esta operación.": "There is not enough free disk space on the server for this operation.",
   "Ya tienes dos exportaciones o importaciones en curso. Espera a que termine alguna.": "You already have two exports or imports in progress. Wait for one to finish.",
   "El proyecto ya no existe.": "The project no longer exists.",
@@ -175,7 +177,11 @@ export const proyectos: Record<string, string> = {
   // Proyecto recién creado desde una plantilla: su descripción, una vez, encima de las columnas
   "Descripción del proyecto": "Project description",
   // Logs: datos y etiquetas del proyecto (antes solo «OK»)
+  // Antes decía siempre los dos: sigue en los Logs guardados.
   "Cambió el nombre y la descripción del proyecto «{name}»": "Changed the name and description of the project “{name}”",
+  "Cambió el nombre del proyecto «{from}» a «{name}» y su descripción": "Renamed the project “{from}” to “{name}” and changed its description",
+  "Cambió el nombre del proyecto «{from}» a «{name}»": "Renamed the project “{from}” to “{name}”",
+  "Cambió la descripción del proyecto «{name}»": "Changed the description of the project “{name}”",
   "Creó la etiqueta «{name}»": "Created the label “{name}”",
   "Modificó la etiqueta «{name}»": "Edited the label “{name}”",
   "Cambió el nombre de la etiqueta «{from}» a «{name}»": "Renamed the label “{from}” to “{name}”",

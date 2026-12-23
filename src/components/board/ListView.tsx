@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CalendarClock, CheckSquare, ChevronsUpDown, Lock } from "lucide-react";
-import { memo, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useMemo, useState } from "react";
 import { blockerIsDone } from "@/lib/blocked";
 import { isWhite, onColor } from "@/lib/constants";
 import { mentionsToPlain } from "@/lib/mentions";
@@ -10,6 +10,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL } from "@/lib/task-fields";
 import type { BoardColumn, BoardTask, LabelOption, UserOption } from "@/lib/types";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { Avatar } from "../ui/Avatar";
+import { useMediaQuery } from "../ui/useMediaQuery";
 import { TypeBadge } from "../ui/TypeBadge";
 import { cn } from "../ui/cn";
 import { useBoard, useTask } from "./context";
@@ -21,20 +22,11 @@ import { useCardLimit } from "./useCardLimit";
 
 type Translate = ReturnType<typeof useT>;
 
-/** Mismo punto de corte que `sm:` de Tailwind: desde aquí, tabla; por debajo, lista compacta. */
+/**
+ * Mismo punto de corte que `sm:` de Tailwind: desde aquí, tabla; por debajo, lista compacta. Solo se monta una de las dos
+ * versiones (así no hay filas ni data-task-card duplicados). En el servidor se supone escritorio.
+ */
 const DESKTOP_QUERY = "(min-width: 640px)";
-/** Solo se monta una de las dos versiones (así no hay filas ni data-task-card duplicados). En el servidor se supone escritorio. */
-function useDesktopLayout(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(DESKTOP_QUERY);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(DESKTOP_QUERY).matches,
-    () => true,
-  );
-}
 
 /** Vista de lista del tablero: las tareas no archivadas (con búsqueda y filtros del tablero) en una tabla ordenable. */
 export function ListView({ tasks, matchingIds, filtering }: { tasks: BoardTask[]; matchingIds: Set<string> | null; filtering: boolean }) {
@@ -43,7 +35,7 @@ export function ListView({ tasks, matchingIds, filtering }: { tasks: BoardTask[]
   const locale = useIntlLocale();
   const [sort, setSort] = useState<ListSort>(DEFAULT_LIST_SORT);
   const priorityEnabled = project.taskFields.includes("priority");
-  const desktop = useDesktopLayout();
+  const desktop = useMediaQuery(DESKTOP_QUERY, true);
 
   const lookups = useMemo(
     () => ({

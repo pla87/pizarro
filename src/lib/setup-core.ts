@@ -7,6 +7,8 @@ export const SETUP_CODE_TTL_MS = 24 * 60 * 60_000;
 /** Sin 0/O/1/I/L: el código se teclea mirando un log. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
+/** Un SETUP_TOKEN más corto no vale (sería adivinable). */
+export const SETUP_TOKEN_MIN = 8;
 
 export interface StoredSetupCode {
   salt: string;
@@ -55,7 +57,7 @@ export function verifySetupCode(input: string, stored: StoredSetupCode | null, n
   if (!normalized) return false;
   let ok = false;
   const token = envToken?.trim();
-  if (token && token.length >= 8 && sameString(String(input).trim(), token)) ok = true;
+  if (token && token.length >= SETUP_TOKEN_MIN && sameString(String(input).trim(), token)) ok = true;
   if (stored && now <= stored.expiresAt && sameString(digest(stored.salt, normalized), stored.hash)) ok = true;
   return ok;
 }

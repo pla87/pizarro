@@ -11,12 +11,13 @@
 // dice «Cerrar sin guardar» (o «Descartar» si no cabe) en una ventana ancha. Esperas a una condición, nunca pausas fijas. Misma base y servidor que
 // tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
 // como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
-// con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px:
+// con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
+// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -147,6 +148,18 @@ if (only.includes("pestana")) {
   await s.page.keyboard.type(" Y algo más.");
   await s.page.keyboard.press("Control+Enter");
   await L.eqEventually("PESTAÑA: guardada con Ctrl+Intro", async () => (await row(id)).description, "Texto corto. Y algo más.");
+  // En Markdown el cuadro recibe el foco aún antes: tampoco entra el Intro que lo abre.
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  const m = await L.session();
+  await U.openTask(m.page, "Volver a la pestaña");
+  await U.dialog(m.page).getByRole("group", { name: "Descripción" }).focus();
+  await m.page.keyboard.press("Enter");
+  const plain = U.dialog(m.page).locator("textarea.font-mono");
+  await plain.waitFor();
+  await L.sleep(300);
+  L.eq("PESTAÑA: en Markdown, Intro abre la descripción sin meter una línea", await plain.inputValue(), "Texto corto. Y algo más.");
+  await m.ctx.close();
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
   await L.checkEventually("PESTAÑA: el foco queda en la descripción guardada", () => read.evaluate((el) => el === document.activeElement));
   // Otra pestaña delante y vuelta a esta; y lo que hace el navegador al volver: devolver el foco al mismo elemento, sin
   // elemento de origen.
@@ -255,6 +268,8 @@ if (only.includes("aviso")) {
   await L.eqEventually("AVISO: deshecho (tipo, título y descripción de antes)", () => row(id), { title: "Varias dos", description: "", kindId: "kind_funcionalidad" });
   // Otra vez a «Respuesta» y de ahí a «Corrección» (sin plantilla): quitada, no «aplicada».
   await kindTo("Respuesta", "kind_respuesta");
+  // Con el primer cambio ya recibido en la página, como al hacerlo a mano.
+  await L.eqEventually("AVISO: aplicada otra vez", () => toastWith(s.page, "Tipo cambiado: plantilla de la descripción aplicada").count(), 1);
   await kindTo("Corrección", "kind_correccion");
   await L.checkEventually("AVISO: de «Respuesta» a «Corrección» con la plantilla sin tocar, «plantilla de la descripción quitada»", async () => (await toastWith(s.page, "Tipo cambiado: plantilla de la descripción quitada").count()) === 1);
   L.eq("AVISO: la descripción vuelve a estar vacía y el título sin prefijo", await row(id), { title: "Varias dos", description: "", kindId: "kind_correccion" });
@@ -664,8 +679,26 @@ if (only.includes("captura")) {
   await L.checkEventually("CAPTURA MD: aviso con «Reintentar»", async () => (await toastWith(m.page, "Sin conexión: no se ha subido «markdown.png»").getByRole("button", { name: "Reintentar" }).count()) === 1, { timeout: 10000 });
   await m.ctx.setOffline(false);
   await L.eqEventually("CAPTURA MD: se sube sola y entra en el texto", async () => (await area.inputValue()).includes(`(/api/attachments/${(await attachments(mid))[0]?.id})`), true, { timeout: 20000 });
-  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
   await m.ctx.close();
+
+  L.scenario("editor de símbolos en inglés: el texto de relleno de la barra sale en inglés");
+  await L.q(`UPDATE "User" SET locale='EN' WHERE email=$1`, [L.ADMIN]);
+  await L.seedTasks(COL.backlog, ["Relleno en inglés"]);
+  const e = await L.session();
+  await U.openTask(e.page, "Relleno en inglés");
+  const de = U.dialog(e.page);
+  await de.getByRole("button", { name: "Add a description…" }).click();
+  const field = de.getByPlaceholder("Markdown · @person · @docs / @sheets / @slides");
+  await field.click();
+  await de.getByRole("toolbar").first().getByRole("button", { name: "Bold", exact: true }).click();
+  await L.eqEventually("RELLENO: «Bold» sin selección escribe «**bold**»", () => field.inputValue(), "**bold**");
+  await field.fill("");
+  await field.press("ControlOrMeta+k");
+  await L.eqEventually("RELLENO: Ctrl+K escribe «[text](https://)»", () => field.inputValue(), "[text](https://)");
+  await field.fill("");
+  L.assertNoErrors("RELLENO", [e]);
+  await e.ctx.close();
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG', locale='ES'`);
 }
 
 // --- (Ronda 68) El botón del pie dice «Cerrar sin guardar» si cabe --------------------------------------------------------
@@ -859,6 +892,109 @@ if (only.includes("ancho")) {
   L.eq("ANCHO: el detalle no se desplaza a los lados", wide, []);
   L.check("ANCHO: la tabla se desplaza ella", await d.locator(".prose-md table").evaluate((x) => x.scrollWidth > x.clientWidth));
   L.assertNoErrors("ANCHO", [s]);
+  await s.ctx.close();
+}
+
+// --- Menciones con «@» -----------------------------------------------------------------------------------------------------
+if (only.includes("arroba")) {
+  L.scenario("arroba: la lista de personas en el editor con barra, en Markdown y en los comentarios");
+  const [me] = await L.q(`SELECT id, name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const at = `@${me.name.split(" ")[0].slice(0, 3)}`;
+  const token = `@[${me.name}](user:${me.id})`;
+  const option = (page) => page.locator("[role=listbox] [role=option]").filter({ hasText: me.name }).first();
+  const lists = (page) => page.locator("[role=listbox]").count();
+  const [id] = await L.seedTasks(COL.backlog, ["Con menciones"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, Array.from({ length: 40 }, (_, i) => `Línea ${i + 1}`).join("\n\n")]);
+  const s = await L.session({ viewport: { width: 1200, height: 700 } });
+  const { page } = s;
+  await U.openTask(page, "Con menciones");
+  let d = U.dialog(page);
+  await openDesc(d);
+  await editor(d).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type(at);
+  await option(page).waitFor();
+  // La lista, pegada al «@» (debajo o encima), antes y después de desplazar el diálogo.
+  const place = () => page.evaluate(() => {
+    const l = document.querySelector("[role=listbox]").getBoundingClientRect();
+    const a = document.querySelector("[contenteditable=true] [data-decoration-id]").getBoundingClientRect();
+    return { at: Math.round(a.top), near: Math.min(Math.abs(l.top - a.bottom), Math.abs(a.top - l.bottom)) < 12 };
+  });
+  const before = await place();
+  await editor(d).evaluate((e) => {
+    let n = e;
+    while (n && !(/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 40)) n = n.parentElement;
+    n?.scrollBy(0, 40);
+  });
+  await frames(page);
+  const after = await place();
+  L.eq("ARROBA: al desplazar, la lista acompaña al texto", [before.near, after.near, before.at !== after.at], [true, true, true]);
+  await U.dialog(page).locator("textarea[aria-label='Título']").first().focus();
+  await L.eqEventually("ARROBA: al irse a otro campo, la lista se cierra", () => lists(page), 0);
+  // Con un clic detrás de lo tecleado, como una persona: con focus() el navegador puede poner el cursor al principio del texto.
+  const typed = editor(d).locator("[data-decoration-id]");
+  const typedBox = await typed.boundingBox();
+  await typed.click({ position: { x: typedBox.width - 1, y: typedBox.height / 2 } });
+  await option(page).click();
+  L.eq("ARROBA: al volver se puede elegir con el ratón", [await editor(d).locator("[data-type=mention]").count(), await lists(page)], [1, 0]);
+  await saveDesc(d).click();
+  await L.eqEventually("ARROBA: y se guarda la mención", async () => (await row(id)).description.startsWith(token), true);
+
+  // Comentario: un pegado con una mención que no cabe entero entra hasta donde cabe.
+  const box = d.locator('textarea[aria-label="Nuevo comentario"]');
+  const max = await box.evaluate((el) => el.maxLength);
+  await box.fill("x".repeat(max - me.name.length - 6));
+  await box.evaluate((el, text) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, ` ${token} y algo más que no cabe`);
+  L.eq("ARROBA: un comentario pegado con mención entra hasta donde cabe", (await box.inputValue()).replace(/^x+/, ""), ` @${me.name} y a`);
+  await box.fill("");
+  await U.closeDialog(page);
+  L.assertNoErrors("ARROBA", [s]);
+  await s.ctx.close();
+
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  await L.seedTasks(COL.backlog, ["Mención en Markdown"]);
+  const m = await L.session();
+  await U.openTask(m.page, "Mención en Markdown");
+  d = U.dialog(m.page);
+  await openDesc(d);
+  const area = d.getByPlaceholder("Markdown · @persona · @docs / @sheets / @slides");
+  await area.click();
+  await m.page.keyboard.type(`Para ${at}`);
+  await option(m.page).click();
+  L.eq("ARROBA MD: la mención entra", await area.inputValue(), `Para ${token} `);
+  await m.page.keyboard.press("Control+z");
+  L.eq("ARROBA MD: Ctrl+Z la deshace y deja lo escrito", await area.inputValue(), `Para ${at}`);
+  await m.page.keyboard.press("Control+Shift+z");
+  L.eq("ARROBA MD: y rehacer la devuelve", await area.inputValue(), `Para ${token} `);
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
+  L.assertNoErrors("ARROBA MD", [m]);
+  await m.ctx.close();
+}
+
+// --- «Bloqueada por»: las terminadas, detrás, y cuántas quedan fuera de la lista ----------------------------------------
+if (only.includes("bloqueo")) {
+  L.scenario("bloqueo: el buscador enseña antes las no terminadas y dice cuántas más hay");
+  await L.cleanBoard();
+  const [doneCol] = await L.q(`SELECT name FROM "Column" WHERE "projectId"=$1 AND "isDone" ORDER BY position LIMIT 1`, [(await L.project()).id]);
+  await L.seedTasks(doneCol.name, ["Terminada bloqueo"]);
+  await L.seedTasks(COL.backlog, ["La bloqueada", ...Array.from({ length: 9 }, (_, i) => `Pendiente bloqueo ${i + 1}`)]);
+  const s = await L.session();
+  await U.openTask(s.page, "La bloqueada");
+  const picker = U.dialog(s.page).locator("[data-blocker-picker]");
+  await picker.getByRole("button", { name: "Marcar como bloqueada por otra tarea" }).click();
+  await picker.getByRole("textbox").fill("bloqueo");
+  const options = () => picker.locator("ul li button").allInnerTexts();
+  await L.eqEventually("BLOQUEO: ocho no terminadas (la terminada, detrás)", async () => (await options()).filter((x) => x.startsWith("Pendiente")).length, 8);
+  L.eq("BLOQUEO: dice cuántas más hay", await picker.locator("[data-blocker-more]").innerText().catch(() => null), "y 2 más: sigue escribiendo");
+  await picker.getByRole("textbox").fill("terminada bloqueo");
+  await L.eqEventually("BLOQUEO: buscándola, la terminada sale", options, ["Terminada bloqueo"]);
+  L.assertNoErrors("BLOQUEO", [s]);
   await s.ctx.close();
 }
 

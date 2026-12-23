@@ -4,10 +4,12 @@ import { test } from "node:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { escapeBlockStarts, formatExtensions, insertImageBlocks, tableRows } from "../src/lib/editor-extensions";
+import { escapeBlockStarts, formatExtensions, insertImageBlocks } from "../src/lib/editor-extensions";
 import { MentionChip } from "../src/lib/editor-mention";
+import { extractMentionIds } from "../src/lib/mentions";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
 import { markdownToHtml } from "../src/lib/markdown-html";
+import { tableRows } from "../src/lib/paste-table";
 import { editorMarkdown } from "../src/lib/editor-markdown";
 
 const manager = new MarkdownManager({ extensions: formatExtensions() as never });
@@ -241,4 +243,61 @@ test("insertImageBlocks: la imagen pegada va en su propio párrafo (partiendo el
   assert.equal(run("Antes  despues", 7).md, "Antes\n\n![a](/api/attachments/x1)\n\ndespues");
   // Una descripción ya guardada con la imagen dentro del párrafo se sigue leyendo igual.
   assert.equal(saved("Mira la tabla.![a](/api/attachments/x1)"), "Mira la tabla.![a](/api/attachments/x1)");
+});
+
+test("una tabla pegada como HTML solo conserva su Markdown original si es una tabla entera", () => {
+  const rule = schema.nodes.markdownTable!.spec.parseDOM![0]!;
+  const attrs = (raw: string | null) => (rule.getAttrs as (e: HTMLElement) => { raw: string } | false)({ getAttribute: () => raw } as unknown as HTMLElement);
+  for (const raw of [
+    "| a | b |\n| --- | --- |\n| 1 | 2 |",
+    "| a | b \\| c |\n|:-|-:|\n| `1` | **2** |",
+    "a | b\n--- | ---\n1 | [x](https://example.com)",
+    "| a |\n| --- |",
+    "|  | b |\n| :-: | --- |\n| uno | dos | tres |\n| @[Ana](user:u1) |",
+  ]) assert.deepEqual(attrs(raw), { raw }, raw);
+  const own = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+  for (const raw of [
+    null, "", "texto", "@[Ana](user:u1) [clic](https://example.com)",
+    "| a | b |\n@[Ana](user:u1) [clic](https://example.com)\n| 1 | 2 |", // la segunda línea no es la separadora
+    "| a | b |\n| @[Ana](user:u1) | --- |\n| 1 | 2 |",
+    "| a | b |\n| --- |\n| 1 | 2 |", // otras columnas
+    `${own}\n\n@[Ana](user:u1)`, `${own}\n@[Ana](user:u1)`, `${own}\n# título | x`, `${own}\r@[Ana](user:u1) |`, `\n${own}`, "a\n---",
+  ]) assert.equal(attrs(raw), false, JSON.stringify(raw));
+  // Lo que haya en una segunda línea que no es la separadora se ve como una fila más.
+  assert.deepEqual(tableRows("| a |\n| oculto |\n| 1 |"), [["a"], ["oculto"], ["1"]]);
+});
+
+test("la dirección y el título de un enlace se escriben de forma que no lo cierren antes de tiempo", () => {
+  // Lo que ya se escribía bien, igual.
+  for (const md of ["[a](https://example.com/a_(b)?c=d&e=%20#f)", '[a](https://example.com "Título (x) [y]")', "[a](/p/x#y)", "[a](mailto:a@example.com)"]) assert.equal(roundTrip(md), md);
+  const link = (href: string, title: string | null = null) =>
+    manager.serialize({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a", marks: [{ type: "link", attrs: { href, title } }] }] }] }).trim();
+  for (const [href, title] of [
+    ["https://example.com/a) [b](https://example.org", null], ["https://example.com/a b", null], ["https://example.com/)(", null], ["https://example.com/a\\", null],
+    ["https://example.com/@[Ana](user:u1)", null], ["https://example.com", 'x") [b](https://example.org "'], ["https://example.com", "uno\n\ndos \\"], ["https://example.com", "@[Ana](user:u1)"],
+  ] as const) {
+    const md = link(href, title);
+    const nodes = manager.parse(md).content![0]!.content!;
+    assert.equal(nodes.length, 1, md);
+    assert.equal(nodes[0]!.text, "a", md);
+    assert.equal(extractMentionIds(md).length, 0, md);
+    const again = nodes[0]!.marks![0]!.attrs as { href: string; title: string | null };
+    assert.equal(decodeURIComponent(again.href), href);
+    assert.equal(again.title, title && title.replace(/\s*\n\s*/g, " "));
+    assert.equal(roundTrip(md), md);
+  }
+});
+
+test("mención y código pegados como HTML: solo con un nombre, un id y un lenguaje que lo sean", () => {
+  const mention = getSchema([...formatExtensions(), MentionChip] as never).nodes.mention!.spec.parseDOM![0]!;
+  const el = (a: Record<string, string>) => ({ getAttribute: (k: string) => a[k] ?? null }) as unknown as HTMLElement;
+  const read = (id: string, label: string) => (mention.getAttrs as (e: HTMLElement) => { id: string; label: string } | false)(el({ "data-id": id, "data-label": label }));
+  for (const [id, label] of [["u1abc", "Ana López"], ["cmABC123", "Ana [ventas]"], ["u1", "Ana_*x*"]] as const) {
+    const attrs = read(id, label);
+    assert.ok(attrs && attrs.id === id && attrs.label === label, label);
+  }
+  for (const [id, label] of [["u1) [b](https://example.com", "Ana"], ["", "Ana"], ["u1", ""], ["u1", "x".repeat(81)], ["u-1", "Ana"]] as const) assert.equal(read(id, label), false, `${id} ${label}`);
+  const code = schema.nodes.codeBlock!.spec.parseDOM![0]!;
+  const lang = (c: string) => (code.getAttrs as (e: HTMLElement) => { language: string | null })({ firstElementChild: { classList: [c] }, getAttribute: () => null } as unknown as HTMLElement).language ?? null;
+  assert.deepEqual(["language-js", "language-c++", "language-c#", "otra", "language-@[Ana](user:u1)"].map(lang), ["js", "c++", "c#", null, null]);
 });

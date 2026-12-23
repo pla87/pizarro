@@ -9,7 +9,7 @@ import { INSTANCE_LOCALE_KEY, INSTANCE_ORG_KEY, INSTANCE_TZ_KEY, invalidateInsta
 import { hashPassword, passwordSchema } from "./password";
 import { isReservedName } from "./reserved-names";
 import { createInitialAdmin, seed } from "./seed";
-import { generateSetupCode, hashSetupCode, parseSetupEmail, parseStoredCode, setupPending, verifySetupCode, type StoredSetupCode } from "./setup-core";
+import { generateSetupCode, hashSetupCode, parseSetupEmail, parseStoredCode, SETUP_TOKEN_MIN, setupPending, verifySetupCode, type StoredSetupCode } from "./setup-core";
 
 export const SETUP_CODE_KEY = "setup.code";
 
@@ -52,7 +52,8 @@ export async function announceSetup(db: PrismaClient, log: (msg: string) => void
   log("[setup] PIZARRO ESTÁ SIN CONFIGURAR");
   log(`[setup] Abre ${base}/setup e introduce el código: ${code}`);
   log("[setup] El código caduca en 24 horas y cambia en cada arranque mientras falte la configuración.");
-  if (env.SETUP_TOKEN?.trim()) log("[setup] También vale el valor de SETUP_TOKEN.");
+  const token = env.SETUP_TOKEN?.trim();
+  if (token) log(token.length >= SETUP_TOKEN_MIN ? "[setup] También vale el valor de SETUP_TOKEN." : `[setup] SETUP_TOKEN no se usa: tiene menos de ${SETUP_TOKEN_MIN} caracteres.`);
   log(bar);
   return code;
 }

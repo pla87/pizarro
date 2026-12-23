@@ -1,6 +1,8 @@
 // Archivos de un pegado (Ctrl/⌘+V), sin React ni DOM para poder probarlo: qué archivos trae, sin duplicados, y cuáles
 // son solo la «foto» que Office y otros programas añaden al copiar texto.
 
+import type { T } from "@/i18n/core";
+
 /** Lo que se usa de un DataTransferItem del portapapeles. */
 export interface ClipboardItemLike {
   kind: string;
@@ -10,6 +12,12 @@ export interface ClipboardItemLike {
 
 /** Nombre que Chrome da a la imagen del portapapeles cuando no viene de un archivo (captura, «Copiar imagen»…). */
 export const CLIPBOARD_IMAGE_NAME = "image.png";
+
+/** Nombre de una captura pegada (adjunto o documento): «captura-2026-12-23-18-05-09.png», con la hora del dispositivo. */
+export function captureName(t: T, now = new Date()): string {
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return `${t("captura")}-${local.toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+}
 
 const fileKey = (f: File) => `${f.name}\u0000${f.type}\u0000${f.size}`;
 

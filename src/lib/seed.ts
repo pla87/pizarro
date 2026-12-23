@@ -137,20 +137,21 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
   // reinicio no lo vuelve a crear (antes reaparecía en cada arranque). Una instalación que ya tenía proyectos al llegar
   // esta marca la recibe sin ejemplo.
   if (await db.appState.findUnique({ where: { key: EXAMPLE_SEEDED_KEY }, select: { key: true } })) return;
-  const markSeeded = () => db.appState.upsert({ where: { key: EXAMPLE_SEEDED_KEY }, create: { key: EXAMPLE_SEEDED_KEY, value: "1" }, update: {} });
+  const markSeeded = (client: Pick<PrismaClient, "appState">) => client.appState.upsert({ where: { key: EXAMPLE_SEEDED_KEY }, create: { key: EXAMPLE_SEEDED_KEY, value: "1" }, update: {} });
   if ((await db.project.count()) > 0) {
-    await markSeeded();
+    await markSeeded(db);
     return;
   }
-  // Sin proyectos y sin marca: instalación nueva (la marca se pone al terminar; si algo falla, se reintenta al arrancar).
-  {
-    const project = await db.project.create({
+  // Sin proyectos y sin marca: instalación nueva. Todo a la vez, con la marca: si algo falla o el proceso muere, no queda un
+  // ejemplo a medias (el arranque siguiente vería un proyecto y lo daría por hecho) y se reintenta al arrancar.
+  await db.$transaction(async (tx) => {
+    const project = await tx.project.create({
       data: {
         name: text.project,
         description: text.projectDescription,
         position: POSITION_STEP,
         // Los administradores trabajan en él desde el principio (si no, no les saldría en los menús).
-        adminPicks: { create: (await db.user.findMany({ where: { role: "ADMIN" }, select: { id: true } })).map((u) => ({ userId: u.id })) },
+        adminPicks: { create: (await tx.user.findMany({ where: { role: "ADMIN" }, select: { id: true } })).map((u) => ({ userId: u.id })) },
         columns: { create: defaultColumns(lang).map((c, i) => ({ ...c, position: (i + 1) * POSITION_STEP })) },
         labels: {
           create: [
@@ -165,13 +166,13 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
     const [backlog, progress, next] = project.columns;
     // Fechas relativas a hoy para que el ejemplo muestre plazos vencidos, próximos y futuros.
     const inDays = (n: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + n));
-    const beta = await db.deliverable.create({
+    const beta = await tx.deliverable.create({
       data: { projectId: project.id, name: text.deliverable, description: text.deliverableDescription, dueDate: inDays(10), position: POSITION_STEP },
       select: { id: true },
     });
     // Los tipos base los crea la migración; si un admin los cambió, se usan los dos primeros.
-    const kinds = await db.taskKind.findMany({ where: { projectId: null }, orderBy: { position: "asc" }, select: { id: true } });
-    const featureKind = kinds[0] ?? (await db.taskKind.create({ data: { name: text.featureKind, color: "#22c55e", position: POSITION_STEP }, select: { id: true } }));
+    const kinds = await tx.taskKind.findMany({ where: { projectId: null }, orderBy: { position: "asc" }, select: { id: true } });
+    const featureKind = kinds[0] ?? (await tx.taskKind.create({ data: { name: text.featureKind, color: "#22c55e", position: POSITION_STEP }, select: { id: true } }));
     const fixKind = kinds[1] ?? featureKind;
     const samples = [
       { column: backlog, title: text.tasks[0], fix: false, due: 21 },
@@ -184,7 +185,7 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
     let pos = 0;
     for (const s of samples) {
       if (!s.column) continue;
-      await db.task.create({
+      await tx.task.create({
         data: {
           projectId: project.id,
           columnId: s.column.id,
@@ -203,7 +204,7 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
         },
       });
     }
-    await markSeeded();
-    log("[seed] Proyecto de ejemplo creado.");
-  }
+    await markSeeded(tx);
+  }, { timeout: 60_000 });
+  log("[seed] Proyecto de ejemplo creado.");
 }

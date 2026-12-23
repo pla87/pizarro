@@ -211,7 +211,38 @@ export function cellMarkdown(runs: readonly Run[]): string {
   return out.replace(/ {2,}/g, " ").trim();
 }
 
-// ---------------------------------------------------------------- tablas
+// ---------------------------------------------------------------- tablas en Markdown
+
+const splitCells = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim());
+/** Fila separadora de una tabla GFM («| --- | :-: |»). */
+const isSeparator = (line: string): boolean => splitCells(line).every((c) => /^:?-+:?$/.test(c));
+/** Una línea de tabla: lleva algún «|» y no empieza otro bloque (título, cita, lista, código, HTML ni sangría de código). */
+const isTableLine = (line: string): boolean => /(?<!\\)\|/.test(line) && !/^(?: {4}| {0,3}(?:\t|#{1,6}\s|>|[-+*]\s|\d{1,9}[.)]\s|```|~~~|<))/.test(line);
+
+/** Celdas de una tabla GFM («| a | b |»), sin la fila separadora; el texto de cada celda tal cual (con su Markdown). */
+export function tableRows(raw: string): string[][] {
+  return raw
+    .split("\n")
+    .filter((l) => l.trim())
+    .filter((l, i) => i !== 1 || !isSeparator(l))
+    .map((line) => splitCells(line).map((c) => c.replace(/\\\|/g, "|")));
+}
+
+/** ¿Es `raw` una tabla de Markdown entera y nada más? Cabecera, separadora con las mismas columnas y solo líneas de tabla. */
+export function isMarkdownTable(raw: string): boolean {
+  const lines = raw.split("\n");
+  const [head, sep] = lines;
+  if (raw.includes("\r") || head === undefined || sep === undefined) return false;
+  return isSeparator(sep) && splitCells(head).length === splitCells(sep).length && lines.every((l, i) => (i === 1 ? l.includes("|") : isTableLine(l)));
+}
+
+// ---------------------------------------------------------------- tablas HTML
 
 interface Cell {
   runs: Run[];
@@ -381,6 +412,20 @@ export function markdownTablePlaceholder(md: string): string {
 }
 
 /**
+ * Markdown de una tabla copiada del propio editor (lo lleva en `data-md-table`): se pega tal cual, con su alineación y su
+ * formato. Leída por sus celdas, que enseñan el Markdown sin interpretar («**2**»), los asteriscos llegaban escapados. Solo si
+ * es una tabla entera y sus celdas son las que se ven; si no, null y se lee como cualquier otra.
+ */
+function ownTable(tokens: readonly Token[]): string | null {
+  const open = tokens[0];
+  const raw = open?.kind === "open" ? open.attrs["data-md-table"] : undefined;
+  if (!raw || !isMarkdownTable(raw)) return null;
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  const seen = tokens.map((t) => (t.kind === "text" ? t.text : "")).join("");
+  return bare(seen) === bare(tableRows(raw).flat().join("")) ? raw : null;
+}
+
+/**
  * Cambia cada tabla de primer nivel del HTML pegado por el marcador de su tabla Markdown; lo demás queda igual. Sin
  * tablas (o si ninguna se puede convertir, o el HTML pasa de MAX_TABLE_HTML) devuelve el mismo texto.
  */
@@ -400,7 +445,8 @@ export function replaceHtmlTables(html: string, toPlaceholder: (md: string) => s
       else if (t.kind === "close" && t.name === "table" && --depth === 0) break;
     }
     const end = j < tokens.length ? tokens[j]!.end : html.length;
-    const md = tableFromTokens(tokens.slice(i, j + 1));
+    const table = tokens.slice(i, j + 1);
+    const md = ownTable(table) ?? tableFromTokens(table);
     if (md) {
       out += html.slice(last, tok.start) + toPlaceholder(md);
       last = end;

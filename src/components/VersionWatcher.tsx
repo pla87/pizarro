@@ -82,8 +82,9 @@ export function VersionWatcher() {
   }, []);
 
   if (!outdated) return null;
+  // `aria-live`: además de anunciarse, sigue activo con un diálogo abierto (inertBackground, Modal.tsx).
   return (
-    <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[60] mx-auto flex max-w-md items-center gap-2 rounded-xl border border-brand-200 bg-white p-2 pl-3 text-sm shadow-xl dark:border-brand-500/40 dark:bg-slate-900">
+    <div role="status" aria-live="polite" className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[60] mx-auto flex max-w-md items-center gap-2 rounded-xl border border-brand-200 bg-white p-2 pl-3 text-sm shadow-xl dark:border-brand-500/40 dark:bg-slate-900">
       <span className="flex-1">{t("Hay una versión nueva de Pizarro. Recarga para seguir.")}</span>
       <button className="btn-primary px-2.5 py-1.5" onClick={() => window.location.reload()}>
         <RefreshCw size={15} /> {t("Recargar")}

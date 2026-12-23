@@ -85,7 +85,11 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
   const lang = useLocale();
   const router = useRouter();
   const toast = useToast();
-  const [pending, start] = useActionTransition();
+  // Cada una con su marca: los botones se bloquean con cualquiera, pero «Creando…» y «Comprobando…» solo salen en lo suyo.
+  const [working, start] = useActionTransition();
+  const [creating, startCreate] = useActionTransition();
+  const [checking, startCheck] = useActionTransition();
+  const pending = working || creating || checking;
   const enabled = keyState === "ok";
   // Tareas de copia que terminan sin hacer nada (y JobRun las da por correctas): se dice por qué, en vez de «Correcta».
   // El motivo lo anota la propia tarea (JobRun, `skipped`); las filas de versiones anteriores lo deducen de la configuración.
@@ -116,7 +120,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
   const [dlError, setDlError] = useState<string | null>(null);
   const closeDl = () => (setDlOpen(false), setUseCode(false), setSecret(""), setDlError(null));
   const download = () =>
-    start(async () => {
+    startCheck(async () => {
       setDlError(null);
       const res = await requestBackupDownload(useCode ? { code: secret } : { password: secret });
       if (!res.ok) return setDlError(res.error);
@@ -159,7 +163,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
   const copyTime = (iso: string | null, stem: string) => (iso ? formatDate(iso, "dateTimeSeconds", locale) : stem);
 
   const create = () =>
-    start(async () => {
+    startCreate(async () => {
       const res = await createBackupNow();
       if (res.ok) toast(t("Copia creada: {file}", { file: res.data.file }));
       else toast(res.error, "error");
@@ -317,7 +321,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
         {run(status.lastBackup, "backup")}
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button className="btn-primary" onClick={create} disabled={!enabled || pending}>
-            {pending ? t("Creando…") : t("Crear copia ahora")}
+            {creating ? t("Creando…") : t("Crear copia ahora")}
           </button>
           {files.length > 0 && (
             <>
@@ -478,7 +482,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={closeDl}>{t("Cancelar")}</button>
-            <button className="btn-primary" disabled={pending || !secret}>{pending ? t("Comprobando…") : t("Descargar")}</button>
+            <button className="btn-primary" disabled={pending || !secret}>{checking ? t("Comprobando…") : t("Descargar")}</button>
           </div>
         </form>
       </Modal>

@@ -82,6 +82,7 @@
       "src/app/api/tasks/**"
     ],
     "tablero-cabecera-e2e": [
+      "src/components/AppShell.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/useHeaderFit.ts",
       "src/components/board/ShortcutsHelp.tsx",
@@ -203,6 +204,8 @@
       "src/components/board/heldUploads.ts",
       "src/components/ui/DescriptionField.tsx",
       "src/components/ui/RichTextEditor.tsx",
+      "src/components/ui/MentionTextarea.tsx",
+      "src/components/ui/SuggestionsList.tsx",
       "src/components/ui/pasteFiles.ts",
       "src/components/ui/Toast.tsx",
       "src/lib/kinds-special.ts",
@@ -369,6 +372,8 @@
       "src/app/api/projects/[projectId]/columns/[columnId]/program/**"
     ],
     "documentacion-formatos-e2e": [
+      "src/components/ui/clipboard.ts",
+      "src/components/ui/DescriptionTools.tsx",
       "src/components/docs/**",
       "src/lib/image-shrink.ts",
       "src/components/ui/LazyMarkdown.tsx",
@@ -428,6 +433,7 @@
       "src/lib/project-member-add.ts",
       "src/lib/task-link.ts",
       "src/lib/redirect.ts",
+      "src/lib/session.ts",
       "src/app/login/**",
       "src/components/project/**",
       "src/components/board/CopyTaskLink.tsx",
@@ -547,6 +553,8 @@
       "src/components/ui/InfoTip.tsx",
       "src/components/board/ReleaseDialog.tsx",
       "src/components/board/NewTaskDialog.tsx",
+      "src/app/(app)/admin/integrations/**",
+      "src/app/(app)/admin/legal/**",
       "src/app/(app)/admin/logs/**",
       "src/app/api/admin/logs/**",
       "src/lib/log-query.ts",
@@ -583,6 +591,7 @@
     ],
     "red-formularios-e2e": [
       "src/components/ConnectionNotice.tsx",
+      "src/components/ReleaseTemplateList.tsx",
       "src/components/auth/**",
       "src/lib/connection.ts",
       "src/lib/request.ts",
@@ -643,6 +652,8 @@
       "e2e/warn-hook.mjs"
     ],
     "tablero-vivo-e2e": [
+      "src/components/VersionWatcher.tsx",
+      "src/components/UndoButton.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/TaskCard.tsx",
       "src/components/board/ColumnView.tsx",

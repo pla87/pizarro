@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { useT } from "@/i18n/client";
 import type { useToast } from "../ui/Toast";
-import { downloadErrorText } from "./download-error";
+import { downloadErrorText, fileNameOf } from "./download-error";
 
 // Descargas de una columna que se generan en el servidor (los PDF de «Generar plan», de la semana y de la lista
 // consolidada): se piden con fetch y se guardan con un <a download>, sin salir del tablero ni abrir otra pestaña. Una a
@@ -19,11 +19,6 @@ const subscribe = (l: () => void) => {
 /** ¿Se está descargando `key`? */
 export function useDownloadBusy(key: string): boolean {
   return useSyncExternalStore(subscribe, () => inFlight.has(key), () => false);
-}
-
-/** Nombre del fichero que da el servidor en Content-Disposition (o `fallback`). */
-function fileNameOf(res: Response, fallback: string): string {
-  return /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallback;
 }
 
 /**

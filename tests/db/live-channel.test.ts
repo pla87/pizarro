@@ -224,6 +224,26 @@ describe("tarjetas sueltas (refresco en vivo sin recargar el tablero)", () => {
 });
 
 describe("acción que falla con error inesperado después de escribir", () => {
+  test("un choque (interbloqueo o fila que falta) también puede llegar con el cambio guardado: aviso full", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const seen: { action: string; full?: boolean }[] = [];
+    const stop = subscribeProject(f.project.id, (c) => seen.push(c));
+    try {
+      for (const code of ["P2034", "P2002", "P2025"]) {
+        const res = await runAction({ name: "tasks.moveTask" }, async () => {
+          noteProject(f.project.id);
+          throw Object.assign(new Error("choque"), { code });
+        });
+        assert.ok(!res.ok && /Los datos han cambiado/.test(res.error));
+      }
+      assert.deepEqual(seen.map((c) => [c.action, c.full]), Array.from({ length: 3 }, () => ["tasks.moveTask", true]));
+    } finally {
+      stop();
+    }
+  });
+
   test("las demás pestañas reciben un aviso full; un error de validación o de permisos no lo manda", async () => {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });

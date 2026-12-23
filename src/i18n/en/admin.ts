@@ -241,6 +241,7 @@ export const admin: Record<string, string> = {
   "Otro (rellenar a mano)": "Other (fill in by hand)",
   "Elige un proveedor o rellena a mano": "Pick a provider or fill in by hand",
   "Desactivar el envío de emails": "Turn off email sending",
+  "Nadie recibirá avisos, invitaciones, códigos de acceso ni enlaces para restablecer la contraseña. Se borran el servidor, el usuario y la contraseña: para volver a activarlo habrá que escribirlos otra vez.": "Nobody will get notifications, invitations, sign-in codes or password reset links. The server, the user and the password are deleted: to turn it back on, you will have to enter them again.",
   "Google Workspace (buzón con contraseña de aplicación)": "Google Workspace (mailbox with app password)",
   "Google Workspace (relay SMTP)": "Google Workspace (SMTP relay)",
   "Mailchimp Transactional (Mandrill)": "Mailchimp Transactional (Mandrill)",
@@ -274,6 +275,7 @@ export const admin: Record<string, string> = {
   "Configurado en el servidor (GOOGLE_WORKSPACE_DOMAIN).": "Set on the server (GOOGLE_WORKSPACE_DOMAIN).",
   "Vacío = cualquier cuenta de Google.": "Empty = any Google account.",
   "Desactivar el acceso con Google": "Turn off Google sign-in",
+  "Nadie podrá entrar con Google ni crear Docs, Sheets o Slides desde las tarjetas. Se borran el ID y el secreto de cliente: para volver a activarlo habrá que escribirlos otra vez.": "Nobody will be able to sign in with Google or create Docs, Sheets or Slides from cards. The client ID and secret are deleted: to turn it back on, you will have to enter them again.",
   "No se pudo copiar. Selecciónala y cópiala a mano.": "Could not copy. Select it and copy it by hand.",
   "Copiada": "Copied",
   "Un administrador debe configurar el acceso con Google en Administración → Integraciones.": "An administrator must set up Google sign-in in Administration → Integrations.",
@@ -615,6 +617,12 @@ export const admin: Record<string, string> = {
     "The next occurrence of “{title}” has no copy of an attachment in its description: it still points to the previous occurrence's",
   "La siguiente aparición de «{title}» no lleva copia de {n} adjuntos de su descripción: sigue apuntando a los de la anterior":
     "The next occurrence of “{title}” has no copy of {n} attachments in its description: they still point to the previous occurrence's",
+  "No se ha podido crear la siguiente aparición de «{title}». Devuelve la tarea a su columna y termínala otra vez para crearla.":
+    "The next occurrence of “{title}” could not be created. Move the task back to its column and finish it again to create it.",
+  "No se ha podido crear la siguiente aparición de {n} tareas. Devuélvelas a su columna y termínalas otra vez para crearla.":
+    "The next occurrence of {n} tasks could not be created. Move them back to their column and finish them again to create it.",
+  "No se pudo crear la siguiente aparición de «{title}»: {error}": "Could not create the next occurrence of “{title}”: {error}",
+  "No se pudo crear la siguiente aparición de {n} tareas que se repiten: {error}": "Could not create the next occurrence of {n} repeating tasks: {error}",
   "No se creó la siguiente aparición de «{title}»: su columna tiene el máximo de sesiones":
     "The next occurrence of “{title}” was not created: its column has the maximum number of sessions",
   "No se creó la siguiente aparición de «{title}»: el proyecto tiene el máximo de tareas activas":
@@ -703,6 +711,7 @@ export const admin: Record<string, string> = {
   "Reenvió la invitación a «{name}»{how}": "Resent the invitation to “{name}”{how}",
   "Generó un enlace de invitación nuevo para «{name}» (sin enviarlo; el anterior deja de valer)": "Generated a new invitation link for “{name}” (not sent; the previous one stops working)",
   "Generó un enlace de restablecimiento de contraseña para «{name}»": "Generated a password reset link for “{name}”",
+  "Forzó el cambio de contraseña de «{name}»{how}": "Forced a password change for “{name}”{how}",
   "Forzó el cambio de contraseña de «{name}» y le envió el enlace por email": "Forced a password change for “{name}” and emailed them the link",
   "Restableció la verificación en dos pasos de «{name}»": "Reset two-step verification for “{name}”",
   "Desvinculó la cuenta de Google de «{name}» (no se vuelve a enlazar sola)": "Unlinked the Google account from “{name}” (it won't link again on its own)",
@@ -792,6 +801,7 @@ export const admin: Record<string, string> = {
   "{n} ficheros ya borrados no se subieron (se borraron después de la copia)": "{n} already deleted files weren't uploaded (they were deleted after the backup)",
   "Retención: {error}": "Retention: {error}",
   "Faltan {missing} de {objects} ficheros en {dest} (copia {stem}).": "{missing} of {objects} files are missing at {dest} (backup {stem}).",
+  "En {dest} hay ficheros incompletos: {n} de {objects} (copia {stem}). La próxima copia los repone.": "There are incomplete files at {dest}: {n} of {objects} (backup {stem}). The next backup replaces them.",
   // Copias de seguridad → Tareas de mantenimiento: nombres en frases llanas
   "Borrar las copias de adjuntos de releases (salvo imágenes) de más de 7 días": "Delete release attachment copies (except images) older than 7 days",
   "Limpiar el historial de deshacer de más de 7 días": "Clear undo history older than 7 days",
@@ -814,6 +824,7 @@ export const admin: Record<string, string> = {
   // Abrir una tarea se anotaba en Logs hasta la v1.41.0 (ahora no se anota: UNLOGGED_READS en lib/action.ts); sus filas
   // se leen en inglés con log-legacy.ts mientras duren (LOG_RETENTION_DAYS, hasta 90 días).
   // Textos guardados por versiones anteriores (Logs)
+  "Se ha forzado el cambio, pero no se pudo enviar el email con el enlace.": "The change was forced, but the email with the link could not be sent.",
   "Abrió la tarea «{title}»": "Opened the task “{title}”",
   // Ronda 66: Logs (periodo personalizado) y Copias de seguridad para quien no instala
   "Personalizado…": "Custom…",

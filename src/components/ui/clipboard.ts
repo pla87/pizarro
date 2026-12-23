@@ -6,6 +6,7 @@ export async function copyText(text: string): Promise<boolean> {
     return true;
   } catch {
     // Alternativa para contextos sin API de portapapeles.
+    const focused = document.activeElement;
     const ta = document.createElement("textarea");
     ta.value = text;
     ta.style.position = "fixed";
@@ -14,6 +15,8 @@ export async function copyText(text: string): Promise<boolean> {
     ta.select();
     const ok = document.execCommand("copy");
     ta.remove();
+    // El campo oculto se había quedado el foco: vuelve a donde estaba.
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     return ok;
   }
 }

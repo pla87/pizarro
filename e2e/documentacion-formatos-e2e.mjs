@@ -228,6 +228,14 @@ if (only.includes("nbsp")) {
   await U.dialog(page).getByTestId("desc-copy").click();
   await sleep(400);
   L.eq("NBSP: «Copiar descripción» sin «&nbsp;»", await page.evaluate(() => navigator.clipboard.readText()), "Uno r50\n\nDos r50");
+  // Sin API de portapapeles (sin https) se copia por la vía antigua y el foco vuelve a donde estaba; si tampoco se puede, se avisa.
+  await U.dialog(page).locator('textarea[aria-label="Nuevo comentario"]').focus();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await U.dialog(page).getByTestId("desc-copy").click();
+  await L.eqEventually("COPIAR: sin https también copia, y el foco sigue donde estaba", async () => [await U.dialog(page).getByText("Copiado", { exact: true }).count(), await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))], [1, "Nuevo comentario"]);
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await U.dialog(page).getByTestId("desc-copy").click();
+  await L.eqEventually("COPIAR: si no se puede, se avisa", () => page.getByText("No se pudo copiar", { exact: true }).count(), 1);
   L.assertNoErrors("NBSP", [s]);
   await s.ctx.close();
 }

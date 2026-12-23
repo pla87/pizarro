@@ -244,6 +244,16 @@ describe("/api/feedback", () => {
     for (let i = 0; i < FEEDBACK_LIMITS.user; i++) assert.equal((await post({ kind: "bug", text: `envío ${i}` })).status, 200, `envío ${i}`);
   });
 
+  test("20 intentos en una hora sin que salga ninguno: pide esperar, no dice que ya se han enviado los 5 del día", async () => {
+    const user = await makeUser();
+    resetLimits(user.id);
+    await loginAs(user);
+    for (let i = 0; i < 20; i++) assert.equal(await errorOf(await post({ kind: "bug", text: "" })), "empty");
+    const more = await post({ kind: "bug", text: "uno que valdría" });
+    assert.deepEqual([more.status, await errorOf(more)], [429, "rate_tries"]);
+    resetLimits(user.id);
+  });
+
   test("límites: 5 al día por persona y 20 por instalación", async () => {
     const people = await Promise.all(Array.from({ length: 5 }, () => makeUser()));
     resetLimits(...people.map((p) => p.id));

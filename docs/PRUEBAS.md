@@ -1246,3 +1246,21 @@ Del 13 al 15, con un teléfono Android y la app instalada.
    previa dice qué columnas no se leen.
 10. **Código por email al entrar** con el correo mal configurado: la pantalla dice que no se ha podido enviar, no que se ha enviado.
 11. **Informe semanal y resumen diario** de esa semana: llegan una vez, también si el servidor se reinició a la hora del envío.
+
+## 40. Ronda 91 (sin publicar)
+
+1. **Etiquetas:** con una etiqueta «Urgente», crear o renombrar otra a «urgente» no deja y dice cuál hay. Pegar una tarea en JSON con
+   «URGENTE» le pone la que ya existe.
+2. **Archivar con algo a medias:** escribe en la descripción de una tarea sin guardar y pulsa *Archivar*: pregunta antes.
+3. **Renombrar sin red:** corta la red y cambia el título de una tarjeta: el aviso trae **Copiar tu texto**.
+4. **Subtareas:** borra una: sale «Subtarea borrada» con **Deshacer**.
+5. **Archivadas:** abre una tarea archivada: se ven su responsable, fechas, etiquetas y enlace sin restaurarla.
+6. **Copiar en Safari** (Mac o iPhone): el botón de copiar la descripción la pega con formato en un correo. Es lo único de esta lista
+   que no se ha podido probar en la nube.
+7. **Dos administradores, Google:** los dos abren *Integraciones → Google*. Uno guarda; el otro, sin recargar, guarda después: le avisa
+   de que ha cambiado, no lo pisa.
+8. **Importar de Trello** un tablero con fechas marcadas como cumplidas: un aviso dice cuántas.
+9. **Tabla en una descripción:** copia una tabla con negritas y enlaces de una tarea y pégala en otra: llega igual.
+10. **Aviso de versión nueva** con un diálogo abierto (tras publicar): *Recargar* funciona.
+11. **Compartir fuera, comentario que no se puede guardar** (demasiados seguidos, por ejemplo): vuelve escrito, para copiarlo, y dice por qué.
+12. **Descripción con el teclado:** guarda con Ctrl+Intro y pulsa *Intro*: se vuelve a abrir sin una línea en blanco de más.

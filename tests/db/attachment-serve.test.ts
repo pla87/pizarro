@@ -53,6 +53,23 @@ async function warm(id: string) {
 }
 
 describe("/api/attachments: caché y acceso", () => {
+  test("la descarga de una imagen conserva el nombre entero: solo cambia una extensión de imagen", async () => {
+    const member = await makeUser();
+    const f = await makeProject({ members: [member] });
+    const { att } = await makeAttachment(f);
+    await loginAs(member);
+    const name = async (originalName: string) => {
+      const a = await db.taskAttachment.create({ data: { taskId: att.taskId, originalName, size: 8, isImage: true, mimeType: "image/webp" } });
+      await writeFile(attachmentPath(a.id, "full"), "full-img");
+      const res = await get(a.id, { download: true });
+      await res.arrayBuffer();
+      return res.headers.get("content-disposition");
+    };
+    assert.equal(await name("foto (1).png"), "attachment; filename*=UTF-8''foto%20%281%29.webp");
+    assert.equal(await name("Plano v1.2 final"), "attachment; filename*=UTF-8''Plano%20v1.2%20final.webp");
+    await logout();
+  });
+
   test("con acceso: 200 con ETag, max-age=120 la miniatura, 10 la imagen en línea y 304 al revalidar", async () => {
     const member = await makeUser();
     const f = await makeProject({ members: [member] });
