@@ -17,6 +17,7 @@ import {
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 import { applyShareChange, resolveShareToken } from "../../src/lib/share-out";
+import { spawnRecurrences } from "../../src/lib/recurrence";
 import { importTasks } from "../../src/lib/task-import";
 import type { Prisma } from "../../src/generated/prisma/client";
 
@@ -272,6 +273,32 @@ describe("la misma acción, dos veces a la vez", () => {
     assert.equal(await db.taskEvent.count({ where: { taskId: t.id, code: "done" } }), 1);
     assert.equal(await db.notification.count({ where: { taskId: t.id, type: "COMMENT" } }), 1);
     assert.equal(await db.task.count({ where: { recurrenceFromId: t.id } }), 1);
+  });
+});
+
+describe("el alta espera a la columna sin tener ya bloqueada a la persona", () => {
+  // Con la persona bloqueada mientras espera a la columna, se cruzaba con quien mueve tarjetas y quien le quita el acceso.
+  const personFree = (userId: string) => (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE NOWAIT`;
+
+  test("crear una tarea y crear varias", async () => {
+    const { ana, beto, f } = await pair();
+    const base = { projectId: f.project.id, columnId: f.columns.todo, assigneeId: beto.id };
+    const creates: (() => Promise<{ ok: boolean }>)[] = [
+      () => createTask({ ...base, title: "Una", kindId: f.kindId }),
+      () => createTasks({ ...base, tasks: [{ title: "Dos", kindId: f.kindId }] }),
+    ];
+    for (const create of creates) assert.ok((await race(columnOrder(f.columns.todo), () => as(ana, create), undefined, personFree(beto.id)))[0].ok);
+  });
+
+  test("la siguiente de una repetida, que además nace de la persona que la columna tenga entonces", async () => {
+    const { ana, beto, f } = await pair();
+    await db.column.update({ where: { id: f.columns.todo }, data: { assigneeId: ana.id } });
+    const t = await makeTask(f, { recurrence: "DAILY" });
+    await race(columnOrder(f.columns.todo), () => spawnRecurrences([t.id], ana.id), undefined, async (tx) => {
+      await personFree(ana.id)(tx);
+      await tx.column.update({ where: { id: f.columns.todo }, data: { assigneeId: beto.id } });
+    });
+    assert.equal((await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } })).assigneeId, beto.id);
   });
 });
 

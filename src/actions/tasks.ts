@@ -190,9 +190,9 @@ export async function createTask(input: z.input<typeof createSchema>) {
     try {
       created = await db.$transaction(async (tx) => {
       await assertTaskCapacity(tx, data.projectId);
-      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
-      // Al final de la columna, con la columna bloqueada: dos altas a la vez no comparten posición.
+      // Al final de la columna, con la columna bloqueada: dos altas a la vez no comparten posición. Antes que la persona (ver lockAssignable).
       await lockColumns(tx, [data.columnId]);
+      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
       // Columna «Programa del curso»: como mucho PROGRAM_MAX_SESSIONS sesiones (column-capacity.ts).
       const room = await assertColumnRoom(tx, data.columnId, 1);
       // Columna «Asignación a persona»: la tarea nace de su persona y, sin fecha, con la del plazo (column-assign.ts).
@@ -341,8 +341,8 @@ export async function createTasks(input: z.input<typeof createManySchema>) {
     const { ids, assigneeId } = await db.$transaction(async (tx) => {
       // Todo o nada: si el lote no cabe, no se crea ninguna.
       await assertTaskCapacity(tx, data.projectId, data.tasks.length);
-      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
       await lockColumns(tx, [data.columnId]);
+      if (data.assigneeId) await assertAssignable(data.projectId, data.assigneeId, tx);
       const room = await assertColumnRoom(tx, data.columnId, data.tasks.length);
       // Columna «Asignación a persona»: todas nacen de su persona (y, sin fecha, con la del plazo).
       const assigned = newTaskAssignment(await columnAssignment(tx, room), { assigneeId: data.assigneeId, dueDate });

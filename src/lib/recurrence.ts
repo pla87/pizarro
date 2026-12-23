@@ -275,10 +275,11 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
   const createMany = async (batch: Item[]): Promise<(string | null)[]> => {
     try {
       return await db.$transaction(async (tx) => {
-        const items = await fresh(tx, batch);
-        const cols = [...new Set(items.map((i) => i.columnId))];
+        const cols = [...new Set(batch.map((i) => i.columnId))];
         await lockColumns(tx, cols);
         if (await tx.column.count({ where: { id: { in: cols }, role: "PROGRAM" } })) throw PROGRAM_SINCE_READ;
+        // Con la columna ya bloqueada, como en createOne: su persona es la de ahora, y las personas se bloquean después.
+        const items = await fresh(tx, batch);
         const pos = new Map<string, number>();
         for (const c of cols) pos.set(c, (await lastPositionIn(tx, c)) ?? 0);
         const rows = await tx.task.createManyAndReturn({
