@@ -15,7 +15,7 @@ arriba de «Decisiones por ronda».
 ## Decisiones por ronda
 
 **Ronda 92 (ya aplicada, sin publicar; sesión en la nube):** 615 comprobaciones sobre la v1.86.0 (`docs/BUGS-300.md`, 1296 a 1910; el
-propietario pidió 500), con 139 filas de fallo que venían de unas 90 causas, todas arregladas. Lo más grave fue el editor visual, donde
+propietario pidió 500), con 139 filas de fallo que venían de unas 80 causas, todas arregladas. Lo más grave fue el editor visual, donde
 Ctrl+Intro borraba lo seleccionado, y un fallo de seguridad crítico, contado al propietario en privado junto a los demás. El
 propietario dijo que no conoce ninguna instalación ajena, así que no hubo versión de urgencia: va todo junto. Lo que más se repetía:
 deshacer con lo que otra persona había cambiado a la vez, el teclado en pantalla del móvil, el foco que se perdía y variables de
