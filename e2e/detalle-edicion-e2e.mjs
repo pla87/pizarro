@@ -148,6 +148,18 @@ if (only.includes("pestana")) {
   await s.page.keyboard.type(" Y algo más.");
   await s.page.keyboard.press("Control+Enter");
   await L.eqEventually("PESTAÑA: guardada con Ctrl+Intro", async () => (await row(id)).description, "Texto corto. Y algo más.");
+  // En Markdown el cuadro recibe el foco aún antes: tampoco entra el Intro que lo abre.
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  const m = await L.session();
+  await U.openTask(m.page, "Volver a la pestaña");
+  await U.dialog(m.page).getByRole("group", { name: "Descripción" }).focus();
+  await m.page.keyboard.press("Enter");
+  const plain = U.dialog(m.page).locator("textarea.font-mono");
+  await plain.waitFor();
+  await L.sleep(300);
+  L.eq("PESTAÑA: en Markdown, Intro abre la descripción sin meter una línea", await plain.inputValue(), "Texto corto. Y algo más.");
+  await m.ctx.close();
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
   await L.checkEventually("PESTAÑA: el foco queda en la descripción guardada", () => read.evaluate((el) => el === document.activeElement));
   // Otra pestaña delante y vuelta a esta; y lo que hace el navegador al volver: devolver el foco al mismo elemento, sin
   // elemento de origen.
@@ -256,6 +268,8 @@ if (only.includes("aviso")) {
   await L.eqEventually("AVISO: deshecho (tipo, título y descripción de antes)", () => row(id), { title: "Varias dos", description: "", kindId: "kind_funcionalidad" });
   // Otra vez a «Respuesta» y de ahí a «Corrección» (sin plantilla): quitada, no «aplicada».
   await kindTo("Respuesta", "kind_respuesta");
+  // Con el primer cambio ya recibido en la página, como al hacerlo a mano.
+  await L.eqEventually("AVISO: aplicada otra vez", () => toastWith(s.page, "Tipo cambiado: plantilla de la descripción aplicada").count(), 1);
   await kindTo("Corrección", "kind_correccion");
   await L.checkEventually("AVISO: de «Respuesta» a «Corrección» con la plantilla sin tocar, «plantilla de la descripción quitada»", async () => (await toastWith(s.page, "Tipo cambiado: plantilla de la descripción quitada").count()) === 1);
   L.eq("AVISO: la descripción vuelve a estar vacía y el título sin prefijo", await row(id), { title: "Varias dos", description: "", kindId: "kind_correccion" });
@@ -917,7 +931,10 @@ if (only.includes("arroba")) {
   L.eq("ARROBA: al desplazar, la lista acompaña al texto", [before.near, after.near, before.at !== after.at], [true, true, true]);
   await U.dialog(page).locator("textarea[aria-label='Título']").first().focus();
   await L.eqEventually("ARROBA: al irse a otro campo, la lista se cierra", () => lists(page), 0);
-  await editor(d).focus();
+  // Con un clic detrás de lo tecleado, como una persona: con focus() el navegador puede poner el cursor al principio del texto.
+  const typed = editor(d).locator("[data-decoration-id]");
+  const typedBox = await typed.boundingBox();
+  await typed.click({ position: { x: typedBox.width - 1, y: typedBox.height / 2 } });
   await option(page).click();
   L.eq("ARROBA: al volver se puede elegir con el ratón", [await editor(d).locator("[data-type=mention]").count(), await lists(page)], [1, 0]);
   await saveDesc(d).click();

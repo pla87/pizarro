@@ -2255,7 +2255,10 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
             if (!placingFocus.current && e.target === e.currentTarget && focusFromElsewhere(e)) setEditing(true);
           }}
           onKeyDown={(e) => {
-            if (e.target === e.currentTarget && e.key === "Enter") setEditing(true);
+            if (e.target !== e.currentTarget || e.key !== "Enter") return;
+            // El editor se lleva el foco en el acto: sin esto, el mismo Intro metería en él una línea en blanco.
+            e.preventDefault();
+            setEditing(true);
           }}
         >
           <Markdown>{value}</Markdown>
