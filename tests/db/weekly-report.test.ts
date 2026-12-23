@@ -16,6 +16,7 @@ import { generateProjectReportPdf, reportCounts } from "../../src/lib/report-bui
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "../../src/lib/report-render";
 import { localParts } from "../../src/lib/schedule";
 import { REPORT_MAX_TASKS, WEEKLY_REPORT_LIST_LIMIT } from "../../src/lib/report";
+import { pdfRuns } from "../pdf-runs";
 
 let outbox = "";
 const prevOutbox = process.env.MAIL_OUTBOX_DIR;
@@ -351,6 +352,24 @@ describe("informe semanal de un proyecto enorme", () => {
     assert.ok(emailBytes < 150 * 1024, `el email del informe semanal pesa ${emailBytes} bytes`);
     assert.ok(pdfBytes * 4 < fullBytes, `semanal ${pdfBytes} bytes, completo ${fullBytes} bytes`);
   });
+});
+
+test("la fecha de cada release es la de la zona de la app, como en la pantalla de Releases", async () => {
+  const u = await makeUser();
+  const f = await makeProject({ members: [u] });
+  // Las 00:30 del 11 de diciembre en Madrid.
+  await db.release.create({ data: { projectId: f.project.id, number: 1, title: "Nocturna", content: "", deployedAt: new Date("2025-12-10T23:30:00Z") } });
+  const prev = process.env.APP_TIMEZONE;
+  process.env.APP_TIMEZONE = "Europe/Madrid";
+  try {
+    const report = await generateProjectReportPdf(f.project.id, { generatedBy: "Ana", locale: "es" });
+    const text = pdfRuns(report!.pdf).join(" ").replace(/\s+/g, " ");
+    assert.match(text, /11 dic 2025/);
+    assert.doesNotMatch(text, /10 dic 2025/);
+  } finally {
+    if (prev === undefined) delete process.env.APP_TIMEZONE;
+    else process.env.APP_TIMEZONE = prev;
+  }
 });
 
 describe("recuentos del informe", () => {

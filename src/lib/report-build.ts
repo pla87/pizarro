@@ -264,7 +264,7 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
       },
     })),
     deliverables: deliverables.map((d) => ({ ...d, dueDate: dateToIso(d.dueDate), progress: progress.get(d.id) })),
-    releases: releases.map((r) => ({ number: r.number, title: r.title, deployedAt: r.deployedAt.toISOString(), taskCount: r.taskCount })),
+    releases: releases.map((r) => ({ number: r.number, title: r.title, day: todayIso(appTimeZone(), r.deployedAt), taskCount: r.taskCount })),
     archivedCount,
     taskFields: normalizeTaskFields(project.taskFields),
     counts,

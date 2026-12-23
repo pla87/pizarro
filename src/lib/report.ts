@@ -49,7 +49,8 @@ export interface ReportInput {
    * Sin él, se cuentan las de `tasks` con el mismo criterio (deliverableProgress).
    */
   deliverables: { id: string; name: string; description: string; dueDate: string | null; progress?: DeliverableProgress }[];
-  releases: { number: number; title: string; deployedAt: string; taskCount: number }[];
+  /** `day`: día del despliegue en la zona de la app (YYYY-MM-DD). */
+  releases: { number: number; title: string; day: string; taskCount: number }[];
   archivedCount: number;
   /** Campos opcionales que el proyecto tiene activados (el informe solo incluye esos). */
   taskFields?: TaskFieldKey[];

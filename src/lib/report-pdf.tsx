@@ -520,7 +520,7 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
     ...section(t("Últimas releases"), r.releases, [
       { label: t("Nº"), width: "9%", render: (x) => `R${x.number}` },
       { label: t("Título"), width: "56%", render: (x) => x.title },
-      { label: t("Fecha"), width: "21%", render: (x) => formatDay(x.deployedAt.slice(0, 10), r.today, locale) },
+      { label: t("Fecha"), width: "21%", render: (x) => formatDay(x.day, r.today, locale) },
       { label: t("Tareas"), width: "14%", render: (x) => num(x.taskCount) },
     ], (rel) => rowUnits(rel.title, 56), big),
   ];
