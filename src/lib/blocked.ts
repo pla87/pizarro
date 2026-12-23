@@ -22,3 +22,24 @@ export function wouldCycle(taskId: string, blockerId: string, next: (id: string)
 export function blockerIsDone(blocker: { columnId: string } | undefined, columns: readonly { id: string; isDone: boolean }[]): boolean {
   return !blocker || (columns.find((c) => c.id === blocker.columnId)?.isDone ?? false);
 }
+
+/**
+ * Lista del buscador de «Bloqueada por»: de las tareas que pasan `matches` y no crearían un ciclo, las `max` primeras
+ * (antes las que no han terminado: una terminada no bloquea nada) y cuántas más hay.
+ */
+export function blockerCandidates<X extends { id: string; columnId: string; blockedBy?: { id: string } | null }>(
+  taskId: string,
+  tasks: readonly X[],
+  columns: readonly { id: string; isDone: boolean }[],
+  matches: (task: X) => boolean,
+  max: number,
+): { shown: X[]; more: number } {
+  const byId = new Map(tasks.map((x) => [x.id, x]));
+  const open: X[] = [];
+  const done: X[] = [];
+  for (const x of tasks) {
+    if (!matches(x) || wouldCycle(taskId, x.id, (id) => byId.get(id)?.blockedBy?.id)) continue;
+    (blockerIsDone(x, columns) ? done : open).push(x);
+  }
+  return { shown: [...open, ...done].slice(0, max), more: Math.max(0, open.length + done.length - max) };
+}

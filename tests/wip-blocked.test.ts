@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sameTask } from "../src/components/board/sameTask";
-import { blockerIsDone, wouldCycle } from "../src/lib/blocked";
+import { blockerCandidates, blockerIsDone, wouldCycle } from "../src/lib/blocked";
 import { assertNoBlockCycles } from "../src/lib/project-export/read";
 import type { BoardTask } from "../src/lib/types";
 import { buildTemplateApplication, templateInputSchema } from "../src/lib/project-templates";
@@ -121,5 +121,22 @@ describe("tablero: sameTask no invalida tarjetas por un blockedBy nuevo pero igu
   test("las listas de valores siguen comparándose por contenido", () => {
     assert.equal(sameTask(base, { ...base, labelIds: ["l1"] } as BoardTask), true);
     assert.equal(sameTask(base, { ...base, labelIds: ["l2"] } as BoardTask), false);
+  });
+});
+
+describe("candidatas de «Bloqueada por»", () => {
+  const columns = [{ id: "c", isDone: false }, { id: "hecho", isDone: true }];
+  const card = (id: string, columnId = "c", blocker?: string) => ({ id, columnId, blockedBy: blocker ? { id: blocker } : null });
+  const ids = (r: { shown: { id: string }[]; more: number }) => [r.shown.map((x) => x.id), r.more];
+
+  test("primero las no terminadas, y se dice cuántas quedan fuera", () => {
+    const tasks = [card("h1", "hecho"), card("a"), card("h2", "hecho"), card("b"), card("c1")];
+    assert.deepEqual(ids(blockerCandidates("yo", tasks, columns, () => true, 4)), [["a", "b", "c1", "h1"], 1]);
+    assert.deepEqual(ids(blockerCandidates("yo", tasks, columns, () => true, 8)), [["a", "b", "c1", "h1", "h2"], 0]);
+  });
+
+  test("las que crearían un ciclo o no pasan el filtro ni salen ni se cuentan", () => {
+    const tasks = [card("yo"), card("a", "c", "yo"), card("b", "c", "a"), card("d"), card("e")];
+    assert.deepEqual(ids(blockerCandidates("yo", tasks, columns, (x) => x.id !== "e", 1)), [["d"], 0]);
   });
 });

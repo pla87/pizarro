@@ -12,12 +12,12 @@
 // tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
 // como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
 // con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
-// Ctrl+Z deshace una mención en Markdown:
+// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -940,6 +940,27 @@ if (only.includes("arroba")) {
   await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
   L.assertNoErrors("ARROBA MD", [m]);
   await m.ctx.close();
+}
+
+// --- «Bloqueada por»: las terminadas, detrás, y cuántas quedan fuera de la lista ----------------------------------------
+if (only.includes("bloqueo")) {
+  L.scenario("bloqueo: el buscador enseña antes las no terminadas y dice cuántas más hay");
+  await L.cleanBoard();
+  const [doneCol] = await L.q(`SELECT name FROM "Column" WHERE "projectId"=$1 AND "isDone" ORDER BY position LIMIT 1`, [(await L.project()).id]);
+  await L.seedTasks(doneCol.name, ["Terminada bloqueo"]);
+  await L.seedTasks(COL.backlog, ["La bloqueada", ...Array.from({ length: 9 }, (_, i) => `Pendiente bloqueo ${i + 1}`)]);
+  const s = await L.session();
+  await U.openTask(s.page, "La bloqueada");
+  const picker = U.dialog(s.page).locator("[data-blocker-picker]");
+  await picker.getByRole("button", { name: "Marcar como bloqueada por otra tarea" }).click();
+  await picker.getByRole("textbox").fill("bloqueo");
+  const options = () => picker.locator("ul li button").allInnerTexts();
+  await L.eqEventually("BLOQUEO: ocho no terminadas (la terminada, detrás)", async () => (await options()).filter((x) => x.startsWith("Pendiente")).length, 8);
+  L.eq("BLOQUEO: dice cuántas más hay", await picker.locator("[data-blocker-more]").innerText().catch(() => null), "y 2 más: sigue escribiendo");
+  await picker.getByRole("textbox").fill("terminada bloqueo");
+  await L.eqEventually("BLOQUEO: buscándola, la terminada sale", options, ["Terminada bloqueo"]);
+  L.assertNoErrors("BLOQUEO", [s]);
+  await s.ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();

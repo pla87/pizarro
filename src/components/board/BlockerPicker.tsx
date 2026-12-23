@@ -3,7 +3,7 @@
 import { Lock, X } from "lucide-react";
 import { useId, useState } from "react";
 import { useT } from "@/i18n/client";
-import { blockerIsDone, wouldCycle } from "@/lib/blocked";
+import { blockerCandidates, blockerIsDone } from "@/lib/blocked";
 import { mentionsToPlain } from "@/lib/mentions";
 import type { BoardTask } from "@/lib/types";
 import { normalizeSearch } from "@/lib/search-accents";
@@ -35,22 +35,17 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
   const done = blocked ? blockerIsDone(live, columns) : false;
   const title = mentionsToPlain(live?.title ?? blocked?.title ?? "");
 
-  const byId = new Map(tasks.map((x) => [x.id, x]));
   // Las que esperan a esta (las archivadas no están en el tablero y no salen).
   // Sin copias provisionales (Ctrl al soltar): aún no existen en el servidor y abrirlas no hace nada.
   const blocking = tasks.filter((x) => x.blockedBy?.id === task.id && x.id !== task.id && !isPendingCopy(x.id));
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
-  // Primero el texto; wouldCycle (que sigue la cadena) solo se calcula sobre los que se van a enseñar, sin recorrer todo el tablero.
-  const candidates: BoardTask[] = [];
-  if (searching) {
-    for (const x of tasks) {
-      if (candidates.length >= MAX_RESULTS) break;
-      if (x.id === task.id || x.id === blocked?.id) continue;
-      if (!words.every((w) => normalizeSearch(mentionsToPlain(x.title)).includes(w))) continue;
-      if (wouldCycle(task.id, x.id, (id) => byId.get(id)?.blockedBy?.id)) continue;
-      candidates.push(x);
-    }
-  }
+  // Una copia provisional tampoco sirve de bloqueadora: el servidor no la conoce.
+  const matches = (x: BoardTask) => {
+    if (x.id === task.id || x.id === blocked?.id || isPendingCopy(x.id)) return false;
+    const title = words.length ? normalizeSearch(mentionsToPlain(x.title)) : "";
+    return words.every((w) => title.includes(w));
+  };
+  const { shown: candidates, more } = searching ? blockerCandidates(task.id, tasks, columns, matches, MAX_RESULTS) : { shown: [], more: 0 };
 
   const pick = (x: BoardTask) => {
     setSearching(false);
@@ -116,6 +111,7 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
                 </button>
               </li>
             ))}
+            {more > 0 && <li className="px-2.5 py-1.5 text-xs text-slate-500" data-blocker-more>{t("y {n} más: sigue escribiendo", { n: more })}</li>}
           </ul>
           <button type="button" className="mt-1 text-xs text-slate-500 hover:underline" onClick={() => { setSearching(false); setQuery(""); }}>{t("Cancelar")}</button>
         </div>
