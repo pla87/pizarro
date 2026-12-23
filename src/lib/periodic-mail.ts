@@ -57,8 +57,8 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
   const [created, done, comments, assigned, assignedNew, due, noteMentions, taskMentions, dueNotices] = await Promise.all([
     // «Tareas nuevas»: las que crearon otras personas (las suyas ya las conoce, como sus comentarios).
     db.task.findMany({ where: { ...live, createdAt: { gte: since }, OR: [{ createdById: null }, { createdById: { not: user.id } }] }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: taskSelect }),
-    // «Terminadas»: también las que se archivaron después de terminarlas (archivar lo terminado es lo normal antes del envío).
-    db.taskEvent.findMany({ where: { code: "done", createdAt: { gte: since }, task: { project: working } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
+    // «Terminadas»: también las que se archivaron después de terminarlas (archivar lo terminado es lo normal antes del envío), y no las que se han vuelto a abrir.
+    db.taskEvent.findMany({ where: { code: "done", createdAt: { gte: since }, task: { project: working, OR: [{ archivedAt: { not: null } }, { column: { isDone: true } }] } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
     // Solo las tareas que sigue (misma regla que notifyComment, ver followers.ts): una fila de seguimiento sin silenciar, o,
     // sin fila suya, haberla creado o tenerla asignada. Una fila silenciada gana al seguimiento implícito.
     !wants.comments ? none : db.taskComment.findMany({

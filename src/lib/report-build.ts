@@ -364,13 +364,13 @@ export function generateWeekPlanPdf(
       where: { projectId, columnId, archivedAt: null },
       orderBy: [{ position: "asc" }, { id: "asc" }],
       take: 2000,
-      select: { title: true, dueDate: true, kind: { select: { id: true, name: true } }, assignee: { select: { name: true } } },
+      select: { title: true, dueDate: true, kind: { select: { id: true, name: true } }, assigneeId: true, assignee: { select: { name: true } } },
     });
     const locale = intlLocale(opts.locale);
     const today = todayIso(appTimeZone());
     const week = weekBoundsIso(today);
     const sections = buildWeekPlan(
-      tasks.map((x) => ({ title: mentionsToPlain(x.title), kind: localizeGeneralKind(x.kind, opts.locale).name, assigneeName: x.assignee?.name ?? null, dueDate: dateToIso(x.dueDate) })),
+      tasks.map((x) => ({ title: mentionsToPlain(x.title), kind: localizeGeneralKind(x.kind, opts.locale).name, assigneeId: x.assigneeId, assigneeName: x.assignee?.name ?? null, dueDate: dateToIso(x.dueDate) })),
       today, opts.groupBy, t, locale,
     );
     const pdf = await renderPdf({ kind: "weekPlan", locale: opts.locale, input: { project: column.project.name, column: column.name, today, weekStart: week.start, weekEnd: week.end, generatedBy: opts.generatedBy, groupBy: opts.groupBy, sections } }, opts.signal, opts.owner);
