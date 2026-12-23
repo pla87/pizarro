@@ -211,11 +211,10 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
       return new Set(wanted.length ? (await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM ${Prisma.raw(`"${table}"`)} WHERE "id" = ANY(${wanted}::text[]) ORDER BY "id" FOR KEY SHARE`).map((x) => x.id) : []);
     };
     const labels = await alive("Label", items.flatMap((i) => i.src.labels.map((l) => l.labelId)));
-    const kinds = await alive("TaskKind", items.map((i) => i.data.kindId));
+    await alive("TaskKind", items.map((i) => i.data.kindId));
     const deliverables = await alive("Deliverable", items.map((i) => i.data.deliverableId));
-    // Al borrar un tipo, sus tareas pasan a otro: el que tenga ahora la que se ha terminado.
-    const lost = items.filter((i) => !kinds.has(i.data.kindId)).map((i) => i.src.id);
-    const kindNow = new Map(lost.length ? (await tx.task.findMany({ where: { id: { in: lost } }, select: { id: true, kindId: true } })).map((x) => [x.id, x.kindId]) : []);
+    // Al borrar u ocultar un tipo, sus tareas pasan a otro: el que tenga ahora la que se ha terminado.
+    const kindNow = new Map((await tx.task.findMany({ where: { id: { in: items.map((i) => i.src.id) } }, select: { id: true, kindId: true } })).map((x) => [x.id, x.kindId]));
     return items.map((i) => ({
       ...i,
       src: { ...i.src, labels: i.src.labels.filter((l) => labels.has(l.labelId)) },

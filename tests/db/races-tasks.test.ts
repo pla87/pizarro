@@ -12,11 +12,13 @@ import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 import { deployRelease } from "../../src/actions/releases";
 import { generateShareWeb } from "../../src/actions/share-out";
 import {
-  addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, deleteAttachment, deleteTaskLink, editComment, makeEvergreen, moveTask, reorderSubtask, updateSubtask, updateTask,
-  pasteTaskJson,
+  addComment, addSubtask, addSubtasks, archiveTask, archiveTasks, createTask, createTasks, deleteAttachment, deleteTaskLink, duplicateTask, editComment, makeEvergreen, moveTask, pasteTaskJson,
+  reorderSubtask, updateSubtask, updateTask,
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
 import { applyShareChange, resolveShareToken } from "../../src/lib/share-out";
+import { importTasks } from "../../src/lib/task-import";
+import type { Prisma } from "../../src/generated/prisma/client";
 
 const get = (id: string) => db.task.findUniqueOrThrow({ where: { id } });
 const setRole = (id: string, role: "NEXT_RELEASE" | "IN_PRODUCTION") => db.column.update({ where: { id }, data: { role } });
@@ -281,6 +283,50 @@ describe("destinos que dejan de valer a la vez", () => {
     expectOk(hidden);
     expectFail(chosen);
     assert.equal((await db.column.findUniqueOrThrow({ where: { id: f.columns.todo } })).defaultKindId, null);
+    await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
+    await db.taskKind.delete({ where: { id: general.id } });
+  });
+
+  test("un tipo que otra persona oculta mientras se crea, duplica o cambia una tarea con él: ninguna se queda con él", async () => {
+    const { ana, beto, f } = await pair();
+    const general = await makeKind(null);
+    const old = await makeTask(f);
+    // Ocultar ya ha contado sus tareas y espera para terminar (la fila oculta apunta al proyecto).
+    const projectRow = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${f.project.id} FOR UPDATE`;
+    const base = { projectId: f.project.id, columnId: f.columns.todo };
+    const mine = async () => { const t = await makeTask(f); await db.task.update({ where: { id: t.id }, data: { kindId: general.id } }); return t; };
+    const cases: [string, (id: string) => Promise<{ ok: boolean }>, boolean][] = [
+      ["crear", () => createTask({ ...base, title: "Nueva", kindId: general.id }), false],
+      ["crear varias", () => createTasks({ ...base, tasks: [{ title: "Una", kindId: general.id }] }), false],
+      ["cambiar", () => updateTask(old.id, { kindId: general.id }), false],
+      ["importar", () => importTasks(f.project.id, JSON.stringify({ format: "pizarro.task", title: "Pegada", type: general.name })), false],
+      ["duplicar", (id) => duplicateTask(id), true],
+    ];
+    for (const [name, change, works] of cases) {
+      await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
+      const t = await mine();
+      const [hidden, changed] = await race(projectRow, () => as(beto, () => setGeneralKindEnabled(f.project.id, general.id, false, f.kindId)), () => as(ana, () => change(t.id)));
+      expectOk(hidden);
+      assert.equal(changed.ok, works, name);
+      assert.equal(await db.task.count({ where: { projectId: f.project.id, kindId: general.id } }), 0, name);
+    }
+    await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
+    await db.taskKind.delete({ where: { id: general.id } });
+  });
+
+  test("ocultar un tipo bloquea sus tareas en orden de id: no se cruza con una acción en bloque", async () => {
+    const { ana, beto, f } = await pair();
+    const general = await makeKind(null);
+    // La de id mayor, antes en la tabla: un UPDATE a secas la bloquearía primero.
+    const ids = ["a", "b"].map((x) => `${x}-${f.project.id}`);
+    for (const id of [...ids].reverse()) await db.task.create({ data: { id, projectId: f.project.id, columnId: f.columns.todo, kindId: general.id, title: id, position: 1000 } });
+    const [hidden] = await race(row("Task", ids[0]!), () => as(beto, () => setGeneralKindEnabled(f.project.id, general.id, false, f.kindId)), undefined, async (tx) => {
+      // Esperando a la primera, todavía no tiene la segunda.
+      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ${ids[1]!} FOR NO KEY UPDATE NOWAIT`;
+    });
+    expectOk(hidden);
+    expectOk(await as(ana, () => updateTask(ids[0]!, { title: "Sigue" })));
+    assert.deepEqual((await db.task.findMany({ where: { id: { in: ids } } })).map((x) => x.kindId), [f.kindId, f.kindId]);
     await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
     await db.taskKind.delete({ where: { id: general.id } });
   });

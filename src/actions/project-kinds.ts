@@ -45,6 +45,10 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
           select: { id: true, name: true },
         });
         if (remaining.length === 0) throw new AppError("El proyecto debe tener al menos un tipo de tarea.");
+        // El tipo y sus tareas (en orden de id), bloqueados antes de contarlas, como al borrar un tipo (kinds.ts): quien crea
+        // a la vez una tarea con él espera, y no se cruza con las acciones en bloque (40P01).
+        await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${kid} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "projectId" = ${pid} AND "kindId" = ${kid} ORDER BY "id" FOR NO KEY UPDATE`;
         const inUse = await tx.task.count({ where: { projectId: pid, kindId: kid } });
         let target: string | null = null;
         if (inUse > 0) {

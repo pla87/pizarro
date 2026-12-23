@@ -23,6 +23,7 @@ import { COLUMN_ORDER, lastPositionIn, lockColumns, lockTaskRows, lockTaskRowsFo
 import { lastTaskColumn, noteTaskCreated } from "@/lib/project-visit";
 import { rateLimit } from "@/lib/rate-limit";
 import { assertTaskCapacity, assertTaskCreateRate } from "@/lib/caps";
+import { assertKindsInProject } from "@/lib/kind-lock";
 import { assertColumnRoom } from "@/lib/column-capacity";
 import { assignedPatches, assignOnEnter, assignUndoOps, columnAssignment, finishAssignOnEnter, newTaskAssignment, notifyAssigned, type AssignedPatch } from "@/lib/column-assign";
 import { getMaxCommentsPerTask } from "@/lib/app-settings";
@@ -64,16 +65,6 @@ async function assertDeliverableInProject(deliverableId: string | null | undefin
   if (!deliverableId) return;
   const ok = await db.deliverable.count({ where: { id: deliverableId, projectId } });
   if (!ok) throw new AppError("El entregable no existe.");
-}
-
-/** Los tipos deben ser generales (no ocultos en el proyecto) o del propio proyecto. */
-async function assertKindsInProject(kindIds: (string | undefined)[], projectId: string) {
-  const ids = [...new Set(kindIds.filter((id): id is string => !!id))];
-  if (!ids.length) return;
-  const count = await db.taskKind.count({
-    where: { id: { in: ids }, OR: [{ projectId: null, hiddenIn: { none: { projectId } } }, { projectId }] },
-  });
-  if (count !== ids.length) throw new AppError("El tipo de tarea no existe.");
 }
 
 async function assertLabelsInProject(labelIds: string[], projectId: string) {
@@ -210,6 +201,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
         assigneeId: data.assigneeId, dueDate: data.dueDate ? isoToDate(data.dueDate) : null, startDate: optional.startDate ? isoToDate(optional.startDate) : null,
       });
       const position = positionBetween(await lastPositionIn(tx, data.columnId), null);
+      await assertKindsInProject([data.kindId], data.projectId, tx);
       // El rol, otra vez con la columna bloqueada: si acaba de cambiar, la tarea no nace fija donde no puede.
       const fixed = evergreen && (await hasEvergreenRole(tx, data.columnId));
       const task = await tx.task.create({
@@ -354,6 +346,7 @@ export async function createTasks(input: z.input<typeof createManySchema>) {
       const room = await assertColumnRoom(tx, data.columnId, data.tasks.length);
       // Columna «Asignación a persona»: todas nacen de su persona (y, sin fecha, con la del plazo).
       const assigned = newTaskAssignment(await columnAssignment(tx, room), { assigneeId: data.assigneeId, dueDate });
+      await assertKindsInProject(data.tasks.map((t) => t.kindId), data.projectId, tx);
       let position = await lastPositionIn(tx, data.columnId);
       const created = await tx.task.createManyAndReturn({
         data: data.tasks.map((t) => {
@@ -467,13 +460,16 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
       // La original puede ser de alguien a quien acaban de quitar del proyecto: la copia nace sin asignar.
       const ownerId = (await lockAssignable(tx, projectId, [src.assigneeId])).has(src.assigneeId ?? "") ? src.assigneeId : null;
       const assigned = newTaskAssignment(rule, { assigneeId: ownerId, dueDate: src.dueDate, startDate: src.startDate });
+      // Si acaban de ocultar o borrar su tipo, sus tareas han pasado a otro: el que tenga ahora la original.
+      await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${src.kindId} FOR KEY SHARE`;
+      const kindId = (await tx.task.findUnique({ where: { id: taskId }, select: { kindId: true } }))?.kindId ?? src.kindId;
       const row = await tx.task.create({
         data: {
           projectId,
           columnId,
           title,
           description: src.description,
-          kindId: src.kindId,
+          kindId,
           color: src.color,
           linkUrl: src.linkUrl,
           assigneeId: assigned.assigneeId,
@@ -882,6 +878,7 @@ async function applyTaskUpdate(
       const kindBefore = alsoInTx
         ? (await tx.$queryRaw<{ kindId: string }[]>`SELECT "kindId" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`)[0]?.kindId ?? task.kindId
         : task.kindId;
+      if (data.kindId) await assertKindsInProject([data.kindId], projectId, tx);
       // Solo si sigue activa: otra persona puede haberla archivado después de la comprobación de arriba (como en moveTask).
       const { count: updated } = await tx.task.updateMany({ where: { id: taskId, archivedAt: null }, data: fields });
       if (!updated) throw await inactiveTaskError(tx, taskId);

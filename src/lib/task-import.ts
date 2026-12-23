@@ -20,6 +20,7 @@ import { lastPositionIn, lockColumns } from "./task-positions";
 import { rateLimit } from "./rate-limit";
 import { isRetryKeyConflict } from "./retry-key-conflict";
 import { assertTaskCapacity } from "./caps";
+import { assertKindsInProject } from "./kind-lock";
 import { assertColumnRoom } from "./column-capacity";
 import { columnAssignment, newTaskAssignment, type ColumnAssignment } from "./column-assign";
 import { lockBlocking } from "./blocking";
@@ -277,6 +278,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
           rules.set(columnId, await columnAssignment(tx, room));
         }
         const can = await lockAssignable(tx, pid, items.map((it) => it.fields.assigneeId));
+        await assertKindsInProject(items.map((it) => it.kindId), pid, tx);
         const created = await tx.task.createManyAndReturn({
           data: items.map((it, i) => {
             const position = positionBetween(last.get(it.columnId) ?? null, null);
