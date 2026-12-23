@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.84.0 (`stable` y la etiqueta `v1.84.0`, publicada desde la sesión en la nube de la ronda 84).
+**Versión publicada:** la v1.85.0 (`stable` y la etiqueta `v1.85.0`, publicada desde la sesión en la nube de la ronda 87).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -269,15 +269,9 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   adjuntos en la release, editor sin línea de soltar con archivos que se adjuntan y con clic a la derecha al final de la
   línea, anillo de foco de las fijas y tres vueltas de caza de fallos (reintentos sin duplicar con
   `ProjectDocument.clientRequestId`, títulos escapados, release o plan demasiado largos, plantillas, Logs). 3890 e2e.
-
-- **Ronda 85 (en `main`, sin publicar; PR #127):** caza de fallos y mejoras de 689 comprobaciones; el registro, en
-  `docs/BUGS-300.md`, el resumen en `HISTORIA.md` y las guardas «(Ronda 85)» en `GUARDAS.md`. Sin migraciones.
-- **Ronda 86 (en `main`, sin publicar; PR #128):** lo aprobado de la ronda 84 (1 a 8; la 9, no) y las mejoras 1 a 10 de
-  `BUGS-300.md`. Lleva dos migraciones (`20261223100000_indice_busqueda_logs` y `20261223110000_clave_reintento_adjuntos`), que solo
-  añaden. Al publicar las rondas 85 a 87: versión, `changelog.json` y pasar el título de `docs/PRUEBAS.md` §36 a «Novedades de la v…».
-- **Ronda 87 («R76» del propietario; en `main`, sin publicar):** «Compartir → Pizarro» en el último proyecto usado y la columna de
-  la última tarea, y botones «Archivo» y «Cámara» iguales en todas partes, con «Archivo» directo a los archivos en Android. Lleva
-  la migración `20261223120000_ultima_columna`, que solo añade una columna nula.
+- v1.85.0 (rondas 85, 86 y 87, sesión en la nube): caza de fallos de 689 comprobaciones (`docs/BUGS-300.md`), lo aprobado de la
+  ronda 84 (1 a 8; la 9, no), las diez primeras mejoras de la 85 y la «R76» del propietario («Compartir → Pizarro» en el último
+  proyecto y columna usados, y botones de adjuntos iguales en todas partes). Tres migraciones que solo añaden. 3961 e2e.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -299,7 +293,7 @@ qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

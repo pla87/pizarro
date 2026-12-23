@@ -125,15 +125,13 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
-Estado tras las rondas 85 a 87 (sesión en la nube, sin Claude in Chrome, 23 de diciembre):
+Estado tras las rondas 85 a 87 (v1.85.0; sesión en la nube, sin Claude in Chrome, 23 de diciembre):
 
 - **Para la próxima sesión local**, en este orden:
-  1. Con lo publicado en `stable`: que la instalación de prueba despliega la v1.84.0 y `docs/PRUEBAS.md` §35 (más lo que quede
-     de §32-§34).
+  1. Que la instalación de prueba despliega la v1.85.0 desde `stable`.
   2. La dirección de contacto: prompt 5 de este fichero, con el propietario delante.
-  3. Las rondas 86 y 87, que **no están publicadas**: sobre la instalación local con el código de `main`
-     (`docs/handoff/LOCAL.md`), `docs/PRUEBAS.md` §36, pasos 1 a 12. Al publicarlas, repetir en la de prueba los pasos 1, 4 y 6 y
-     pasar los 13 a 15, que necesitan https y un Android con la app instalada.
+  3. En la instalación de prueba, `docs/PRUEBAS.md` §36 (los pasos 9 y 10, mejor en la local: `docs/handoff/LOCAL.md`) y después
+     §35 y lo que quede de §32-§34.
 - **Con Claude in Chrome** (§36): 1, 2, 3, 5, 7, 8, 9, 10, 11 y 12.
 - **A mano, el propietario** (Claude in Chrome no pega imágenes del portapapeles, no abre once ventanas a la vista ni corta la
   red del equipo): 4 (once ventanas), 6 (captura pegada con la red cortada) y 13 a 15 (teléfono Android). Mayús+clic y Alt+flechas también merecen una

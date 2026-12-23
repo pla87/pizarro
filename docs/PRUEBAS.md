@@ -1169,9 +1169,9 @@ correo ni Google configurados).
 13. En *Administración → Logs*, tras editar un usuario (por ejemplo, su rol), la línea dice qué cambió sin mostrar su email.
 
 
-## 36. Rondas 86 y 87 (sin publicar)
+## 36. Novedades de la v1.85.0
 
-Del 1 al 12, la ronda 86; del 13 al 15, la 87 (con un teléfono Android y la app instalada).
+Del 13 al 15, con un teléfono Android y la app instalada.
 
 1. En una columna con cinco tarjetas, marca la casilla de la segunda y haz **Mayús+clic** en la cuarta: quedan marcadas las tres,
    sin abrirse la tarea ni marcarse texto de la página. Mayús+clic en la tercera: se desmarca la cuarta. Mayús+clic en una de
