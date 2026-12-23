@@ -2,12 +2,14 @@
 
 Hecha el 23-12-2026 sobre `main` tras la ronda 90 (`a95eab77`). Se han leído las 4000 funciones con nombre de `src` y `scripts`
 (funciones y métodos declarados en el nivel principal de cada fichero; las internas, dentro de la que las contiene). Es una
-lista de propuestas: salvo la 6-01, **nada de esto está aplicado**. Lo ya apuntado en `docs/FUTURO.md` y en «Mejoras
+lista de propuestas. **Aplicadas en la ronda 91** (sin publicar) menos dos: la 2-10, que no era un fallo (ya estaba protegido), y la
+5-12, que el propietario descartó. Los números de línea son los de antes de los arreglos. Lo ya apuntado en `docs/FUTURO.md` y en «Mejoras
 pendientes» de `docs/BUGS-300.md` no se repite.
 
 Salieron 154 propuestas. La 6-01 (el informe semanal se perdía si el servidor moría mientras lo preparaba) ya está arreglada.
-La 2-21 es de seguridad y va en privado. Tres estaban repetidas y se han unido (4-24 con 7-21, 3-23 con 7-22 y 7-17 con 3-22).
-Quedan **149**.
+La 2-21 es de seguridad: arreglada, en privado. Tres estaban repetidas y se han unido (4-24 con 7-21, 3-23 con 7-22 y 7-17 con 3-22).
+Quedan **149**. Tres se hicieron de otra forma: la 4-06 (qué columna cuenta como terminada; una llamada solo «Lista», no), la 4-10
+(en los PDF, solo se parten entre páginas las filas de tabla de más de tres cuartos de hoja) y la 4-12 (solo avisa).
 
 Coste: S, un cambio pequeño con su prueba; M, varios ficheros o más pruebas. «Leído, sin ejecutar» quiere decir que el caso
 sale de leer el código: antes de arreglarlo hay que reproducirlo con una prueba. «Reproducido aparte» quiere decir que se

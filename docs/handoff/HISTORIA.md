@@ -14,6 +14,13 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 91 (sin publicar; sesión en la nube):** se leyeron una por una las 4000 funciones de la aplicación
+(`docs/handoff/REVISION-FUNCIONES.md`) y se aplicaron sus propuestas. El propietario: «haz todos los arreglos, no solo los 20
+primeros». Decisiones suyas: en un proyecto no puede haber dos etiquetas que solo cambien en mayúsculas, por ninguna vía (los proyectos que
+ya las tenían las conservan: no se juntan solas); el calendario suscrito no dice el responsable, porque lo vería quien tenga el
+enlace; y al importar de Trello una fecha marcada como cumplida se avisa, pero no se quita. Un fallo de seguridad, contado al
+propietario en privado.
+
 **Ronda 90 (sin publicar; sesión en la nube):** las nueve mejoras con «Sí» del registro (17 a 25), más la 28, y otra caza de
 345 comprobaciones (`docs/BUGS-300.md`, 951 a 1295): 162 filas con fallo, todas arregladas menos una vista de dos formas (el
 reintento de un email que no sobrevive a un reinicio, mejora 42). El propietario: «Siguen saliendo muchos bugs». Se buscó donde casi
