@@ -1262,7 +1262,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
    * `moved`: cuántas se movieron, si eran varias (el aviso lo dice cuando no todas cambian de responsable o de fecha).
    */
   const assignedNotice = (assigned: readonly { id: string; assigneeId: string; dueDate: string | null }[], undoId: string | undefined, moved?: number) =>
-    showAssignedNotice(assigned, undoId, { users: data.users, today: data.today, locale, t, toast, track, refresh }, moved);
+    showAssignedNotice(assigned, undoId, { users: data.users, today: data.today, locale, t, toast, confirm, track, refresh }, moved);
 
   /**
    * Mueve una selección en bloque (soltarla arrastrada, o Alt+flechas sobre una de ellas; ver groupDrag.ts): todas seguidas

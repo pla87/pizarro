@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
-import { createColumn, deleteColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
+import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, moveTasks, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
+import { createColumn, deleteColumn, placeColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
 import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
-import { redoChecked, undoChecked, undoLast } from "../../src/actions/undo";
+import { deleteLabel, moveDeliverable } from "../../src/actions/projects";
+import { redoChecked, undoChecked, undoEntry, undoLast } from "../../src/actions/undo";
 import { fingerprintOps, isObsoleteFingerprint } from "../../src/lib/undo";
 
 async function team() {
@@ -100,7 +101,7 @@ describe("deshacer con cambios ajenos posteriores", () => {
     const res = expectOk(await undoChecked(f.project.id));
     assert.equal(res.conflict?.message, "Otras personas (Ana Pruebas, Luis Pruebas) cambiaron 2 de estas tareas después. ¿Deshacer igualmente?");
     assert.equal(res.conflict?.danger, false);
-    // Lo antiguo sigue funcionando sin preguntar (p. ej. el «Deshacer» de los avisos del detalle).
+    // undoLast no pregunta: aplica directamente.
     expectOk(await undoLast(f.project.id));
     assert.equal(await db.task.count({ where: { id: { in: tasks.map((t) => t.id) }, archivedAt: null } }), 4);
   });
@@ -172,7 +173,7 @@ describe("rehacer con cambios ajenos posteriores", () => {
     expectOk(await moveTask(a.id, f.columns.todo, b.id, null)); // misma columna: no deja historial
     await loginAs(me);
     const res = expectOk(await redoChecked(f.project.id));
-    assert.equal(res.conflict?.message, "Otra persona ha cambiado esto después. ¿Rehacer igualmente?");
+    assert.equal(res.conflict?.message, "Esto ha cambiado después. ¿Rehacer igualmente?");
   });
 });
 
@@ -180,8 +181,8 @@ describe("rehacer con cambios ajenos posteriores", () => {
 // tiene que seguir delatando lo mismo que cuando llevaba el texto entero. Los cambios se hacen directamente en la BD,
 // sin historial, para que solo la huella pueda verlos.
 describe("la huella delata cambios ajenos sin historial", () => {
-  const GENERIC_REDO = "Otra persona ha cambiado esto después. ¿Rehacer igualmente?";
-  const GENERIC_UNDO = "Otra persona ha cambiado esto después. ¿Deshacer igualmente?";
+  const GENERIC_REDO = "Esto ha cambiado después. ¿Rehacer igualmente?";
+  const GENERIC_UNDO = "Esto ha cambiado después. ¿Deshacer igualmente?";
 
   async function rich() {
     const me = await makeUser({ name: "Yo Huella" });
@@ -260,7 +261,7 @@ describe("la huella delata cambios ajenos sin historial", () => {
     expectOk(await redoChecked(f.project.id));
     await db.task.update({ where: { id: task.id }, data: { description: `${"a".repeat(14_999)}!` } });
     assert.equal(expectOk(await undoChecked(f.project.id)).conflict?.message, GENERIC_UNDO);
-    expectFail(await undoLast(f.project.id), /Otra persona ha cambiado esto después de rehacerlo/);
+    expectFail(await undoLast(f.project.id), /Esto ha cambiado después de rehacerlo/);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Mío");
   });
 
@@ -375,7 +376,7 @@ describe("columnas: otra persona las cambió después", () => {
       const theirs = await db.column.findUniqueOrThrow({ where: { id } });
       await loginAs(me);
       const res = expectOk(await undoChecked(f.project.id));
-      assert.match(res.conflict?.message ?? "", /Otra persona ha cambiado esto después/);
+      assert.match(res.conflict?.message ?? "", /Esto ha cambiado después/);
       assert.deepEqual(await db.column.findUniqueOrThrow({ where: { id } }), theirs, "sin confirmar no se toca");
       expectOk(await undoChecked(f.project.id, null, res.conflict!.entryId));
       const after = await db.column.findUniqueOrThrow({ where: { id } });
@@ -490,5 +491,120 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     const res = expectOk(await undoChecked(f.project.id));
     assert.equal(res.applied?.skipped, 1);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).columnId, f.columns.todo);
+  });
+
+  test("«Deshacer» de un aviso o del calendario (undoEntry) pregunta igual que Ctrl+Z", async () => {
+    const { me, ana, f } = await team();
+    const t = await makeTask(f, { title: "Cita", dueDate: new Date("2026-12-10") });
+    await loginAs(me);
+    const entry = expectOk(await updateTask(t.id, { dueDate: "2026-12-15" })).undo.id!;
+    await loginAs(ana);
+    expectOk(await updateTask(t.id, { dueDate: "2026-12-20" }));
+    await loginAs(me);
+    const due = async () => (await db.task.findUniqueOrThrow({ where: { id: t.id } })).dueDate?.toISOString().slice(0, 10);
+    const ask = expectOk(await undoEntry(entry));
+    assert.match(ask.conflict?.message ?? "", /^Ana Pruebas cambió esta tarea después/);
+    assert.equal(await due(), "2026-12-20", "no se ha tocado nada");
+    assert.ok(expectOk(await undoEntry(entry, true)).applied);
+    assert.equal(await due(), "2026-12-10");
+  });
+
+  test("deshacer mover un entregable en el calendario: si otra persona le puso otra fecha, no se pisa sin preguntar", async () => {
+    const { me, ana, f } = await team();
+    const d = await db.deliverable.create({ data: { projectId: f.project.id, name: "Entrega", position: 1000, dueDate: new Date("2026-12-10") } });
+    const due = async () => (await db.deliverable.findUniqueOrThrow({ where: { id: d.id } })).dueDate!.toISOString().slice(0, 10);
+    await loginAs(me);
+    expectOk(await moveDeliverable(d.id, "2026-12-15"));
+    await loginAs(ana);
+    expectOk(await moveDeliverable(d.id, "2026-12-20"));
+    await loginAs(me);
+    assert.equal(expectOk(await moveDeliverable(d.id, "2026-12-10", "2026-12-15")).changed, true);
+    assert.equal(await due(), "2026-12-20");
+    assert.equal(expectOk(await moveDeliverable(d.id, "2026-12-10", "2026-12-20")).changed, undefined);
+    assert.equal(await due(), "2026-12-10");
+  });
+
+  test("deshacer un rol único que ahora tiene otra columna pregunta, dice cuál lo pierde, y rehacer se lo devuelve", async () => {
+    const { me, ana, f } = await team();
+    const role = async (id: string) => (await db.column.findUniqueOrThrow({ where: { id } })).role;
+    await loginAs(me);
+    expectOk(await setColumnRole(f.columns.todo, "NEXT_RELEASE"));
+    expectOk(await setColumnRole(f.columns.todo, "NONE"));
+    await loginAs(ana);
+    expectOk(await setColumnRole(f.columns.doing, "NEXT_RELEASE"));
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id));
+    assert.match(ask.conflict?.message ?? "", /La columna «En curso» dejará de ser «/);
+    assert.equal(await role(f.columns.doing), "NEXT_RELEASE");
+    expectOk(await undoChecked(f.project.id, null, ask.conflict!.entryId));
+    assert.deepEqual([await role(f.columns.todo), await role(f.columns.doing)], ["NEXT_RELEASE", "NONE"]);
+    expectOk(await redoChecked(f.project.id));
+    assert.deepEqual([await role(f.columns.todo), await role(f.columns.doing)], ["NONE", "NEXT_RELEASE"]);
+  });
+
+  test("deshacer mover una columna pregunta si otra persona las ha vuelto a ordenar; con mis propios cambios no", async () => {
+    const { me, ana, f } = await team();
+    const order = async () => (await db.column.findMany({ where: { projectId: f.project.id }, orderBy: { position: "asc" } })).map((c) => c.name);
+    await loginAs(me);
+    expectOk(await placeColumn(f.columns.done, f.columns.todo));
+    expectOk(await createColumn(f.project.id, "Mía"));
+    assert.equal(expectOk(await undoChecked(f.project.id)).conflict, undefined);
+    await loginAs(ana);
+    expectOk(await placeColumn(f.columns.doing, f.columns.done));
+    const before = await order();
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id));
+    assert.equal(ask.conflict?.title, "Ha cambiado después");
+    assert.deepEqual(await order(), before);
+  });
+
+  test("con la tarea abierta, Ctrl+Z no se salta un cambio en bloque posterior de esa tarea", async () => {
+    const { me, f } = await team();
+    const [t, other] = [await makeTask(f, { title: "Una" }), await makeTask(f, { title: "Otra", position: 2000 })];
+    await loginAs(me);
+    expectOk(await updateTask(t.id, { title: "Una (editada)" }));
+    expectOk(await moveTasks([t.id, other.id], f.columns.done));
+    expectFail(await undoChecked(f.project.id, t.id), /fue a varias a la vez .*deshazlo desde el tablero/);
+    expectOk(await undoChecked(f.project.id));
+    assert.ok(expectOk(await undoChecked(f.project.id, t.id)).applied, "deshecho el bloque, lo de la tarea");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).title, "Una");
+  });
+
+  test("lo que no vuelve se dice: responsable sin acceso, tipo o entregable borrados y columna con tarjetas", async () => {
+    const { me, ana, f } = await team();
+    const carla = await makeUser({ name: "Carla" });
+    await db.projectMember.create({ data: { projectId: f.project.id, userId: carla.id } });
+    const t = await makeTask(f, { title: "Quién" });
+    await db.task.update({ where: { id: t.id }, data: { assigneeId: carla.id } });
+    await loginAs(me);
+    expectOk(await updateTask(t.id, { assigneeId: ana.id }));
+    await db.projectMember.deleteMany({ where: { userId: carla.id } });
+    const gone = expectOk(await undoChecked(f.project.id)).applied!;
+    assert.equal(gone.skipped, 1);
+    assert.match(gone.note ?? "", /^sin el responsable de antes/);
+
+    const [d1, d2] = await Promise.all(["E1", "E2"].map((name) => db.deliverable.create({ data: { projectId: f.project.id, name, position: 1000, dueDate: new Date("2026-12-10") } })));
+    await db.task.update({ where: { id: t.id }, data: { deliverableId: d1!.id } });
+    expectOk(await updateTask(t.id, { deliverableId: d2!.id }));
+    await db.deliverable.delete({ where: { id: d1!.id } });
+    assert.equal(expectOk(await undoChecked(f.project.id)).applied!.skipped, 1);
+
+    const col = expectOk(await createColumn(f.project.id, "Nueva"));
+    await db.task.update({ where: { id: t.id }, data: { columnId: col.id } });
+    expectFail(await undoChecked(f.project.id), /No se ha podido deshacer: la columna se queda: ya tiene tarjetas\./);
+    assert.equal(await db.column.count({ where: { id: col.id } }), 1);
+  });
+
+  test("si no se sabe quién cambió (p. ej. fui yo desde Ajustes), no se le echa la culpa a otra persona", async () => {
+    const { me, f } = await team();
+    const label = await db.label.create({ data: { projectId: f.project.id, name: "Urgente", color: "#ef4444" } });
+    const t = await makeTask(f, { title: "Etiquetada" });
+    await db.taskLabel.create({ data: { taskId: t.id, labelId: label.id } });
+    await loginAs(me);
+    expectOk(await updateTask(t.id, { title: "Etiquetada 2" }));
+    expectOk(await undoChecked(f.project.id));
+    expectOk(await deleteLabel(label.id));
+    const ask = expectOk(await redoChecked(f.project.id));
+    assert.doesNotMatch(`${ask.conflict?.title} ${ask.conflict?.message}`, /[Oo]tra(s)? persona/);
   });
 });

@@ -12,6 +12,7 @@ import { useToast } from "./ui/Toast";
 import { isTypingTarget, useShortcut } from "./board/shortcuts";
 import { boardRefreshFor, UNDONE_EVENT, useBoardModalOpen, useUndoTask } from "./undo-context";
 import { undoneText } from "./undo-text";
+import { undoAsking } from "./undoAsking";
 import { useFloatingRect } from "./ui/useFloatingRect";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 
@@ -42,17 +43,10 @@ export function UndoButton({ projectId, shortcut = false, inDialog = false, clas
     try {
       const call = redo ? redoChecked : undoChecked;
       // Sin conexión la acción lanza: se avisa («Sin conexión: no se ha guardado») en lugar de dejar el error suelto.
-      let res = await call(projectId, scope).catch((e: unknown) => actionThrowResult(e, t));
+      const res = await undoAsking((entryId) => call(projectId, scope, entryId).catch((e: unknown) => actionThrowResult(e, t)), confirm);
+      if (!res) return;
       if (!res.ok) return toast(res.error, "error");
-      // Otra persona cambió después lo que se va a deshacer: se pregunta y, si acepta, se aplica esa misma entrada.
-      const conflict = res.data.conflict;
-      if (conflict) {
-        if (!(await confirm({ title: conflict.title, message: conflict.message, confirmLabel: conflict.confirmLabel, danger: conflict.danger }))) return;
-        res = await call(projectId, scope, conflict.entryId).catch((e: unknown) => actionThrowResult(e, t));
-        if (!res.ok) return toast(res.error, "error");
-      }
-      if (!res.data.applied) return;
-      toast(undoneText(t, res.data.applied, redo), "undo");
+      toast(undoneText(t, res.data, redo), "undo");
       // Con una tarea abierta se recarga su detalle también tras un Alt+Z (puede haber deshecho algo suyo).
       if (taskId) window.dispatchEvent(new CustomEvent(UNDONE_EVENT, { detail: { taskId } }));
       // En el tablero, por su recarga (Board.tsx, doRefresh): un router.refresh() suelto no le dice cuándo se pidió.

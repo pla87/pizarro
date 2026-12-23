@@ -313,7 +313,7 @@ describe("límites del deshacer", () => {
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: t1.id } })).title, "F editada");
   });
 
-  test("si la tarea la borró otra persona, deshacer se salta esa parte sin fallar", async () => {
+  test("si la tarea la borró otra persona no queda nada que deshacer: se dice, y la entrada no bloquea las demás", async () => {
     const { f } = await setup();
     const task = await makeTask(f, { title: "Se va" });
     expectOk(await updateTask(task.id, { title: "Editada" }));
@@ -359,8 +359,7 @@ describe("límites del deshacer", () => {
     expectOk(await deleteTask(task.id));
     // Alguien la recrea con el mismo id antes de deshacer.
     await db.task.create({ data: { id: task.id, projectId: f.project.id, columnId: f.columns.todo, title: "Recreada", kindId: f.kindId, position: 1 } });
-    const res = expectOk(await undoLast(f.project.id));
-    assert.equal(res.skipped, 1);
+    expectFail(await undoLast(f.project.id), /No se ha podido deshacer/);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Recreada");
   });
 
@@ -556,8 +555,8 @@ describe("rehacer", () => {
   });
 
   // Rehacer (botón y Ctrl+Y, redoChecked) no descarta la entrada si otra persona cambió lo mismo: pregunta antes.
-  const ASKS_GENERIC = /^Otra persona ha cambiado esto después\. /;
-  const BLOCKED_UNDO = /Otra persona ha cambiado esto después de rehacerlo: no se puede deshacer/;
+  const ASKS_GENERIC = /^Esto ha cambiado después\. /;
+  const BLOCKED_UNDO = /Esto ha cambiado después de rehacerlo: no se puede deshacer/;
   const redoStack = (userId: string, projectId: string, kind: "UNDO" | "REDO") => db.undoEntry.count({ where: { userId, projectId, kind } });
 
   test("si otra persona edita la tarea tras deshacer, rehacer pregunta antes y, sin confirmar, no aplica nada", async () => {

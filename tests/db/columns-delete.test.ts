@@ -2,7 +2,7 @@
 // transacción, el mismo que al crearlas), tampoco al deshacer la creación de una columna mientras se borra otra.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectOk, loginAs, makeProject, makeUser } from "./helpers";
+import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
 import { createColumn, deleteColumn, moveColumn } from "../../src/actions/columns";
 import { undoEntry, undoLast } from "../../src/actions/undo";
 
@@ -95,14 +95,14 @@ describe("deshacer no deja columnas en la misma posición", () => {
     assert.equal((await db.column.findUniqueOrThrow({ where: { id: f.columns.doing }, select: { role: true } })).role, "IN_PRODUCTION");
   });
 
-  test("deshacer el borrado de una columna con el proyecto ya en 30 columnas: no vuelve (una parte que no se aplicó)", async () => {
+  test("deshacer el borrado de una columna con el proyecto ya en 30 columnas: no vuelve, y se dice por qué", async () => {
     const user = await makeUser();
     await loginAs(user);
     const f = await makeProject({ members: [user] });
     expectOk(await deleteColumn(f.columns.done));
     const have = await columns(f.project.id);
     await db.column.createMany({ data: Array.from({ length: 30 - have }, (_, i) => ({ projectId: f.project.id, name: `Relleno ${i}`, position: 10000 + i })) });
-    assert.equal(expectOk(await undoLast(f.project.id)).skipped, 1);
+    expectFail(await undoLast(f.project.id), /No se ha podido deshacer: la columna no vuelve: el proyecto ya tiene 30\./);
     assert.equal(await columns(f.project.id), 30);
   });
 });

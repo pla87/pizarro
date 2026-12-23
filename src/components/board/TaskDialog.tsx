@@ -9,7 +9,7 @@ import {
   addSubtask, addSubtasks, archiveTask, deleteAttachment, deleteSubtask, deleteTask, deleteTaskLink, getTaskDetail,
   changeTaskKind, getTaskJson, moveTask, pasteTaskJson, reorderSubtask, restoreTaskSnapshot, updateSubtask, updateTask,
 } from "@/actions/tasks";
-import { undoEntry, undoLast } from "@/actions/undo";
+import { undoChecked, undoEntry } from "@/actions/undo";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -80,6 +80,7 @@ import { copyTypedAction, toastTypedNotSaved } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
+import { undoAsking } from "../undoAsking";
 import { forgetTaskReturn, rememberTaskReturn, taskReturnFor } from "./taskReturn";
 
 export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecondBulk, draft, gone }: {
@@ -746,7 +747,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // Columna «Asignación a persona»: responsable y fecha que le ha puesto el servidor, con el mismo aviso que al arrastrar
     // («Asignada a X · vence el …», con «Deshacer», que también recarga este detalle).
     for (const a of res.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
-    showAssignedNotice(res.data.assigned, res.data.undo.id, { users: board.users, today: board.today, locale, t, toast, track: board.track, refresh: () => { board.refresh(); void reloadRef.current(); } });
+    showAssignedNotice(res.data.assigned, res.data.undo.id, { users: board.users, today: board.today, locale, t, toast, confirm, track: board.track, refresh: () => { board.refresh(); void reloadRef.current(); } });
   };
 
   /** Cambio de la repetición; al activar semanal o mensual el día sale de la fecha límite (o de hoy). */
@@ -853,7 +854,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    * descartados» deshacían lo último de la tarea: marcar una subtarea entretanto y pulsar «Deshacer» la desmarcaba).
    */
   const undoLastChange = async (entryId?: string) => {
-    const res = await board.track(entryId ? undoEntry(entryId) : undoLast(board.project.id, task.id));
+    const res = await undoAsking((confirmed) => board.track(entryId ? undoEntry(entryId, !!confirmed) : undoChecked(board.project.id, task.id, confirmed)), confirm);
+    if (!res) return;
     if (!res.ok) return toast(res.error, "error");
     toast(undoneText(t, res.data), "undo");
     await reloadRef.current();

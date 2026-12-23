@@ -5,7 +5,7 @@ import { addMemberToProject } from "@/lib/project-member-add";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import { describeAction, noteProject } from "@/lib/action-context";
+import { actionContext, describeAction, noteProject } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { assertProjectAccess, findManageableProject, lockProjectFor, visibleProjectsWhere } from "@/lib/access";
@@ -553,13 +553,23 @@ export async function updateDeliverable(deliverableId: string, input: Partial<z.
   });
 }
 
-/** Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo. */
-export async function moveDeliverable(deliverableId: string, dueDate: string) {
-  return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate] }, async () => {
+/**
+ * Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo.
+ * `expected` (al deshacer): la fecha que se le puso; si ya tiene otra, alguien la cambió después y no se toca (`changed`).
+ */
+export async function moveDeliverable(deliverableId: string, dueDate: string, expected?: string) {
+  return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate, expected] }, async (): Promise<{ from: string | null; changed?: true }> => {
     const d = await findDeliverable(deliverableId);
     const day = v.dayIso.parse(dueDate);
     if (!day) throw new AppError("Fecha no válida.");
-    await db.deliverable.update({ where: { id: d.id }, data: { dueDate: isoToDate(day) } });
+    const was = expected === undefined ? undefined : v.dayIso.parse(expected);
+    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: isoToDate(day) } });
+    if (!count) {
+      const store = actionContext.getStore();
+      if (store) store.noPublish = true;
+      describeAction("Deshacer pendiente de confirmar: la fecha del entregable «{name}» cambió después", { name: d.name });
+      return { from: dateToIso(d.dueDate), changed: true };
+    }
     describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
     return { from: dateToIso(d.dueDate) };
   });

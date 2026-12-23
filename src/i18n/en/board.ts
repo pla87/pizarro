@@ -326,11 +326,9 @@ export const board: Record<string, string> = {
   "plantillas del proyecto": "project templates",
   // Deshacer/rehacer: confirmación si otra persona cambió lo mismo después
   "Cambios de otras personas": "Changes by other people",
-  "¿Deshacer igualmente?": "Undo anyway?",
   "¿Rehacer igualmente?": "Redo anyway?",
-  "Deshacer igualmente": "Undo anyway",
   "Rehacer igualmente": "Redo anyway",
-  "Otra persona ha cambiado esto después.": "Someone else changed this afterwards.",
+  "La columna «{name}» dejará de ser «{role}».": "The column “{name}” will no longer be “{role}”.",
   "{name} cambió esta tarea después.": "{name} changed this task afterwards.",
   "{name} cambió {n} de estas tareas después.": "{name} changed {n} of these tasks afterwards.",
   "Otras personas ({names}) cambiaron esta tarea después.": "Other people ({names}) changed this task afterwards.",
