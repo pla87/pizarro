@@ -162,6 +162,21 @@ describe("CSV", () => {
     assert.deepEqual(todo.map((x) => x.title), ["Redactar", "Maquetar"]);
   });
 
+  test("si solo aparecen estados terminados, las filas sin estado van a una columna «Por hacer» nueva, no a la terminada", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const load2 = async (text: string) => {
+      const p = await load((await importForeignFile(await file("t.csv", text), "csv", asImporter(admin), { isPrivate: false, t, fileName: "solo hecho" })).projectId);
+      const name = new Map(p.columns.map((c) => [c.id, c.name]));
+      return { columns: p.columns.map((c) => [c.name, c.isDone]), tasks: Object.fromEntries(p.tasks.map((x) => [x.title, name.get(x.columnId)])) };
+    };
+    assert.deepEqual(await load2("Title,Status\nA,Hecho\nB,\nC,\nD,Cerrado\n"), {
+      columns: [["Por hacer", false], ["Hecho", true], ["Cerrado", true]], tasks: { A: "Hecho", B: "Por hacer", C: "Por hacer", D: "Cerrado" },
+    });
+    // Con todas las filas en su estado, o con alguna columna de pendientes, no se añade nada.
+    assert.deepEqual((await load2("Title,Status\nA,Hecho\nB,Cerrado\n")).columns, [["Hecho", true], ["Cerrado", true]]);
+    assert.deepEqual(await load2("Title,Status\nA,Hecho\nB,\nC,En curso\n"), { columns: [["En curso", false], ["Hecho", true]], tasks: { A: "Hecho", B: "En curso", C: "En curso" } });
+  });
+
   test("sin columna de estado: todo a la primera de las columnas por defecto", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const s = await importForeignFile(await file("t.csv", "title,notes\nA,uno\nB,dos\n"), "csv", asImporter(admin), { isPrivate: false, t, fileName: "simple" });

@@ -87,8 +87,11 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const memberIds = new Set<string>();
 
   // --- Columnas (las del tablero o las de por defecto) y tipo de tarea.
-  const columnDefs = board.columns.length
-    ? board.columns.map((name) => ({ name, role: "NONE" as const, isDone: isDoneName(name) }))
+  // Tareas sin columna y solo columnas terminadas: van a una de pendientes nueva, delante; en la primera constarían como hechas.
+  const addTodo = board.columns.length > 0 && board.columns.length < FOREIGN_LIMITS.columns && board.columns.every(isDoneName) && board.tasks.some((x) => x.column === null && !x.archived);
+  const columnNames = addTodo ? [t("Por hacer"), ...board.columns] : board.columns;
+  const columnDefs = columnNames.length
+    ? columnNames.map((name) => ({ name, role: "NONE" as const, isDone: isDoneName(name) }))
     : defaultColumns(locale);
   const projectId = newId();
   const columnIds = columnDefs.map(() => newId());
@@ -122,7 +125,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const commentRows: Prisma.TaskCommentCreateManyInput[] = [];
   let extraLabels = 0;
   board.tasks.forEach((task, taskIndex) => {
-    const col = Math.min(task.column ?? 0, columnIds.length - 1);
+    const col = Math.min(task.column === null ? 0 : task.column + (addTodo ? 1 : 0), columnIds.length - 1);
     const pos = (nextPos.get(col) ?? 0) + POSITION_STEP;
     nextPos.set(col, pos);
     const id = newId();
