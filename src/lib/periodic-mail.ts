@@ -400,6 +400,7 @@ type GenerateReport = typeof generateProjectReportPdf;
 export async function sendDueReports(now: Date = new Date(), opts: { generate?: GenerateReport } = {}): Promise<number> {
   if (!emailEnabled()) return 0;
   await getInstanceSettings();
+  await recoverClaims("report", now);
   const tz = appTimeZone();
   const schedules = await db.reportSchedule.findMany({ where: { enabled: true } });
   let sent = 0;

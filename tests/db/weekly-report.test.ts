@@ -10,6 +10,7 @@ import { db, makeProject, makeTask, makeUser, withSmtpDown, withSmtpRejecting } 
 import { INSTANCE_ORG_KEY, invalidateInstance } from "../../src/lib/instance";
 import { flushLogs } from "../../src/lib/log";
 import { appTimeZone } from "../../src/lib/format";
+import { claimMail } from "../../src/lib/mail-claims";
 import { sendDueReports } from "../../src/lib/periodic-mail";
 import { generateProjectReportPdf, reportCounts } from "../../src/lib/report-build";
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "../../src/lib/report-render";
@@ -72,6 +73,20 @@ const fakePdf = (calls: string[]) => async (projectId: string, opts: { locale: s
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { id: true, name: true } });
   return { project: p, pdf: new Uint8Array([37, 80, 68, 70]), today: "2026-11-21", filename: "informe.pdf", taskCount: 0 };
 };
+
+test("el proceso murió con el informe reservado (dibujando el PDF): sale en una pasada posterior, una sola vez", async () => {
+  const u = await makeUser();
+  const f = await makeProject({ members: [u] });
+  await schedule(f, u, u.email);
+  const now = sameDayNow();
+  assert.equal(await claimMail("report", f.project.id, null, now), true);
+  const calls: string[] = [];
+  const pass = (minutes: number) => sendDueReports(new Date(now.getTime() + minutes * 60_000), { generate: fakePdf(calls) });
+  assert.equal(await pass(5), 0, "reciente: otro proceso puede estar en ello");
+  assert.equal(await pass(60), 1);
+  assert.equal(await pass(120), 0);
+  assert.equal((await mails()).length, 1);
+});
 
 describe("email del informe semanal", () => {
   test("a una persona de Pizarro, en su idioma; dice la organización y quién lo configuró, y que no se responda", async () => {
