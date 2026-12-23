@@ -152,8 +152,12 @@ export async function updateProject(projectId: string, input: { name?: string; d
     const user = await requireUser();
     const data = z.object({ name: v.name, description: z.string().max(2000) }).partial().parse(input);
     await findManageableProject(user, projectId);
-    const { name } = await db.project.update({ where: { id: projectId }, data, select: { name: true } });
-    describeAction("Cambió el nombre y la descripción del proyecto «{name}»", { name });
+    const before = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, description: true } });
+    const { name, description } = await db.project.update({ where: { id: projectId }, data, select: { name: true, description: true } });
+    const p = { from: before.name, name };
+    if (name !== before.name && description !== before.description) describeAction("Cambió el nombre del proyecto «{from}» a «{name}» y su descripción", p);
+    else if (name !== before.name) describeAction("Cambió el nombre del proyecto «{from}» a «{name}»", p);
+    else if (description !== before.description) describeAction("Cambió la descripción del proyecto «{name}»", { name });
     revalidatePath("/", "layout");
   });
 }

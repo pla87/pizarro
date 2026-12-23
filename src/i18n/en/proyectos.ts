@@ -175,7 +175,11 @@ export const proyectos: Record<string, string> = {
   // Proyecto recién creado desde una plantilla: su descripción, una vez, encima de las columnas
   "Descripción del proyecto": "Project description",
   // Logs: datos y etiquetas del proyecto (antes solo «OK»)
+  // Antes decía siempre los dos: sigue en los Logs guardados.
   "Cambió el nombre y la descripción del proyecto «{name}»": "Changed the name and description of the project “{name}”",
+  "Cambió el nombre del proyecto «{from}» a «{name}» y su descripción": "Renamed the project “{from}” to “{name}” and changed its description",
+  "Cambió el nombre del proyecto «{from}» a «{name}»": "Renamed the project “{from}” to “{name}”",
+  "Cambió la descripción del proyecto «{name}»": "Changed the description of the project “{name}”",
   "Creó la etiqueta «{name}»": "Created the label “{name}”",
   "Modificó la etiqueta «{name}»": "Edited the label “{name}”",
   "Cambió el nombre de la etiqueta «{from}» a «{name}»": "Renamed the label “{from}” to “{name}”",

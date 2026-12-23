@@ -6,13 +6,14 @@ import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./help
 import { saveGoogleSettings } from "../../src/actions/google-settings";
 import { saveMailSettings } from "../../src/actions/mail-settings";
 import { saveChannelPrefs } from "../../src/actions/messaging";
-import { createLabel, setAttachmentLimits, updateLabel } from "../../src/actions/projects";
+import { createLabel, setAttachmentLimits, updateLabel, updateProject } from "../../src/actions/projects";
 import { savePushPrefs } from "../../src/actions/push";
 import { saveReportSchedule } from "../../src/actions/report-schedule";
 import { getGoogleSettingsView, refreshGoogleConfig } from "../../src/lib/google-config";
 import { googleSettingsVersion } from "../../src/lib/google-config-core";
 import { getMailSettingsView, refreshMailConfig } from "../../src/lib/mail-config";
 import { mailSettingsVersion } from "../../src/lib/mail-settings-core";
+import { flushLogs } from "../../src/lib/log";
 
 describe("ajustes abiertos por dos personas a la vez", () => {
   test("etiqueta: cambiar el color no devuelve el nombre de antes, y la respuesta trae la guardada", async () => {
@@ -24,6 +25,22 @@ describe("ajustes abiertos por dos personas a la vez", () => {
     assert.deepEqual(expectOk(await updateLabel(label.id, { color: "#ef4444" })), { id: label.id, name: "Dos", color: "#ef4444" });
     const other = expectOk(await createLabel(f.project.id, { name: "Tres", color: "#64748b" }));
     expectFail(await updateLabel(other.id, { name: "Dos" }), /Ya existe/);
+  });
+
+  test("proyecto: Logs dice qué cambió de verdad (el nombre, con el de antes; la descripción; los dos o nada)", async () => {
+    const u = await makeUser({ role: "ADMIN" });
+    const { project } = await makeProject();
+    await loginAs(u);
+    const old = project.name;
+    for (const input of [{ name: "Nuevo" }, { description: "Texto" }, { name: "Otro", description: "Más" }, { name: "Otro" }, {}]) expectOk(await updateProject(project.id, input));
+    await flushLogs();
+    const rows = await db.appLog.findMany({ where: { action: "projects.updateProject", projectId: project.id }, orderBy: { createdAt: "asc" }, select: { message: true } });
+    assert.deepEqual(rows.map((r) => r.message).slice(0, 3), [
+      `Cambió el nombre del proyecto «${old}» a «Nuevo»`,
+      "Cambió la descripción del proyecto «Nuevo»",
+      "Cambió el nombre del proyecto «Nuevo» a «Otro» y su descripción",
+    ]);
+    for (const r of rows.slice(3)) assert.doesNotMatch(r.message, /Cambió/);
   });
 
   test("topes de adjuntos: el que no se toca se queda como lo dejó la otra persona, y se comprueban juntos", async () => {
