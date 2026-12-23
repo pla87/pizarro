@@ -28,6 +28,7 @@ import { assertColumnRoom } from "@/lib/column-capacity";
 import { assignedPatches, assignOnEnter, assignUndoOps, columnAssignment, finishAssignOnEnter, newTaskAssignment, notifyAssigned, type AssignedPatch } from "@/lib/column-assign";
 import { getMaxCommentsPerTask } from "@/lib/app-settings";
 import { requireUser, type CurrentUser } from "@/lib/session";
+import { hasVisibleChar } from "@/lib/name-spaces";
 import * as v from "@/lib/validation";
 import { dateToIso, isoToDate, todayIso } from "@/lib/dates";
 import { normalizeRecurrence, RECURRENCES } from "@/lib/recurrence-date";
@@ -2072,7 +2073,7 @@ export async function getRecentComments(taskId: string) {
   });
 }
 
-const commentBody = z.string().trim().min(1, "El comentario está vacío.").max(10_000, "El comentario es demasiado largo.");
+const commentBody = z.string().trim().refine(hasVisibleChar, "El comentario está vacío.").max(10_000, "El comentario es demasiado largo.");
 
 /** `parentId`: comentario al que responde (un solo nivel: si es una respuesta, se cuelga del comentario raíz). */
 export async function addComment(taskId: string, body: string, parentId?: string | null, clientRequestId?: string) {

@@ -4,7 +4,7 @@
 // vacía o devuelve el extracto de sus avisos.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectOk, loginAs, makeProject, makeTask, makeUser, expectApplied } from "./helpers";
+import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, expectApplied } from "./helpers";
 import { addComment, deleteComment, editComment } from "../../src/actions/tasks";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { mentionToken } from "../../src/lib/mentions";
@@ -39,6 +39,7 @@ describe("avisos de un comentario editado y borrado", () => {
     const f = await makeProject({ members: [author, ana, luis] });
     const task = await makeTask(f);
     await loginAs(luis);
+    expectFail(await addComment(task.id, "\u200b \u2060"), /está vacío/);
     const root = expectOk(await addComment(task.id, "primero"));
     await loginAs(author);
     const reply = expectOk(await addComment(task.id, `respuesta ${mentionToken("Ana", ana.id)}`, root.id));
