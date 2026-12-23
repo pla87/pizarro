@@ -141,6 +141,19 @@ if (only.includes("foco")) {
   await p.keyboard.press("Enter");
   await L.eqEventually("archivadas: restaurada la segunda", () => rows.count(), 0);
   await L.eqEventually("archivadas: sin filas, el foco va al buscador", () => p.evaluate(() => document.activeElement?.tagName), "INPUT");
+  // Mantener Intro un instante de más (ronda 92) restaura solo la elegida, aunque el foco pase a la siguiente.
+  await L.seedTasks(COL.backlog, ["Mantenida 1", "Mantenida 2", "Mantenida 3"]);
+  await L.q(`UPDATE "Task" SET "archivedAt"=NOW() WHERE title LIKE 'Mantenida %'`);
+  await L.reload(p);
+  await p.getByRole("button", { name: "Archivadas", exact: true }).click();
+  await L.eqEventually("archivadas: tres filas", () => rows.count(), 3);
+  await rows.first().focus();
+  await p.keyboard.down("Enter");
+  await L.eqEventually("archivadas: con Intro mantenido, restaurada la primera", () => rows.count(), 2);
+  for (let i = 0; i < 12; i++) { await L.sleep(40); await p.keyboard.down("Enter"); }
+  await p.keyboard.up("Enter");
+  await L.sleep(600);
+  L.eq("archivadas: y las demás siguen archivadas", Number((await L.q(`SELECT count(*) AS n FROM "Task" WHERE title LIKE 'Mantenida %' AND "archivedAt" IS NOT NULL`))[0].n), 2);
   L.assertNoErrors("foco", [s]);
   await s.ctx.close();
   await L.cleanBoard();

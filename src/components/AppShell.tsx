@@ -26,6 +26,7 @@ import { clearDraftsOnLogout } from "./board/drafts";
 import { OPEN_PROJECT_MENU_EVENT } from "./board/shortcuts";
 import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
+import { installKeyRepeatGuard } from "./ui/keyRepeat";
 import { installDragMove } from "./ui/dragMove";
 import { Presence } from "./board/Presence";
 import { OutsideListNotice, PrivateIcon, ProjectMenu, ProjectsContext, useProjectSwitchHref } from "./ProjectMenu";
@@ -145,6 +146,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
 
   // Mover/copiar texto arrastrado entre campos (incluido el editor TipTap).
   useEffect(() => installDragMove(), []);
+  useEffect(() => installKeyRepeatGuard(), []);
 
   useEffect(() => {
     // Recuerda el último proyecto para abrirlo directamente en la próxima visita.
