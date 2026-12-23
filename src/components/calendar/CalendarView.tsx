@@ -919,7 +919,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             {delView.hidden.map((b) => {
                               const d = delById.get(b.id)!;
                               return (
-                                <Link key={b.id} href={`/p/${d.projectId}`} className={cn("flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] leading-5", STATUS_STYLE[d.status])}>
+                                <Link key={b.id} prefetch={false} href={`/p/${d.projectId}`} className={cn("flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] leading-5", STATUS_STYLE[d.status])}>
                                   <Flag size={11} className="shrink-0" aria-hidden />
                                   <span dir="auto" className="truncate font-medium">{d.name}</span>
                                   <span className="ml-auto shrink-0 tabular-nums">{shortDay(d.due)}</span>
@@ -939,6 +939,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                       return (
                         <Link
                           key={b.id}
+                          prefetch={false}
                           href={`/p/${task.projectId}?task=${task.id}`}
                           data-band={b.id}
                           draggable={false}
@@ -973,7 +974,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             {rangeView.hidden.map((b) => {
                               const task = rangedById.get(b.id)!;
                               return (
-                                <Link key={b.id} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through")}>
+                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through")}>
                                   <span dir="auto" className="truncate">{task.title}</span>
                                   <span className="ml-auto shrink-0 tabular-nums opacity-80">{shortDay(task.start!)} → {shortDay(task.due)}</span>
                                 </Link>
@@ -1098,7 +1099,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                   <ul className="space-y-1">
                     {(delByDay.get(iso) ?? []).map((d) => (
                       <li key={d.id}>
-                        <Link href={`/p/${d.projectId}`} className={cn("relative flex min-w-0 items-center gap-1.5 overflow-hidden rounded border px-2 py-1 text-xs", STATUS_STYLE[d.status])}>
+                        <Link prefetch={false} href={`/p/${d.projectId}`} className={cn("relative flex min-w-0 items-center gap-1.5 overflow-hidden rounded border px-2 py-1 text-xs", STATUS_STYLE[d.status])}>
                           <span className={cn("pointer-events-none absolute inset-y-0 left-0", STATUS_BAR[d.status])} style={{ width: `${d.pct}%` }} aria-hidden />
                           <Flag size={12} className="relative shrink-0" aria-hidden />
                           <span dir="auto" className="relative min-w-0 flex-1 truncate font-medium">{d.name}</span>
@@ -1109,6 +1110,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                     {(mobileByDay.get(iso) ?? []).map((task) => (
                       <li key={task.id}>
                         <Link
+                          prefetch={false}
                           href={`/p/${task.projectId}?task=${task.id}`}
                           style={kindBadgeStyle(task.kind.color)}
                           className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}
@@ -1156,6 +1158,7 @@ function OverdueList({ overdue, today, showProject, jumpToToday }: { overdue: { 
           {overdue.tasks.map((task) => (
             <li key={task.id}>
               <Link
+                prefetch={false}
                 href={`/p/${task.projectId}?task=${task.id}`}
                 style={kindBadgeStyle(task.kind.color)}
                 className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", OVERDUE_MARK)}

@@ -402,6 +402,9 @@ if (only.includes("cal")) {
   L.eq("CAL: las de hoy en adelante no van en rojo", await s.page.locator(`[data-day="${today}"] [data-chip][data-overdue]`).count(), 0);
   await s.ctx.close();
   const m = await L.session({ viewport: { width: 393, height: 852 }, mobile: true });
+  // Las tareas a la vista no piden su página por adelantado (cada una era una petición al servidor).
+  const prefetched = [];
+  m.page.on("request", (r) => { if (/\/p\/[^/]+\?.*task=/.test(r.url())) prefetched.push(r.url()); });
   await L.goto(m.page, `${L.BASE}/calendar`);
   const todayRow = m.page.locator(`[data-mobile-day="${today}"]`);
   await todayRow.waitFor({ timeout: 15000 });
@@ -413,6 +416,10 @@ if (only.includes("cal")) {
   const mBox = m.page.getByTestId("cal-overdue");
   const boxTop = await mBox.evaluate((el) => el.getBoundingClientRect().top - el.closest("main").getBoundingClientRect().top);
   L.check("CAL móvil: con vencidas de antes, el aviso queda a la vista (no baja solo hasta hoy)", boxTop >= -2 && boxTop < 400, `top=${boxTop}`);
+  await mBox.locator("summary").click();
+  await sleep(1000);
+  L.eq("CAL móvil: ninguna tarea de la lista (ni de las vencidas) se precarga", prefetched.length, 0);
+  await mBox.locator("summary").click();
   await m.page.screenshot({ path: `${SHOTS}/r56-cal-movil.png` });
   await m.page.getByTestId("cal-go-today").click();
   await sleep(300);
