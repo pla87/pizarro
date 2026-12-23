@@ -547,6 +547,8 @@
       "src/components/ui/InfoTip.tsx",
       "src/components/board/ReleaseDialog.tsx",
       "src/components/board/NewTaskDialog.tsx",
+      "src/app/(app)/admin/integrations/**",
+      "src/app/(app)/admin/legal/**",
       "src/app/(app)/admin/logs/**",
       "src/app/api/admin/logs/**",
       "src/lib/log-query.ts",

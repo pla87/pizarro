@@ -4,6 +4,7 @@ import { Loader2, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { saveMailSettings, sendMailTest } from "@/actions/mail-settings";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useRadioGroup } from "@/components/ui/useRadioGroup";
@@ -34,6 +35,7 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
 }) {
   const t = useT();
   const toast = useToast();
+  const confirm = useConfirm();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [testing, startTest] = useTransition();
@@ -88,6 +90,11 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
       toast(res.data.settings.host ? t("Configuración de email guardada.") : t("Envío de emails desactivado."), "success");
       router.refresh();
     });
+
+  const disable = async () => {
+    const message = t("Nadie recibirá avisos, invitaciones, códigos de acceso ni enlaces para restablecer la contraseña. Se borran el servidor, el usuario y la contraseña: para volver a activarlo habrá que escribirlos otra vez.");
+    if (await confirm({ title: t("Desactivar el envío de emails"), message, confirmLabel: t("Desactivar"), danger: true })) save(true);
+  };
 
   const test = () =>
     startTest(async () => {
@@ -278,7 +285,7 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
           {pending && <Loader2 size={15} className="animate-spin" />} {t("Guardar")}
         </button>
         {saved.host !== "" && (
-          <button className="btn-secondary py-1.5" onClick={() => save(true)} disabled={pending}>{t("Desactivar el envío de emails")}</button>
+          <button className="btn-secondary py-1.5" onClick={disable} disabled={pending}>{t("Desactivar el envío de emails")}</button>
         )}
       </div>
       <TestRow testing={testing} onTest={test} error={testError} blocked={testBlocked} t={t} />
