@@ -10,6 +10,7 @@ import { cn } from "@/components/ui/cn";
 import { ColorPicker } from "@/components/ui/ColorPicker";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { DescriptionField } from "@/components/ui/DescriptionField";
+import { TooLongNotice } from "@/components/ui/DescriptionTools";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { Modal } from "@/components/ui/Modal";
@@ -262,6 +263,14 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
         "error",
       );
       bad.focus();
+      return;
+    }
+    // Un texto demasiado largo: el recuento sale bajo el suyo, pero el formulario es largo; se lleva la vista a su nombre.
+    const longKind = editing.draft.kinds.find((k) => k.descriptionTemplate.length > MAX_DESCRIPTION);
+    const long = longKind ?? editing.draft.releaseTemplates.find((r) => r.content.length > MAX_TEMPLATE);
+    if (long) {
+      toast(`${long.name}: ${longKind ? t("El texto inicial es demasiado largo.") : t("La plantilla es demasiado larga.")}`, "error");
+      document.getElementById(nameFieldId(long.key))?.focus();
       return;
     }
     // La respuesta de un guardado solo cierra su formulario, no el que se haya abierto después.
@@ -520,7 +529,8 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       </div>
                       <ColorField value={k.color} onChange={(color) => setKind({ color })} colors={KIND_COLORS} />
                       <input className="input" value={k.titleTemplate} onChange={(e) => setKind({ titleTemplate: e.target.value })} maxLength={200} placeholder={t("Título automático (opcional)")} aria-label={t("Título automático")} />
-                      <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-14" value={k.descriptionTemplate} onValueChange={(v) => setKind({ descriptionTemplate: v.slice(0, MAX_DESCRIPTION) })} users={NO_USERS} placeholder={t("Texto inicial de la descripción (opcional)")} />
+                      <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-14" value={k.descriptionTemplate} onValueChange={(v) => setKind({ descriptionTemplate: v })} users={NO_USERS} placeholder={t("Texto inicial de la descripción (opcional)")} />
+                      <TooLongNotice value={k.descriptionTemplate} max={MAX_DESCRIPTION} text={t("El texto inicial es demasiado largo.")} />
                       <textarea className="input" rows={2} value={k.subtaskTemplate.join("\n")} onChange={(e) => setKind({ subtaskTemplate: e.target.value.split("\n") })} placeholder={t("Subtareas predefinidas (una por línea, opcional)")} aria-label={t("Subtareas predefinidas")} />
                     </li>
                   );
@@ -597,7 +607,8 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                             <button type="button" className="btn-icon" disabled={pos === items.length - 1} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos + 1]!.index) })} aria-label={t("Bajar la plantilla de release {n}", { n: pos + 1 })}><ArrowDown size={15} /></button>
                             <button type="button" className="btn-icon hover:text-red-600" onClick={() => patch({ releaseTemplates: draft.releaseTemplates.filter((_, j) => j !== index) })} aria-label={t("Quitar la plantilla de release {n}", { n: pos + 1 })}><Trash2 size={15} /></button>
                           </div>
-                          <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-20 font-mono text-[13px]" value={r.content} onValueChange={(v) => setRel(index, { content: v.slice(0, MAX_TEMPLATE) })} users={NO_USERS} placeholder={t("Contenido (Markdown)")} />
+                          <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-20 font-mono text-[13px]" value={r.content} onValueChange={(v) => setRel(index, { content: v })} users={NO_USERS} placeholder={t("Contenido (Markdown)")} />
+                          <TooLongNotice value={r.content} max={MAX_TEMPLATE} text={t("La plantilla es demasiado larga.")} />
                         </li>
                       ))}
                     </ul>

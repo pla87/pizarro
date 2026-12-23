@@ -413,6 +413,14 @@ if (only.includes("settings")) {
   L.eq("SET: una cabecera nueva empieza con el nombre y el texto de serie", await form.getByRole("textbox", { name: "Nombre" }).inputValue(), "Instrucciones para la IA");
   L.check("SET: …con el texto para Claude Code", (await form.locator("textarea").inputValue()).includes("Claude Code"));
   await form.getByRole("textbox", { name: "Nombre" }).fill("Cabecera e2e r51");
+  // Pasarse del límite no recorta en silencio: se avisa con el recuento y no se puede guardar hasta que quepa.
+  const starter = await form.locator("textarea").inputValue();
+  await form.locator("textarea").fill("a".repeat(20001));
+  await L.eqEventually("SET: una plantilla demasiado larga avisa con el recuento", async () => (await form.getByTestId("too-long").count()) && /20\.001 \/ 20\.000/.test(await form.getByTestId("too-long").innerText()), true);
+  L.eq("SET: …no se recorta", (await form.locator("textarea").inputValue()).length, 20001);
+  L.eq("SET: …y «Guardar» se apaga", await form.getByRole("button", { name: "Guardar" }).isDisabled(), true);
+  await form.locator("textarea").fill(starter);
+  await L.eqEventually("SET: al acortarla, «Guardar» vuelve", () => form.getByRole("button", { name: "Guardar" }).isDisabled(), false);
   await form.getByRole("button", { name: "Guardar" }).click();
   await L.eqEventually("SET: se guarda como cabecera del plan", async () => JSON.stringify((await L.q(`SELECT kind FROM "ReleaseTemplate" WHERE "userId"=$1 AND name='Cabecera e2e r51'`, [adm.id]))[0] ?? null), JSON.stringify({ kind: "PLAN_HEADER" }));
   await page.screenshot({ path: `${SHOTS}/r51-mi-perfil.png` });

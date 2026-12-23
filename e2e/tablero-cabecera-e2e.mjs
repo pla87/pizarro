@@ -475,6 +475,16 @@ if (only.includes("tipos")) {
     L.eq("TIPOS: plantilla sin nombre de columna: no se guarda", (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n, 0);
     await col3.fill("Revisión");
     L.check("TIPOS: plantilla: al escribir el nombre deja de estar marcada", (await col3.getAttribute("aria-invalid")) === null);
+    // Un texto inicial demasiado largo no se recorta en silencio: avisa al escribir y no se guarda.
+    await nw.getByRole("button", { name: "Añadir tipo" }).click();
+    await nw.getByLabel("Nombre del tipo 1").fill("Largo R91");
+    const kindRow = nw.locator("li").filter({ has: page.getByLabel("Nombre del tipo 1") });
+    await kindRow.locator("[contenteditable=true], textarea.min-h-14").first().click();
+    await page.keyboard.insertText("a".repeat(20001));
+    await L.eqEventually("TIPOS: plantilla: un texto inicial demasiado largo avisa con el recuento", async () => (await nw.getByTestId("too-long").count()) === 1 && (await nw.getByTestId("too-long").innerText()).includes("20.001 / 20.000"), true);
+    await nw.getByRole("button", { name: "Guardar" }).click();
+    L.check("TIPOS: plantilla: …y al guardar dice cuál y no se guarda", await page.getByText("Largo R91: El texto inicial es demasiado largo.").first().waitFor({ timeout: 5000 }).then(() => true, () => false) && (await L.q(`SELECT count(*)::int n FROM "ProjectTemplate" WHERE name=$1`, [TPL]))[0].n === 0);
+    await nw.getByRole("button", { name: "Quitar el tipo 1" }).click();
 
     // 8. rv7#4: el formulario va sin la comprobación del navegador (noValidate); un plazo de «Asignación a persona» fuera de
     // 1-365 o vacío no se guarda con otro número: dice cuál y lleva el foco a él.

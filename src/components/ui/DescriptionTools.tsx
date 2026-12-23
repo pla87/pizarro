@@ -85,6 +85,17 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
   );
 }
 
+/** Aviso con el recuento cuando un texto (una plantilla) pasa del límite, para no recortarlo en silencio; si cabe, nada. */
+export function TooLongNotice({ value, max, text }: { value: string; max: number; text: string }) {
+  const locale = useIntlLocale();
+  if (value.length <= max) return null;
+  return (
+    <p role="alert" data-testid="too-long" className="text-xs font-semibold text-brand-700 dark:text-brand-300">
+      {text} {value.length.toLocaleString(locale)} / {max.toLocaleString(locale)}
+    </p>
+  );
+}
+
 /** Mensaje de error cuando la descripción supera el límite (el servidor también lo valida). */
 export function descriptionTooLong(t: T, locale: string, max: number = MAX_DESCRIPTION): string {
   return t("La descripción supera el límite de {max} caracteres.", { max: max.toLocaleString(locale) });
