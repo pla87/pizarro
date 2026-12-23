@@ -29,7 +29,7 @@ import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { copyText } from "../ui/clipboard";
 import { appTimeZone, formatDate } from "@/lib/format";
 import { parseTasksText, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
-import { foldName } from "@/lib/closest-name";
+import { labelNamed } from "@/lib/closest-name";
 import { fillNewTaskForm, newTaskFormJson, type FormProject } from "@/lib/task-json-form";
 import { acceptsPastedText, eventIsFor } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
@@ -311,7 +311,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const applyForm = (f: ProjectFormData, keep: { kindId: string; prevKind?: ProjectFormData["kinds"][number]; columnId: string; assigneeId: string; deliverableId: string; labelNames?: string[]; restoring?: boolean }) => {
     // Etiquetas: al cambiar de proyecto se quedan las que también existen en el nuevo (por nombre); las demás se quitan.
     const names = keep.labelNames;
-    if (names) setLabelIds(f.labels.filter((l) => names.some((n) => foldName(n) === foldName(l.name))).map((l) => l.id).slice(0, MAX_TASK_LABELS));
+    if (names) setLabelIds([...new Set(names.flatMap((n) => labelNamed(f.labels, n)?.id ?? []))].slice(0, MAX_TASK_LABELS));
     else setLabelIds((ids) => ids.filter((id) => f.labels.some((l) => l.id === id)));
     const col = f.columns.some((c) => c.id === keep.columnId) ? keep.columnId : f.project.id === board.project.id ? (initialColumnId ?? f.columns[0]?.id ?? "") : (f.lastColumnId ?? f.columns[0]?.id ?? "");
     // Si el tipo no existe en el proyecto nuevo, el que lo sustituye trae su automatización (salvo al recuperar un borrador);

@@ -16,6 +16,21 @@ export function sameName(a: string, b: string): boolean {
   return collapseSpaces(a) === collapseSpaces(b);
 }
 
+/**
+ * Nombre de una etiqueta para comparar: en un proyecto no puede haber dos que solo cambien en mayúsculas (las tildes sí
+ * distinguen). Se compara siempre así, en JavaScript y con las etiquetas leídas bajo el candado del proyecto: el LOWER o el
+ * ILIKE de PostgreSQL dependen de la configuración regional de la base y tratan «%» y «_» como comodines.
+ */
+export function labelKey(name: string): string {
+  return collapseSpaces(name).toLowerCase();
+}
+
+/** La primera de cada nombre (ver labelKey): los proyectos de antes pueden tener dos que solo cambian en mayúsculas. */
+export function uniqueLabels<T extends { name: string }>(labels: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return labels.filter((l) => !seen.has(labelKey(l.name)) && seen.add(labelKey(l.name)));
+}
+
 // Texto guardado de títulos y nombres. Quita siempre los controles bidireccionales (U+202A–U+202E y U+2066–U+2069: con
 // ellos un nombre se pinta del revés y suplanta a otro) y rechaza lo que no se ve: queda vacío si no tiene ningún
 // carácter visible. Se conservan U+200C y U+200D (el persa y los emojis compuestos los necesitan) siempre que haya otro

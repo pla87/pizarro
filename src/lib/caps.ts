@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { AppError } from "./errors";
+import { labelKey } from "./name-spaces";
 import { rateLimit } from "./rate-limit";
 import {
   DELIVERABLE_CREATE_PER_MINUTE, LABEL_CREATE_PER_MINUTE, MAX_ACTIVE_TASKS_PER_PROJECT, MAX_DELIVERABLES_PER_PROJECT,
@@ -47,6 +48,17 @@ export async function assertLabelCapacity(client: Client, projectId: string): Pr
   if ((await client.label.count({ where: { projectId } })) >= MAX_LABELS_PER_PROJECT) {
     throw new AppError("Este proyecto ya tiene el máximo de 50 etiquetas. Borra alguna.");
   }
+}
+
+/**
+ * No puede haber dos etiquetas que solo cambien en mayúsculas (ver labelKey). `exceptId`: la que se renombra, que sí puede
+ * cambiar sus propias mayúsculas. Con el proyecto bloqueado, para que dos altas a la vez no creen las dos.
+ */
+export async function assertLabelNameFree(client: Client, projectId: string, name: string, exceptId?: string): Promise<void> {
+  const twins = (await client.label.findMany({ where: { projectId }, select: { id: true, name: true } })).filter((l) => l.id !== exceptId && labelKey(l.name) === labelKey(name));
+  if (!twins.length) return;
+  if (twins.some((l) => l.name === name)) throw new AppError("Ya existe una etiqueta con ese nombre.");
+  throw new AppError((await getT())("Ya existe la etiqueta «{name}».", { name: twins[0]!.name }));
 }
 
 export async function assertDeliverableCapacity(client: Client, projectId: string): Promise<void> {

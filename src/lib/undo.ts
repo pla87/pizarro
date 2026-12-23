@@ -11,6 +11,7 @@ import { excerpt } from "./mentions";
 import { setCommentNoticesText } from "./notify";
 import { db } from "./db";
 import { assertTaskCapacity, lockProject, touchProject } from "./caps";
+import { labelKey } from "./name-spaces";
 import { releaseNumberFree } from "./release-number";
 import { blockProblem, lockBlocking } from "./blocking";
 import { lockAssignable } from "./access";
@@ -1013,6 +1014,13 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     }
   };
 
+  /**
+   * Etiquetas que no vuelven porque entretanto se creó otra igual salvo, como mucho, en mayúsculas (ver label.restore): las
+   * tareas de esta entrada que las llevaban se quedan con esa, una sola vez cada una.
+   */
+  const labelTwins = new Map<string, string>();
+  const currentLabels = (ids: string[]) => (labelTwins.size ? [...new Set(ids.map((id) => labelTwins.get(id) ?? id))] : ids);
+
   /** Una operación suelta; devuelve 1 si no se pudo aplicar. */
   const applyOne = async (op: UndoOp): Promise<number> => {
     let miss = 0;
@@ -1052,7 +1060,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           if (data.deliverableId && !(await db.deliverable.count({ where: { id: data.deliverableId } }))) data.deliverableId = null;
           if (data.assigneeId) data.assigneeId = assignable(data.assigneeId);
           if (data.position !== undefined || data.columnId !== undefined) placed.push(op.id);
-          const labelRows = op.labelIds ? await db.label.findMany({ where: { id: { in: op.labelIds }, projectId }, select: { id: true } }) : null;
+          const labelRows = op.labelIds ? await db.label.findMany({ where: { id: { in: currentLabels(op.labelIds) }, projectId }, select: { id: true } }) : null;
           await db.$transaction(async (tx) => {
             // El bloqueo solo vuelve si la tarea que bloqueaba sigue en el proyecto y no cierra un ciclo;
             // comprobación y escritura van juntas bajo el candado de bloqueos del proyecto.
@@ -1110,7 +1118,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             ? t.recurrenceFromId
             : null;
           const deliverableId = t.deliverableId && (await db.deliverable.count({ where: { id: t.deliverableId } })) ? t.deliverableId : null;
-          const labels = await db.label.findMany({ where: { id: { in: s.labelIds }, projectId }, select: { id: true } });
+          const labels = await db.label.findMany({ where: { id: { in: currentLabels(s.labelIds) }, projectId }, select: { id: true } });
           // Se crea sin bloqueo y se enlaza después (la que bloquea puede ser otra tarea que vuelve en esta misma entrada).
           const blockedById = t.blockedById ?? null;
           let linked = false;
@@ -1303,13 +1311,16 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           break;
         case "label.restore": {
           // Bajo el bloqueo del proyecto, como al crear etiquetas (assertLabelCapacity): si sigue existiendo (otra persona
-          // la usó y por eso deshacer no la borró), no hay nada que hacer y no es un fallo. Si el proyecto ya tiene el
-          // máximo de etiquetas, o entretanto se creó otra con el mismo nombre, no vuelve: las tareas que la llevaban se
-          // quedan sin ella (cuenta como parte que no se pudo aplicar).
+          // la usó y por eso deshacer no la borró), no hay nada que hacer y no es un fallo. Tampoco si entretanto se creó
+          // otra con el mismo nombre, aunque cambie en mayúsculas: las tareas que la llevaban se quedan con esa. Si el
+          // proyecto ya tiene el máximo de etiquetas, no vuelve y se quedan sin ella (cuenta como parte no aplicada).
           const done = await db.$transaction(async (tx) => {
             await lockProject(tx, projectId);
-            if (await tx.label.count({ where: { id: op.row.id, projectId } })) return true;
-            if ((await tx.label.count({ where: { projectId } })) >= MAX_LABELS_PER_PROJECT) return false;
+            const now = await tx.label.findMany({ where: { projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+            if (now.some((l) => l.id === op.row.id)) return true;
+            const twin = now.find((l) => labelKey(l.name) === labelKey(op.row.name));
+            if (twin) { labelTwins.set(op.row.id, twin.id); return true; }
+            if (now.length >= MAX_LABELS_PER_PROJECT) return false;
             const { count } = await tx.label.createMany({ data: [{ ...op.row, projectId }], skipDuplicates: true });
             return count > 0;
           });
@@ -1361,7 +1372,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     let s = 0;
     const kindIds = [...new Set(run.flatMap((op) => (op.data.kindId ? [op.data.kindId] : [])))];
     const deliverableIds = [...new Set(run.flatMap((op) => (op.data.deliverableId ? [op.data.deliverableId] : [])))];
-    const labelIds = [...new Set(run.flatMap((op) => op.labelIds ?? []))];
+    const labelIds = [...new Set(run.flatMap((op) => currentLabels(op.labelIds ?? [])))];
     const [present, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: run.map((op) => op.id) }, projectId }, select: { id: true } }),
       kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds } }, select: { id: true } }) : [],
@@ -1388,7 +1399,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       const keys = (Object.keys(data) as TaskField[]).filter((k) => TASK_DATA_KEYS.has(k) && data[k] !== undefined).sort();
       const key = `${keys.join(",")}|${op.labelIds ? "L" : ""}`;
       const g = groups.get(key) ?? { keys, withLabels: !!op.labelIds, rows: [] };
-      g.rows.push({ op, data, labelIds: (op.labelIds ?? []).filter((id) => labelOk.has(id)), columnGone });
+      g.rows.push({ op, data, labelIds: currentLabels(op.labelIds ?? []).filter((id) => labelOk.has(id)), columnGone });
       groups.set(key, g);
     }
     const now = new Date();
@@ -1458,7 +1469,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       db.task.findMany({ where: { id: { in: snaps.map((x) => x.task.id) } }, select: { id: true } }),
       db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] } }, select: { id: true } }),
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
-      db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => x.labelIds))] }, projectId }, select: { id: true } }),
+      db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => currentLabels(x.labelIds)))] }, projectId }, select: { id: true } }),
     ]);
     const exists = new Set(existing.map((t) => t.id));
     const kindOk = new Set(kinds.map((k) => k.id));
@@ -1491,7 +1502,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         const can = await lockAssignable(tx, projectId, rows.map((r) => r.data.assigneeId));
         await tx.task.createMany({ data: rows.map((r) => ({ ...r.data, assigneeId: r.data.assigneeId && can.has(r.data.assigneeId) ? r.data.assigneeId : null })) });
         await restoreEntered(tx, ok.map((x) => ({ id: x.task.id, columnId: x.task.columnId, entered: x.entered })));
-        await tx.taskLabel.createMany({ data: ok.flatMap((x) => x.labelIds.filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
+        await tx.taskLabel.createMany({ data: ok.flatMap((x) => currentLabels(x.labelIds).filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
         await tx.subtask.createMany({ data: ok.flatMap((x) => x.subtasks) });
         await tx.taskComment.createMany({ data: ok.flatMap((x) => x.comments.map((c) => ({ ...c, authorId: known(c.authorId), createdAt: new Date(c.createdAt), editedAt: date(c.editedAt), deletedAt: date(c.deletedAt) }))) });
         await tx.taskAttachment.createMany({ data: ok.flatMap((x) => x.attachments.map((a) => ({ ...a, createdById: known(a.createdById), createdAt: new Date(a.createdAt) }))) });

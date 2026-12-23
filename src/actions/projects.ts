@@ -34,7 +34,7 @@ import type { LabelOption } from "@/lib/types";
 import { revokeProject } from "@/lib/revoke";
 import { GOOGLE_SHARE_MODES, isDomainMode } from "@/lib/google-share";
 import { googleWorkspaceDomain } from "@/lib/google-config";
-import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapacity, assertLabelCreateRate, lockProject } from "@/lib/caps";
+import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapacity, assertLabelCreateRate, assertLabelNameFree, lockProject } from "@/lib/caps";
 
 /** Crea columnas, tipos propios, tipos generales ocultos y etiquetas de una plantilla en el proyecto (dentro de la transacción). */
 async function applyTemplate(tx: Prisma.TransactionClient, projectId: string, template: TemplateData, locale: "es" | "en") {
@@ -433,12 +433,11 @@ export async function createLabel(projectId: string, input: { name: string; colo
     await assertProjectAccess(user, v.id.parse(projectId));
     const data = labelSchema.parse(input);
     assertLabelCreateRate(user.id);
-    const exists = await db.label.count({ where: { projectId, name: data.name } });
-    if (exists) throw new AppError("Ya existe una etiqueta con ese nombre.");
+    await assertLabelNameFree(db, projectId, data.name);
     return db.$transaction(async (tx) => {
       await assertLabelCapacity(tx, projectId);
-      // Otra vez con el proyecto bloqueado: dos altas a la vez con el mismo nombre (el índice único daba un error genérico).
-      if (await tx.label.count({ where: { projectId, name: data.name } })) throw new AppError("Ya existe una etiqueta con ese nombre.");
+      // Otra vez con el proyecto bloqueado: dos altas a la vez con el mismo nombre.
+      await assertLabelNameFree(tx, projectId, data.name);
       return tx.label.create({ data: { projectId, ...data }, select: { id: true, name: true, color: true } });
     }).then((created) => {
       describeAction("Creó la etiqueta «{name}»", { name: created.name });
@@ -465,7 +464,8 @@ export async function updateLabel(labelId: string, input: { name?: string; color
     const data = onlySent(labelSchema.partial().parse(input), input);
     const saved = await db.$transaction(async (tx) => {
       await lockProject(tx, label.projectId);
-      if (data.name !== undefined && (await tx.label.count({ where: { projectId: label.projectId, name: data.name, id: { not: label.id } } }))) throw new AppError("Ya existe una etiqueta con ese nombre.");
+      // Con el nombre que ya tiene no se comprueba: dos que ya eran iguales salvo en mayúsculas se pueden recolorear.
+      if (data.name !== undefined && data.name !== label.name) await assertLabelNameFree(tx, label.projectId, data.name, label.id);
       return tx.label.update({ where: { id: label.id }, data, select: { id: true, name: true, color: true } });
     });
     describeAction(data.name === undefined || label.name === data.name ? "Modificó la etiqueta «{name}»" : "Cambió el nombre de la etiqueta «{from}» a «{name}»", { from: label.name, name: saved.name });

@@ -9,6 +9,7 @@
 import { canonicalTemplate } from "./builtin-templates";
 import { canonicalTemplateEn } from "./builtin-templates-en";
 import { MAX_DESCRIPTION, MAX_LABELS_PER_PROJECT, MAX_TITLE } from "./constants";
+import { labelKey } from "./name-spaces";
 import type { TemplateData } from "./project-templates";
 import type { TaskFieldKey } from "./task-fields";
 
@@ -394,7 +395,7 @@ export function resolveExamples(key: string, template: TemplateData, userLocale:
   const canonical = canonicalIn(key, locale);
   if (!canonical) return null;
   const label = EXAMPLE_LABEL[locale];
-  const hasLabel = template.labels.some((l) => l.name.trim().toLowerCase() === label.name.toLowerCase());
+  const hasLabel = template.labels.some((l) => labelKey(l.name) === labelKey(label.name));
   // Con la plantilla ya en el máximo de etiquetas de un proyecto no se añade: las tarjetas de muestra salen sin ella.
   const keep = hasLabel || template.labels.length >= MAX_LABELS_PER_PROJECT;
   return { content: examples[locale], canonical, exampleLabel: label.name, template: keep ? template : { ...template, labels: [...template.labels, label] } };

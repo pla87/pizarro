@@ -102,6 +102,7 @@ export const server: Record<string, string> = {
   "Usuario no válido.": "Invalid user.",
   "El nombre no coincide.": "The name doesn't match.",
   "Ya existe una etiqueta con ese nombre.": "A label with that name already exists.",
+  "Ya existe la etiqueta «{name}».": "The label “{name}” already exists.",
   "El proyecto debe tener al menos un tipo de tarea.": "The project must have at least one task type.",
   "Hay 1 tarea de tipo «{kind}»: elige a qué tipo pasa.": "There is 1 task of type “{kind}”: choose which type it moves to.",
   "Hay {n} tareas de tipo «{kind}»: elige a qué tipo pasan.": "There are {n} tasks of type “{kind}”: choose which type they move to.",

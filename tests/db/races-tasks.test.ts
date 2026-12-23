@@ -211,6 +211,15 @@ describe("dos cambios a la vez en lo mismo", () => {
     expectFail(b, /Ya existe una etiqueta/);
   });
 
+  test("dos etiquetas que solo cambian en mayúsculas: la segunda lo dice", async () => {
+    const { ana, beto, f } = await pair();
+    const make = (name: string) => () => createLabel(f.project.id, { name, color: "#64748b" });
+    const [a, b] = await race(row("Project", f.project.id), () => as(ana, make("Écija")), () => as(beto, make("écija")));
+    expectOk(a);
+    expectFail(b, "Ya existe la etiqueta «Écija».");
+    assert.equal(await db.label.count({ where: { projectId: f.project.id } }), 1);
+  });
+
   test("renombrar un documento que otra persona manda a la papelera", async () => {
     const { ana, beto, f } = await pair();
     const { id } = expectOk(await as(ana, () => createNote(f.project.id)));

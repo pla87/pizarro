@@ -18,6 +18,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
+import { labelKey } from "../name-spaces";
 import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
@@ -55,8 +56,8 @@ function labelNames(v: unknown): string[] | undefined {
   const seen = new Set<string>();
   for (const x of Array.isArray(v) ? v.slice(0, FOREIGN_LIMITS.labels * 2) : []) {
     const name = cleanName(isObj(x) ? str(x.name) : str(x), FOREIGN_LIMITS.labelName);
-    if (name && !seen.has(name.toLowerCase())) {
-      seen.add(name.toLowerCase());
+    if (name && !seen.has(labelKey(name))) {
+      seen.add(labelKey(name));
       out.push(name);
     }
   }

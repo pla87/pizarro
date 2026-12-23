@@ -168,3 +168,10 @@ test("editor de plantillas: dice qué nombre falta (la plantilla, la columna 3, 
   assert.deepEqual(missingTemplateName({ ...draft, releaseTemplates: [{ ...row("", "r9"), kind: "FOOTER" }, ...draft.releaseTemplates] }), { what: "footer", n: 1, key: "r9" });
   assert.deepEqual(missingTemplateName({ ...draft, labels: [row("Urgente", "l1"), row("\t", "l2")] }), { what: "label", n: 2, key: "l2" });
 });
+
+test("etiquetas que solo cambian en mayúsculas: no se guardan dos y una plantilla antigua que las tenga crea una", () => {
+  const labels = ["Érase", "éRASE", "Erase"].map((name) => ({ name, color: "#ef4444" as const }));
+  assert.match(templateInputSchema.safeParse({ ...base, labels }).error!.issues[0]!.message, /etiquetas con el mismo nombre/);
+  assert.equal(templateInputSchema.safeParse({ ...base, labels: labels.slice(1) }).success, true);
+  assert.deepEqual(buildTemplateApplication({ ...base, labels } as never, []).labels.map((l) => l.name), ["Érase", "Erase"]);
+});

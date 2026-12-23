@@ -5,6 +5,7 @@ import { MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, UNIQUE_C
 import { POSITION_STEP } from "./positions";
 import * as v from "./validation";
 import { MAX_KIND_SUBTASKS } from "./kinds-special";
+import { uniqueLabels } from "./name-spaces";
 import { normalizeTaskFields, TASK_FIELDS, type TaskFieldKey } from "./task-fields";
 import { MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS } from "./project-templates-core";
 
@@ -78,7 +79,7 @@ export const templateInputSchema = z
   .superRefine((t, ctx) => {
     if (!uniqueNames(t.columns)) ctx.addIssue({ code: "custom", message: "Hay columnas con el mismo nombre.", path: ["columns"] });
     if (!uniqueNames(t.kinds)) ctx.addIssue({ code: "custom", message: "Hay tipos propios con el mismo nombre.", path: ["kinds"] });
-    if (!uniqueNames(t.labels)) ctx.addIssue({ code: "custom", message: "Hay etiquetas con el mismo nombre.", path: ["labels"] });
+    if (uniqueLabels(t.labels).length !== t.labels.length) ctx.addIssue({ code: "custom", message: "Hay etiquetas con el mismo nombre.", path: ["labels"] });
     for (const kind of ["HEADER", "FOOTER"] as const) {
       if (t.releaseTemplates.filter((r) => r.kind === kind).length > MAX_RELEASE_TEMPLATES_PER_KIND) {
         ctx.addIssue({ code: "custom", message: `Máximo ${MAX_RELEASE_TEMPLATES_PER_KIND} plantillas de release de cada tipo.`, path: ["releaseTemplates"] });
@@ -168,7 +169,7 @@ export function buildTemplateApplication(template: TemplateData, generalKinds: G
       subtaskTemplate: k.subtaskTemplate,
       position: (i + 1) * POSITION_STEP,
     })),
-    labels: template.labels.map((l) => ({ name: l.name, color: l.color })),
+    labels: uniqueLabels(template.labels).map((l) => ({ name: l.name, color: l.color })),
     hiddenKindIds: hidden.map((k) => k.id),
     taskFields: templateTaskFields({ taskFields: template.taskFields, columns }),
     releaseTemplates: (["HEADER", "FOOTER"] as const).flatMap((kind) =>

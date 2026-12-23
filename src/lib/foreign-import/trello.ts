@@ -4,6 +4,7 @@
 import type { T } from "@/i18n/core";
 import { AppError } from "../errors";
 import { COLOR_NAME } from "../constants";
+import { labelKey } from "../name-spaces";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignLabel, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, clip, instantDay, mdLink, parseInstant, safeHttpUrl } from "./text";
 
@@ -130,8 +131,8 @@ export function parseTrello(input: string | Obj, opts: TrelloOptions): ForeignBo
     for (const l of labelSrc) {
       const color = trelloColor(str(l.color));
       const name = cleanName(str(l.name), FOREIGN_LIMITS.labelName) || t(COLOR_NAME[color] ?? "Gris");
-      if (seenLabels.has(name.toLowerCase())) continue;
-      seenLabels.add(name.toLowerCase());
+      if (seenLabels.has(labelKey(name))) continue;
+      seenLabels.add(labelKey(name));
       if (labels.length >= FOREIGN_LIMITS.labelsPerTask) extraLabels++; else labels.push({ name, color });
     }
 

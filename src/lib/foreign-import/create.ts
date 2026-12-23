@@ -11,6 +11,7 @@ import { isoToDate } from "../dates";
 import { POSITION_STEP } from "../positions";
 import { freeProjectName, insertChunks, newId, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
 import { normalizeTaskFields } from "../task-fields";
+import { labelKey } from "../name-spaces";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign } from "./parse";
 import { cleanName, clip, isDoneName } from "./text";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignFormat, type ForeignPerson } from "./types";
@@ -101,7 +102,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const droppedLabelNames = new Set<string>();
   for (const task of board.tasks) {
     for (const l of task.labels) {
-      const key = l.name.toLowerCase();
+      const key = labelKey(l.name);
       if (labelIds.has(key)) continue;
       if (labelRows.length >= FOREIGN_LIMITS.labels) { droppedLabelNames.add(key); continue; }
       const id = newId();
@@ -150,7 +151,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     // Una tarea con más etiquetas de las que admite el editor (updateTask: 20) no se podría volver a guardar.
     const taskLabels = new Set<string>();
     for (const l of task.labels) {
-      const labelId = labelIds.get(l.name.toLowerCase());
+      const labelId = labelIds.get(labelKey(l.name));
       if (!labelId || taskLabels.has(labelId)) continue;
       if (taskLabels.size >= FOREIGN_LIMITS.labelsPerTask) { extraLabels++; continue; }
       taskLabels.add(labelId);

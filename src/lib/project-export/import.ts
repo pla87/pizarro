@@ -18,7 +18,7 @@ import { googleWorkspaceDomain } from "../google-config";
 import { appTimeZone } from "../format";
 import { isDomainMode } from "../google-share";
 import { mentionToken } from "../mentions";
-import { cleanName, cleanTitle } from "../name-spaces";
+import { cleanName, cleanTitle, labelKey } from "../name-spaces";
 import { clampTitle } from "../title-clamp";
 import { POSITION_STEP } from "../positions";
 import { normalizeRecurrence } from "../recurrence-date";
@@ -466,17 +466,17 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         createdAt: k.createdAt ? date(k.createdAt) : new Date(importedAt + kindIndex.get(k.ref)!),
       });
     }
-    // Dos etiquetas que quedan con el mismo nombre al limpiarlo (espacios, caracteres invisibles) son una sola: el nombre es
-    // único en el proyecto y la importación entera fallaba con el error de la base de datos.
+    // Dos etiquetas que quedan con el mismo nombre al limpiarlo (espacios, caracteres invisibles) o que solo cambian en
+    // mayúsculas (ver labelKey) son una sola, la primera del archivo: las tareas de las dos la llevan.
     const labelIds = new Map<string, string>();
     const labelRows: { id: string; projectId: string; name: string; color: string }[] = [];
     const labelByName = new Map<string, string>();
     for (const l of data.labels) {
       const name = nameOrDefault(l.name);
-      let id = labelByName.get(name);
+      let id = labelByName.get(labelKey(name));
       if (!id) {
         id = newId();
-        labelByName.set(name, id);
+        labelByName.set(labelKey(name), id);
         labelRows.push({ id, projectId, name, color: l.color });
       }
       labelIds.set(l.ref, id);
@@ -743,7 +743,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       projectId,
       name: projectName,
       counts: {
-        columns: data.columns.length, kinds: kindRows.length, labels: data.labels.length, deliverables: data.deliverables.length,
+        columns: data.columns.length, kinds: kindRows.length, labels: labelRows.length, deliverables: data.deliverables.length,
         tasks: data.tasks.length, archivedTasks: data.tasks.filter((x) => x.archivedAt).length,
         subtasks: data.tasks.reduce((n, x) => n + x.subtasks.length, 0), comments: commentRows.length, notes: noteRows.length,
         taskAttachments: attachmentRows.length, releases: releaseRows.length, releaseAttachments: releaseAttachmentRows.length,

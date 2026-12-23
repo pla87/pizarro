@@ -12,6 +12,8 @@ import { assertFastAsync } from "../timing";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { TASKS_JSON_MAX } from "../../src/lib/task-json";
 import { flushLogs } from "../../src/lib/log";
+import { TaskJsonResolver } from "../../src/lib/task-json-resolve";
+import { esT } from "../../src/i18n/shared";
 
 const undoCount = (projectId: string) => db.undoEntry.count({ where: { projectId, kind: "UNDO" } });
 const titles = async (projectId: string) => (await db.task.findMany({ where: { projectId }, orderBy: [{ column: { position: "asc" } }, { position: "asc" }] })).map((t) => t.title);
@@ -482,6 +484,42 @@ describe("importar más de 1 MB por la ruta, avisos de etiquetas y rehacer con e
     assert.equal(redo.skipped, 0);
     const uno = await db.task.findFirstOrThrow({ where: { projectId: f.project.id, title: "Uno" }, include: { labels: true } });
     assert.deepEqual(uno.labels.map((l) => l.labelId), [label.id]);
+  });
+
+  test("rehacer cuando entretanto se creó otra etiqueta que solo cambia en mayúsculas: las tareas llevan esa, una vez", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    for (const titles of [["Sola"], ["Una", "Dos"]]) {
+      expectOk(await importTasks(f.project.id, lines(...titles.map((title) => ({ title, labels: ["Prisa", "Otra"] })))));
+      expectOk(await undoLast(f.project.id));
+      const mine = await db.label.create({ data: { projectId: f.project.id, name: "PRISA", color: "#ef4444" } });
+      assert.equal(expectApplied(await redoChecked(f.project.id)).skipped, 0);
+      assert.deepEqual((await db.label.findMany({ where: { projectId: f.project.id }, orderBy: { name: "asc" } })).map((l) => l.name).sort(), ["Otra", "PRISA"]);
+      const back = await db.task.findMany({ where: { projectId: f.project.id }, include: { labels: { include: { label: true } } } });
+      assert.deepEqual(back.map((t) => t.labels.map((l) => l.label.name).sort()), titles.map(() => ["Otra", "PRISA"]));
+      // Deshacer otra vez quita las tareas y la creada, no la de después.
+      expectOk(await undoLast(f.project.id));
+      assert.deepEqual((await db.label.findMany({ where: { projectId: f.project.id } })).map((l) => l.id), [mine.id]);
+      await db.label.delete({ where: { id: mine.id } });
+    }
+  });
+
+  test("importar: la que solo cambia en mayúsculas usa la que hay, también si se crea a la vez, y mejor que otra sin tilde", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    await db.label.createMany({ data: ["Crítica", "critica"].map((name) => ({ projectId: f.project.id, name, color: "#ef4444" })) });
+    const labels = async (title: string) => (await db.task.findFirstOrThrow({ where: { projectId: f.project.id, title }, include: { labels: { include: { label: true } } } })).labels.map((l) => l.label.name).sort();
+    expectOk(await importTasks(f.project.id, lines({ title: "Uno", labels: ["Critica"] }, { title: "Dos", labels: ["CRÍTICA", "Nueva", "nueva"] }, { title: "Tres", labels: ["NUEVA"] })));
+    assert.deepEqual([await labels("Uno"), await labels("Dos"), await labels("Tres")], [["critica"], ["Crítica", "Nueva"], ["Nueva"]]);
+
+    // Otra persona crea «prisa» justo después de que la importación lea las etiquetas.
+    const r = new TaskJsonResolver(user as never, f.project.id, esT, "es");
+    await r.labels();
+    const theirs = await db.label.create({ data: { projectId: f.project.id, name: "prisa", color: "#ef4444" } });
+    const { ids, created } = await r.ensureLabels(["PRISA"], () => () => assert.fail("no debe avisar"));
+    assert.deepEqual([ids.get("PRISA"), created], [theirs.id, []]);
   });
 
   test("exportar: si el JSON no cabe en el tope de la importación, no se exporta (y se avisa)", async () => {

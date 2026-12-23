@@ -28,6 +28,7 @@ import type { Locale } from "@/i18n/shared";
 import { getT } from "@/i18n/server";
 import type { ColumnRole } from "@/generated/prisma/client";
 import { cutText } from "./graphemes";
+import { labelKey } from "./name-spaces";
 import { revokeUnsharedLinks } from "./share-out-core";
 import { assignOnEnter, type AssignOnEnterResult } from "./column-assign";
 import { dateToIso, isoToDate } from "./dates";
@@ -497,10 +498,12 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
       await tx.taskKind.create({ data: { id: k.id, projectId, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate, createdAt: new Date(k.createdAt) } });
       kindIds.add(k.id);
     }
+    // Primero fuera las que creó el cambio y nadie usa: las de antes se comparan con las que se quedan (ver labelKey).
+    if (snap.createdLabels.length) await tx.label.deleteMany({ where: { id: { in: snap.createdLabels }, projectId, tasks: { none: {} } } });
     const labelsNow = await tx.label.findMany({ where: { projectId }, select: { id: true, name: true } });
     const labelIds = new Set(labelsNow.map((l) => l.id));
-    const labelNames = new Set(labelsNow.filter((l) => !snap.createdLabels.includes(l.id)).map((l) => l.name.toLowerCase()));
-    const missingLabels = snap.labels.filter((l) => !labelIds.has(l.id) && !labelNames.has(l.name.toLowerCase()));
+    const labelNames = new Set(labelsNow.map((l) => labelKey(l.name)));
+    const missingLabels = snap.labels.filter((l) => !labelIds.has(l.id) && !labelNames.has(labelKey(l.name)));
     if (missingLabels.length) await tx.label.createMany({ data: missingLabels.map((l) => ({ ...l, projectId })), skipDuplicates: true });
     // Tipo por defecto de cada columna de antes, ya con sus tipos de vuelta (si el tipo ya no existe, sin él). Las
     // instantáneas anteriores a guardarlo no lo traen: se deja como esté.
@@ -562,7 +565,6 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
     const keptColumns = await tx.column.count({ where: { id: { in: snap.createdColumns }, projectId } });
     if (snap.createdKinds.length) await tx.taskKind.deleteMany({ where: { id: { in: snap.createdKinds }, projectId, tasks: { none: {} } } });
     const keptKinds = await tx.taskKind.count({ where: { id: { in: snap.createdKinds }, projectId } });
-    if (snap.createdLabels.length) await tx.label.deleteMany({ where: { id: { in: snap.createdLabels }, projectId, tasks: { none: {} } } });
     if (snap.createdReleaseTemplates.length) await tx.projectReleaseTemplate.deleteMany({ where: { id: { in: snap.createdReleaseTemplates }, projectId } });
 
     // 5. Las columnas que quedan de después (con tareas nuevas), al final y sin repetir un rol único de las de antes.

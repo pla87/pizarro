@@ -1195,13 +1195,15 @@ describe("importar: endurecimiento (ronda 15)", () => {
     }
   };
 
-  test("etiquetas y adjuntos de release que solo difieren en mayúsculas no son duplicados", async () => {
+  test("adjuntos de release que solo difieren en mayúsculas no son duplicados; dos etiquetas así pasan a ser la primera", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const a = Buffer.from("uno");
     const b = Buffer.from("dos");
-    const data = minimal([], { labels: [{ ref: "l1", name: "Bug", color: "#ff0000" }, { ref: "l2", name: "bug", color: "#00ff00" }], releases: relWith([rattach(a, "Notas.txt"), rattach(b, "notas.txt")]) });
+    const data = minimal([{ labelRefs: ["l1", "l2"] }, { labelRefs: ["l2"] }], { labels: [{ ref: "l1", name: "Bug", color: "#ff0000" }, { ref: "l2", name: "bug", color: "#00ff00" }], releases: relWith([rattach(a, "Notas.txt"), rattach(b, "notas.txt")]) });
     const s = await importProjectFile(await craft(data, [a, b]), asImporter(admin), { isPrivate: false });
-    assert.equal(s.counts.labels, 2);
+    assert.equal(s.counts.labels, 1);
+    const labels = await db.label.findMany({ where: { projectId: s.projectId }, include: { tasks: true } });
+    assert.deepEqual(labels.map((l) => [l.name, l.color, l.tasks.length]), [["Bug", "#ff0000", 2]]);
     assert.equal(s.counts.releaseAttachments, 2);
     // Exactamente iguales sí se rechazan.
     await assert.rejects(importProjectFile(await craft(minimal([], { labels: [{ ref: "l1", name: "Bug", color: "#ff0000" }, { ref: "l2", name: "Bug", color: "#00ff00" }] })), asImporter(admin), { isPrivate: false }), /repite/);

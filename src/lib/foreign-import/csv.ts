@@ -19,6 +19,7 @@
 // exportar de cada una): si alguna difiere en una versión, basta con renombrar la columna a una de las de arriba.
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
+import { labelKey } from "../name-spaces";
 import type { TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay } from "./text";
@@ -354,8 +355,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const seen = new Set<string>();
     for (const raw of cell(row, "labels").split(/[,;\n]/)) {
       const name = cleanName(raw, FOREIGN_LIMITS.labelName);
-      if (!name || seen.has(name.toLowerCase())) continue;
-      seen.add(name.toLowerCase());
+      if (!name || seen.has(labelKey(name))) continue;
+      seen.add(labelKey(name));
       if (labels.length >= FOREIGN_LIMITS.labelsPerTask) extraLabels++; else labels.push({ name, color: null });
     }
 

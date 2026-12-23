@@ -8,6 +8,7 @@ import { MAX_RELEASE_TEMPLATES_PER_KIND, PALETTE } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { EDIT_CONFLICT_CODE, EDIT_CONFLICT_MESSAGE } from "@/lib/edit-conflict-core";
 import { AppError, notFound } from "@/lib/errors";
+import { uniqueLabels } from "@/lib/name-spaces";
 import { POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER } from "@/lib/task-positions";
 import { templateInputSchema, type TemplateInput } from "@/lib/project-templates";
@@ -143,7 +144,7 @@ export async function templateFromProject(projectId: string) {
       })),
       kinds: project.kinds.map((k) => ({ ...k, color: k.color.toLowerCase() })),
       hiddenGeneralKinds: project.hiddenKinds.map((h) => h.kind.name),
-      labels: project.labels.map((l) => ({ name: l.name, color: (palette.includes(l.color) ? l.color : PALETTE[0]) as (typeof PALETTE)[number] })),
+      labels: uniqueLabels(project.labels).map((l) => ({ name: l.name, color: (palette.includes(l.color) ? l.color : PALETTE[0]) as (typeof PALETTE)[number] })),
       taskFields: normalizeTaskFields(project.taskFields),
       // Máximo 20 de cada tipo (el tope de la plantilla, igual que el del proyecto).
       releaseTemplates: (["HEADER", "FOOTER"] as const).flatMap((kind) => project.releaseTemplates.filter((r) => r.kind === kind).slice(0, MAX_RELEASE_TEMPLATES_PER_KIND).map((r) => ({ ...r, kind }))),
