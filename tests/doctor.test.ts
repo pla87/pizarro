@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 const {
-  DOCUMENTED_ENV_VARS, configFlags, configWarnings, envPresence, groupLogCounts, migrationStatus, scrubDeep, scrubText, secretEnvValues,
+  DOCUMENTED_ENV_VARS, configFlags, configWarnings, envPresence, invalidFlags, groupLogCounts, migrationStatus, scrubDeep, scrubText, secretEnvValues,
 } = await import("../src/lib/doctor-core");
 
 const SECRET = "Zx9-very-secret-session-value-0123456789";
@@ -42,6 +42,13 @@ describe("presencia de variables", () => {
     for (const v of ["1", "true", "0", "false", "TRUE"]) assert.equal(envPresence({ SMTP_ALLOW_PLAINTEXT: v }).SMTP_ALLOW_PLAINTEXT, "set", v);
     for (const v of ["yes", "si", "2"]) assert.equal(envPresence({ SMTP_ALLOW_PLAINTEXT: v }).SMTP_ALLOW_PLAINTEXT, "invalid", v);
     assert.equal(envPresence({}).SMTP_ALLOW_PLAINTEXT, "unset");
+  });
+
+  test("un interruptor que no es ni sí ni no se señala, y se avisa al arrancar", () => {
+    const env = { AUTH_GOOGLE_ONLY: "verdadero", COOKIE_SECURE: "TRUE", LANDING_AT_ROOT: "", CANONICAL_REDIRECT: "2" };
+    const p = envPresence(env);
+    assert.deepEqual([p.AUTH_GOOGLE_ONLY, p.COOKIE_SECURE, p.LANDING_AT_ROOT, p.CANONICAL_REDIRECT], ["invalid", "set", "unset", "invalid"]);
+    assert.deepEqual(invalidFlags(env), ["AUTH_GOOGLE_ONLY", "CANONICAL_REDIRECT"]);
   });
 
   test("APP_TIMEZONE mal escrita: «invalid» (la app la ignora); bien escrita: «set»", () => {

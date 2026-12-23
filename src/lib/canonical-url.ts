@@ -1,6 +1,8 @@
 // Redirección opcional al dominio canónico (CANONICAL_REDIRECT=1): quien entra por otra dirección (p. ej. la
 // *.up.railway.app tras poner un dominio propio) pasa a APP_URL, conservando ruta y consulta. Parte pura para poder probarla.
 
+import { envFlag } from "./env-flag";
+
 const INTERNAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 
 /**
@@ -10,7 +12,7 @@ const INTERNAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 export function canonicalRedirect(opts: { enabled: string | undefined; appUrl: string | undefined; host: string | null; forwardedHost?: string | null; method: string; pathname: string; search: string }): string | null {
   // Detrás de un proxy, el host que ve el navegador es el reenviado (el primer valor); `Host` suele ser el interno.
   const effectiveHost = opts.forwardedHost?.split(",")[0]?.trim() || opts.host;
-  if (opts.enabled !== "1" || !opts.appUrl || !effectiveHost) return null;
+  if (!envFlag(opts.enabled) || !opts.appUrl || !effectiveHost) return null;
   if (opts.method !== "GET" && opts.method !== "HEAD") return null;
   if (opts.pathname.startsWith("/api/")) return null;
   let app: URL;

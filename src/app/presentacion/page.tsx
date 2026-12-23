@@ -39,7 +39,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Search 
 
 export default async function Page({ searchParams }: { searchParams: Search }) {
   // Con LANDING_AT_ROOT=1 «/» muestra esta página incluso en una instalación recién hecha: sin usuarios se manda al asistente.
-  if (process.env.LANDING_AT_ROOT === "1" && (await isSetupPending(db).catch(() => false))) redirect("/setup");
+  if (landingIsPublic() && (await isSetupPending(db).catch(() => false))) redirect("/setup");
   const locale = await resolveLocale(searchParams);
   const contactEmail = await getPublicContactEmail().catch(() => "");
   return (

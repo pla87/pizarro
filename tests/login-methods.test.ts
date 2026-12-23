@@ -291,6 +291,25 @@ test("política: AUTH_GOOGLE_ONLY quita la contraseña salvo administradores con
   assert.equal(policy.passwordFormVisible(breakGlass), true);
 });
 
+test("política: los interruptores valen escritos como los escriben los paneles («TRUE», «1», con espacios o comillas)", async () => {
+  const google = { GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b", APP_URL: "https://app.test" };
+  for (const v of ["true", "TRUE", "1", " true ", '"true"', "'1'", "yes", "on", "sí"]) {
+    assert.equal(policy.passwordLoginAllowed("MEMBER", { ...google, AUTH_GOOGLE_ONLY: v }), false, v);
+    assert.equal(policy.passwordLoginAllowed("ADMIN", { ...google, AUTH_GOOGLE_ONLY: v, AUTH_ALLOW_ADMIN_PASSWORD: v }), true, v);
+  }
+  for (const v of ["false", "0", "NO", "off", "", "quizá", '"']) assert.equal(policy.passwordLoginAllowed("MEMBER", { ...google, AUTH_GOOGLE_ONLY: v }), true, v);
+  const { cookieSecure } = await import("../src/lib/session-config");
+  const saved = { COOKIE_SECURE: process.env.COOKIE_SECURE, APP_URL: process.env.APP_URL };
+  try {
+    for (const [flag, url, want] of [["1", "http://a.test", true], ["TRUE", "http://a.test", true], ["0", "https://a.test", false], ["False", "https://a.test", false], ["quizá", "https://a.test", true], ["", "HTTPS://a.test", true], ["", "http://a.test", false]] as const) {
+      Object.assign(process.env, { COOKIE_SECURE: flag, APP_URL: url });
+      assert.equal(cookieSecure(), want, `${flag} ${url}`);
+    }
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
 test("política: sin Google configurado «solo Google» no tiene efecto (no deja a nadie fuera)", () => {
   const env = { AUTH_GOOGLE_ONLY: "true" };
   assert.equal(policy.googleOnly(env), false);

@@ -3,10 +3,11 @@
 // la presentación del producto en su raíz (LANDING_AT_ROOT=1): entonces «/», /presentacion y /licencia sí se pueden
 // indexar; el resto sigue cerrado. La web del producto (getpizarro.com, site/) tiene su propio robots.txt.
 import type { MetadataRoute } from "next";
+import { envFlag } from "./env-flag";
 
 /** Con LANDING_AT_ROOT=1 la instalación hace también de web pública del producto. */
 export function landingIsPublic(env: string | undefined = process.env.LANDING_AT_ROOT): boolean {
-  return env === "1";
+  return envFlag(env) === true;
 }
 
 /** Contenido de /robots.txt. */
