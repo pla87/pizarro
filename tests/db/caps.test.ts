@@ -7,7 +7,7 @@ import {
   addComment, addSubtask, archiveTask, createTask, createTasks, deleteComment, deleteSubtask, deleteTask, duplicateTask,
   moveTask, reorderSubtask, restoreTask, updateSubtask,
 } from "../../src/actions/tasks";
-import { createDeliverable, createLabel } from "../../src/actions/projects";
+import { createDeliverable, createLabel, createProject } from "../../src/actions/projects";
 import { createKind } from "../../src/actions/kinds";
 import { invalidateAppSettings } from "../../src/lib/app-settings";
 import { undoLast } from "../../src/actions/undo";
@@ -217,5 +217,23 @@ describe("topes que no se pueden saltar en paralelo", () => {
       await db.appState.deleteMany({ where: { key: "maxCommentsPerTask" } });
       invalidateAppSettings();
     }
+  });
+});
+
+describe("tope de proyectos creados por hora", () => {
+  test("dice los minutos que faltan, y los intentos que no crean nada no cuentan", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    for (let i = 0; i < 12; i++) expectFail(await createProject("", {}), /obligatorio/);
+    for (let i = 0; i < 12; i++) expectFail(await createProject("Con plantilla", { templateId: "no-existe" }), /plantilla ya no existe/);
+    await db.$executeRawUnsafe(`CREATE FUNCTION pz_test_no_project() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'prueba'; END $$ LANGUAGE plpgsql`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER pz_test_no_project BEFORE INSERT ON "Project" FOR EACH ROW WHEN (NEW."name" = 'Falla al guardar') EXECUTE FUNCTION pz_test_no_project()`);
+    try {
+      expectFail(await createProject("Falla al guardar"));
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER pz_test_no_project ON "Project"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION pz_test_no_project()`);
+    }
+    for (let i = 0; i < 10; i++) expectOk(await createProject(`Proyecto ${i}`));
+    expectFail(await createProject("Uno más"), /^Ya has creado 10 proyectos en la última hora\. Vuelve a intentarlo dentro de (59|60) min\.$/);
   });
 });

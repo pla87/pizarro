@@ -1,6 +1,6 @@
 "use server";
 
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitReached, rateLimitRetryAfterSec, releaseRateLimit } from "@/lib/rate-limit";
 import { addMemberToProject } from "@/lib/project-member-add";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { runAction } from "@/lib/action";
 import { assertProjectAccess, findManageableProject, lockProjectFor, visibleProjectsWhere } from "@/lib/access";
 import { lockTasksAssigned } from "@/lib/task-positions";
 import { defaultColumns, PALETTE } from "@/lib/constants";
-import { getLocale } from "@/i18n/server";
+import { getLocale, getT } from "@/i18n/server";
 import { AppError, forbidden, notFound } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
 import { localizeTemplate } from "@/lib/builtin-templates-en";
@@ -62,6 +62,8 @@ export async function listProjectStarts() {
   });
 }
 
+const PROJECTS_PER_HOUR = 10;
+
 /**
  * Crea un proyecto. Con `templateId` parte de una plantilla, de serie o propia (en un proyecto privado, si no es
  * administrador). Con `withExamples` y una plantilla de serie, añade unas pocas tarjetas de muestra con la etiqueta
@@ -72,7 +74,12 @@ export async function createProject(name: string, options?: { templateId?: strin
     const user = await requireUser();
     // Quien no es administrador solo puede crear proyectos privados.
     if (user.role !== "ADMIN" && !options?.isPrivate) throw forbidden();
-    if (!rateLimit(`project-create:${user.id}`, 10, 60 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
+    const rateKey = `project-create:${user.id}`;
+    const tooMany = async () => {
+      const t = await getT();
+      return new AppError(t("Ya has creado {n} proyectos en la última hora. Vuelve a intentarlo dentro de {min} min.", { n: PROJECTS_PER_HOUR, min: Math.max(1, Math.ceil(rateLimitRetryAfterSec(rateKey) / 60)) }));
+    };
+    if (rateLimitReached(rateKey, PROJECTS_PER_HOUR)) throw await tooMany();
     const capped = user.role !== "ADMIN";
     const assertPrivateSlot = async (client: Prisma.TransactionClient | typeof db) => {
       if (capped && (await client.project.count({ where: { privateOwnerId: user.id } })) >= 100) throw new AppError("Has llegado al máximo de proyectos privados.");
@@ -91,6 +98,8 @@ export async function createProject(name: string, options?: { templateId?: strin
     const examples = options?.withExamples && stored && templateRow?.builtinKey ? resolveExamples(templateRow.builtinKey, stored, locale) : null;
     const template = examples ? examples.template : stored;
     const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
+    // Se cuenta aquí, con todo comprobado, y se devuelve si no llega a crearse: solo gastan los proyectos creados.
+    if (!rateLimit(rateKey, PROJECTS_PER_HOUR, 60 * 60_000)) throw await tooMany();
     const project = await db.$transaction(async (tx) => {
       // El recuento se repite con un candado por persona: dos altas a la vez no pasan del máximo de privados.
       if (capped) {
@@ -118,6 +127,9 @@ export async function createProject(name: string, options?: { templateId?: strin
       if (template) await applyTemplate(tx, created.id, template, locale);
       if (examples) await createExampleContent(tx, created.id, examples, user.id);
       return created;
+    }).catch((err: unknown) => {
+      releaseRateLimit(rateKey);
+      throw err;
     });
     // Plantilla traducible (los logs en inglés): una por combinación, para que cada idioma ordene la frase a su manera.
     const priv = !!options?.isPrivate;

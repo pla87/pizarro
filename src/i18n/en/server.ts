@@ -303,6 +303,7 @@ export const server: Record<string, string> = {
   "La contraseña no es correcta.": "The password is not correct.",
   "Para descargar la copia confirma con tu contraseña.": "To download the backup, confirm with your password.",
   "Has llegado al máximo de proyectos privados.": "You have reached the maximum number of private projects.",
+  "Ya has creado {n} proyectos en la última hora. Vuelve a intentarlo dentro de {min} min.": "You have already created {n} projects in the last hour. Try again in {min} min.",
   "Los adjuntos han cambiado mientras se descargaban. Vuelve a descargarlos.": "The attachments changed while they were downloading. Download them again.",
   "cadencia en la release": "release cadence",
   "Cambió cómo se comparten los documentos de Google": "Changed how Google documents are shared",
