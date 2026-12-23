@@ -370,3 +370,11 @@ describe("recuentos del informe", () => {
     assert.equal(sum((r) => r.count, (r) => r.assigneeName === "Ana"), tasks.filter((i) => i % 2).length);
   });
 });
+
+test("coste y horas del informe: suma todas las tareas activas (con las fijas), no solo las que se listan", async () => {
+  const f = await makeProject();
+  await db.task.createMany({
+    data: Array.from({ length: 30 }, (_, i) => ({ projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: `T${i}`, position: i + 1, cost: "1.10", costPaid: i < 10, estimatedHours: "0.25", evergreen: i === 0, archivedAt: i === 29 ? new Date() : null })),
+  });
+  assert.deepEqual((await reportCounts(f.project.id, "2026-11-20", "es")).totals, { cost: "31.90", paid: "11.00", estimatedHours: "7.25", actualHours: "0" });
+});

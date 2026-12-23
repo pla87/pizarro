@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildReport, deliverableStatus, type ReportInput } from "../src/lib/report";
+import { buildReport, deliverableStatus, progressPct, type ReportInput } from "../src/lib/report";
 import { deliverableProgress } from "../src/lib/deliverable-progress";
 
 const base: ReportInput = {
@@ -201,4 +201,25 @@ test("tope por listado (informe semanal): columnas, plazos y campos opcionales r
   const all = buildReport({ ...input, listLimit: undefined });
   assert.equal(all.columns[0]!.tasks.length, 40);
   assert.deepEqual([all.columns[0]!.more, all.more.planned, all.more.fields, all.listLimit], [0, 0, 0, null]);
+});
+
+test("avance: 100% solo si está todo", () => {
+  assert.deepEqual([progressPct(2090, 2100), progressPct(2100, 2100), progressPct(0, 0), progressPct(1, 3)], [99, 100, 0, 33]);
+});
+
+test("dos personas que se llaman igual son dos filas; las sumas de coste y horas llegan de todas las tareas", () => {
+  const row = { columnId: "todo", kind: "Corrección", overdue: 0, dueSoon: 0, withoutDue: 0 };
+  const r = buildReport({
+    ...base, taskFields: ["cost"],
+    counts: { fixed: 0, rows: [{ ...row, assigneeId: "u1", assigneeName: "Beto", count: 1 }, { ...row, assigneeId: "u2", assigneeName: "Beto", count: 2 }], totals: { cost: "2310.00", paid: "10.00", estimatedHours: "525.00", actualHours: "0" } },
+  });
+  assert.deepEqual(r.people.map((p) => [p.name, p.open]), [["Beto", 2], ["Beto", 1]]);
+  assert.deepEqual([r.fields!.totals.cost, r.fields!.totals.pending, r.fields!.totals.estimatedHours], ["2310.00", "2300.00", "0.00"]);
+});
+
+test("tabla de campos opcionales: con más de 300 tareas dice cuántas faltan", () => {
+  const values = { cost: "1.00", costPaid: false, estimatedHours: null, actualHours: null, priority: null, client: null, startDate: null };
+  const tasks = Array.from({ length: 400 }, (_, i) => ({ ...base.tasks[0]!, id: `t${i}`, title: `T${i}`, fields: values }));
+  const r = buildReport({ ...base, tasks, taskFields: ["cost"] });
+  assert.deepEqual([r.fields!.rows.length, r.more.fields], [300, 100]);
 });
