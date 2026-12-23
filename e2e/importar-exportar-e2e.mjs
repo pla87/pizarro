@@ -9,11 +9,11 @@
 // «pegar» (R54C1): Ctrl+V de una tarea copiada en «Nueva tarea» con el foco en el título vacío y en cualquier otro sitio, y
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
 // «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry").split(",");
+const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias").split(",");
 
 await L.prepareUsers();
 const p0 = await L.project();
@@ -509,6 +509,47 @@ if (only.includes("extras")) {
   await second.getByRole("button", { name: "Crear tarea" }).click();
   await L.eqEventually("PROYECTO: se crea allí con su etiqueta", async () => (await L.q(`SELECT array(SELECT tl."labelId" FROM "TaskLabel" tl WHERE tl."taskId"=t.id) AS l FROM "Task" t WHERE t.title='En el otro proyecto' AND t."projectId"=$1`, [OTHER]))[0]?.l, ["lbl_e2e_otro_cli"]);
   L.assertNoErrors("extras", [s]);
+  await s.ctx.close();
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
+}
+
+// --- «Varias tareas» con selector de proyecto ------------------------------------------------------------------------------
+if (only.includes("varias")) {
+  L.scenario("varias: en otro proyecto, con sus columnas; si falla la carga vuelve al abierto; columna borrada al crear");
+  await L.cleanBoard();
+  const OTHER = "r91_varias_otro";
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
+  await L.q(`INSERT INTO "Project"(id,name,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ($1,'Zeta varias',true,$2,999994,NOW())`, [OTHER, me.id]);
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,$2)`, [OTHER, me.id]);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ($1,$3,'Pendiente',1000),($2,$3,'Se borrará',2000)`, [`${OTHER}_a`, `${OTHER}_b`, OTHER]);
+  const s = await L.session({ viewport: { width: 1440, height: 900 } });
+  const { page } = s;
+  await page.keyboard.press("Alt+n");
+  await page.getByRole("dialog", { name: "Nueva tarea" }).first().waitFor();
+  await page.keyboard.press("Alt+Shift+KeyN");
+  const bulk = page.getByRole("dialog", { name: /Crear varias tareas/ });
+  await bulk.waitFor();
+  const project = bulk.getByLabel("Proyecto", { exact: true });
+  // Sin poder pedir las opciones: vuelve al proyecto abierto y lo dice.
+  await page.route("**/*", (r) => (r.request().method() === "POST" && r.request().headers()["next-action"] ? r.abort() : r.continue()));
+  await project.selectOption(OTHER);
+  await L.eqEventually("VARIAS: si falla la carga, vuelve al proyecto abierto", () => project.inputValue(), p0.id);
+  await L.checkEventually("VARIAS: … y avisa", async () => (await alerts(page)).length > 0);
+  await page.unroute("**/*");
+  // El corte lo pone la prueba: el navegador lo anota en la consola, no es un error de la app.
+  s.errors.splice(0, s.errors.length, ...s.errors.filter((x) => !/ERR_FAILED|Failed to (load|fetch)/.test(x)));
+  await project.selectOption(OTHER);
+  const column = bulk.locator("select").filter({ has: page.locator("option", { hasText: "Se borrará" }) }).first();
+  await column.selectOption({ label: "Se borrará" });
+  await bulk.locator("textarea").first().fill("Varias A\nVarias B");
+  await bulk.getByRole("radio").first().click();
+  // Otra persona borra la columna: crear falla, se pasa a una que existe y al repetir se crean.
+  await L.q(`DELETE FROM "Column" WHERE id=$1`, [`${OTHER}_b`]);
+  await bulk.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.checkEventually("VARIAS: la columna ya no existe: lo dice y propone otra", async () => (await page.getByText("La columna elegida ya no existe. Las tareas se crearán en «Pendiente».").count()) > 0);
+  await bulk.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await L.eqEventually("VARIAS: se crean en el proyecto elegido", async () => (await L.q(`SELECT title, "columnId" FROM "Task" WHERE "projectId"=$1 ORDER BY title`, [OTHER])).map((x) => `${x.title}:${x.columnId}`), [`Varias A:${OTHER}_a`, `Varias B:${OTHER}_a`]);
+  L.assertNoErrors("varias", [s]);
   await s.ctx.close();
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
 }

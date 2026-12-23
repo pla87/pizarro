@@ -7,7 +7,7 @@
 // texto por vencimiento, con lo rellenado de la descripción y las etiquetas. «Tipo por defecto…» de la columna; «Sin rol»
 // quita persona y plazo; a 390 px cabe; en inglés. Crea y borra su proyecto y sus personas (`asig64_*`). Misma base y
 // servidor que tablero-e2e.mjs (necesita `pdftotext`, de poppler-utils):
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,quitar,movil,en
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,7 +16,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "rol,entrar,cambiar,plan,tipo,quitar,movil,en").split(",");
+const only = (process.env.PART || "rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "asig64-"));
 
 const P = "asig64_proj";
@@ -351,6 +351,28 @@ try {
     await L.eqEventually("TIPO: con «Ninguno» vuelve el último usado", checked, KINDS[0][1]);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached", timeout: 5000 });
+  }
+
+  // --- rutinas: «Destino de la siguiente aparición…» --------------------------------------------------------------------
+  if (only.includes("rutinas")) {
+    L.scenario("rutinas: «Destino de la siguiente aparición…» de la columna");
+    const target = async () => (await L.q(`SELECT "routineTargetColumnId" t FROM "Column" WHERE id=$1`, [COL.back]))[0].t;
+    await L.q(`UPDATE "Column" SET role='ROUTINES', "routineTargetColumnId"=NULL WHERE id=$1`, [COL.back]);
+    await openBoard(page);
+    const openTarget = async (name) => {
+      await L.colLoc(page, "Backlog").getByRole("button", { name: "Opciones de columna" }).click();
+      await page.getByRole("menuitem", { name: `Destino de la siguiente aparición: ${name}…` }).click();
+    };
+    const rd = page.getByRole("dialog").filter({ hasText: "Destino de la siguiente aparición" });
+    await openTarget("esta columna");
+    await rd.getByLabel("Columna destino").selectOption({ label: ANA_COL });
+    await rd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually("RUTINAS: guardado en la columna", target, COL.ana);
+    await openTarget(ANA_COL);
+    await rd.getByLabel("Columna destino").selectOption({ label: "Backlog (esta columna)" });
+    await rd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually("RUTINAS: «esta columna» lo quita", target, null);
+    await L.q(`UPDATE "Column" SET role='NONE' WHERE id=$1`, [COL.back]);
   }
 
   // --- quitar: «Sin rol» --------------------------------------------------------------------------------------------------
