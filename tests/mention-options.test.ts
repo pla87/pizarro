@@ -18,5 +18,7 @@ test("personas: por el principio de cualquier parte del nombre, sin acentos, y c
 test("órdenes de Google: detrás de las personas, y solo donde se pueden usar", () => {
   assert.deepEqual(labels("").slice(6), ["GOOGLE_SHEET", "GOOGLE_DOC", "GOOGLE_SLIDES"]);
   assert.deepEqual(labels("hoja"), ["GOOGLE_SHEET"]);
+  // También por su nombre en inglés.
+  assert.deepEqual(["spreadsheet", "document", "presentation"].map((q) => labels(q)), [["GOOGLE_SHEET"], ["GOOGLE_DOC"], ["GOOGLE_SLIDES"]]);
   assert.deepEqual(labels("hoja", false), []);
 });

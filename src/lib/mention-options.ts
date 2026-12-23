@@ -8,9 +8,9 @@ import type { UserOption } from "./types";
  * tarea. `keys`: lo que se puede escribir tras «@» para que aparezca (sin acentos). Las etiquetas se traducen al pintarlas.
  */
 const GOOGLE_COMMANDS: { id: GoogleFileKind; label: string; hint: string; keys: string[] }[] = [
-  { id: "GOOGLE_SHEET", label: "Crear Google Sheet", hint: "Hoja de cálculo nueva enlazada a la tarea", keys: ["sheets", "sheet", "hoja", "excel", "google"] },
+  { id: "GOOGLE_SHEET", label: "Crear Google Sheet", hint: "Hoja de cálculo nueva enlazada a la tarea", keys: ["sheets", "sheet", "hoja", "spreadsheet", "excel", "google"] },
   { id: "GOOGLE_DOC", label: "Crear Google Doc", hint: "Documento nuevo enlazado a la tarea", keys: ["docs", "doc", "documento", "google"] },
-  { id: "GOOGLE_SLIDES", label: "Crear Google Slides", hint: "Presentación nueva enlazada a la tarea", keys: ["slides", "slide", "presentacion", "diapositivas", "powerpoint", "google"] },
+  { id: "GOOGLE_SLIDES", label: "Crear Google Slides", hint: "Presentación nueva enlazada a la tarea", keys: ["slides", "slide", "presentacion", "presentation", "diapositivas", "powerpoint", "google"] },
 ];
 
 export type MentionOption =
