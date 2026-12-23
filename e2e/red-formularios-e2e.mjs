@@ -258,8 +258,17 @@ if (only.includes("ajustes")) {
   // Los datos nuevos que llegan al refrescarse la página entran sin llevarse lo marcado aquí y aún sin guardar.
   const [{ taskFields: fieldsBefore }] = await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]);
   await L.q(`UPDATE "Project" SET "taskFields"='{hours}' WHERE id=$1`, [p.id]);
+  // Cuántas tareas tiene cada tipo propio y cada entregable.
+  await L.q(`INSERT INTO "TaskKind"(id,"projectId",name,color,position) VALUES ('r90-tipo',$1,'r90-tipo','#64748b',99)`, [p.id]);
+  await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,position,"updatedAt") VALUES ('r90-contado',$1,'r90-contado',99,NOW())`, [p.id]);
+  const counted = await L.seedTasks(Object.keys(await L.columnIds())[0], ["r90 uno", "r90 dos"], { kindId: "r90-tipo" });
+  await L.q(`UPDATE "Task" SET "deliverableId"='r90-contado' WHERE id=$1`, [counted[0]]);
   await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
   await page.waitForLoadState("networkidle");
+  L.check("AJUSTES: cada tipo propio dice cuántas tareas tiene", /2 tareas/.test(await page.locator("#kinds li", { hasText: "r90-tipo" }).first().innerText()));
+  L.check("AJUSTES: y cada entregable, cuántas tarjetas", /1 tarjeta(?!s)/.test(await page.locator("#deliverables li", { hasText: "r90-contado" }).first().innerText()));
+  await L.q(`DELETE FROM "Task" WHERE id = ANY($1)`, [counted]);
+  await L.q(`DELETE FROM "TaskKind" WHERE id='r90-tipo'`);
   await page.locator("#taskfield-priority").check();
   // Otra persona apaga «Horas» y crea una etiqueta; añadir un entregable refresca esta página.
   await L.q(`UPDATE "Project" SET "taskFields"='{}' WHERE id=$1`, [p.id]);

@@ -79,31 +79,29 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
   // en la pestaña Adjuntos. Los administradores asignan usuarios a los proyectos de equipo; los miembros de un privado
   // añaden a otros usuarios.
   const showStorage = tab === "adjuntos" && canManage;
-  // Tareas por tipo y por entregable con groupBy filtrado por sus ids: un `_count` de relación en la consulta del proyecto
-  // agrupaba TODAS las tareas del servidor en cada carga (Prisma 7 lo hace con un LEFT JOIN a un GROUP BY sin filtro).
-  const kindIds = project.kinds.map((k) => k.id);
+  // Los recuentos, solo en «Tablero»; las personas, en «General». Tareas por tipo y por entregable con groupBy filtrado: un
+  // `_count` de relación en la consulta del proyecto agrupaba TODAS las tareas del servidor en cada carga (Prisma 7 lo hace
+  // con un LEFT JOIN a un GROUP BY sin filtro).
   const deliverableIds = project.deliverables.map((d) => d.id);
-  const [releaseTemplates, planTemplates, generalKinds, generalUsage, kindUsage, deliverableUsage, users, schedule, editorRow, storageInitial, storageLargest, templateChange, reportPeople] = await Promise.all([
+  const [releaseTemplates, planTemplates, generalKinds, kindUsage, deliverableUsage, users, schedule, editorRow, storageInitial, storageLargest, templateChange, reportPeople] = await Promise.all([
     tab === "releases" ? projectReleaseTemplates(project.id) : Promise.resolve({ headers: [], footers: [] }),
     tab === "releases" ? projectPlanTemplates(project.id) : Promise.resolve({ headers: [], footers: [] }),
     listKinds(),
-    db.task.groupBy({ by: ["kindId"], where: { projectId: project.id }, _count: { _all: true } }),
-    kindIds.length ? db.task.groupBy({ by: ["kindId"], where: { kindId: { in: kindIds } }, _count: { _all: true } }) : Promise.resolve([]),
-    deliverableIds.length
+    tab === "tablero" ? db.task.groupBy({ by: ["kindId"], where: { projectId: project.id }, _count: { _all: true } }) : Promise.resolve([]),
+    tab === "tablero" && deliverableIds.length
       ? db.task.groupBy({ by: ["deliverableId"], where: { deliverableId: { in: deliverableIds }, archivedAt: null }, _count: { _all: true } })
       : Promise.resolve([]),
-    canManage ? db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }) : Promise.resolve([]),
-    db.reportSchedule.findUnique({ where: { projectId: project.id }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true, unsubscribedAt: true } }),
+    tab === "general" && canManage ? db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }) : Promise.resolve([]),
+    tab === "informes" ? db.reportSchedule.findUnique({ where: { projectId: project.id }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true, unsubscribedAt: true } }) : Promise.resolve(null),
     db.user.findUnique({ where: { id: user.id }, select: { editorMode: true } }),
     showStorage ? projectStorage(project.id) : Promise.resolve(null),
     showStorage ? largestAttachments(project.id, 20) : Promise.resolve(null),
     tab === "tablero" && canManage ? undoableTemplateChange(project.id) : Promise.resolve(null),
     tab === "informes" ? reportRecipientPeople(project.id) : Promise.resolve([]),
   ]);
-  const unsubscribed = tab === "informes" && schedule ? await reportUnsubscribedView(schedule, reportPeople, user) : null;
+  const unsubscribed = schedule ? await reportUnsubscribedView(schedule, reportPeople, user) : null;
   const hidden = new Set(project.hiddenKinds.map((h) => h.kindId));
-  const usage = new Map(generalUsage.map((g) => [g.kindId, g._count._all]));
-  const kindTasks = new Map(kindUsage.map((g) => [g.kindId, g._count._all]));
+  const usage = new Map(kindUsage.map((g) => [g.kindId, g._count._all]));
   const deliverableTasks = new Map(deliverableUsage.map((g) => [g.deliverableId, g._count._all]));
   const editorMode = editorRow?.editorMode ?? "MARKDOWN";
 
@@ -154,14 +152,14 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
           members: project.members.map((m) => ({ id: m.userId, name: m.user.name, active: m.user.active, admin: !project.isPrivate && m.user.role === "ADMIN", invitePending: invitePendingFrom(m.user) })),
         }}
         labels={project.labels}
-        kinds={project.kinds.map((k) => ({ id: k.id, name: k.name, color: k.color, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate, taskCount: kindTasks.get(k.id) ?? 0 }))}
+        kinds={project.kinds.map((k) => ({ id: k.id, name: k.name, color: k.color, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate, taskCount: usage.get(k.id) ?? 0 }))}
         generalKinds={generalKinds.map((k) => ({ ...k, enabled: !hidden.has(k.id), taskCount: usage.get(k.id) ?? 0 }))}
         deliverables={project.deliverables.map((d) => ({ id: d.id, name: d.name, description: d.description, dueDate: dateToIso(d.dueDate), taskCount: deliverableTasks.get(d.id) ?? 0 }))}
         users={users}
         emailAvailable={emailEnabled()}
         editorMode={editorMode}
         google={{ enabled: googleEnabled(), domain: googleWorkspaceDomain() ?? null }}
-        reportSchedule={
+        reportSchedule={tab === "informes" &&
           <ReportScheduleSection
             projectId={project.id}
             initial={schedule
