@@ -33,6 +33,20 @@ async function stillAllowed(sessionId: string, projectId: string): Promise<boole
   return (await db.project.count({ where: { id: projectId, ...visible } })) > 0;
 }
 
+const SSE_HEADERS = {
+  "Content-Type": "text/event-stream; charset=utf-8",
+  "Cache-Control": "no-cache, no-transform",
+  Connection: "keep-alive",
+  "X-Accel-Buffering": "no",
+};
+
+/**
+ * Respuesta cuando la persona ya tiene MAX_STREAMS_PER_USER canales. Va por el propio canal y no como un 429: EventSource
+ * no deja ver el código ni las cabeceras de un error, y la pestaña volvía a probar cada 5 s sin decir nada. `retry` espacia
+ * el reintento del navegador (el tablero hace el suyo: Board.tsx, «busy»).
+ */
+const BUSY = "retry: 60000\nevent: busy\ndata: {}\n\n";
+
 /** Canal de avisos (Server-Sent Events): «ha cambiado algo en el proyecto». No se registra en los logs. */
 export async function GET(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
   const t = await getT();
@@ -47,7 +61,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
   const project = await db.project.findFirst({ where: { id: parsed.data, ...visibleProjectsWhere(user) }, select: { id: true } });
   if (!project) return new Response(t("No encontrado"), { status: 404 });
 
-  if (openStreamCount(user.id) >= MAX_STREAMS_PER_USER) return new Response(t("Demasiadas conexiones abiertas."), { status: 429 });
+  if (openStreamCount(user.id) >= MAX_STREAMS_PER_USER) return new Response(BUSY, { headers: SSE_HEADERS });
   const sessionId = await currentSessionId();
   if (!sessionId) return new Response(t("No autorizado"), { status: 401 });
   // La pestaña se cerró (o el canal se cortó) mientras se comprobaba todo lo anterior: la señal ya no avisará y Next no
@@ -68,6 +82,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
       const unregister = registerStream({ userId: user.id, projectId: project.id, sessionId, close: () => cleanup() });
       if (!unregister) {
         // Carrera con otra apertura simultánea: se supera el máximo, se cierra el canal.
+        send(BUSY);
         controller.close();
         return;
       }
@@ -130,12 +145,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
       cleanup();
     },
   });
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return new Response(stream, { headers: SSE_HEADERS });
 }

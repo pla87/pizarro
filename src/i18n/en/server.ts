@@ -288,7 +288,6 @@ export const server: Record<string, string> = {
   "Borró un comentario de «{title}»": "Deleted a comment on “{title}”",
   "Quitó el enlace «{title}»": "Removed the link “{title}”",
   "Eres el último miembro: no puedes salir del proyecto, bórralo si ya no lo necesitas.": "You are the last member: you cannot leave the project, delete it if you no longer need it.",
-  "Demasiadas conexiones abiertas.": "Too many open connections.",
   "Las copias de seguridad están desactivadas: falta una BACKUP_KEY válida.": "Backups are disabled: a valid BACKUP_KEY is missing.",
   "No hay ningún destino externo configurado.": "No external destination is configured.",
   "Ya hay una copia en curso.": "A backup is already in progress.",

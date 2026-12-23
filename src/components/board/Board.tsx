@@ -886,6 +886,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // Vuelve a abrir el canal en vivo cuando el navegador lo da por cerrado (ver el manejador de «error»).
   const [sseEpoch, setSseEpoch] = useState(0);
   const visible = usePageVisible();
+  /** Ya se ha dicho que hay demasiados tableros abiertos (hasta que el canal vuelva a abrirse). */
+  const busyToldRef = useRef(false);
   // Raíz del tablero: lleva data-live="open" mientras el canal en vivo está abierto (las pruebas en navegador lo esperan
   // en vez de una pausa fija). Se pone a mano, sin estado, para no volver a pintar el tablero en cada reconexión.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -945,7 +947,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     // con un error (p. ej. 503 mientras se apaga en un despliegue), el navegador da el canal por cerrado y no reintenta:
     // se vuelve a abrir al cabo de unos segundos.
     let retry: ReturnType<typeof setTimeout> | null = null;
-    source.addEventListener("error", () => {
+    const lost = () => {
       live.open = false;
       live.checkedAt = 0;
       root?.removeAttribute("data-live");
@@ -955,11 +957,29 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       setLiveProject(null);
       // Sin canal, el respaldo (al volver a la ventana, cada 2 minutos) vuelve a decidir los refrescos.
       live.paused = false;
-      if (source.readyState === EventSource.CLOSED && !retry) retry = setTimeout(() => setSseEpoch((n) => n + 1), 5000);
+    };
+    const reopenIn = (ms: number) => {
+      retry ??= setTimeout(() => setSseEpoch((n) => n + 1), ms);
+    };
+    source.addEventListener("error", () => {
+      lost();
+      if (source.readyState === EventSource.CLOSED) reopenIn(5000);
+    });
+    // La persona ya tiene el máximo de tableros en vivo (10, contando todos sus dispositivos): se dice una vez y se vuelve
+    // a probar cada minuto, por si cierra alguno.
+    source.addEventListener("busy", () => {
+      heard();
+      source.close();
+      lost();
+      reopenIn(60_000);
+      if (busyToldRef.current) return;
+      busyToldRef.current = true;
+      toast(t("Tienes demasiados tableros abiertos a la vez: en esta ventana los cambios de otras personas tardarán hasta 2 minutos en verse. Cierra alguno y volverá a ir al momento."));
     });
     // Saludo del servidor al conectar (también al reconectar solo): si se perdió algún aviso, se refresca.
     source.addEventListener("hello", (e) => {
       heard();
+      busyToldRef.current = false;
       const raw = (e as MessageEvent<string>).data;
       try {
         const stream = (JSON.parse(raw) as { stream?: unknown }).stream;
@@ -1022,7 +1042,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       // Lo que llegue mientras está cerrado no se ve: al reabrir decide el saludo del servidor (o, sin él, el respaldo).
       live.gap = true;
     };
-  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible]);
+  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible, toast, t]);
 
   // Refresco ligero de respaldo (por si el canal de avisos no llega) y al volver a la ventana. Con el canal sano (su `ping`
   // llegó hace menos de un minuto) la recarga periódica es cada 15 minutos; sin él, cada 2; sano y al día (la posición del
