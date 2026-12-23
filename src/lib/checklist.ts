@@ -1,5 +1,6 @@
 // Lista consolidada: reúne las subtareas de todas las tarjetas de una columna en una sola lista.
 // Funciones puras (sin BD) para poder testearlas.
+import { escapeInlineMarkdown } from "./release";
 import type { T } from "../i18n/core";
 
 export interface ChecklistItem {
@@ -39,11 +40,13 @@ export function groupChecklist(items: ChecklistItem[], by: ChecklistGroupBy, loc
 /** Lista en Markdown (`- [ ] …`) con un encabezado por grupo; agrupada por tipo, cada línea indica su tarjeta. */
 export function checklistMarkdown(groups: ChecklistGroup[], by: ChecklistGroupBy, title?: string): string {
   const out: string[] = [];
-  if (title) out.push(`# ${title}`, "");
+  // Escapados, como en la release: «<b>», «*nota*» o «a\\b» se leen igual que en la tarjeta.
+  const safe = (text: string) => escapeInlineMarkdown(text.replace(/\s+/g, " ").trim());
+  if (title) out.push(`# ${safe(title)}`, "");
   groups.forEach((g, i) => {
     if (i > 0) out.push("");
-    out.push(`## ${g.label}`);
-    for (const it of g.items) out.push(`- [${it.done ? "x" : " "}] ${it.title}${by === "kind" ? ` (${it.taskTitle})` : ""}`);
+    out.push(`## ${safe(g.label)}`);
+    for (const it of g.items) out.push(`- [${it.done ? "x" : " "}] ${safe(it.title)}${by === "kind" ? ` (${safe(it.taskTitle)})` : ""}`);
   });
   return out.join("\n") + "\n";
 }

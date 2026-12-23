@@ -36,6 +36,9 @@ export function startOfDayInZone(day: string, tz: string): Date {
     const shown = Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
     guess -= shown - asUtc;
   }
+  // Donde el cambio de hora se come la medianoche (Santiago, La Habana, Azores), el día empieza al acabar el salto: sin
+  // esto salía una hora antes, todavía en el día anterior.
+  for (let i = 0; i < 12 && dayInZone(new Date(guess), tz) < day; i++) guess += 15 * 60_000;
   return new Date(guess);
 }
 

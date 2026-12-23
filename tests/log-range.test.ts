@@ -43,3 +43,11 @@ test("días del periodo personalizado: de hoy hacia atrás, escritos en el idiom
   // El cambio de hora no salta ni repite días (aritmética de calendario).
   assert.deepEqual(logDayOptions("2026-10-26", 2, "es-ES").map((d) => d.value), ["2026-10-26", "2026-10-25", "2026-10-24"]);
 });
+
+test("un día sin medianoche (el cambio de hora se la come) empieza al acabar el salto, no una hora antes", () => {
+  assert.equal(startOfDayInZone("2026-09-06", "America/Santiago").toISOString(), "2026-09-06T04:00:00.000Z"); // 01:00 local
+  assert.equal(startOfDayInZone("2026-03-29", "Atlantic/Azores").toISOString(), "2026-03-29T01:00:00.000Z");
+  assert.equal(startOfDayInZone("2026-03-08", "America/Havana").toISOString(), "2026-03-08T05:00:00.000Z");
+  // Los demás, igual que siempre.
+  assert.equal(startOfDayInZone("2026-03-29", "Europe/Madrid").toISOString(), "2026-03-28T23:00:00.000Z");
+});

@@ -1,6 +1,7 @@
 // iCalendar (RFC 5545) para exportar a calendario las tareas de una columna Agenda. Funciones puras.
 import { addDaysIso } from "./dates";
 import { decodeEntities } from "./markdown-entities";
+import { fenceTracker } from "./form-sections";
 import { mentionsToPlain } from "./mentions";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
 
@@ -145,6 +146,32 @@ const HTML_TAG = /<\/?(?:a|abbr|b|big|blockquote|br|center|cite|code|dd|del|deta
 const ESCAPED = /\\([!-/:-@[-`{-~])/g;
 const PRIVATE = /[\uE000-\uE1FF]/g;
 
+/** Cada bloque de código («```», «~~~», con las marcas que sean), guardado con `keep` sin sus marcas. */
+function withoutFences(md: string, keep: (body: string) => string): string {
+  if (!md.includes("```") && !md.includes("~~~")) return md;
+  const code = fenceTracker();
+  const out: string[] = [];
+  let body: string[] | null = null;
+  let prefix = "";
+  const end = () => {
+    if (body) out.push(`${prefix}${keep(body.length ? `${body.join("\n")}\n` : "")}`);
+    body = null;
+  };
+  for (const line of md.split("\n")) {
+    const was = code.closing();
+    const isCode = code.next(line);
+    if (was === null || !isCode) end();
+    if (!isCode) out.push(line);
+    else if (body === null) {
+      body = [];
+      prefix = /^[^`~]*/.exec(line)![0];
+    } else if (code.closing() !== null) body.push(line);
+    else end();
+  }
+  end();
+  return out.join("\n");
+}
+
 /**
  * Markdown de la descripción de una tarea a texto plano legible. El código (bloques y en línea) sale tal cual; fuera de
  * él se quitan las marcas, los escapes y las etiquetas HTML, y las entidades que guarda el editor (`&lt;`, `&amp;`…)
@@ -153,8 +180,9 @@ const PRIVATE = /[\uE000-\uE1FF]/g;
 export function markdownToPlain(md: string): string {
   const code: string[] = [];
   const keep = (body: string) => `\uE001${code.push(body) - 1}\uE002`;
-  const marked = mentionsToPlain(md.replace(PRIVATE, ""))
-    .replace(/```[^\n`]*\n([\s\S]*?)```/g, (_m, body: string) => keep(body))
+  const marked = withoutFences(mentionsToPlain(md.replace(PRIVATE, "")), keep)
+    // Código en línea con dos o más acentos (``a`b``): dentro puede llevar alguno.
+    .replace(/(?<!`)(``+)(?!`)([^\n]{0,2000}?[^`\n])\1(?!`)/g, (_m, _ticks: string, body: string) => keep(/^ .*\S.* $/.test(body) ? body.slice(1, -1) : body))
     .replace(/`([^`]+)`/g, (_m, body: string) => keep(body))
     .replace(ESCAPED, (_m, c: string) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
   // El subrayado (++texto++) pasa a ser un enlace interno y se queda solo el texto.
