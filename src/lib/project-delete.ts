@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { flushLogs } from "./log";
 import { forgetReleaseNumbers } from "./release-number";
 import { revokeProject } from "./revoke";
 import { discardProjectTransfers } from "./transfer-jobs";
@@ -9,6 +10,8 @@ import { removeAttachmentFiles, removeDocumentFiles, removeReleaseAttachmentFile
 
 /** Borra un proyecto con sus tareas, releases, documentación, los ficheros de sus adjuntos y sus exportaciones. */
 export async function purgeProject(projectId: string): Promise<void> {
+  // Lo anotado y aún sin escribir: al escribirlo se mira si el proyecto es privado, y después ya no estaría.
+  await flushLogs();
   // Antes que nada: libera los ficheros que solo retenía el historial de deshacer.
   await discardUndo({ projectId });
   const attachments = await db.taskAttachment.findMany({ where: { task: { projectId } }, select: { id: true } });

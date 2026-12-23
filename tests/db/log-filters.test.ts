@@ -3,13 +3,14 @@
 // que falla antes de saber su proyecto.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectFail, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { logsAfter, logWhere, parseLogFilters } from "../../src/lib/log-query";
 import { flushLogs, logEvent } from "../../src/lib/log";
 import { logDetailsShown, logMessageText } from "../../src/lib/log-message";
 import { updateAccent, updateLocale, updateTheme } from "../../src/actions/profile";
 import { makeT } from "../../src/i18n/core";
 import { resetRateLimit } from "../../src/lib/rate-limit";
+import { deleteProject, setProjectVisibility } from "../../src/actions/projects";
 import { updateTask } from "../../src/actions/tasks";
 import { GET as logsCsv } from "../../src/app/api/admin/logs/route";
 
@@ -351,4 +352,23 @@ describe("mensajes de las acciones de Mi perfil en Logs", () => {
     assert.equal(logMessageText(accent, en), "Changed the color theme to “Forest green”");
     assert.equal(logMessageText(await row("profile.updateTheme"), en), "Changed the theme to “Dark”");
   });
+});
+
+describe("lo hecho en un proyecto privado sigue oculto en Logs", () => {
+  for (const how of ["se borra", "pasa a ser de equipo"] as const) {
+    test(`${how} antes de que el registro se escriba (cada 3 s)`, async () => {
+      const owner = await makeUser({ role: "ADMIN" });
+      const f = await makeProject({ visibility: "PRIVATE", owner });
+      const task = await makeTask(f, { title: "Secreto" });
+      await loginAs(owner);
+      await flushLogs();
+      expectOk(await updateTask(task.id, { title: "Secreto cambiado" }));
+      logEvent({ category: "api", action: "attachments.upload", label: { k: "Prueba" }, userId: owner.id, projectId: f.project.id });
+      expectOk(how === "se borra" ? await deleteProject(f.project.id, f.project.name) : await setProjectVisibility(f.project.id, "TEAM"));
+      await flushLogs();
+      const rows = await db.appLog.findMany({ where: { userId: owner.id, action: { in: ["tasks.updateTask", "attachments.upload"] } } });
+      assert.equal(rows.length, 2);
+      for (const r of rows) assert.equal(r.privateProjectId, f.project.id, r.action);
+    });
+  }
 });

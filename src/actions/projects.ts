@@ -22,6 +22,7 @@ import { listStartTemplates } from "@/lib/template-store";
 import { buildTemplateApplication, parseStoredTemplate, type TemplateData } from "@/lib/project-templates";
 import { setColumnDefaultKinds } from "@/lib/template-apply";
 import { requireUser } from "@/lib/session";
+import { flushLogs } from "@/lib/log";
 import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
 import { personDuties } from "@/lib/person-duties";
@@ -270,6 +271,8 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
         await tx.task.updateMany({ where: { projectId: id, assigneeId: { not: null, notIn: members.map((m) => m.userId) } }, data: { assigneeId: null } });
       });
     } else {
+      // Lo que se hizo mientras era privado y aún no se ha escrito en Logs queda marcado como tal.
+      await flushLogs();
       await db.$transaction(async (tx) => {
         await lockProjectFor(tx, user, id, { manage: true });
         // Los miembros siguen asignados; los administradores, además, con el proyecto elegido.
