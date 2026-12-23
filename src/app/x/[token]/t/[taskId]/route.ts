@@ -2,9 +2,9 @@ import { logError, logEvent } from "@/lib/log";
 import { appUrl } from "@/lib/mail";
 import { clientIp } from "@/lib/request";
 import { isRowId } from "@/lib/row-id";
-import { SHARE_PAGE_CSP, shareFormAllowed, shareResponseHeaders } from "@/lib/share-out-core";
+import { SHARE_PAGE_CSP, shareFormAllowed, type ShareNotice, shareResponseHeaders } from "@/lib/share-out-core";
 import { applyShareChange, noteShareUse, resolveShareToken, shareIpAllowed, shareLocaleOrDefault } from "@/lib/share-out";
-import { shareDownHtml } from "@/lib/share-out-page";
+import { shareDownHtml, shareUnsentHtml } from "@/lib/share-out-page";
 import { readBodyLimited } from "@/lib/upload-slots";
 
 export const runtime = "nodejs";
@@ -32,6 +32,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
   return back((await ctx.params).token);
 }
 
+/** El comentario escrito en un formulario aún sin mirar (o null: es de otra acción, está vacío o no se ha podido leer). */
+const readComment = (req: Request): Promise<string | null> => readForm(req).then((f) => commentOf(f), () => null);
+function commentOf(form: FormData | URLSearchParams): string | null {
+  const body = form.get("body");
+  return form.get("op") === "comment" && typeof body === "string" && body.trim() ? body : null;
+}
+
+/** Un comentario que no se ha guardado: página que dice por qué y devuelve el texto, para no perderlo. */
+async function unsent(list: string, comment: string, notice: ShareNotice): Promise<Response> {
+  const { locale, t } = await shareLocaleOrDefault();
+  return new Response(shareUnsentHtml(locale, t, list, comment, notice), { status: notice === "rate" ? 429 : 400, headers: { ...shareResponseHeaders(), "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SHARE_PAGE_CSP } });
+}
+
 /** El servidor no puede ahora (la base caída): página que lo dice, con el comentario escrito para no perderlo. */
 async function down(token: string, comment?: string): Promise<Response> {
   const { locale, t } = await shareLocaleOrDefault();
@@ -41,8 +54,12 @@ async function down(token: string, comment?: string): Promise<Response> {
 export async function POST(req: Request, ctx: { params: Promise<{ token: string; taskId: string }> }) {
   const ip = clientIp(req.headers);
   const { token, taskId } = await ctx.params;
-  if (!shareIpAllowed(ip)) return back(token, "?m=rate");
   const allowed = shareFormAllowed({ secFetchSite: req.headers.get("sec-fetch-site"), origin: req.headers.get("origin"), host: req.headers.get("host") }, appUrl());
+  if (!shareIpAllowed(ip)) {
+    // Solo se devuelve el texto a un formulario de la propia página (una web ajena podría hacerle enseñar el suyo).
+    const comment = allowed ? await readComment(req) : null;
+    return comment === null ? back(token, "?m=rate") : unsent(`/x/${encodeURIComponent(token)}`, comment, "rate");
+  }
   if (!allowed) return plain("Forbidden", 403);
   // Aún no se ha leído el formulario: si la base no contesta, se lee solo para devolver el comentario.
   let resolved: Awaited<ReturnType<typeof resolveShareToken>>;
@@ -50,8 +67,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
     resolved = await resolveShareToken(token);
   } catch (err) {
     logEvent({ level: "error", category: "api", action: "shareOut.failed", label: { k: "Fallo de una acción de «Compartir fuera»: {error}", p: { error: logError(err) } }, path: "/x/…", ip });
-    const comment = await readForm(req).then((f) => f.get("body"), () => null);
-    return down(token, typeof comment === "string" ? comment : undefined);
+    return down(token, (await readComment(req)) ?? undefined);
   }
   // Caducado, revocado o desconocido: la página lo dice.
   if (resolved?.kind !== "active") return back(token);
@@ -59,8 +75,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   const start = performance.now();
   const hash = `#t-${encodeURIComponent(taskId)}`;
   // `t`: la tarea a la que se refiere el aviso, para pintarlo en su tarjeta (el servidor no ve el `#`).
-  // `o=comment`: el aviso es de un comentario (si no se guarda, la página pide copiar el texto antes de reintentar).
-  const msg = (m: string, op = "") => `?m=${m}&t=${encodeURIComponent(taskId)}${op === "comment" ? "&o=comment" : ""}`;
+  const msg = (m: string) => `?m=${m}&t=${encodeURIComponent(taskId)}`;
   // El cuerpo: demasiado grande, demasiado lento o mal formado (un multipart roto hace que formData() lance un
   // TypeError) es un formulario que no vale, no un fallo del servidor: vuelve con «no se ha podido» y sin registrar nada.
   let form: FormData | URLSearchParams;
@@ -74,7 +89,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
     return typeof v === "string" ? v : undefined;
   };
   const op = field("op") ?? "";
-  let notice: string;
+  let notice: ShareNotice;
   try {
     notice = await applyShareChange(resolved.share, taskId, { op, due: field("due"), body: field("body") }, ip);
   } catch (err) {
@@ -85,5 +100,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   }
   // Hacer algo en la página también es usarla (si no se puede apuntar, el cambio ya está hecho: no es un 500).
   await noteShareUse(resolved.share).catch((err) => console.error("[share-out] uso", err));
-  return back(token, msg(notice, op), hash);
+  const comment = notice === "comment" ? null : commentOf(form);
+  return comment === null ? back(token, msg(notice), hash) : unsent(`/x/${encodeURIComponent(token)}${hash}`, comment, notice);
 }

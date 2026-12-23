@@ -207,6 +207,14 @@ try {
     const [c] = await L.q(`SELECT "authorId","authorName",body FROM "TaskComment" WHERE "taskId"=$1`, [taskA]);
     L.eq("FUERA: comentario firmado «<columna> (fuera)»", [c?.authorId ?? null, c?.authorName, c?.body], [null, `${SHARE_COL} (fuera)`, "Listo para revisar, F68"]);
     L.check("FUERA: el comentario sale en la página", (await op.content()).includes("Listo para revisar, F68"));
+    // Un comentario que no se guarda (aquí, demasiado largo): la página lo devuelve para copiarlo.
+    const lost = `Texto que no cabe ${"x".repeat(2100)}`;
+    await card.locator('textarea[name="body"]').evaluate((el, text) => { el.removeAttribute("maxlength"); el.value = text; }, lost);
+    await card.getByRole("button", { name: "Comentar" }).click();
+    await op.getByRole("heading", { name: "Tu comentario no se ha enviado" }).waitFor({ timeout: 15000 });
+    L.eq("FUERA: un comentario que no se guarda vuelve escrito, para copiarlo", await op.locator("textarea").inputValue(), lost);
+    await op.getByRole("link", { name: "Volver a la lista" }).click();
+    await card.waitFor({ timeout: 15000 });
     const hist = await L.q(`SELECT "userName" FROM "TaskEvent" WHERE "taskId"=$1 ORDER BY "createdAt"`, [taskA]);
     L.check("FUERA: el historial lo firma la columna (fuera)", hist.length > 0 && hist.every((e) => e.userName === `${SHARE_COL} (fuera)`), hist.map((e) => e.userName).join(" | "));
     // Lo de fuera (shareOut.done/due/comment) va con «/x/…»; lo de la app (generar, el enlace…), con la página del tablero.

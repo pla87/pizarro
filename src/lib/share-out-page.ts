@@ -44,8 +44,6 @@ export interface SharePageData {
   notice: ShareNotice | null;
   /** Tarea a la que se refiere el aviso (`?t=`, solo si sigue en la lista): sale en su tarjeta, no arriba del todo. */
   noticeTaskId?: string | null;
-  /** El aviso es de un comentario (`?o=comment`): si es de error, pide copiar el texto antes de volver a intentarlo. */
-  noticeFromComment?: boolean;
   /** Nombre de pila de quien generó la web (de su cuenta); null si ya no existe. */
   sharedBy?: string | null;
   /** Región BCP 47 de las fechas (es-ES, en-GB…). */
@@ -142,13 +140,7 @@ function documentHtml(lang: string, title: string, body: string): string {
   return `<!doctype html><html lang="${escapeHtml(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${CSS}</style></head><body><main>${body}</main></body></html>`;
 }
 
-function noticeText(n: ShareNotice, t: T, opts: { startDate: string | null; locale: string; fromComment: boolean }): { text: string; error: boolean } {
-  const r = noticeBase(n, t, opts);
-  // Un comentario que no se ha guardado: sin JavaScript, el texto escrito se pierde al volver a la página.
-  return r.error && opts.fromComment ? { ...r, text: `${r.text} ${t("Copia tu texto antes de volver a intentarlo.")}` } : r;
-}
-
-function noticeBase(n: ShareNotice, t: T, opts: { startDate: string | null; locale: string }): { text: string; error: boolean } {
+function noticeText(n: ShareNotice, t: T, opts: { startDate: string | null; locale: string }): { text: string; error: boolean } {
   switch (n) {
     case "early": return opts.startDate
       ? { text: t("La fecha no puede ser anterior al {date}.", { date: day(opts.startDate, opts.locale) }), error: true }
@@ -181,7 +173,7 @@ export function sharePageHtml(d: SharePageData, t: T): string {
   const when = (iso: string) => new Date(iso).toLocaleString(d.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: d.timeZone });
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;
   const noticeStart = d.tasks.find((x) => x.id === d.noticeTaskId)?.startDate ?? null;
-  const notice = d.notice ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale, fromComment: d.noticeFromComment === true }) : null;
+  const notice = d.notice ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
   const tasks = d.tasks.map((task) => {
     const ids = new Set(task.attachments.map((a) => a.id));
     const title = escapeHtml(mentionsToPlain(task.title));
@@ -254,4 +246,14 @@ export function shareMessageHtml(kind: "expired" | "revoked" | "notFound" | "rat
 export function shareDownHtml(lang: "es" | "en", t: T, retry: string, comment?: string): string {
   const text = comment?.trim() ? `<p>${escapeHtml(t("Tu comentario no se ha enviado. Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea>` : "";
   return documentHtml(lang, t("No disponible ahora mismo"), `<div class="card"><h1>${escapeHtml(t("No disponible ahora mismo"))}</h1><p>${escapeHtml(t("No se ha podido abrir la lista. Vuelve a intentarlo en unos minutos."))}</p>${text}<p><a href="${escapeHtml(retry)}">${escapeHtml(t("Volver a intentarlo"))}</a></p></div>`);
+}
+
+/**
+ * Un comentario que no se ha guardado (un tope, demasiado largo, la tarea ya no está…): por qué, y el texto escrito para
+ * copiarlo. La página no tiene JavaScript: al volver a la lista, la caja saldría vacía. `list`: la dirección de la lista.
+ */
+export function shareUnsentHtml(lang: "es" | "en", t: T, list: string, comment: string, notice: ShareNotice): string {
+  const title = escapeHtml(t("Tu comentario no se ha enviado"));
+  const why = noticeText(notice, t, { startDate: null, locale: lang }).text;
+  return documentHtml(lang, t("Tu comentario no se ha enviado"), `<div class="card"><h1>${title}</h1><p>${escapeHtml(why)}</p><p>${escapeHtml(t("Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea><p><a href="${escapeHtml(list)}">${escapeHtml(t("Volver a la lista"))}</a></p></div>`);
 }

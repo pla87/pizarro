@@ -292,7 +292,7 @@ async function latestComments(taskIds: string[]): Promise<Map<string, ShareComme
 const firstDoneColumn = (projectId: string) => db.column.findFirst({ where: { projectId, isDone: true }, orderBy: COLUMN_ORDER, select: { id: true, name: true } });
 
 /** Datos de la página (sin el token: lo pone la ruta). */
-export async function loadSharePage(share: ActiveShare, token: string, notice: ShareNotice | null, noticeTaskId: string | null = null, noticeFromComment = false): Promise<{ data: SharePageData; t: T }> {
+export async function loadSharePage(share: ActiveShare, token: string, notice: ShareNotice | null, noticeTaskId: string | null = null): Promise<{ data: SharePageData; t: T }> {
   const [{ locale, t }, tasks, done, by] = await Promise.all([
     shareLocale(), liveSharedTasks(share), firstDoneColumn(share.projectId),
     // Quien generó la web, por el nombre de su cuenta: solo si sigue activa y con acceso al proyecto (la misma regla que para
@@ -308,7 +308,6 @@ export async function loadSharePage(share: ActiveShare, token: string, notice: S
       expiresAt: share.expiresAt.toISOString(),
       notice,
       noticeTaskId: noticeTaskId && tasks.some((x) => x.id === noticeTaskId) ? noticeTaskId : null,
-      noticeFromComment,
       sharedBy: by ? firstName(by.name) : null,
       locale: intlLocale(locale),
       lang: locale,
