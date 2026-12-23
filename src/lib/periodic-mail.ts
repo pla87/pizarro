@@ -343,18 +343,10 @@ function reportMail(opts: { projectName: string; url: string; orgName: string; s
   return { subject, text, html };
 }
 
-/**
- * Aviso a quien configuró el informe de que esta semana no ha salido porque el PDF no cabe en la memoria del generador
- * (proyecto con muchísimas tareas): qué pasa y qué puede hacer, sin tecnicismos.
- */
-function reportTooLargeMail(opts: { name: string; projectName: string; url: string }, t: T) {
+/** Aviso a quien configuró el informe semanal de que esta vez no ha salido, con el motivo y qué puede hacer. */
+function reportNotSentMail(opts: { name: string; projectName: string; url: string }, body: string[], t: T) {
   const subject = t("No se ha podido enviar el informe semanal de «{project}»", { project: opts.projectName });
-  const paragraphs = [
-    t("Hola, {name}:", { name: opts.name }),
-    t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el proyecto tiene tantas tareas que el PDF no cabe en la memoria que Pizarro reserva para generarlo.", { project: opts.projectName }),
-    t("Para que vuelva a salir, haz el informe más corto: deja menos tareas pendientes (borra o termina las que ya no hagan falta) o archiva las tareas cerradas. El próximo informe se intentará el día y a la hora de siempre."),
-    t("Si necesitas el informe tal como está, pide a un administrador que dé más memoria al generador de PDF (PDF_WORKER_MAX_MB)."),
-  ];
+  const paragraphs = [t("Hola, {name}:", { name: opts.name }), ...body];
   const open = t("Abrir el proyecto");
   const noReply = noReplyNote(t);
   const text = `${paragraphs.join("\n\n")}\n\n${open}: ${opts.url}\n\n${noReply}\n`;
@@ -365,26 +357,24 @@ ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
   return { subject, text, html };
 }
 
+/** El PDF no cabe en la memoria del generador (proyecto con muchísimas tareas): sin tecnicismos. */
+function reportTooLargeMail(opts: { name: string; projectName: string; url: string }, t: T) {
+  return reportNotSentMail(opts, [
+    t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el proyecto tiene tantas tareas que el PDF no cabe en la memoria que Pizarro reserva para generarlo.", { project: opts.projectName }),
+    t("Para que vuelva a salir, haz el informe más corto: deja menos tareas pendientes (borra o termina las que ya no hagan falta) o archiva las tareas cerradas. El próximo informe se intentará el día y a la hora de siempre."),
+    t("Si necesitas el informe tal como está, pide a un administrador que dé más memoria al generador de PDF (PDF_WORKER_MAX_MB)."),
+  ], t);
+}
+
 /**
- * Aviso a quien configuró el informe de que el servidor de correo rechaza al destinatario: el nombre de la persona de
- * Pizarro si lo es (quien lo configuró puede no ver su email) y, si no, la dirección (externa: solo la pone un
- * administrador). Sin la respuesta del servidor de correo.
+ * El servidor de correo rechaza al destinatario: el nombre de la persona de Pizarro si lo es (quien configuró el informe
+ * puede no ver su email) y, si no, la dirección (externa: solo la pone un administrador). Sin la respuesta del servidor de correo.
  */
 function reportRejectedMail(opts: { name: string; projectName: string; recipient: string; url: string }, t: T) {
-  const subject = t("No se ha podido enviar el informe semanal de «{project}»", { project: opts.projectName });
-  const paragraphs = [
-    t("Hola, {name}:", { name: opts.name }),
+  return reportNotSentMail(opts, [
     t("El informe semanal del proyecto «{project}» no se ha enviado esta vez: el servidor de correo no acepta la dirección de {recipient}.", { project: opts.projectName, recipient: opts.recipient }),
     t("Comprueba el destinatario en los ajustes del proyecto (Informe semanal por email). Si no cambia, se volverá a intentar el día y a la hora de siempre."),
-  ];
-  const open = t("Abrir el proyecto");
-  const noReply = noReplyNote(t);
-  const text = `${paragraphs.join("\n\n")}\n\n${open}: ${opts.url}\n\n${noReply}\n`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
-${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
-<p><a href="${escapeHtml(opts.url)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">${escapeHtml(open)}</a></p>
-<p style="color:#64748b;font-size:12px">${escapeHtml(noReply)}</p></div>`;
-  return { subject, text, html };
+  ], t);
 }
 
 /** ¿Falló el PDF porque el generador se quedó sin memoria? (report-render.ts) */
