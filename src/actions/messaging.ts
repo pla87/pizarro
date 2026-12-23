@@ -394,7 +394,16 @@ export async function saveMyWhatsapp(input: { phone: string; consent: boolean })
       update: { address: phone, consentAt: now, verifiedAt: null },
     });
     describeAction("Guardó su número de WhatsApp {to}", { to: maskPhone(phone) });
-    await issueWhatsappCode(cfg, user, phone);
+    try {
+      await issueWhatsappCode(cfg, user, phone);
+    } catch (err) {
+      // El código no ha salido (Meta rechaza la plantilla) y el número de antes estaba confirmado: vuelve, porque para
+      // recuperarlo a mano también haría falta un código.
+      if (!(err instanceof AppError && err.code === CODE_TEMPLATE_REJECTED) || !prev?.verifiedAt || !prev.consentAt) throw err;
+      const { count } = await db.userChannel.updateMany({ where: { userId: user.id, channel: "WHATSAPP", address: phone, verifiedAt: null }, data: { ...prev, verifyCodeHash: null, verifyExpiresAt: null } });
+      if (!count) throw err;
+      throw new AppError(`${err.message} ${(await getT())("Mientras tanto, los avisos te siguen llegando a {phone}.", { phone: maskPhone(prev.address) })}`, 400, CODE_TEMPLATE_REJECTED);
+    }
     return { verified: false, sent: true };
   });
 }

@@ -202,6 +202,7 @@ export const mensajeria: Record<string, string> = {
   // Mi perfil → Avisos → WhatsApp: la plantilla de verificación no está lista
   "Ahora no se pueden enviar códigos por WhatsApp: el administrador de Pizarro tiene que crear (o revisar) en Meta la plantilla de verificación. Avísale y vuelve a intentarlo después.":
     "Codes cannot be sent by WhatsApp right now: your Pizarro administrator needs to create (or check) the verification template in Meta. Let them know and try again later.",
+  "Mientras tanto, los avisos te siguen llegando a {phone}.": "Meanwhile, you still get notifications at {phone}.",
   "Todavía no se ha podido enviar el código a {phone}. Cuando el administrador lo arregle, pulsa «Enviar otro código».":
     "The code could not be sent to {phone} yet. Once the administrator fixes it, press “Send another code”.",
   // Logs: lo que se anota al configurar y usar Telegram y WhatsApp
