@@ -53,7 +53,7 @@ import { copyTaskAttachments, type AttachmentCopyResult } from "@/lib/attachment
 import { remapAttachmentRefs } from "@/lib/attachment-refs";
 import { mbNumber, quotaError } from "@/lib/quota-message";
 import { parseTasksText, stringifyTaskJson, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
-import { checkPastedTask, foldName, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, taskJsonObjects } from "@/lib/task-json-resolve";
+import { checkPastedTask, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, taskJsonObjects } from "@/lib/task-json-resolve";
 
 async function assertColumnInProject(columnId: string, projectId: string) {
   const ok = await db.column.count({ where: { id: columnId, projectId } });
@@ -2334,7 +2334,7 @@ export async function pasteTaskJson(taskId: string, text: string, since?: string
       const names = r.labelNames(json.labels, skip);
       const { ids, created } = await r.ensureLabels(names, () => skip);
       createdLabels = created;
-      patch.labelIds = [...new Set(names.flatMap((n) => ids.get(foldName(n)) ?? []))];
+      patch.labelIds = [...new Set(names.flatMap((n) => ids.get(n) ?? []))];
     }
     const labelsNow = patch.labelIds ? (await db.taskLabel.findMany({ where: { taskId: id }, select: { labelId: true } })).map((l) => l.labelId) : null;
     dropUnchanged(patch, task, labelsNow);

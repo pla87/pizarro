@@ -6,20 +6,14 @@ import { MAX_TASK_LABELS, PALETTE } from "./constants";
 import { ellipsize } from "./graphemes";
 import { generalKindNames } from "./kinds-localize";
 import { isHttpUrl, normalizeLinkUrl } from "./link-url";
-import { normalizeSearch } from "./search-accents";
+import { foldName, labelNamed, sameNamed } from "./closest-name";
 import { buildTaskJson, TASK_JSON_FIELD_LABEL as FIELD_LABEL, type TaskJsonField, type TaskJsonInput } from "./task-json";
 import type { FieldsForm } from "./fields-form";
 import type { RecurrenceRule } from "./recurrence-date";
 import { plainDecimal, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import type { T } from "@/i18n/shared";
 
-/** Comparación de nombres sin mayúsculas, tildes ni espacios repetidos (la misma que el servidor). */
-export const foldName = (s: string) => normalizeSearch(s).replace(/\s+/g, " ").trim();
-
-const findByName = <T extends { name: string }>(list: readonly T[], name: string): T | undefined => {
-  const want = foldName(name);
-  return list.find((x) => foldName(x.name) === want);
-};
+const findByName = <T extends { name: string }>(list: readonly T[], name: string): T | undefined => sameNamed(list, (x) => x.name, name)[0];
 /**
  * Tipo por nombre, como el servidor (TaskJsonResolver.kindId): el que se ve (en inglés, los generales de serie van
  * traducidos), el guardado (`codeName`) o, para los generales de serie, su nombre en el otro idioma. Así una tarea copiada
@@ -129,7 +123,7 @@ export function fillNewTaskForm(task: TaskJsonInput, problems: readonly TaskJson
     else {
       // Por id o por nombre (si solo hay una persona con ese nombre). El navegador no conoce los emails de los demás.
       const a = task.assignee;
-      const byName = a.name ? p.users.filter((u) => foldName(u.name) === foldName(a.name!)) : [];
+      const byName = a.name ? sameNamed(p.users, (u) => u.name, a.name) : [];
       const who = p.users.find((u) => u.id === a.id) ?? (byName.length === 1 ? byName[0] : undefined);
       if (who) form.assigneeId = who.id;
       else notices.push(t("responsable «{name}» (sin acceso al proyecto)", { name: quote(a.name ?? a.email ?? a.id ?? "") }));
@@ -148,7 +142,7 @@ export function fillNewTaskForm(task: TaskJsonInput, problems: readonly TaskJson
     const ids: string[] = [];
     const missing: string[] = [];
     for (const name of task.labels) {
-      const label = findByName(p.labels, name);
+      const label = labelNamed(p.labels, name);
       if (!label) missing.push(name);
       else if (!ids.includes(label.id)) ids.push(label.id);
     }

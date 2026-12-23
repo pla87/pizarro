@@ -33,6 +33,7 @@ import { fieldData, pickTaskFields, type taskFieldSchema } from "./task-field-in
 import { excerpt as makeExcerpt, mentionsToPlain } from "./mentions";
 import { getLocale, getT } from "@/i18n/server";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS } from "./task-json";
+import { withoutHash } from "./closest-name";
 import { checkPastedTask, foldName, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, type PastedTask, type ResolvedFields } from "./task-json-resolve";
 import type { BoardTask } from "./types";
 
@@ -241,15 +242,16 @@ export async function importTasks(projectId: string, text: string, opts: z.input
 
     // Etiquetas de todo el lote, de una vez (las que no existen se crean si caben). El aviso de la que no se puede crear va
     // a cada tarea que la pedía (índice nombre plegado → tareas) y, por tarea, solo unos pocos.
+    const labelKey = (name: string) => foldName(withoutHash(name));
     const byLabel = new Map<string, number[]>();
     items.forEach((it, i) => {
-      for (const key of new Set(it.labelNames.map(foldName))) (byLabel.get(key) ?? byLabel.set(key, []).get(key)!).push(i);
+      for (const key of new Set(it.labelNames.map(labelKey))) (byLabel.get(key) ?? byLabel.set(key, []).get(key)!).push(i);
     });
     const labelFails = items.map(() => 0);
     const { ids: labelIds, created: createdLabels } = await r.ensureLabels(
       items.flatMap((it) => it.labelNames),
       (name) => (what) => {
-        for (const i of byLabel.get(foldName(name)) ?? []) if (++labelFails[i]! <= LABEL_NOTICES_PER_TASK) items[i]!.skipped.push(what);
+        for (const i of byLabel.get(labelKey(name)) ?? []) if (++labelFails[i]! <= LABEL_NOTICES_PER_TASK) items[i]!.skipped.push(what);
       },
     );
     labelFails.forEach((n, i) => {
@@ -307,7 +309,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
         });
         // `createManyAndReturn` conserva el orden de entrada: la tarea i es la i del lote.
         const newIds = created.map((c) => c.id);
-        const taskLabels = items.flatMap((it, i) => [...new Set(it.labelNames.flatMap((n) => labelIds.get(foldName(n)) ?? []))].map((labelId) => ({ taskId: newIds[i]!, labelId })));
+        const taskLabels = items.flatMap((it, i) => [...new Set(it.labelNames.flatMap((n) => labelIds.get(n) ?? []))].map((labelId) => ({ taskId: newIds[i]!, labelId })));
         if (taskLabels.length) await tx.taskLabel.createMany({ data: taskLabels });
         const subtasks = items.flatMap((it, i) => it.subtasks.map((s, j) => ({ taskId: newIds[i]!, title: s.title, done: s.done, position: (j + 1) * POSITION_STEP })));
         if (subtasks.length) await tx.subtask.createMany({ data: subtasks });

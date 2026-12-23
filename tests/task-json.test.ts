@@ -451,3 +451,10 @@ test("fechas con puntos: siempre día/mes, sea cual sea el idioma o el resto del
   const json = parseTasksText(JSON.stringify([{ title: "A", dueDate: "01.12.26" }, { title: "B", dueDate: "12/21/2026" }]), { locale: "en" });
   assert.deepEqual(json.tasks.map((x) => x.task.dueDate), ["2026-12-01", "2026-12-21"]);
 });
+
+test("subtareas copiadas por Pizarro: el texto va tal cual, aunque empiece por «- » o «[ ] »; en texto suelto, la viñeta se quita", () => {
+  const read = (subtasks: unknown) => { const r = parseTaskJson(JSON.stringify({ format: "pizarro.task", title: "a", subtasks })); return r.kind === "task" ? r.task.subtasks : null; };
+  const own = [{ text: "- 3 grados", done: false }, { text: "[x] revisar", done: false }, { text: "* nota", done: true }];
+  assert.deepEqual(read(own), own);
+  assert.deepEqual(read([{ text: "- [x] Uno" }, "- [ ] Dos", "* Tres"]), [{ text: "Uno", done: true }, { text: "Dos", done: false }, { text: "Tres", done: false }]);
+});

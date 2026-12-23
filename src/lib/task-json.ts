@@ -365,9 +365,11 @@ function labels(v: unknown): string[] | undefined {
   const seen = new Set<string>();
   for (const item of list) {
     if (out.length >= TASK_JSON_MAX_LABELS) break;
-    const name = (isObject(item) ? text(pick(item, ["name", "nombre", "label", "etiqueta", "title"])) : text(item))?.replace(/\s+/g, " ").trim().replace(/^#/, "");
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
+    const name = (isObject(item) ? text(pick(item, ["name", "nombre", "label", "etiqueta", "title"])) : text(item))?.replace(/\s+/g, " ").trim();
+    // «#urgente» es «urgente» salvo que el proyecto tenga una etiqueta que se llame así (closest-name.ts, labelNamed).
+    const key = name?.toLowerCase();
+    if (!name || !key || key === "#" || seen.has(key) || seen.has(key.replace(/^#/, ""))) continue;
+    seen.add(key);
     out.push(name);
   }
   return out;
@@ -405,9 +407,15 @@ function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
       done = bool(pick(item, ["done", "hecha", "hecho", "completed", "completada", "checked", "complete", "finished"]));
     } else raw = text(item);
     if (raw === undefined) continue;
+    // Un objeto que dice si está hecha (lo que copia Pizarro): su texto va tal cual, aunque empiece por «- » o «[ ] ».
+    if (done !== undefined) {
+      const own = raw.replace(/\s+/g, " ").trim();
+      if (own) out.push({ text: own, done });
+      continue;
+    }
     // «- [x] Texto», «[ ] Texto», «* Texto»: la casilla marca si está hecha y la viñeta se quita.
     const m = /^\s*(?:[-*•]\s+)?(?:\[([ xX✓✔]?)\]\s*)?(.*)$/s.exec(raw)!;
-    if (m[1] !== undefined && done === undefined) done = m[1].trim() !== "";
+    if (m[1] !== undefined) done = m[1].trim() !== "";
     const t = m[2]!.replace(/\s+/g, " ").trim();
     if (t) out.push({ text: t, done: done ?? false });
   }
