@@ -18,7 +18,7 @@ import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
 const APP = process.env.APP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha").split(",");
+const only = (process.env.PART || "b1,f3,m1,f1,dlg,vt,desc,com,det,r44,r46,r47,bh1,acc,fecha,arch").split(",");
 
 await L.prepareUsers();
 
@@ -1777,6 +1777,29 @@ if (only.includes("fecha")) {
   await U.closeDialog(p);
   await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
   L.assertNoErrors("FECHA", [s]);
+  await s.ctx.close();
+}
+
+// --- Tarea archivada: sus campos se leen sin restaurarla -----------------------------------------------------------------
+if (only.includes("arch")) {
+  L.scenario("ARCH: la vista de una tarea archivada enseña responsable, fecha límite, enlace y los campos opcionales activados");
+  await L.cleanBoard();
+  const proj = await L.project();
+  const [{ f: fieldsBefore }] = await L.q(`SELECT "taskFields" f FROM "Project" WHERE id=$1`, [proj.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{priority}' WHERE id=$1`, [proj.id]);
+  const [id] = await L.seedTasks(COL.backlog, ["Archivada con datos"]);
+  await L.q(`UPDATE "Task" SET "archivedAt"=NOW(), "archivedFromColumnId"="columnId", "assigneeId"=(SELECT id FROM "User" WHERE email=$2), "dueDate"='2026-11-20', "linkUrl"='https://example.com/x', priority='ALTA', cost=12.5 WHERE id=$1`, [id, L.ADMIN]);
+  const [{ name }] = await L.q(`SELECT name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const s = await L.session();
+  await s.page.getByRole("button", { name: "Archivadas" }).first().click();
+  await s.page.getByRole("button", { name: "Archivada con datos", exact: true }).click();
+  const fields = s.page.locator("[data-archived-fields]");
+  await fields.waitFor({ timeout: 8000 });
+  L.eq("ARCH: los que tiene, y solo los activados del proyecto", await fields.locator("dt").allInnerTexts(), ["Responsable", "Fecha límite", "Prioridad", "Enlace externo"]);
+  const text = await fields.innerText();
+  L.check("ARCH: con sus valores", text.includes(name) && text.includes("20 nov") && text.includes("Alta") && text.includes("https://example.com/x"), text);
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [proj.id, fieldsBefore]);
+  L.assertNoErrors("ARCH", [s]);
   await s.ctx.close();
 }
 

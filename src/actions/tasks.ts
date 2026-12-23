@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { forgetAttachments, forgetTaskAttachments } from "@/lib/attachment-cache";
 import { runAction } from "@/lib/action";
 import { assertAssignable, lockAssignable, assertNotArchived, assertNotArchivedRow, assertProjectAccess, assertTaskAccess, loadTaskWithAccess, visibleProjectsWhere } from "@/lib/access";
-import { appTimeZone, attachmentTotals, listKinds, loadBoardTask, loadBoardTasksByIds, projectClients, projectUsers } from "@/lib/board";
+import { appTimeZone, attachmentTotals, listKinds, loadArchivedCard, loadBoardTask, loadBoardTasksByIds, projectClients, projectUsers } from "@/lib/board";
 import { MAX_BULK_TASKS } from "@/lib/bulk";
 import { EVERGREEN_COLUMN_ROLES, MAX_SELECTION_ACTION, MAX_SUBTASKS, MAX_TASK_LABELS, MAX_TITLE, MAX_TITLE_UNITS } from "@/lib/constants";
 import { clampTitle, graphemeCount } from "@/lib/title-clamp";
@@ -1411,6 +1411,7 @@ export async function getTaskDetail(taskId: string) {
         createdBy: { select: { name: true } },
         createdById: true,
         assigneeId: true,
+        archivedAt: true,
         followers: { select: { userId: true, muted: true } },
         contentUpdatedAt: true,
         subtasks: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, title: true, done: true, position: true } },
@@ -1440,6 +1441,7 @@ export async function getTaskDetail(taskId: string) {
       commentCount,
       following: isFollowing(user.id, { createdById: task.createdById, assigneeId: task.assigneeId, rows: task.followers }),
       loadedAt,
+      ...(task.archivedAt ? { card: await loadArchivedCard(id) } : {}),
     };
   });
 }

@@ -3,8 +3,9 @@ import { Prisma } from "@/generated/prisma/client";
 import { dateToIso } from "./dates";
 import { projectPeopleWhere, projectUsersWhere } from "./access";
 import { db } from "./db";
+import type { TaskFieldValues } from "./task-fields";
 import { TASK_ORDER } from "./task-positions";
-import type { AttachmentTotals, BoardTask } from "./types";
+import type { ArchivedCard, AttachmentTotals, BoardTask } from "./types";
 
 /**
  * Campos de la tarjeta. Sin la descripción (puede ser larga y en el tablero solo hace falta saber si la hay) ni las filas
@@ -126,15 +127,20 @@ function toBoardTask(t: BoardTaskRow, extras: TaskExtras): BoardTask {
     textVersion: t.contentUpdatedAt?.toISOString() ?? null,
     columnEnteredAt: t.columnEnteredAt.toISOString(),
     blockedBy: t.blockedBy,
-    cost: t.cost?.toFixed(2) ?? null,
-    costPaid: t.costPaid,
-    estimatedHours: t.estimatedHours?.toFixed(2) ?? null,
-    actualHours: t.actualHours?.toFixed(2) ?? null,
-    priority: t.priority,
-    client: t.client,
-    startDate: dateToIso(t.startDate),
+    ...fieldValues(t),
   };
 }
+
+/** Los campos opcionales de la tarea, como los usa el navegador (importes y horas como texto con dos decimales). */
+const fieldValues = (t: Pick<BoardTaskRow, "cost" | "costPaid" | "estimatedHours" | "actualHours" | "priority" | "client" | "startDate">): TaskFieldValues => ({
+  cost: t.cost?.toFixed(2) ?? null,
+  costPaid: t.costPaid,
+  estimatedHours: t.estimatedHours?.toFixed(2) ?? null,
+  actualHours: t.actualHours?.toFixed(2) ?? null,
+  priority: t.priority,
+  client: t.client,
+  startDate: dateToIso(t.startDate),
+});
 
 /**
  * Tareas activas del tablero. No se traen las descripciones (pueden ser largas y se enviarían
@@ -188,6 +194,18 @@ export async function loadBoardTask(id: string): Promise<BoardTask> {
     boardExtras(Prisma.sql`t."id" = ${id}`),
   ]);
   return toBoardTask(row, extras(id));
+}
+
+/** Responsable, fechas, etiquetas y demás campos de una tarea archivada (el acceso lo comprueba quien llama). */
+export async function loadArchivedCard(id: string): Promise<ArchivedCard> {
+  const t = await db.task.findUniqueOrThrow({
+    where: { id },
+    select: {
+      assignee: { select: { id: true, name: true } }, labels: { select: { labelId: true } }, dueDate: true, linkUrl: true,
+      cost: true, costPaid: true, estimatedHours: true, actualHours: true, priority: true, client: true, startDate: true,
+    },
+  });
+  return { assignee: t.assignee, labelIds: t.labels.map((l) => l.labelId), dueDate: dateToIso(t.dueDate), linkUrl: t.linkUrl, ...fieldValues(t) };
 }
 
 /** Usuarios activos que pueden ver el proyecto (para el selector de asignación). */

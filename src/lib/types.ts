@@ -239,6 +239,17 @@ export interface TaskDetail {
   following: boolean;
   /** Hora del servidor al leer el detalle: «Cancelar» solo deshace lo que se haga desde entonces (ver restoreTaskSnapshot). */
   loadedAt: string;
+  /** Solo de una tarea archivada: los campos de la tarjeta, que el tablero no tiene cargados (los enseña ArchivedTaskView). */
+  card?: ArchivedCard;
+}
+
+/** Campos de una tarea archivada para leerlos sin restaurarla. */
+export interface ArchivedCard extends TaskFieldValues {
+  /** Con su nombre: puede que ya no esté en el proyecto. */
+  assignee: { id: string; name: string } | null;
+  labelIds: string[];
+  dueDate: string | null;
+  linkUrl: string | null;
 }
 
 /** Tarea archivada, con su columna de origen y las releases en las que entró. */
