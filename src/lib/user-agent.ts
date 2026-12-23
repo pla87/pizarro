@@ -7,17 +7,27 @@ interface DeviceSummary {
   os: string | null;
 }
 
+// Orden importante: Edge, Opera y Chrome en iOS también dicen «Chrome» o «Safari». El grupo es la versión mayor (Safari la
+// lleva aparte, en «Version/»). «HeadlessChrome» también es Chrome.
+const BROWSERS: readonly (readonly [name: string, re: RegExp, version?: RegExp])[] = [
+  ["Edge", /\bEdg(?:e|A|iOS)?\/(\d+)?/],
+  ["Opera", /\b(?:OPR\/|Opera\b\/?)(\d+)?/],
+  ["Firefox", /\b(?:Firefox|FxiOS)\/(\d+)?/],
+  ["Samsung Internet", /\bSamsungBrowser\/(\d+)?/],
+  ["Chrome", /(?:Chrome|\bCriOS)\/(\d+)?/],
+  ["Safari", /\bSafari\//, /\bVersion\/(\d+(?:\.\d+)?)/],
+];
+
+const findBrowser = (ua: string) => BROWSERS.find(([, re]) => re.test(ua));
+
+/** Versión mayor del navegador de summarizeUserAgent, o null si no la dice. */
+export function browserVersion(ua: string): string | null {
+  const [, re, version = re] = findBrowser(ua) ?? [];
+  return version?.exec(ua)?.[1] ?? null;
+}
+
 export function summarizeUserAgent(ua: string | null | undefined): DeviceSummary {
   if (!ua) return { browser: null, os: null };
-  // Orden importante: Edge, Opera y Chrome en iOS también dicen «Chrome» o «Safari».
-  const browser =
-    /\bEdg(?:e|A|iOS)?\//.test(ua) ? "Edge"
-    : /\bOPR\/|\bOpera\b/.test(ua) ? "Opera"
-    : /\bFirefox\/|\bFxiOS\//.test(ua) ? "Firefox"
-    : /\bSamsungBrowser\//.test(ua) ? "Samsung Internet"
-    : /\bChrome\/|\bCriOS\//.test(ua) ? "Chrome"
-    : /\bSafari\//.test(ua) ? "Safari"
-    : null;
   const os =
     /\bWindows\b/.test(ua) ? "Windows"
     : /\bAndroid\b/.test(ua) ? "Android"
@@ -26,7 +36,7 @@ export function summarizeUserAgent(ua: string | null | undefined): DeviceSummary
     : /\bCrOS\b/.test(ua) ? "ChromeOS"
     : /\bLinux\b|\bX11\b/.test(ua) ? "Linux"
     : null;
-  return { browser, os };
+  return { browser: findBrowser(ua)?.[0] ?? null, os };
 }
 
 /** «Chrome en Windows», con los huecos traducidos. */

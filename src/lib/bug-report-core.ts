@@ -3,6 +3,7 @@
 //
 // Regla de privacidad: la dirección del formulario solo lleva datos técnicos (versión, commit, tipo de instalación,
 // navegador y sistema, idioma). Nunca datos de usuarios ni proyectos, emails ni la dirección de la instalación.
+import { browserVersion, summarizeUserAgent } from "./user-agent";
 
 const OFFICIAL_REPO = "pla87/pizarro";
 const BUG_REPORT_URL = `https://github.com/${OFFICIAL_REPO}/issues/new`;
@@ -48,23 +49,10 @@ function installLabel(kind: InstallKind | null): string {
 
 /** «Chrome 140 · Windows» a partir del user agent: solo familia, versión mayor y sistema (nada que identifique). */
 export function describeBrowser(ua: string): string {
-  const pick = (re: RegExp) => re.exec(ua)?.[1];
-  let browser = "";
-  let v: string | undefined;
-  if ((v = pick(/Edg(?:A|iOS)?\/(\d+)/))) browser = `Edge ${v}`;
-  else if ((v = pick(/(?:OPR|Opera)\/(\d+)/))) browser = `Opera ${v}`;
-  else if ((v = pick(/SamsungBrowser\/(\d+)/))) browser = `Samsung Internet ${v}`;
-  else if ((v = pick(/(?:Firefox|FxiOS)\/(\d+)/))) browser = `Firefox ${v}`;
-  else if ((v = pick(/(?:Chrome|CriOS)\/(\d+)/))) browser = `Chrome ${v}`;
-  else if (/Safari\//.test(ua) && (v = pick(/Version\/(\d+(?:\.\d+)?)/))) browser = `Safari ${v}`;
-  let os = "";
-  if (/iPhone|iPad|iPod/.test(ua)) os = "iOS";
-  else if (/Android/.test(ua)) os = "Android";
-  else if (/CrOS/.test(ua)) os = "ChromeOS";
-  else if (/Windows/.test(ua)) os = "Windows";
-  else if (/Mac OS X|Macintosh/.test(ua)) os = "macOS";
-  else if (/Linux/.test(ua)) os = "Linux";
-  return [browser, os].filter(Boolean).join(" · ") || "?";
+  const { browser, os } = summarizeUserAgent(ua);
+  const version = browserVersion(ua);
+  // Sin versión, el navegador no dice nada útil en un informe.
+  return [browser && version ? `${browser} ${version}` : null, os].filter(Boolean).join(" · ") || "?";
 }
 
 export interface BugReportFields {

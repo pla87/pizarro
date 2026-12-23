@@ -46,6 +46,11 @@ test("navegador: familia, versión mayor y sistema, nada más", () => {
   assert.equal(describeBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"), "Safari 18.1 · iOS");
   assert.equal(describeBrowser("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36"), "Chrome 139 · Android");
   assert.equal(describeBrowser("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36"), "Chrome 140 · Linux");
+  assert.equal(describeBrowser("Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36"), "Samsung Internet 27 · Android");
+  assert.equal(describeBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 OPR/124.0.0.0"), "Opera 124 · Windows");
+  // Sin versión, solo el sistema; sin nada reconocible, «?».
+  assert.equal(describeBrowser("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15"), "macOS");
+  assert.equal(describeBrowser("curl/8.0"), "?");
   assert.equal(describeBrowser(""), "?");
 });
 
