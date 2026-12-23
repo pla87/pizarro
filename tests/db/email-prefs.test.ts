@@ -133,9 +133,10 @@ describe("envío al momento y en el resumen", () => {
     assert.deepEqual([without.mentions, without.notes], [[], []]);
     const mine = await makeTask(f, { createdById: author.id });
     await db.task.update({ where: { id: mine.id }, data: { assigneeId: reader.id } });
-    const none = await gatherDigest(prefs, now, today);
+    const later = new Date();
+    const none = await gatherDigest(prefs, later, today);
     assert.deepEqual([none.assigned, none.dueToday, none.overdue], [[], [], []]);
-    const all = await gatherDigest({ ...prefs, notifyAssignedEmail: true }, now, today);
+    const all = await gatherDigest({ ...prefs, notifyAssignedEmail: true }, later, today);
     assert.equal(all.assigned.length, 1);
   });
 

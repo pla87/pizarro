@@ -45,6 +45,8 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
   // sin envío anterior, las últimas 24 h.
   const floor = now.getTime() - 2 * DAY_MS;
   const since = new Date(lastSentAt ? Math.min(now.getTime(), Math.max(lastSentAt.getTime(), floor)) : now.getTime() - DAY_MS);
+  // Hasta `now`, que es la marca que se guarda: lo que pase mientras se envían los demás resúmenes sale en el siguiente.
+  const period = { gte: since, lt: now };
   const working = workingProjectsWhere(user as CurrentUser);
   const live = { project: working, archivedAt: null };
   // Lo asignado a la persona sale aunque un admin no haya elegido ese proyecto (sigue pudiendo verlo).
@@ -57,21 +59,21 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
   const none = Promise.resolve([]);
   const [created, done, comments, assigned, assignedNew, due, noteMentions, taskMentions, dueNotices] = await Promise.all([
     // «Tareas nuevas»: las que crearon otras personas (las suyas ya las conoce, como sus comentarios).
-    db.task.findMany({ where: { ...live, createdAt: { gte: since }, OR: [{ createdById: null }, { createdById: { not: user.id } }] }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: taskSelect }),
+    db.task.findMany({ where: { ...live, createdAt: period, OR: [{ createdById: null }, { createdById: { not: user.id } }] }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: taskSelect }),
     // «Terminadas»: también las que se archivaron después de terminarlas (archivar lo terminado es lo normal antes del envío), y no las que se han vuelto a abrir.
-    db.taskEvent.findMany({ where: { code: "done", createdAt: { gte: since }, task: { project: working, OR: [{ archivedAt: { not: null } }, { column: { isDone: true } }] } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
+    db.taskEvent.findMany({ where: { code: "done", createdAt: period, task: { project: working, OR: [{ archivedAt: { not: null } }, { column: { isDone: true } }] } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { task: { select: taskSelect } } }),
     // Solo las tareas que sigue (misma regla que notifyComment, ver followers.ts): una fila de seguimiento sin silenciar, o,
     // sin fila suya, haberla creado o tenerla asignada. Una fila silenciada gana al seguimiento implícito.
     !wants.comments ? none : db.taskComment.findMany({
       where: {
-        deletedAt: null, createdAt: { gte: since }, OR: [{ authorId: null }, { authorId: { not: user.id } }],
+        deletedAt: null, createdAt: period, OR: [{ authorId: null }, { authorId: { not: user.id } }],
         task: { ...live, OR: [{ followers: { some: { userId: user.id, muted: false } } }, { followers: { none: { userId: user.id } }, OR: [{ createdById: user.id }, { assigneeId: user.id }] }] },
       },
       orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: { id: true, task: { select: taskSelect } },
     }),
     // «Asignadas a ti», de los avisos: solo si la tarea sigue siendo suya (si se la pasaron a otra persona, ya no).
     !wants.assigned ? none : db.notification.findMany({
-      where: { userId: user.id, type: "ASSIGNED", createdAt: { gte: since }, task: { ...mine, assigneeId: user.id } },
+      where: { userId: user.id, type: "ASSIGNED", createdAt: period, task: { ...mine, assigneeId: user.id } },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: { actorId: true, excerpt: true, createdAt: true, task: { select: { ...taskSelect, createdById: true, createdAt: true } } },
@@ -79,7 +81,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // …y las que otra persona creó ya asignadas a ella: un lote («Varias tareas», importar) lleva un solo aviso, enlazado
     // a la primera. Sin las copias de una tarea que se repite (siguen siendo suyas, no es una asignación nueva).
     !wants.assigned ? none : db.task.findMany({
-      where: { ...mine, assigneeId: user.id, createdAt: { gte: since }, recurrenceFromId: null, OR: [{ createdById: null }, { createdById: { not: user.id } }] },
+      where: { ...mine, assigneeId: user.id, createdAt: period, recurrenceFromId: null, OR: [{ createdById: null }, { createdById: { not: user.id } }] },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: taskSelect,
@@ -94,7 +96,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     }),
     wants.mentions
       ? db.notification.findMany({
-          where: { userId: user.id, type: "MENTION", createdAt: { gte: since }, document: { deletedAt: null, project: visibleProjectsWhere(user as CurrentUser) } },
+          where: { userId: user.id, type: "MENTION", createdAt: period, document: { deletedAt: null, project: visibleProjectsWhere(user as CurrentUser) } },
           orderBy: { createdAt: "desc" },
           take: MAX_ROWS,
           select: { document: { select: { id: true, name: true, project: { select: { id: true, name: true } } } } },
@@ -103,7 +105,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // Menciones en tareas (v1.79): las de tareas que sigue pudiendo ver y que no están archivadas.
     wants.mentions
       ? db.notification.findMany({
-          where: { userId: user.id, type: "MENTION", createdAt: { gte: since }, task: mine },
+          where: { userId: user.id, type: "MENTION", createdAt: period, task: mine },
           orderBy: { createdAt: "desc" },
           take: MAX_ROWS,
           select: { commentId: true, task: { select: taskSelect } },
@@ -112,7 +114,7 @@ export async function gatherDigest(user: DigestPrefsUser, now: Date, today: stri
     // Cambios de fecha límite y recordatorios de «Esperando» (v1.79): con resumen diario ya no salen al momento, así que
     // llegan aquí (si «Cambios de fecha límite y recordatorios» está marcada), también los de tareas que ya no son suyas.
     !wants.due ? none : db.notification.findMany({
-      where: { userId: user.id, type: { in: ["DUE_CHANGED", "WAITING"] }, createdAt: { gte: since }, task: mine },
+      where: { userId: user.id, type: { in: ["DUE_CHANGED", "WAITING"] }, createdAt: period, task: mine },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
       select: { task: { select: taskSelect } },
