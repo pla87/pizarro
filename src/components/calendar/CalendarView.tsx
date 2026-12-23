@@ -948,17 +948,21 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           onKeyDown={(e) => onBandKey(e, "task", b.id)}
                           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowRight"
                           style={{ gridColumn: `${b.colStart} / ${b.colEnd + 1}`, ...kindBadgeStyle(task.kind.color) }}
-                          title={`${task.title} · ${task.kind.name}${showProject ? ` · ${task.projectName}` : ""} · ${shortDay(task.start!)} → ${shortDay(task.due)}`}
+                          title={`${task.title} · ${task.kind.name}${showProject ? ` · ${task.projectName}` : ""} · ${shortDay(task.start!)} → ${shortDay(task.due)}${isOverdue(task, today) ? ` · ${t("Plazo vencido")}` : ""}`}
+                          data-overdue={isOverdue(task, today) || undefined}
                           className={cn(
                             "kind-badge relative flex h-5 min-w-0 cursor-grab touch-pan-y select-none items-center [-webkit-touch-callout:none] data-held:z-10 data-held:ring-2 data-held:ring-brand-500 gap-1 overflow-hidden px-1.5 text-xs leading-5 outline-offset-1 hover:brightness-95 focus-visible:outline-3 focus-visible:outline-focus",
                             preview?.id === b.id && "z-10 opacity-80 ring-2 ring-brand-500",
                             b.continuesLeft ? "rounded-l-none" : "rounded-l",
                             b.endsHere ? "rounded-r" : "rounded-r-none",
                             task.done && "opacity-55 line-through",
+                            // La marca, una sola vez: en el tramo en que acaba.
+                            b.endsHere && isOverdue(task, today) && OVERDUE_MARK,
                           )}
                         >
                           {showProject && <ProjectTag name={task.projectName} />}
                           <span dir="auto" className="truncate">{task.title}</span>
+                          {b.endsHere && isOverdue(task, today) && <span className="sr-only">{` (${t("Plazo vencido")})`}</span>}
                           {!b.continuesLeft && <span onPointerDown={(e) => startBandDrag(e, "task", b.id, "start", { start: task.start!, due: task.due })} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" aria-hidden />}
                           {b.endsHere && <span onPointerDown={(e) => startBandDrag(e, "task", b.id, "end", { start: task.start!, due: task.due })} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" aria-hidden />}
                         </Link>
@@ -974,8 +978,9 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             {rangeView.hidden.map((b) => {
                               const task = rangedById.get(b.id)!;
                               return (
-                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through")}>
+                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}>
                                   <span dir="auto" className="truncate">{task.title}</span>
+                                  {isOverdue(task, today) && <span className="sr-only">{` (${t("Plazo vencido")})`}</span>}
                                   <span className="ml-auto shrink-0 tabular-nums opacity-80">{shortDay(task.start!)} → {shortDay(task.due)}</span>
                                 </Link>
                               );

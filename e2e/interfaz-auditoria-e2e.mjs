@@ -399,6 +399,20 @@ if (only.includes("cal")) {
     const mine = await s.page.evaluate(() => { const d = document.createElement("div"); d.className = "bg-red-600"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
     L.eq("CAL: una vencida del mes lleva el borde del mismo rojo que «Mis tareas»", [await chip.getAttribute("data-overdue"), red], ["true", mine]);
   }
+  if (dueDay > 2) {
+    // Una vencida con fecha de inicio se dibuja como franja: también se marca, en el tramo en que acaba.
+    const [{ taskFields }] = await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]);
+    await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [p.id]);
+    const [range] = await L.seedTasks(COL.backlog, ["Franja vencida r91"]);
+    await L.q(`UPDATE "Task" SET "startDate"=$2, "dueDate"=$3 WHERE id=$1`, [range, day(1), day(dueDay - 1)]);
+    await L.goto(s.page, `${L.BASE}/calendar`);
+    const last = s.page.locator(`[data-band="${range}"]`).last();
+    await last.waitFor({ timeout: 15000 });
+    L.eq("CAL: una franja vencida lleva la marca roja y lo dice al pasar el ratón y al lector de pantalla",
+      [await last.evaluate((el) => getComputedStyle(el).borderLeftWidth), /Plazo vencido$/.test(await last.getAttribute("title")), (await last.textContent()).includes("(Plazo vencido)")], ["3px", true, true]);
+    await L.q(`DELETE FROM "Task" WHERE id=$1`, [range]);
+    await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, taskFields]);
+  }
   L.eq("CAL: las de hoy en adelante no van en rojo", await s.page.locator(`[data-day="${today}"] [data-chip][data-overdue]`).count(), 0);
   await s.ctx.close();
   const m = await L.session({ viewport: { width: 393, height: 852 }, mobile: true });
