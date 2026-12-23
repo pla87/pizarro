@@ -1,9 +1,10 @@
 import { maxUsersConfig } from "./limits";
 import { parseBackupKey } from "./backup-core";
 import { trustProxy } from "./client-ip";
-import { envFlag } from "./env-flag";
+import { APP_URL_INVALID_VAR, normalizeAppUrl } from "./app-url";
+import { envFlag, envText } from "./env-flag";
 import { validTimeZone } from "./format";
-import { isLocalSmtpHost, smtpPlaintextAllowed } from "./mail-settings-core";
+import { isLocalSmtpHost, smtpPlaintextAllowed, smtpPort } from "./mail-settings-core";
 import { parseWhatsappSettings, resolveWhatsappConfig, TELEGRAM_ENABLED_KEY, TELEGRAM_TOKEN_KEY, telegramMode } from "./messaging-core";
 
 // Parte pura del diagnóstico para soporte (Administración → Ajustes → «Descargar diagnóstico» y node dist/doctor.mjs):
@@ -93,10 +94,19 @@ export function configFlags(env: Env = process.env) {
 export function configWarnings(env: Env = process.env): { code: string; text: string }[] {
   const out: { code: string; text: string }[] = [];
   const host = env.SMTP_HOST?.trim();
-  if (host && !isLocalSmtpHost(host) && Number(env.SMTP_PORT ?? 465) !== 465 && !smtpPlaintextAllowed(env)) {
+  if (host && !isLocalSmtpHost(host) && smtpPort(env) !== 465 && !smtpPlaintextAllowed(env)) {
     out.push({
       code: "smtp_starttls_required",
       text: "SMTP_HOST apunta a otro servidor con un puerto distinto de 465: ahora se exige STARTTLS. Si el servidor no lo ofrece, los emails no salen; usa el puerto 465 (TLS directo) o, para un relay de la red privada sin TLS, SMTP_ALLOW_PLAINTEXT=1 (todo irá en claro).",
+    });
+  }
+  if (envText(env.SMTP_PORT) && String(smtpPort(env)) !== envText(env.SMTP_PORT)) {
+    out.push({ code: "smtp_port_invalid", text: "SMTP_PORT no es un número de puerto: se usa el 465." });
+  }
+  if (env[APP_URL_INVALID_VAR] || (env.APP_URL?.trim() && !normalizeAppUrl(env.APP_URL))) {
+    out.push({
+      code: "app_url_invalid",
+      text: "APP_URL no es una dirección válida y no se usa: escríbela entera, como https://pizarro.example.com. Hasta entonces, los enlaces de los emails y Google no funcionan bien.",
     });
   }
   // --max-old-space-size vale para todo el proceso: anula el resourceLimits del worker de PDF (report-render.ts), y un PDF

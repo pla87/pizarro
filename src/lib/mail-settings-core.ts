@@ -3,6 +3,7 @@
 // La usan el cliente (preajuste de Gmail), el servidor y el script de rotación de claves.
 
 import { editVersion } from "./edit-conflict-core";
+import { envText } from "./env-flag";
 
 export const MAIL_HOST_KEY = "mail.host";
 export const MAIL_PORT_KEY = "mail.port";
@@ -150,6 +151,12 @@ export function isLocalSmtpHost(host: string): boolean {
   return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
 }
 
+/** SMTP_PORT, o 465 (el documentado) si está vacía o no es un puerto. */
+export function smtpPort(env: Env = process.env): number {
+  const n = Number(envText(env.SMTP_PORT) || 465);
+  return Number.isInteger(n) && n > 0 && n < 65536 ? n : 465;
+}
+
 /** SMTP_ALLOW_PLAINTEXT: «1» o «true» permite, a propósito, enviar sin cifrar a un servidor que no ofrece STARTTLS. */
 export function smtpPlaintextAllowed(env: Env = process.env): boolean {
   const v = env.SMTP_ALLOW_PLAINTEXT?.trim().toLowerCase();
@@ -164,7 +171,7 @@ export function smtpPlaintextAllowed(env: Env = process.env): boolean {
  */
 export function envMailConfig(env: Env = process.env): MailConfig | null {
   if (!env.SMTP_HOST || !env.SMTP_FROM) return null;
-  const port = Number(env.SMTP_PORT ?? 465);
+  const port = smtpPort(env);
   const secure = port === 465;
   const requireTLS = !secure && !isLocalSmtpHost(env.SMTP_HOST) && !smtpPlaintextAllowed(env);
   return { source: "env", host: env.SMTP_HOST, port, secure, requireTLS, user: env.SMTP_USER ?? "", pass: env.SMTP_PASS ?? "", from: env.SMTP_FROM };
