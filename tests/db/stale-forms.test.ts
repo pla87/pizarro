@@ -118,10 +118,11 @@ describe("a la vez", () => {
     const during = async <T>(act: () => Promise<T>): Promise<T> => {
       let doing: Promise<T>;
       await db.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${f.project.id} FOR UPDATE`;
+        // Como removeProjectMember: la persona sale (su fila queda bloqueada) y después se quitan sus tarjetas.
+        await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${f.project.id} FOR NO KEY UPDATE`;
+        await tx.projectMember.deleteMany({ where: { projectId: f.project.id, userId: x.id } });
         doing = act();
         await waitForLockWaiter();
-        await tx.projectMember.deleteMany({ where: { projectId: f.project.id, userId: x.id } });
         await tx.task.updateMany({ where: { projectId: f.project.id, assigneeId: x.id }, data: { assigneeId: null } });
       }, { timeout: 15_000 });
       return doing!;

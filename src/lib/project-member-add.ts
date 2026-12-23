@@ -1,6 +1,7 @@
 import "server-only";
 import { describeAction } from "./action-context";
 import { sendProjectAddedMail } from "./auth-mail";
+import { lockProjectFor } from "./access";
 import { db } from "./db";
 import { AppError } from "./errors";
 import { appUrl, emailEnabled, sendMailInBackground } from "./mail";
@@ -30,8 +31,10 @@ export async function addMemberToProject(
     select: { id: true, name: true, email: true, locale: true, role: true, emailNotices: true, notifyAdminEmail: true, mustChangePassword: true, googleSub: true, _count: { select: { sessions: true, knownDevices: true } } },
   });
   if (!target) throw new AppError("Usuario no válido.");
-  const pick = !project.isPrivate && target.role === "ADMIN";
   const created = await db.$transaction(async (tx) => {
+    // Con el proyecto bloqueado (lockProjectFor). Una petición la aprueba cualquiera que vea el proyecto; añadir, quien lo gestiona.
+    project = await lockProjectFor(tx, user, project.id, { manage: !opts.requestId });
+    const pick = !project.isPrivate && target.role === "ADMIN";
     // Al aprobar una petición: solo si sigue pendiente (otra persona la pudo rechazar a la vez).
     if (opts.requestId) {
       const { count: pending } = await tx.projectAccessRequest.deleteMany({ where: { id: opts.requestId, rejectedAt: null } });

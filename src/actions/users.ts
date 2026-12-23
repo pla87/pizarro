@@ -12,6 +12,7 @@ import { MAX_USERS } from "@/lib/limits";
 import { randomBytes } from "node:crypto";
 import { sendEmailChangedMail, sendGoogleUnlinkedMail, sendInviteMail, sendPasswordResetMail, sendProjectInviteMail, sendTwoFactorChangedMail } from "@/lib/auth-mail";
 import { findManageableProject } from "@/lib/access";
+import { lockTasksAssigned } from "@/lib/task-positions";
 import { inviteProjectId, nameFromEmail } from "@/lib/project-invite";
 import { issueAuthToken } from "@/lib/auth-token";
 import { appUrl, emailEnabled, sendMailInBackground } from "@/lib/mail";
@@ -283,6 +284,8 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
       if ((changed.has("role") && wanted.role !== "ADMIN") || (changed.has("active") && !wanted.active)) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMINS_LOCK_NAME}))::text`;
       }
+      // Si puede perder el acceso a proyectos, antes sus tarjetas (ver lockTasksAssigned); quien le asigna una a la vez espera a su fila (lockAssignable).
+      if (changed.has("role") && wanted.role !== "ADMIN") await lockTasksAssigned(tx, { userId: id });
       // NO KEY UPDATE: no bloquea crear sesiones ni dispositivos de la persona (sus claves foráneas solo piden KEY SHARE).
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
       const user = await tx.user.findUnique({ where: { id }, select: { id: true, name: true, email: true, locale: true, role: true, active: true } });

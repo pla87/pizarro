@@ -314,7 +314,9 @@ export async function renameDocumentRow(user: CurrentUser, documentId: string, n
   noteProject(doc.projectId);
   if (!name) throw new AppError("El nombre no puede estar vacío.");
   // Una nota renombrada a mano ya no toma el nombre de su primera línea (saveNoteRow).
-  await db.projectDocument.update({ where: { id: doc.id }, data: { name, noteAutoName: false } });
+  // Solo si sigue fuera de la papelera: otra persona pudo moverlo entre la lectura y esto.
+  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, noteAutoName: false } });
+  if (!count) throw alreadyTrashed();
   return { ...doc, name };
 }
 

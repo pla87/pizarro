@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { runAction } from "./action";
-import { assertProjectAccess } from "./access";
+import { assertProjectAccess, lockAssignable } from "./access";
 import { appTimeZone, loadBoardTasksByIds } from "./board";
 import { describeAction, needOwnRefresh, recordTaskEvent } from "./action-context";
 import { addUndo } from "./undo";
@@ -276,6 +276,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
           last.set(columnId, await lastPositionIn(tx, columnId));
           rules.set(columnId, await columnAssignment(tx, room));
         }
+        const can = await lockAssignable(tx, pid, items.map((it) => it.fields.assigneeId));
         const created = await tx.task.createManyAndReturn({
           data: items.map((it, i) => {
             const position = positionBetween(last.get(it.columnId) ?? null, null);
@@ -283,7 +284,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
             const f = it.fields;
             // Columna «Asignación a persona»: su persona y, sin fecha, la del plazo (column-assign.ts).
             const assigned = newTaskAssignment(rules.get(it.columnId) ?? null, {
-              assigneeId: f.assigneeId ?? null, dueDate: f.dueDate ? isoToDate(f.dueDate) : null, startDate: f.startDate ? isoToDate(f.startDate) : null,
+              assigneeId: f.assigneeId && can.has(f.assigneeId) ? f.assigneeId : null, dueDate: f.dueDate ? isoToDate(f.dueDate) : null, startDate: f.startDate ? isoToDate(f.startDate) : null,
             }, today);
             finalAssignee[i] = assigned.assigneeId;
             const dueDate = dateToIso(assigned.dueDate);

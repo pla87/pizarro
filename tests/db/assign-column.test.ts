@@ -449,6 +449,7 @@ describe("asignación a persona: carreras, versión anterior, plazo y consultas"
     expectOk(restore.value);
     assert.equal(restore.reads, 1, "recuperar");
     // Repetición que nace en una columna normal: una sola lectura de las columnas de destino.
+    await db.column.update({ where: { id: f.columns.todo }, data: { assigneeId: null, assignDueDays: null } });
     const r = await makeTask(f, { columnId: normal, recurrence: "DAILY", dueDate: new Date("2026-01-10T00:00:00Z") });
     const spawn = await ruleReadsOf(() => moveTask(r.id, f.columns.done, null, null));
     assert.equal(expectOk(spawn.value).spawned.length, 1);

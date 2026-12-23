@@ -119,6 +119,9 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador).
     const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: { equals: user.email, mode: "insensitive" } }, select: { projectId: true } });
     if (reportsOff.length) await tx.reportSchedule.updateMany({ where: { projectId: { in: reportsOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
+    // miembros): se decide con quien queda de verdad.
+    await tx.$queryRaw`SELECT p."id" FROM "Project" p JOIN "ProjectMember" m ON m."projectId" = p."id" WHERE m."userId" = ${userId} AND p."isPrivate" ORDER BY p."id" FOR NO KEY UPDATE OF p`;
     const solo = await tx.project.findMany({ where: soloPrivateWhere(userId), orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } });
     // Los demás miembros de esos proyectos están desactivados: salen, como si se les quitara del proyecto (sus tarjetas
     // quedan sin asignar). Así el proyecto queda sin miembros, igual que cuando la persona era la única.

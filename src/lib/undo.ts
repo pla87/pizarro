@@ -13,6 +13,7 @@ import { db } from "./db";
 import { assertTaskCapacity, lockProject } from "./caps";
 import { releaseNumberFree } from "./release-number";
 import { blockProblem, lockBlocking } from "./blocking";
+import { lockAssignable } from "./access";
 import { COLUMN_ORDER, lockColumnTaskRows, lockTaskRows, lockTaskRowsForDelete, resolveColumnPositionTies, resolvePositionTies } from "./task-positions";
 import { removeAttachmentFiles, removeReleaseAttachmentFiles } from "./uploads";
 
@@ -786,17 +787,22 @@ async function restoreAround(tx: Prisma.TransactionClient, snaps: TaskSnapshot[]
 
 /** Una columna de presupuesto exige el campo Coste: si al deshacer vuelve una, se reactiva. */
 async function ensureCostField(projectId: string): Promise<void> {
-  const p = await db.project.findUnique({ where: { id: projectId }, select: { taskFields: true } });
-  if (p && !p.taskFields.includes("cost")) await db.project.update({ where: { id: projectId }, data: { taskFields: normalizeTaskFields([...p.taskFields, "cost"]) } });
+  await db.$transaction(async (tx) => {
+    // Con el proyecto bloqueado (como setTaskFields): los campos que otra persona activa a la vez se quedan.
+    await lockProject(tx, projectId);
+    const p = await tx.project.findUnique({ where: { id: projectId }, select: { taskFields: true } });
+    if (p && !p.taskFields.includes("cost")) await tx.project.update({ where: { id: projectId }, data: { taskFields: normalizeTaskFields([...p.taskFields, "cost"]) } });
+  });
 }
 
 /** Lo contrario de ensureCostField: quita el campo Coste si ya no queda ninguna columna de presupuesto. */
 async function dropCostField(projectId: string): Promise<void> {
-  const [p, budgets] = await Promise.all([
-    db.project.findUnique({ where: { id: projectId }, select: { taskFields: true } }),
-    db.column.count({ where: { projectId, role: "BUDGET" } }),
-  ]);
-  if (p && !budgets && p.taskFields.includes("cost")) await db.project.update({ where: { id: projectId }, data: { taskFields: p.taskFields.filter((f) => f !== "cost") } });
+  await db.$transaction(async (tx) => {
+    await lockProject(tx, projectId);
+    const p = await tx.project.findUnique({ where: { id: projectId }, select: { taskFields: true } });
+    const budgets = await tx.column.count({ where: { projectId, role: "BUDGET" } });
+    if (p && !budgets && p.taskFields.includes("cost")) await tx.project.update({ where: { id: projectId }, data: { taskFields: p.taskFields.filter((f) => f !== "cost") } });
+  });
 }
 
 /**
@@ -1048,8 +1054,10 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
               await lockBlocking(tx, projectId);
               if (await blockProblem(op.id, data.blockedById, projectId, tx)) data.blockedById = null;
             }
-            // Etiquetas: borrar y volver a crear con la fila bloqueada (dos cambios a la vez creaban las mismas filas).
-            if (labelRows) await lockTaskRows(tx, [op.id]);
+            // Etiquetas: borrar y volver a crear con la fila bloqueada (dos cambios a la vez creaban las mismas filas). Y el
+            // responsable, siempre con la tarjeta ya bloqueada (ver lockAssignable).
+            if (labelRows || data.assigneeId) await lockTaskRows(tx, [op.id]);
+            if (data.assigneeId && !(await lockAssignable(tx, projectId, [data.assigneeId])).size) data.assigneeId = null;
             await tx.task.update({ where: { id: op.id }, data: taskUpdateData(data), select: { id: true } });
             await restoreEntered(tx, [{ id: op.id, columnId: op.data.columnId, entered: op.entered }]);
             if (labelRows) {
@@ -1101,10 +1109,11 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const blockedById = t.blockedById ?? null;
           let linked = false;
           await db.$transaction(async (tx) => {
+            const can = await lockAssignable(tx, projectId, [t.assigneeId]);
             if (blockedById) await lockBlocking(tx, projectId);
             await tx.task.create({
               data: {
-                ...(taskUpdateData({ ...t, columnId, kindId, deliverableId, assigneeId: assignable(t.assigneeId), recurrenceFromId, blockedById: null }) as Prisma.TaskUncheckedCreateInput),
+                ...(taskUpdateData({ ...t, columnId, kindId, deliverableId, assigneeId: t.assigneeId && can.has(t.assigneeId) ? t.assigneeId : null, recurrenceFromId, blockedById: null }) as Prisma.TaskUncheckedCreateInput),
                 id: t.id, projectId, title: t.title, position: t.position, createdById: known(t.createdById), createdAt: new Date(t.createdAt),
               },
             });
@@ -1380,13 +1389,15 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       if (!g.keys.length) { s += await oneByOne(g.rows.map((r) => r.op)); continue; }
       try {
         const count = await db.$transaction(async (tx) => {
+          // En orden de id antes del UPDATE … FROM (VALUES …), que las bloquearía en el orden en que recorre la tabla:
+          // otra persona moviendo o archivando esas mismas tarjetas en bloque (también en orden de id) espera en vez de
+          // cruzarse (40P01). Después, sus responsables (lockAssignable); ningún otro candado (ni de proyecto ni de columna).
+          await lockTaskRows(tx, g.rows.map((r) => r.op.id));
+          const can = await lockAssignable(tx, projectId, g.rows.map((r) => r.data.assigneeId));
+          for (const r of g.rows) if (r.data.assigneeId && !can.has(r.data.assigneeId)) r.data.assigneeId = null;
           const cols = Prisma.raw(g.keys.map((k) => `"${k}"`).join(", "));
           const sets = Prisma.raw(g.keys.map((k) => `"${k}" = v."${k}"`).join(", "));
           const values = Prisma.join(g.rows.map((r) => Prisma.sql`(${r.op.id}::text, ${Prisma.join(g.keys.map((k) => taskValueSql(k, r.data[k])))})`));
-          // En orden de id antes del UPDATE … FROM (VALUES …), que las bloquearía en el orden en que recorre la tabla:
-          // otra persona moviendo o archivando esas mismas tarjetas en bloque (también en orden de id) espera en vez de
-          // cruzarse (40P01). Aquí no se toma ningún otro candado (ni de proyecto ni de columna) antes ni después.
-          await lockTaskRows(tx, g.rows.map((r) => r.op.id));
           const n = await tx.$executeRaw`UPDATE "Task" AS t SET ${sets}, "updatedAt" = ${now} FROM (VALUES ${values}) AS v("id", ${cols}) WHERE t."id" = v."id"`;
           await restoreEntered(tx, g.rows.map((r) => ({ id: r.op.id, columnId: r.op.data.columnId, entered: r.op.entered })));
           if (g.withLabels) {
@@ -1469,7 +1480,8 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const ok = rows.map((r) => r.op.snap);
     try {
       await db.$transaction(async (tx) => {
-        await tx.task.createMany({ data: rows.map((r) => r.data) });
+        const can = await lockAssignable(tx, projectId, rows.map((r) => r.data.assigneeId));
+        await tx.task.createMany({ data: rows.map((r) => ({ ...r.data, assigneeId: r.data.assigneeId && can.has(r.data.assigneeId) ? r.data.assigneeId : null })) });
         await restoreEntered(tx, ok.map((x) => ({ id: x.task.id, columnId: x.task.columnId, entered: x.entered })));
         await tx.taskLabel.createMany({ data: ok.flatMap((x) => x.labelIds.filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
         await tx.subtask.createMany({ data: ok.flatMap((x) => x.subtasks) });

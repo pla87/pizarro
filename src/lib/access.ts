@@ -127,18 +127,47 @@ export function assertNotArchivedRow(task: { archivedAt: Date | null }): void {
 }
 
 /**
- * Lanza error si el usuario no puede ser asignado a tareas del proyecto. Con `tx` se repite dentro de la transacción que
- * asigna, con el proyecto bloqueado (quitar a alguien o hacerlo privado también lo bloquea, y desasigna sus tarjetas): si
- * no, quien acaba de perder el acceso se quedaba con la tarjeta. Llámalo antes de bloquear la tarea o la columna.
+ * Cuáles de esas personas pueden tener tareas del proyecto, con sus filas (persona y pertenencia) bloqueadas hasta el final
+ * de la transacción: quitar a alguien, hacer el proyecto privado, cambiarle el rol o desactivarlo espera, o se espera a que
+ * termine. Toda alta o cambio de responsable pasa por aquí (o por assertAssignable): con lo leído antes de la transacción,
+ * quien acababa de perder el acceso se quedaba con la tarjeta.
+ * Orden de los bloqueos: proyecto → columnas → tarjetas → esto (sin tocar aquí el proyecto, que un alta ya tiene cuando pide
+ * la columna). Quien quita el acceso bloquea antes las tarjetas de esas personas (lockTasksAssigned).
  */
+export async function lockAssignable(tx: Prisma.TransactionClient, projectId: string, userIds: readonly (string | null | undefined)[]): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+  if (!ids.length) return new Set();
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR SHARE`;
+  await tx.$queryRaw`SELECT "userId" FROM "ProjectMember" WHERE "projectId" = ${projectId} AND "userId" = ANY(${ids}::text[]) ORDER BY "userId" FOR KEY SHARE`;
+  // Ya bloqueadas: hacer el proyecto privado bloquea a los administradores que dejan de verlo (setProjectVisibility).
+  const project = await tx.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
+  if (!project) return new Set();
+  return new Set((await tx.user.findMany({ where: { id: { in: ids }, active: true, ...projectUsersWhere(project, projectId) }, select: { id: true } })).map((u) => u.id));
+}
+
+/**
+ * Bloquea el proyecto y vuelve a comprobar, con el rol de ahora, que la persona lo ve (y, con `manage`, que lo gestiona:
+ * findManageableProject). Va al principio de toda transacción que cambia los miembros o la visibilidad; lo que se decida en
+ * ella sale de esta lectura, no de la de antes.
+ */
+export async function lockProjectFor(tx: Prisma.TransactionClient, user: CurrentUser, projectId: string, opts: { manage?: boolean } = {}): Promise<{ id: string; name: string; isPrivate: boolean }> {
+  await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR NO KEY UPDATE`;
+  const now = await tx.user.findUnique({ where: { id: user.id }, select: { role: true, active: true } });
+  const project = now?.active ? await tx.project.findFirst({ where: { id: projectId, ...visibleProjectsWhere({ ...user, role: now.role }) }, select: { id: true, name: true, isPrivate: true } }) : null;
+  if (!now || !project) throw notFound();
+  if (opts.manage && now.role !== "ADMIN" && !project.isPrivate) throw forbidden();
+  return project;
+}
+
+/** Lanza error si el usuario no puede ser asignado a tareas del proyecto. Con `tx`, dentro de la transacción que asigna (lockAssignable). */
 export async function assertAssignable(projectId: string, userId: string, tx?: Prisma.TransactionClient): Promise<void> {
-  const client = tx ?? db;
-  if (tx) await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR SHARE`;
-  const user = await client.user.findFirst({ where: { id: userId, active: true }, select: { role: true, memberships: { where: { projectId }, select: { userId: true } } } });
-  const project = await client.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
-  if (!user || !project) throw notFound();
+  if (tx) {
+    if (!(await lockAssignable(tx, projectId, [userId])).has(userId)) throw notFound();
+    return;
+  }
+  const project = await db.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
   // Privado: solo sus miembros. Equipo: miembros asignados y administradores.
-  if (user.memberships.length === 0 && (project.isPrivate || user.role !== "ADMIN")) throw notFound();
+  if (!project || !(await db.user.count({ where: { id: userId, active: true, ...projectUsersWhere(project, projectId) } }))) throw notFound();
 }
 
 /** Las tareas archivadas son de solo lectura: solo se recuperan (restoreTask) o se borran. */
