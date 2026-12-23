@@ -255,6 +255,25 @@ if (only.includes("ajustes")) {
 
   // «General» solo la ven los administradores en un proyecto de equipo.
   await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  // Los datos nuevos que llegan al refrescarse la página entran sin llevarse lo marcado aquí y aún sin guardar.
+  const [{ taskFields: fieldsBefore }] = await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]);
+  await L.q(`UPDATE "Project" SET "taskFields"='{hours}' WHERE id=$1`, [p.id]);
+  await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
+  await page.waitForLoadState("networkidle");
+  await page.locator("#taskfield-priority").check();
+  // Otra persona apaga «Horas» y crea una etiqueta; añadir un entregable refresca esta página.
+  await L.q(`UPDATE "Project" SET "taskFields"='{}' WHERE id=$1`, [p.id]);
+  await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ('r90-ajena',$1,'r90-ajena','#64748b')`, [p.id]);
+  await page.getByRole("button", { name: "Añadir entregable" }).click();
+  await page.getByRole("dialog").getByLabel("Nombre").fill("r90-refresco");
+  await page.getByRole("dialog").getByRole("button", { name: "Añadir", exact: true }).click();
+  await L.checkEventually("AJUSTES: al refrescarse, sale la etiqueta que ha creado otra persona", async () => (await page.getByRole("button", { name: "Editar r90-ajena", exact: true }).count()) === 1, { timeout: 10000 });
+  L.eq("AJUSTES: el campo que ha apagado otra persona se ve apagado, y lo marcado aquí sigue", [await page.locator("#taskfield-hours").isChecked(), await page.locator("#taskfield-priority").isChecked()], [false, true]);
+  await page.locator("section", { has: page.locator("#taskfield-hours") }).getByRole("button", { name: "Guardar", exact: true }).click();
+  await L.eqEventually("AJUSTES: guardar no vuelve a encender lo que apagó otra persona", async () => (await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]))[0].taskFields, ["priority"], { timeout: 10000 });
+  await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, fieldsBefore]);
+  await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
+
   await page.goto(`${L.BASE}/p/${p.id}/settings`);
   // Con la página ya activa: escribir justo mientras React toma el campo mezcla lo escrito con lo que había.
   await page.waitForLoadState("networkidle");

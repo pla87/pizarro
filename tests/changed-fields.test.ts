@@ -18,6 +18,14 @@ test("mergeToggles: aplica la diferencia sobre lo que hay ahora", () => {
   assert.deepEqual(mergeToggles(["b"], ["b"], ["b"]), ["b"]);
 });
 
+test("mergeToggles: al llegar datos nuevos, lo marcado sin guardar se conserva y guardar no deshace lo de otra persona", () => {
+  // Se veía [horas]; aquí se marca prioridad; otra persona apaga horas y enciende cliente.
+  const fresh = ["client"];
+  const draft = mergeToggles(fresh, ["hours", "priority"], ["hours"]);
+  assert.deepEqual(draft, ["client", "priority"]);
+  assert.deepEqual(mergeToggles(fresh, draft, fresh), ["client", "priority"]);
+});
+
 test("inTurn: de uno en uno por nombre, también si uno falla", async () => {
   const log: string[] = [];
   const step = (id: string, ms: number, fail = false) => inTurn("x", async () => {
