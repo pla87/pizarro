@@ -141,6 +141,7 @@ export function isDeleteRefused(err: unknown): boolean {
 
 const TIMEOUT_MS = 60_000;
 const RETRIES = 3;
+const MAX_RETRY_AFTER_MS = 30_000;
 
 function xmlValue(xml: string, tag: string): string | null {
   const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml);
@@ -233,8 +234,10 @@ export class S3Client {
   /** Petición con reintentos ante errores de red, 5xx y 429. `expect` son los códigos que se dan por buenos. */
   private async request(method: string, key: string | null, opts: { query?: [string, string][]; body?: UploadBody; expect: number[] }): Promise<http.IncomingMessage> {
     let lastErr: unknown;
+    let wait = 0;
     for (let attempt = 0; attempt < RETRIES; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      if (attempt > 0) await new Promise((r) => setTimeout(r, Math.max(wait, 500 * 2 ** attempt)));
+      wait = 0;
       let res: http.IncomingMessage;
       try {
         res = await this.send(method, key, opts);
@@ -250,6 +253,8 @@ export class S3Client {
       const code = xmlValue(text, "Code");
       const err = new S3Error(`S3 ${method} ${key ?? "(bucket)"}: HTTP ${status}${code ? ` ${code}` : ""}${xmlValue(text, "Message") ? ` (${xmlValue(text, "Message")})` : ""}`, status, code);
       if (status >= 500 || status === 429) {
+        // Lo que pide esperar el proveedor, con un tope: insistir antes alarga el bloqueo.
+        wait = Math.min(MAX_RETRY_AFTER_MS, Number(res.headers["retry-after"]) * 1000 || 0);
         lastErr = err;
         continue;
       }
@@ -281,17 +286,23 @@ export class S3Client {
   /** Claves bajo `prefix` (relativas al prefijo configurado), paginando con ListObjectsV2. Con `delimiter`, sin entrar en «carpetas». */
   async *list(prefix = "", delimiter?: string): AsyncGenerator<{ key: string; size: number }> {
     let token: string | null = null;
+    const seen = new Set<string>();
     do {
       const query: [string, string][] = [["list-type", "2"], ["prefix", this.config.prefix + prefix], ["max-keys", "1000"]];
       if (delimiter) query.push(["delimiter", delimiter]);
       if (token) query.push(["continuation-token", token]);
       const xml = await readAll(await this.request("GET", null, { query, expect: [200] }), 64 * 1024 * 1024);
+      // Un 200 que no es el listado (la página de un proxy, un portal de acceso) no es un destino vacío.
+      if (!/<ListBucketResult[\s>/]/.test(xml)) throw new S3Error("S3 GET (bucket): la respuesta no es el listado de un bucket (¿dirección equivocada o un proxy por medio?)", 200, null);
       for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
         const full = xmlValue(m[1]!, "Key");
         if (full === null || !full.startsWith(this.config.prefix)) continue;
         yield { key: full.slice(this.config.prefix.length), size: Number(xmlValue(m[1]!, "Size") ?? 0) };
       }
-      token = xmlValue(xml, "IsTruncated") === "true" ? xmlValue(xml, "NextContinuationToken") : null;
+      const next = xmlValue(xml, "IsTruncated") === "true" ? xmlValue(xml, "NextContinuationToken") : null;
+      if (next && seen.has(next)) throw new S3Error("S3 GET (bucket): el listado repite siempre la misma página", 200, null);
+      if (next) seen.add(next);
+      token = next;
     } while (token);
   }
 }

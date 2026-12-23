@@ -191,7 +191,8 @@ function cachedJwt(endpoint: string, sub: string, vapid: VapidKeys): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const key = `${new URL(endpoint).origin}|${sub}|${vapid.publicKey}`;
   const hit = cache().jwts.get(key);
-  if (hit && hit.until > nowSec) return hit.jwt;
+  // Guardado con el reloj adelantado: su caducidad queda a más de las 24 h que admiten los servicios push y lo rechazan.
+  if (hit && hit.until > nowSec && hit.until <= nowSec + JWT_REUSE_SEC) return hit.jwt;
   const jwt = vapidJwt(endpoint, sub, vapid, nowSec);
   const jwts = cache().jwts;
   if (jwts.size > 50) jwts.clear();

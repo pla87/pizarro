@@ -129,18 +129,21 @@ export async function sendEmailCode(ch: Pick<Challenge, "id" | "userId">, user: 
     await sendTwoFactorCodeMail(user, code);
   } catch (err) {
     logMailError("[2fa] envío del código", err);
+    // No ha salido: la pantalla no debe decir «te hemos enviado un código».
+    await db.loginChallenge.updateMany({ where: { id: ch.id, codeHash: hashEmailCode(ch.id, code) }, data: { codeHash: null, codeExpiresAt: null } }).catch(() => {});
     throw new AppError("No se pudo enviar el código por email.");
   }
 }
 
 /**
  * Pantalla del segundo paso con código por email: «sent» si el código salió; «capped» si no salió porque la persona ha
- * llegado a su tope de envíos (la pantalla lo dice en vez de esperar un email que no va a llegar). Solo llega aquí quien
+ * llegado a su tope de envíos (la pantalla lo dice en vez de esperar un email que no va a llegar); «failed» si el envío
+ * falló (el servidor de correo caído o que lo rechaza). Solo llega aquí quien
  * ha escrito la contraseña correcta (el desafío), así que no delata nada a un tercero.
  */
-export async function emailCodeStatus(ch: Pick<Challenge, "userId" | "codeHash">): Promise<"sent" | "capped" | null> {
+export async function emailCodeStatus(ch: Pick<Challenge, "userId" | "codeHash">): Promise<"sent" | "capped" | "failed"> {
   if (ch.codeHash) return "sent";
-  return (await perUserSendCapped(ch.userId)) ? "capped" : null;
+  return (await perUserSendCapped(ch.userId)) ? "capped" : "failed";
 }
 
 export async function verifyEmailCode(ch: Challenge, code: string): Promise<boolean> {

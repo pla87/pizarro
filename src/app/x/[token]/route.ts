@@ -1,8 +1,8 @@
-import { logEvent } from "@/lib/log";
+import { logError, logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { isShareNotice, SHARE_PAGE_CSP, SHARE_USE_WRITE_MS, shareResponseHeaders } from "@/lib/share-out-core";
-import { loadSharePage, noteShareUse, resolveShareToken, shareAuthorName, shareIpAllowed, shareLocale } from "@/lib/share-out";
-import { shareMessageHtml, sharePageHtml } from "@/lib/share-out-page";
+import { loadSharePage, noteShareUse, resolveShareToken, shareAuthorName, shareIpAllowed, shareLocale, shareLocaleOrDefault } from "@/lib/share-out";
+import { shareDownHtml, shareMessageHtml, sharePageHtml } from "@/lib/share-out-page";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +30,19 @@ export function HEAD(req: Request, ctx: Ctx) {
 }
 
 async function serve(req: Request, ctx: Ctx, head: boolean): Promise<Response> {
+  try {
+    return await servePage(req, ctx, head);
+  } catch (err) {
+    // La base caída, casi siempre: una página que lo dice (antes, un 500 en blanco). Con el idioma ya leído, si lo hay.
+    logEvent({ level: "error", category: "api", action: "shareOut.openFailed", label: { k: "Fallo al abrir la web de «Compartir fuera»: {error}", p: { error: logError(err) } }, path: "/x/…", ip: clientIp(req.headers) });
+    const { locale, t } = await shareLocaleOrDefault();
+    const res = html(head ? null : shareDownHtml(locale, t, `/x/${encodeURIComponent((await ctx.params).token)}`), 503);
+    res.headers.set("Retry-After", "30");
+    return res;
+  }
+}
+
+async function servePage(req: Request, ctx: Ctx, head: boolean): Promise<Response> {
   const ip = clientIp(req.headers);
   const { locale, t } = await shareLocale();
   const reply = (body: () => string, status: number) => html(head ? null : body(), status);

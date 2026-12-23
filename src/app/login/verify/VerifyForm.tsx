@@ -11,8 +11,8 @@ import { BackToLogin } from "./BackToLogin";
 import { guardFormAction } from "@/lib/guard-action";
 import { useActionTransition } from "@/components/useActionTransition";
 
-/** emailStatus: «sent», el código ha salido; «capped», no ha salido por el tope de envíos de la persona. */
-export function VerifyForm({ method, emailStatus }: { method: "TOTP" | "EMAIL"; emailStatus: "sent" | "capped" | null }) {
+/** emailStatus: «sent», el código ha salido; «capped», no ha salido por el tope de envíos de la persona; «failed», el envío ha fallado. */
+export function VerifyForm({ method, emailStatus }: { method: "TOTP" | "EMAIL"; emailStatus: "sent" | "capped" | "failed" | null }) {
   const t = useT();
   const locale = useLocale();
   // guardFormAction: tras un despliegue esta página puede ser de la versión anterior; entonces se recarga en vez de romper.
@@ -21,7 +21,8 @@ export function VerifyForm({ method, emailStatus }: { method: "TOTP" | "EMAIL"; 
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(
     emailStatus === "sent" ? { ok: true, text: t("Te hemos enviado un código a tu email.") }
       : emailStatus === "capped" ? { ok: false, text: t("Demasiados envíos. Espera unos minutos.") }
-        : null,
+        : emailStatus === "failed" ? { ok: false, text: t("No se pudo enviar el código por email.") }
+          : null,
   );
   // Controlada: React restablece los campos no controlados tras cada acción (un código erróneo desmarcaba la casilla).
   const [remember, setRemember] = useState(false);
@@ -34,6 +35,8 @@ export function VerifyForm({ method, emailStatus }: { method: "TOTP" | "EMAIL"; 
         <p className="text-sm text-pretty text-slate-600 dark:text-slate-300">
           {method === "EMAIL" && emailStatus === "capped"
             ? t("Escribe un código de recuperación o, pasados unos minutos, pulsa «Reenviar código» y escribe el de 6 dígitos del email.")
+            : method === "EMAIL" && emailStatus === "failed"
+            ? t("Pulsa «Reenviar código» para volver a intentarlo o escribe un código de recuperación.")
             : method === "EMAIL"
             ? t("Escribe el código de 6 dígitos que te hemos enviado por email, o un código de recuperación.")
             : t("Escribe el código de 6 dígitos de tu app de autenticación, o un código de recuperación.")}

@@ -1,4 +1,5 @@
 import "server-only";
+import { logEvent } from "./log";
 import { db } from "./db";
 import { googleConfig, googleWorkspaceDomain } from "./google-config";
 import { idTokenKeyId, validateIdTokenClaims, verifyIdTokenSignature, type ClaimsFailure, type Jwk } from "./google-id-token";
@@ -49,8 +50,14 @@ export async function exchangeAndVerify(code: string, verifier: string, nonce: s
     }),
     signal: AbortSignal.timeout(10_000),
   });
-  const json = (await res.json().catch(() => ({}))) as { id_token?: unknown };
-  if (!res.ok || typeof json.id_token !== "string") return { ok: false, reason: "exchange" };
+  const json = (await res.json().catch(() => ({}))) as { id_token?: unknown; error?: unknown };
+  if (!res.ok || typeof json.id_token !== "string") {
+    // El código de Google (p. ej. `invalid_client`: el secreto ha caducado o no es el de este cliente), para el registro del servidor.
+    const code = typeof json.error === "string" ? json.error.slice(0, 60) : "sin código";
+    console.error(`[google-login] Google no ha cambiado el código por la identidad: HTTP ${res.status} (${code})`);
+    if (json.error === "invalid_client") logEvent({ level: "error", category: "auth", action: "auth.googleClientRejected", label: { k: "Google rechaza el identificador o el secreto de cliente de este servidor (invalid_client): revisa GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET" }, path: "/login" });
+    return { ok: false, reason: "exchange" };
+  }
   const claims = verifyIdTokenSignature(json.id_token, await googleKeys(idTokenKeyId(json.id_token)));
   if (!claims) return { ok: false, reason: "signature" };
   const checked = validateIdTokenClaims(claims, { clientId: googleConfig().clientId, nonce, domain: googleWorkspaceDomain() });

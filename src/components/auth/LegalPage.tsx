@@ -2,7 +2,7 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { StaticMarkdown } from "@/components/ui/StaticMarkdown";
 import { intlLocale } from "@/i18n/core";
 import { getLocale, getT } from "@/i18n/server";
-import { getLegalSettings } from "@/lib/legal";
+import { getPublicLegalSettings } from "@/lib/legal";
 import { defaultLegalMarkdown, fillLegalPlaceholders, pickLegalText } from "@/lib/legal-core";
 
 /**
@@ -13,7 +13,7 @@ import { defaultLegalMarkdown, fillLegalPlaceholders, pickLegalText } from "@/li
 export async function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const t = await getT();
   const locale = await getLocale();
-  const s = await getLegalSettings();
+  const s = await getPublicLegalSettings();
   const picked = pickLegalText(s.texts[kind], locale);
   const raw = picked.source === "default" ? defaultLegalMarkdown(kind, locale) : picked.text;
   const body = fillLegalPlaceholders(raw, picked.locale, s.responsible, s.email);

@@ -74,6 +74,8 @@ export async function runJob(job: JobDef, now: Date = new Date()): Promise<JobOu
     // Arranque sin final (después del último final, o sin ninguno) y viejo: lo cortó un despliegue o una caída. No cuenta
     // como ejecutada, o la tarea se saltaría everyMs enteras (p. ej. 23 h la copia diaria).
     if (previousStart && (!last?.lastFinishedAt || last.lastFinishedAt < previousStart) && now.getTime() - previousStart.getTime() > INTERRUPTED_AFTER_MS) previousStart = null;
+    // Un arranque en el futuro (el reloj iba adelantado) no cuenta: la tarea se saltaba hasta que llegara esa fecha.
+    if (previousStart && previousStart.getTime() > now.getTime() + 60 * 60_000) previousStart = null;
     if (job.everyMs && previousStart && now.getTime() - previousStart.getTime() < job.everyMs) return "skipped";
     await db.jobRun.upsert({ where: { name: job.name }, create: { name: job.name, lastStartedAt: now }, update: { lastStartedAt: now } });
   } catch (err) {

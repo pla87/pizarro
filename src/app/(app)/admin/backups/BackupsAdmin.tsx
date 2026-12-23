@@ -93,6 +93,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
     noKey: t("Omitida: las copias no están activadas"),
     paused: t("Omitida: copias en pausa"),
     noDestination: t("Omitida: sin destino externo"),
+    busy: t("Omitida: hay otra copia en marcha"),
     alreadyToday: t("Omitida: ya se hizo una hace menos de un día"),
     noBackup: t("Omitida: aún no hay ninguna copia"),
     notThisMonth: t("Omitida: se hace una vez al mes"),

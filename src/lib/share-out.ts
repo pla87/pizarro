@@ -226,6 +226,9 @@ export async function shareLocale(): Promise<{ locale: Locale; t: T }> {
   return { locale, t: makeT(locale) };
 }
 
+/** Igual, en español si no se puede leer (la base caída). */
+export const shareLocaleOrDefault = (): Promise<{ locale: Locale; t: T }> => shareLocale().catch(() => ({ locale: "es" as const, t: makeT("es") }));
+
 /** Nombre de pila (o el nombre visible si es de una palabra): la página nunca enseña más de las personas del equipo. */
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 

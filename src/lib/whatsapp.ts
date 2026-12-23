@@ -67,11 +67,13 @@ async function post(cfg: WhatsappConfig, body: unknown, to: string): Promise<voi
     const cause = (err as { cause?: { message?: string } })?.cause?.message;
     throw new MessagingNetworkError(scrubSecrets(`WhatsApp: ${(err as Error)?.message ?? String(err)}${cause ? ` (${cause})` : ""}`, [cfg.token, to, to.replace(/^\+/, "")]), code);
   }
-  if (res.ok) {
+  const json = (await res.json().catch(() => ({}))) as { messages?: { id?: unknown }[]; error?: { message?: string; code?: number; error_data?: { details?: string } } };
+  if (res.ok && json.messages?.[0]?.id) {
     clearWhatsappAuthError();
     return;
   }
-  const json = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number; error_data?: { details?: string } } };
+  // Un 200 sin el id del mensaje no es un envío (la página de un proxy, un error en el cuerpo): no se reintenta solo, por si salió.
+  if (res.ok && !json.error) throw new MessagingApiError("WhatsApp: la respuesta de Meta no confirma el envío", 200);
   const detail = json.error?.error_data?.details;
   const message = `WhatsApp ${res.status}${json.error?.code ? ` (${json.error.code})` : ""}: ${json.error?.message ?? "error"}${detail ? ` — ${detail}` : ""}`;
   const retryAfter = Number(res.headers.get("retry-after"));
