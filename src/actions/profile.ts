@@ -257,6 +257,9 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
     const row = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { passwordHash: true } });
     if (!(await verifyPasswordCounted(z.string().max(200).parse(currentPassword), row.passwordHash, rateKey))) throw new AppError("La contraseña actual no es correcta.");
     if (email === user.email) throw new AppError("Ese ya es tu email.");
+    // Cada petición envía correos: con solo el tope de 15 minutos, una cuenta podía gastar en un día el cupo del que dependen
+    // «olvidé la contraseña» y los códigos de acceso.
+    if (!rateLimit(`${rateKey}:day`, 5, 24 * 60 * 60_000)) throw new AppError("Has pedido demasiados cambios de email hoy. Vuelve a intentarlo mañana.");
     const taken = (await db.user.count({ where: { email: { equals: email, mode: "insensitive" } } })) > 0;
     if (!taken) {
       const token = await issueAuthToken(user.id, "EMAIL_CHANGE", { newEmail: email });
