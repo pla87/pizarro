@@ -187,18 +187,23 @@ export function markdownToPlain(md: string): string {
     .replace(ESCAPED, (_m, c: string) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
   // El subrayado (++texto++) pasa a ser un enlace interno y se queda solo el texto.
   const prose = underlineToLink(marked)
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    // Sin retroceso catastrófico: la URL no admite «(» ni espacios, y el título opcional («"…"») empieza por espacio; antes,
-    // «[a](» repetido hacía la expresión cúbica y una sola descripción preparada congelaba el servidor al generar un .ics.
-    .replace(/\[([^\]\n]{1,500})\]\(([^()\s]{1,2000})(?:\s[^()\n]{0,500})?\)/g, (_m, text: string, href: string) => (text === href || href === UNDERLINE_HREF ? text : `${text} (${href})`))
+    .replace(/!\[([^\]]{0,1000})\]\((?:(?:[^()]|\([^()]{0,500}\))*|[^)]{0,2500})\)/g, "$1")
+    // Sin retroceso catastrófico: la URL no admite espacios, ni más paréntesis que un nivel cerrado y acotado
+    // («…/Madrid_(España)»), y el título opcional («"…"») empieza por espacio; antes, «[a](» repetido hacía la expresión
+    // cúbica y una sola descripción preparada congelaba el servidor al generar un .ics.
+    .replace(/\[([^\]\n]{1,500})\]\(((?:[^()\s]|\([^()\s]{0,500}\)){1,2000})(?:\s[^()\n]{0,500})?\)/g, (_m, text: string, href: string) =>
+      // Un enlace de la propia app («/p/…») solo funciona dentro de ella: queda su texto.
+      text === href || href === UNDERLINE_HREF || /^\/(?!\/)/.test(href) ? text : `${text} (${href})`)
     .replace(HTML_TAG, "")
     .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "");
+    // La marca, opcional: así las líneas en blanco de encima se recorren una vez aunque no la haya (sin eso, miles
+    // seguidas se probaban desde cada una: un segundo con 20.000). Igual en las casillas y las viñetas de abajo.
+    .replace(/^\s*(>\s?)?/gm, (all, mark?: string) => (mark ? "" : all));
   // Énfasis solo en límite de palabra: no toca guiones bajos de URL ni de snake_case, ni 2*3*4.
   const plain = stripEmphasis(stripEmphasis(prose, ["**", "__"], isInner), ["*", "_"], isInnerSingle)
     .replace(/~~(.+?)~~/g, "$1")
-    .replace(/^\s*[-*+]\s+\[( |x)\]\s+/gim, (_m, c: string) => (c === " " ? "[ ] " : "[x] "))
-    .replace(/^\s*[-*+]\s+/gm, "- ")
+    .replace(/^\s*(?:[-*+]\s+\[( |x)\]\s+)?/gim, (all, c?: string) => (!c ? all : c === " " ? "[ ] " : "[x] "))
+    .replace(/^\s*([-*+]\s+)?/gm, (all, mark?: string) => (mark ? "- " : all))
     // Párrafos vacíos del editor con barra («&nbsp;», o una línea con espacios): con el resto de líneas en blanco, una sola.
     .replace(/^[ \t]*&nbsp;[ \t]*$/gm, "")
     .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n");
