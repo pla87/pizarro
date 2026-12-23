@@ -7,11 +7,13 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { getProjectFormData } from "@/actions/tasks";
 import { useT } from "@/i18n/client";
 import { shareTaskDescription, shareTaskTitle, SHARE_MAX_FILES, type SharedText, type ShareError } from "@/lib/share-core";
+import { loadWhenOnline } from "@/lib/connection";
 import { actionThrowMessage } from "@/lib/stale-action";
 import type { EditorModeValue, ProjectFormData } from "@/lib/types";
 import { lazyDialog } from "../lazyDialog";
 import { ProjectsContext } from "../ProjectMenu";
-import { useToast } from "../ui/Toast";
+import { isSessionExpiredMessage, useToast } from "../ui/Toast";
+import { SESSION_EXPIRED } from "../ui/session-expired";
 import { afterModalHistory } from "../ui/useBackToClose";
 import { BoardContext } from "./context";
 import { stubBoard } from "./stubBoard";
@@ -54,7 +56,8 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
   const router = useRouter();
   const [form, setForm] = useState<ProjectFormData | null>(null);
   const [files, setFiles] = useState<File[] | null>(share ? null : []);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ text: string; retry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(true);
   const shell = useContext(ProjectsContext);
   const choices = useMemo(() => (outside ? { ...shell, projects: [outside, ...shell.projects] } : shell), [outside, shell]);
@@ -68,7 +71,8 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
     failed: t("No se ha podido guardar lo compartido. Inténtalo de nuevo."),
     empty: t("No ha llegado nada que compartir."),
   };
-  const problem = error ? messages[error] : expired ? t("Lo compartido ya no está disponible (se guarda 30 minutos). Vuelve a compartirlo.") : null;
+  const gone = t("Lo compartido ya no está disponible (se guarda 30 minutos). Vuelve a compartirlo.");
+  const problem = error ? messages[error] : expired ? gone : null;
 
   // Avisos de lo que no ha llegado (una vez).
   const warned = useRef(false);
@@ -81,34 +85,40 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Las opciones del proyecto y los archivos, a la vez.
+  // Las opciones del proyecto y los archivos, a la vez. Sin red se piden solos al volver; con otro fallo, «Reintentar»: el
+  // envío sigue guardado (solo un 404 es que ya no está).
   useEffect(() => {
     if (!projectId || nothing) return;
-    let alive = true;
-    getProjectFormData(projectId)
-      .then((res) => {
-        if (!alive) return;
-        if (res.ok) setForm(res.data);
-        else setFailed(res.error);
-      })
-      .catch((e) => alive && setFailed(actionThrowMessage(e, t)));
-    if (share) {
-      Promise.all(
+    const stops: (() => void)[] = [];
+    if (!form) {
+      stops.push(loadWhenOnline(
+        () => getProjectFormData(projectId),
+        (res) => (res.ok ? setForm(res.data) : setFailed({ text: res.error, retry: true })),
+        (e) => setFailed({ text: actionThrowMessage(e, t), retry: true }),
+      ));
+    }
+    if (share && !files) {
+      stops.push(loadWhenOnline(() => Promise.all(
         share.files.map(async (f, i) => {
           const res = await fetch(`/api/share/${encodeURIComponent(share.id)}/${i}`, { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
           return new File([await res.blob()], f.name, { type: f.type });
         }),
-      ).then(
-        (list) => alive && setFiles(list),
-        () => alive && setFailed(t("Lo compartido ya no está disponible (se guarda 30 minutos). Vuelve a compartirlo.")),
-      );
+      ), setFiles, (e) => {
+        const status = (e as Error).message;
+        if (status === "404") setFailed({ text: gone, retry: false });
+        else setFailed({ text: status === "401" ? t(SESSION_EXPIRED) : t("No se ha podido cargar lo compartido. Inténtalo de nuevo."), retry: true });
+      }));
     }
-    return () => {
-      alive = false;
-    };
+    return () => stops.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId]);
+  }, [projectId, attempt]);
+  const retry = () => {
+    // Sin sesión, recargar lleva a la pantalla de acceso y de vuelta aquí, con lo compartido.
+    if (failed && isSessionExpiredMessage(failed.text, t)) return window.location.reload();
+    setFailed(null);
+    setAttempt((n) => n + 1);
+  };
 
   // Si crear falla (p. ej. han borrado la columna elegida), el diálogo pide las opciones otra vez.
   const refresh = useCallback(() => {
@@ -145,7 +155,8 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
   if (nothing || failed) {
     return panel(
       <>
-        <p role="alert">{failed ?? problem ?? (afterLogin ? t("Has tenido que iniciar sesión y lo compartido no se ha guardado. Vuelve a compartirlo ahora.") : t("No ha llegado nada que compartir."))}</p>
+        <p role="alert">{failed?.text ?? problem ?? (afterLogin ? t("Has tenido que iniciar sesión y lo compartido no se ha guardado. Vuelve a compartirlo ahora.") : t("No ha llegado nada que compartir."))}</p>
+        {failed?.retry && <button type="button" className="btn-primary" onClick={retry}>{t("Reintentar")}</button>}
         <Link href={`/p/${projectId}`} className="btn-secondary">{t("Ir al tablero")}</Link>
       </>,
     );

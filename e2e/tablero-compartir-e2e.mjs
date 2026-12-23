@@ -129,6 +129,25 @@ try {
   await dlg.getByRole("button", { name: "Crear tarea" }).click();
   await L.eqEventually("CABE: la tarea se crea con él", async () => (await L.q(`SELECT a.size FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title='Vídeo r89'`)).map((x) => Number(x.size)), [2_000_000], { timeout: 20000 });
   await page.waitForURL(new RegExp(`/p/${proj.id}`), { timeout: 15000, waitUntil: "commit" }).catch(() => {});
+
+  // Un fallo al recoger el archivo no es que haya caducado: se puede reintentar; solo un 404 dice que ya no está.
+  const res5 = await page.request.post(`${L.BASE}/api/share`, { headers: { "sec-fetch-site": "none" }, multipart: { title: "Corte r91", files: { name: "corte-r91.txt", mimeType: "text/plain", buffer: Buffer.from("hola") } }, maxRedirects: 0 });
+  const isShareFile = (url) => /\/api\/share\/[^/]+\/\d+$/.test(url.pathname);
+  let status = 503;
+  await page.route(isShareFile, (r) => r.fulfill({ status, body: "" }));
+  await page.goto(`${L.BASE}${res5.headers().location}`);
+  const again = page.locator("[data-share-page]").getByRole("button", { name: "Reintentar" });
+  L.check("REINTENTAR: con un fallo del servidor, «Reintentar» (no «ya no está disponible»)", await again.waitFor({ timeout: 15000 }).then(() => true, () => false) && !(await page.locator("[data-share-page]").innerText()).includes("ya no está disponible"));
+  await page.unroute(isShareFile);
+  await again.click();
+  L.check("REINTENTAR: abre «Nueva tarea» con el archivo", await dlg.getByText("corte-r91.txt").first().waitFor({ timeout: 15000 }).then(() => true, () => false));
+  status = 404;
+  await page.route(isShareFile, (r) => r.fulfill({ status, body: "" }));
+  await page.goto(`${L.BASE}${res5.headers().location}`);
+  L.check("REINTENTAR: con 404, «ya no está disponible» y sin «Reintentar»", await page.locator("[data-share-page]").getByText("Lo compartido ya no está disponible").waitFor({ timeout: 15000 }).then(() => true, () => false) && (await again.count()) === 0);
+  await page.unroute(isShareFile);
+  // Los dos fallos simulados dejan su rastro en la consola: son los esperados.
+  s.errors.splice(0, s.errors.length, ...s.errors.filter((e) => !/Failed to load resource.*(503|404)/i.test(e)));
 } finally {
   await page.goto(`${L.BASE}/p/${proj.id}`).catch(() => {});
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
