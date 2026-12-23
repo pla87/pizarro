@@ -206,9 +206,18 @@ export function fold(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[_\-./]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Participios que dicen «terminado», con lo que siga detrás («Completed tasks», «Entregado al cliente»). */
+const DONE_WORD = /^(?:done|hech[oa]s?|completad[oa]s?|completed|terminad[oa]s?|finalizad[oa]s?|finished|cerrad[oa]s?|closed|resuelt[oa]s?|resolved|en produccion|released|entregad[oa]s?|delivered|archivad[oa]s?|archived)(?![\p{L}\p{N}])/u;
+/** Palabras que solo lo dicen si van solas: «Complete» sí, «Complete profile» o «Listo para probar» no. «Lista» no está: es también una lista. */
+const DONE_ALONE = /^(?:complete|production|archive|archivo|listos?|listas)(?:\s*\(.*)?$/;
+/** Lo que queda por hacer aunque empiece como terminado: «Hecho, pendiente de revisar». */
+const NOT_YET = /\b(?:pending|pendientes?|to review|por \w+[aei]r)\b/;
+
 /** Columnas cuyo nombre indica «terminado»: cuentan como hechas en informes y plazos (y en un CSV van al final). */
-const DONE_RE = /^(done|hecho|hecha|hechos|completad[oa]s?|completed?|terminad[oa]s?|finalizad[oa]s?|finished|cerrad[oa]s?|closed|resuelt[oa]s?|resolved|en produccion|production|released?|entregad[oa]s?|delivered|archiv\w*)\b/;
-export const isDoneName = (name: string): boolean => DONE_RE.test(name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim());
+export function isDoneName(name: string): boolean {
+  const s = name.slice(0, 200).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, "");
+  return DONE_ALONE.test(s) || (DONE_WORD.test(s) && !NOT_YET.test(s));
+}
 
 const MONTHS: Record<string, number> = {
   jan: 1, january: 1, ene: 1, enero: 1, feb: 2, february: 2, febrero: 2, mar: 3, march: 3, marzo: 3, apr: 4, april: 4, abr: 4, abril: 4,

@@ -324,6 +324,15 @@ describe("CSV: tablero", () => {
   test("isDoneName: los nombres de columna terminada en español e inglés", () => {
     for (const name of ["Hecho", "Done", "Completed", "Completadas", "Cerrado", "Closed", "Resuelto", "En producción", "Terminado ✔", "  DONE  "]) assert.ok(isDoneName(name), name);
     for (const name of ["Por hacer", "En curso", "To Do", "Doing", "Not done", "Revisión"]) assert.ok(!isDoneName(name), name);
+    for (const name of [
+      "Listo", "Listos", "Listas", "Hechas", "✅ Hecho", "Done (2026)", "Done - sprint 4", "Done this week", "Done 2026", "Completed Q4", "Completed tasks", "Hecho esta semana", "Entregado al cliente", "Cerrado sin resolver",
+      "Closed won", "Released", "Released in v2", "Archivado", "Archivadas", "Archived", "Archive", "Production", "Production 🚀", "Complete", "En producción", "Terminado y entregado", "En producción (web)", "Resuelto por soporte", "Completed stories",
+    ]) assert.ok(isDoneName(name), name);
+    // Empiezan como una terminada, pero no lo son.
+    for (const name of [
+      "Release planning", "Release", "Production issues", "Complete profile", "Archivos por revisar", "Archivos", "Archive old files", "Lista de tareas", "Lista", "Listo para probar", "Listo para revisión",
+      "Done pending review", "Hecho, pendiente de revisar", "Terminado por revisar", "Doneness", "Listón",
+    ]) assert.ok(!isDoneName(name), name);
   });
 
   test("GitHub Projects / Wekan / Kanboard / Notion: cabeceras típicas reconocidas", () => {
