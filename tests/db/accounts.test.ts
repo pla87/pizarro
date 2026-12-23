@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { afterDone, db, expectFail, expectOk, FORBIDDEN, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, saveSession, restoreSession, logout, waitForLockWaiter } from "./helpers";
+import { afterDone, db, expectFail, expectOk, FORBIDDEN, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, saveSession, restoreSession, logout, waitForLockWaiter, withSmtpDown } from "./helpers";
 import { addProjectMember, deleteProject, removeProjectMember, updateProject } from "../../src/actions/projects";
 import { getTaskDetail, updateTask } from "../../src/actions/tasks";
 import { login, requestPasswordReset, resetPassword, setNewPassword } from "../../src/actions/auth";
@@ -182,6 +182,22 @@ describe("contraseñas y cambio forzado", () => {
     // La sesión vieja ya no vale.
     restoreSession(targetCookie);
     assert.equal(await getCurrentUser(), null);
+  });
+
+  // Antes daba error con la contraseña ya anulada y sin enseñar el enlace a nadie: había que repetirlo con «Copiar enlace».
+  test("forcePasswordChange con el SMTP caído: el cambio queda hecho y se devuelve el enlace para pasarlo a mano", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const target = await makeUser();
+    await loginAs(admin);
+    const res = expectOk(await withSmtpDown(() => forcePasswordChange(target.id)));
+    assert.deepEqual([res.emailed, res.mailFailed], [false, true]);
+    const token = res.link?.split("/reset/")[1] ?? "";
+    assert.ok(await findUsableToken(token, ["PASSWORD_RESET"]), "el enlace devuelto vale");
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: target.id } })).mustChangePassword, true);
+    await flushLogs();
+    const log = await db.appLog.findFirstOrThrow({ where: { action: "users.forcePasswordChange", userId: admin.id }, orderBy: { createdAt: "desc" } });
+    assert.match(log.message, /falló el email/);
+    assert.ok(!JSON.stringify(log).includes(token), "el token no queda en el registro");
   });
 
   // Antes la invitación pendiente seguía valiendo hasta 72 h: quien la tuviera elegía la contraseña y entraba, aunque la

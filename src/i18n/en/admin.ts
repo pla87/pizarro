@@ -705,6 +705,7 @@ export const admin: Record<string, string> = {
   "Reenvió la invitación a «{name}»{how}": "Resent the invitation to “{name}”{how}",
   "Generó un enlace de invitación nuevo para «{name}» (sin enviarlo; el anterior deja de valer)": "Generated a new invitation link for “{name}” (not sent; the previous one stops working)",
   "Generó un enlace de restablecimiento de contraseña para «{name}»": "Generated a password reset link for “{name}”",
+  "Forzó el cambio de contraseña de «{name}»{how}": "Forced a password change for “{name}”{how}",
   "Forzó el cambio de contraseña de «{name}» y le envió el enlace por email": "Forced a password change for “{name}” and emailed them the link",
   "Restableció la verificación en dos pasos de «{name}»": "Reset two-step verification for “{name}”",
   "Desvinculó la cuenta de Google de «{name}» (no se vuelve a enlazar sola)": "Unlinked the Google account from “{name}” (it won't link again on its own)",
@@ -816,6 +817,7 @@ export const admin: Record<string, string> = {
   // Abrir una tarea se anotaba en Logs hasta la v1.41.0 (ahora no se anota: UNLOGGED_READS en lib/action.ts); sus filas
   // se leen en inglés con log-legacy.ts mientras duren (LOG_RETENTION_DAYS, hasta 90 días).
   // Textos guardados por versiones anteriores (Logs)
+  "Se ha forzado el cambio, pero no se pudo enviar el email con el enlace.": "The change was forced, but the email with the link could not be sent.",
   "Abrió la tarea «{title}»": "Opened the task “{title}”",
   // Ronda 66: Logs (periodo personalizado) y Copias de seguridad para quien no instala
   "Personalizado…": "Custom…",

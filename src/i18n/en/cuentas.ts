@@ -131,7 +131,6 @@ export const cuentas: Record<string, string> = {
   "Ese ya es tu email.": "That is already your email.",
   "Esta es tu sesión actual: usa «Cerrar sesión».": "This is your current session: use “Sign out”.",
   "Para cambiar tu propia contraseña usa «Mi perfil».": "To change your own password use “My profile”.",
-  "Se ha forzado el cambio, pero no se pudo enviar el email con el enlace.": "The change was forced, but the email with the link could not be sent.",
 
   // Google, verificación en dos pasos y modo «solo Google»
   "El acceso con contraseña está desactivado en este servidor. Entra con Google.":

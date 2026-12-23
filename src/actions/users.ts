@@ -415,17 +415,19 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
     if (showLink) {
       const token = await issueAuthToken(user.id, "PASSWORD_RESET");
       describeAction("Generó un enlace de restablecimiento de contraseña para «{name}»", { name: user.name });
-      return { emailed: false, link: `${appUrl()}/reset/${token}` as string | null };
+      return { emailed: false, mailFailed: false, link: `${appUrl()}/reset/${token}` as string | null };
     }
+    const link = `${appUrl()}/reset/${await issueAuthToken(user.id, "PASSWORD_RESET")}`;
     try {
-      const token = await issueAuthToken(user.id, "PASSWORD_RESET");
-      await sendPasswordResetMail(user, `${appUrl()}/reset/${token}`);
-      describeAction("Forzó el cambio de contraseña de «{name}» y le envió el enlace por email", { name: user.name });
+      await sendPasswordResetMail(user, link);
     } catch (err) {
+      // La contraseña ya no vale: se devuelve el enlace para pasarlo a mano, como al crear la cuenta.
       logMailError("[users] enlace de restablecimiento", err);
-      throw new AppError("Se ha forzado el cambio, pero no se pudo enviar el email con el enlace.");
+      describeAction("Forzó el cambio de contraseña de «{name}»{how}", { name: user.name, how: { k: " (falló el email; queda el enlace para pasarlo a mano)" } });
+      return { emailed: false, mailFailed: true, link: link as string | null };
     }
-    return { emailed: true, link: null as string | null };
+    describeAction("Forzó el cambio de contraseña de «{name}» y le envió el enlace por email", { name: user.name });
+    return { emailed: true, mailFailed: false, link: null as string | null };
   });
 }
 

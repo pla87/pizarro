@@ -353,6 +353,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
       const res = await forcePasswordChange(user.id, { copyLink });
       if (!res.ok) return toast(res.error, "error");
       router.refresh();
+      if (res.data.mailFailed) toast(t("No se pudo enviar el email: pásale el enlace."), "error");
       if (res.data.link) return setLink(res.data.link);
       toast(res.data.emailed ? t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email") : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
       onClose();
