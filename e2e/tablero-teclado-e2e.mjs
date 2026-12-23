@@ -64,6 +64,18 @@ if (only.includes("atajos")) {
     await L.eqEventually(`ronda ${r}: … y en el tablero`, () => U.uiOrder(p, COL.doing), ["X", "B", "Y"]);
     await L.checkEventually(`ronda ${r}: el foco sigue en B`, () => p.evaluate(() => !!document.activeElement?.hasAttribute("data-task-card") && document.activeElement.textContent.includes("B")));
   }
+  // «Mover a…» de la barra y, antes de que responda, otro movimiento de una de ellas: cada una se queda donde está de verdad.
+  slow = false;
+  await reset();
+  for (const title of ["X", "Y"]) await L.cardLoc(p, title).locator('[aria-label="Seleccionar"]').click();
+  slow = true;
+  await p.locator("[data-selection-bar] select").selectOption({ label: COL.closed });
+  await L.eqEventually("barra: las dos pasan a «Cerrado» al momento", () => U.uiOrder(p, COL.closed), ["X", "Y"]);
+  await L.cardLoc(p, "X").focus();
+  await p.keyboard.press("Alt+ArrowLeft");
+  await L.eqEventually("barra: X se guarda en «En producción» e Y en «Cerrado»", async () => [await L.dbOrder(COL.prod), await L.dbOrder(COL.closed)], [["X"], ["Y"]], { timeout: 10000 });
+  await L.sleep(800);
+  L.eq("barra: … y así se ven al llegar las dos respuestas", [await U.uiOrder(p, COL.prod), await U.uiOrder(p, COL.closed)], [["X"], ["Y"]]);
   slow = false;
   await p.unroute("**/*");
   // Con un filtro, un puesto es el siguiente de los que se ven (antes se cruzaba con una oculta y parecía no hacer nada).

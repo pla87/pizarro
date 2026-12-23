@@ -1502,15 +1502,19 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const optimistic = new Map(ordered.map((id) => [id, (pos += 1024)]));
     setTasks((prev) => prev.map((t) => (optimistic.has(t.id) ? { ...t, columnId, position: optimistic.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
     setSelected(new Set());
+    // Como en moveBlock: al responder, solo se tocan las que nadie ha vuelto a mover entretanto.
+    const turn = moveTurns.start(ids.filter((id) => before.get(id)?.columnId !== columnId));
+    const mine = <V,>(entries: Iterable<[string, V]>) => new Map([...entries].filter(([id]) => moveTurns.isLatest(id, turn)));
     const res = await track(moveTasks(ids, columnId));
     if (!res.ok) {
-      restoreTasks(before);
+      restoreTasks(mine(before));
       return toast(res.error, "error");
     }
-    const server = new Map(res.data.moved.map((m) => [m.id, m.position]));
+    const moved = new Set(res.data.moved.map((m) => m.id));
+    const server = mine(res.data.moved.map((m) => [m.id, m.position] as [string, number]));
     setTasks((prev) => prev.map((t) => (server.has(t.id) ? { ...t, columnId, position: server.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
     // Las que el servidor no ha movido (archivadas o borradas mientras tanto) vuelven a como estaban; el refresco las quita.
-    const skipped = new Map([...before].filter(([id]) => !server.has(id)));
+    const skipped = mine([...before].filter(([id]) => !moved.has(id)));
     if (skipped.size) restoreTasks(skipped);
     res.data.spawned.forEach(upsertTask);
     if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
@@ -1786,12 +1790,14 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (!(await confirmLeaveReview([id], columnId))) return;
     const position = Math.max(0, ...tasks.filter((t) => t.columnId === columnId).map((t) => t.position)) + 1024;
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId, position, evergreen: true } : t)));
+    const turn = moveTurns.start([id]);
     const res = await track(makeEvergreen(id, columnId));
+    const latest = moveTurns.isLatest(id, turn);
     if (!res.ok) {
-      setTasks((prev) => prev.map((t) => (t.id === id ? previous : t)));
+      if (latest) setTasks((prev) => prev.map((t) => (t.id === id ? previous : t)));
       return toast(res.error, "error");
     }
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId: res.data.columnId, position: res.data.position, evergreen: true } : t)));
+    if (latest) setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, columnId: res.data.columnId, position: res.data.position, evergreen: true } : t)));
   };
 
   /**
