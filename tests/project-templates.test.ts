@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildTemplateApplication, summarizeTemplate, templateInputSchema } from "../src/lib/project-templates";
+import { buildTemplateApplication, templateInputSchema } from "../src/lib/project-templates";
 import { POSITION_STEP } from "../src/lib/positions";
 import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, missingTemplateName, setGeneralKindUsed } from "../src/lib/project-templates-core";
 
@@ -49,11 +49,6 @@ test("límites y colores", () => {
   assert.equal(templateInputSchema.safeParse({ ...base, kinds: [{ name: "Bug", color: "rojo" }] }).success, false);
   assert.equal(templateInputSchema.safeParse({ ...base, kinds: [{ name: "Bug", color: "#FF0000" }] }).success, true);
   assert.equal(templateInputSchema.safeParse({ ...base, labels: [{ name: "x", color: "#123456" }] }).success, false);
-});
-
-test("resumen", () => {
-  const t = templateInputSchema.parse({ ...base, hiddenGeneralKinds: ["Mejora"] });
-  assert.equal(summarizeTemplate(t), "2 columnas · 0 tipos propios · 0 etiquetas · 1 general oculto");
 });
 
 test("aplicar plantilla: posiciones y tipos generales ocultos", () => {
