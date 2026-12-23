@@ -73,6 +73,16 @@ export async function assertProjectAccess(user: CurrentUser, projectId: string):
 }
 
 /**
+ * Se vuelve a mirar el acceso cuando ya ha llegado el archivo: recibirlo puede tardar minutos. Lo que ya no existe se deja
+ * pasar: lo dice, con su propio mensaje, el alta.
+ */
+export async function assertStillAllowed(user: CurrentUser, projectId: string | undefined): Promise<void> {
+  const now = await db.user.findFirst({ where: { id: user.id, active: true }, select: { role: true } });
+  if (!now) throw new AppError("Sesión caducada. Vuelve a iniciar sesión.", 401);
+  if (projectId && (await db.project.count({ where: { id: projectId } }))) await assertProjectAccess({ ...user, role: now.role }, projectId);
+}
+
+/**
  * Proyecto sobre el que el usuario puede actuar (renombrar, borrar, cambiar miembros, invitar): los administradores
  * en cualquier proyecto que vean; el resto, solo en privados de los que son miembros (las
  * consultas ya filtran por visibilidad, así que un privado ajeno no existe para nadie).

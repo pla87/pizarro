@@ -87,6 +87,19 @@ describe("deployRelease", () => {
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: a.id } })).columnId, prod.id);
   });
 
+  test("rechaza el despliegue si se ha renombrado un tipo desde que se generó el texto (el código de la tarjeta sería otro)", async () => {
+    const { f } = await setup();
+    const kind = await db.taskKind.create({ data: { name: "Funcionalidad propia", color: "#3b82f6", position: 0, projectId: f.project.id } });
+    const a = await makeTask(f, { title: "A", columnId: f.columns.done });
+    await db.task.update({ where: { id: a.id }, data: { kindId: kind.id } });
+    const input = { projectId: f.project.id, title: "R", content: "- A", destination: "IN_PRODUCTION" as const, taskIds: [a.id], kinds: [{ taskId: a.id, kindId: kind.id }] };
+    await db.taskKind.update({ where: { id: kind.id }, data: { name: "Novedad" } });
+    expectFail(await deployRelease({ ...input, codes: [{ taskId: a.id, code: "R1F1" }] }), /códigos del texto ya no coinciden/);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: a.id } })).title, "A");
+    expectOk(await deployRelease({ ...input, codes: [{ taskId: a.id, code: "R1N1" }] }));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: a.id } })).title, "R1N1: A");
+  });
+
   test("rechaza el despliegue si otra persona renombró alguna tarea desde que se generó el texto (título viejo en las notas)", async () => {
     const { f, prod } = await setup();
     const a = await makeTask(f, { title: "A", columnId: f.columns.done });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { assertProjectAccess } from "@/lib/access";
+import { assertProjectAccess, assertStillAllowed } from "@/lib/access";
 import { AppError, notFound } from "@/lib/errors";
 import * as v from "@/lib/validation";
 import { actionContext } from "@/lib/action-context";
@@ -83,6 +83,7 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
       if (err instanceof UploadTooSlowError) throw new AppError(UPLOAD_TOO_SLOW_MESSAGE, 408);
       throw err instanceof BodyTooLargeError ? await tooBig() : err;
     });
+    await assertStillAllowed(user, projectId);
     const file = form.get("file");
     if (!(file instanceof File)) throw new AppError("No se ha recibido ningún archivo.");
     fileInfo = { name: file.name, type: file.type, size: file.size };

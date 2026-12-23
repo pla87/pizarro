@@ -10,7 +10,8 @@
 // Lo que Prisma hace y se reproduce (comprobado con `prisma migrate deploy` 7): crea _prisma_migrations si falta; ignora
 // sin avisar las filas de migraciones que no están en la carpeta y un checksum distinto en una ya aplicada (aquí se avisa
 // en el log, pero se sigue); ante una fila sin terminar ni revertir (P3009) no aplica nada; por cada pendiente, en orden de
-// nombre de carpeta, inserta la fila (started_at), ejecuta el migration.sql y la termina (finished_at, applied_steps_count=1);
+// nombre de carpeta, inserta la fila (started_at) y ejecuta el migration.sql, que la termina en su misma transacción
+// (finished_at, applied_steps_count=1; ver withFinishedMark);
 // si falla, la fila queda sin finished_at. Diferencia: el SQL va en un solo `query` (Prisma lo parte por sentencias), así
 // que un fichero sin BEGIN/COMMIT (anterior a LAST_WITHOUT_TRANSACTION) se ejecuta en una transacción implícita.
 //
@@ -104,10 +105,18 @@ export function transactionProblem(sql) {
   if (!/^COMMIT;$/i.test(b.at(-1))) return `no termina en «COMMIT;» (termina en «${b.at(-1)}»)`;
   if (b.length < 3) return "no tiene nada entre BEGIN; y COMMIT;";
   // Nada en medio que cierre o abra otra transacción ni que no pueda ir dentro de una (CONCURRENTLY): si no, un reintento
-  // repetiría lo ya confirmado. Lo que va entre $$ (cuerpos de funciones y bloques DO, con su BEGIN/END propios) no cuenta.
+  // repetiría lo ya confirmado.
+  const bad = transactionControl(b.slice(1, -1));
+  if (bad) return `tiene «${bad}» entre BEGIN; y COMMIT;`;
+  return null;
+}
+
+/** La primera sentencia de esas líneas que abre o cierra una transacción (o CONCURRENTLY, que no cabe en una), o null. */
+function transactionControl(lines) {
+  // Lo que va entre $$ (cuerpos de funciones y bloques DO, con su BEGIN/END propios) no cuenta.
   // Sin cuerpos entre $$, textos entre comillas ni comentarios; después se mira cada sentencia entera (así «CASE … END;»
   // de un UPDATE no cuenta, y «COMMIT WORK;» o «END TRANSACTION;» sí).
-  const outside = b.slice(1, -1).join("\n")
+  const outside = lines.join("\n")
     .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "''")
     .replace(/'(?:[^']|'')*'/g, "''")
     .replace(/"(?:[^"]|"")*"/g, '""')
@@ -115,17 +124,30 @@ export function transactionProblem(sql) {
     .replace(/--[^\n]*/g, "");
   const statements = outside.split(";").map((x) => x.trim().replace(/\s+/g, " "));
   const txControl = /^(?:(?:BEGIN|START TRANSACTION|COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION)\b.*)?|(?:SAVEPOINT|RELEASE|ROLLBACK TO|PREPARE TRANSACTION|COMMIT PREPARED)\b.*)$/i;
-  const bad = statements.find((x) => txControl.test(x)) ?? statements.find((x) => /\bCONCURRENTLY\b/i.test(x))?.match(/\bCONCURRENTLY\b/i)?.[0];
-  if (bad) return `tiene «${bad}» entre BEGIN; y COMMIT;`;
-  return null;
+  return statements.find((x) => txControl.test(x)) ?? statements.find((x) => /\bCONCURRENTLY\b/i.test(x))?.match(/\bCONCURRENTLY\b/i)?.[0] ?? null;
 }
+
+/**
+ * Cómo empieza `logs` en las filas que escribe este migrador (no la CLI de Prisma): `[pizarro]` al empezar y
+ * `[pizarro <SQLSTATE>] motivo` si PostgreSQL rechazó algo. Sin código: se cortó (contenedor matado, base caída).
+ */
+const OWN_LOG = "[pizarro";
+/** Fallos que no dependen de la migración: sin disco, sin memoria, demasiadas conexiones, base apagándose, bloqueos. */
+const PASSING = /^(?:53|57P|58|08|40|55P03)/;
+/** ¿Se arregla solo lo que dejó a medias esta fila (fallo pasajero o corte, apuntado por este migrador)? */
+const passingFailure = (row) => {
+  const m = /^\[pizarro(?: ([0-9A-Z]{5}))?\]/.exec(row.logs ?? "");
+  return m !== null && (!m[1] || PASSING.test(m[1]));
+};
 
 /**
  * ¿Se pueden marcar como revertidas y volver a aplicar solas las migraciones fallidas (P3009)? Solo si todas van enteras
  * en una transacción (posteriores a LAST_WITHOUT_TRANSACTION y con BEGIN;/COMMIT;): falle una sentencia o se corte el
  * proceso, PostgreSQL deshace la transacción entera y la base queda como antes de empezarla. Y solo la primera vez: si ya
  * hay una fila de esa migración marcada como revertida (este mismo reintento en un arranque anterior, o alguien a mano),
- * ya se volvió a intentar y falló otra vez, así que se explica qué hacer en vez de repetirlo en cada arranque.
+ * ya se volvió a intentar y falló otra vez, así que se explica qué hacer en vez de repetirlo en cada arranque. Un fallo
+ * pasajero apuntado por este migrador (disco lleno, corte: passingFailure) no gasta ese intento: se repite en cada arranque
+ * hasta que se arregle, también en las antiguas (Docker reinicia la app cada pocos segundos, con el disco aún lleno).
  *
  * `sqlOf(nombre)`: el migration.sql de la carpeta del migrador (null si no se puede leer). `rows`: las filas de
  * _prisma_migrations de esas migraciones (null si no se pudieron leer). Devuelve { ok: true } o { ok: false, reason }.
@@ -133,15 +155,25 @@ export function transactionProblem(sql) {
 export function autoResolvePlan(names, sqlOf, rows) {
   if (names.length === 0) return { ok: false, reason: "no se sabe qué migración es" };
   if (!rows) return { ok: false, reason: "no se pudo leer su estado en la base de datos" };
+  let passing = 0;
   for (const name of names) {
+    const open = rows.filter((r) => r.migration_name === name && !r.finished_at && !r.rolled_back_at);
+    const own = open.length > 0 && open.every((r) => (r.logs ?? "").startsWith(OWN_LOG));
+    // Las antiguas, aplicadas por este migrador, van en un solo `query`: una transacción implícita que también se deshace entera.
+    const oldSql = own ? sqlOf(name) : null;
+    const wholeOld = oldSql !== null && transactionControl(sqlBody(oldSql)) === null;
+    if (own && open.every(passingFailure) && (wholeOld || (oldSql !== null && !transactionProblem(oldSql)))) {
+      passing++;
+      continue;
+    }
     if (!/^\d{14}_/.test(name) || name.slice(0, 14) <= LAST_WITHOUT_TRANSACTION) return { ok: false, reason: `${name} es de las antiguas, sin transacción, y pudo quedar a medias` };
     const sql = sqlOf(name);
     if (sql === null) return { ok: false, reason: `no se encuentra prisma/migrations/${name}/migration.sql` };
     const problem = transactionProblem(sql);
     if (problem) return { ok: false, reason: `${name}/migration.sql ${problem}` };
-    if (rows.some((r) => r.migration_name === name && r.rolled_back_at)) return { ok: false, reason: `${name} ya se volvió a aplicar una vez y falló de nuevo` };
+    if (rows.some((r) => r.migration_name === name && r.rolled_back_at && !passingFailure(r))) return { ok: false, reason: `${name} ya se volvió a aplicar una vez y falló de nuevo` };
   }
-  return { ok: true };
+  return passing === names.length ? { ok: true, passing: true } : { ok: true };
 }
 
 /** La sentencia que marca una migración fallida como revertida (lo que hacía `prisma migrate resolve --rolled-back`). */
@@ -177,6 +209,16 @@ export function p3009Help(names, env = process.env) {
     "Guía: docs/INSTALL.md, sección 8 («Una migración falló a medias (P3009)»).",
   );
   return lines;
+}
+
+/** Qué hacer ante un fallo pasajero de una migración (código de PostgreSQL, o null si se cortó la conexión). */
+function passingHelp(code) {
+  return [
+    code === "53100"
+      ? "PostgreSQL se ha quedado sin espacio en el disco: libéralo (df -h; «docker system prune» borra imágenes viejas) o amplía el disco."
+      : "No es culpa de la migración, sino del servidor de PostgreSQL (memoria, conexiones o un reinicio): comprueba que está en marcha y con recursos.",
+    "La base ha quedado como estaba antes de esta migración. No hay que tocar nada en ella: se volverá a intentar sola en el siguiente arranque.",
+  ];
 }
 
 /** Mensaje al agotar la espera: qué comprobar en Docker Compose o en Railway. */
@@ -326,7 +368,7 @@ async function migrationRows(url, names = null) {
   client.on("error", () => {});
   try {
     await client.connect();
-    const cols = "SELECT migration_name, checksum, finished_at, rolled_back_at FROM _prisma_migrations";
+    const cols = "SELECT migration_name, checksum, finished_at, rolled_back_at, logs FROM _prisma_migrations";
     const { rows } = names ? await client.query(`${cols} WHERE migration_name = ANY($1)`, [names]) : await client.query(cols);
     return rows;
   } catch (e) {
@@ -420,6 +462,21 @@ const CREATE_MIGRATIONS_TABLE = `CREATE TABLE _prisma_migrations (
     applied_steps_count     INTEGER NOT NULL DEFAULT 0
 )`;
 
+/**
+ * El SQL de una migración con la marca de terminada (la fila `id` de _prisma_migrations) en su misma transacción: antes de su
+ * COMMIT; final o, en las antiguas sin BEGIN;/COMMIT;, detrás (la misma transacción implícita del `query`). Si el proceso muere
+ * a mitad (sin memoria, plazo de parada agotado), PostgreSQL no lo nota y termina y confirma la migración: con la marca aparte,
+ * la fila quedaba «a medias», el arranque siguiente la repetía, fallaba con «already exists» y la app no volvía a arrancar.
+ */
+export function withFinishedMark(sql, id) {
+  const mark = `UPDATE public._prisma_migrations SET applied_steps_count = applied_steps_count + 1, finished_at = clock_timestamp(), logs = NULL WHERE id = '${id}';`;
+  if (transactionProblem(sql)) return `${sql}\n;\n${mark}\n`;
+  const lines = sql.split(/\r?\n/);
+  const commit = lines.findLastIndex((l) => /^COMMIT;$/i.test(l.trim()));
+  lines.splice(commit, 0, mark);
+  return lines.join("\n");
+}
+
 /** Migraciones de la carpeta con su SQL y su checksum (como localMigrations, pero leyendo el texto). Lanza si no se puede. */
 function readLocalMigrations(migratorDir) {
   const dir = path.join(migratorDir, "prisma", "migrations");
@@ -481,6 +538,8 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
     const hasTable = (await client.query("SELECT to_regclass('_prisma_migrations') AS t")).rows[0].t !== null;
     if (!hasTable) await client.query(CREATE_MIGRATIONS_TABLE);
     if (rollBack.length) {
+      // Los intentos anteriores ya revertidos de este migrador se borran: con el disco lleno, uno por reinicio.
+      await client.query("DELETE FROM _prisma_migrations WHERE migration_name = ANY($1) AND rolled_back_at IS NOT NULL AND logs LIKE $2 || '%'", [rollBack, OWN_LOG]);
       await client.query("UPDATE _prisma_migrations SET rolled_back_at = now() WHERE migration_name = ANY($1) AND finished_at IS NULL AND rolled_back_at IS NULL", [rollBack]);
     }
     const { rows } = await client.query('SELECT id, checksum, finished_at, migration_name, rolled_back_at FROM _prisma_migrations ORDER BY started_at ASC');
@@ -501,18 +560,19 @@ export async function applyNative(url, migratorDir, { rollBack = [], say = log, 
       const t0 = Date.now();
       say(`Aplicando la migración ${m.name}...`);
       const id = randomUUID();
-      await client.query("INSERT INTO _prisma_migrations (id, checksum, started_at, migration_name) VALUES ($1, $2, now(), $3)", [id, m.checksum, m.name]);
       try {
-        await client.query(m.sql);
+        await client.query("INSERT INTO _prisma_migrations (id, checksum, started_at, migration_name, logs) VALUES ($1, $2, now(), $3, $4)", [id, m.checksum, m.name, `${OWN_LOG}]`]);
+        await client.query(withFinishedMark(m.sql, id));
       } catch (e) {
         // Una transacción abortada (BEGIN sin COMMIT) impediría guardar el motivo.
         await client.query("ROLLBACK").catch(() => {});
         const reason = [e?.message ?? String(e), e?.detail, e?.where].filter(Boolean).join("\n");
-        await client.query("UPDATE _prisma_migrations SET logs = $1 WHERE id = $2", [reason, id]).catch(() => {});
+        const code = /^[0-9A-Z]{5}$/.test(e?.code ?? "") ? e.code : null;
+        await client.query("UPDATE _prisma_migrations SET logs = $1 WHERE id = $2", [`${OWN_LOG}${code ? ` ${code}` : ""}] ${reason}`, id]).catch(() => {});
         complain(`ERROR: la migración ${m.name} ha fallado: ${reason}`);
-        return { code: 1, applied, failed: [m.name], lockWaitedMs, ownFailure: true };
+        if (passingFailure({ logs: `${OWN_LOG}${code ? ` ${code}` : ""}]` })) for (const l of passingHelp(code)) complain(l);
+        return { code: 1, applied, failed: [m.name], lockWaitedMs, ownFailure: true, passing: passingFailure({ logs: `${OWN_LOG}${code ? ` ${code}` : ""}]` }) };
       }
-      await client.query("UPDATE _prisma_migrations SET applied_steps_count = applied_steps_count + 1, finished_at = now() WHERE id = $1", [id]);
       applied++;
       say(`Migración ${m.name} aplicada (${seconds(Date.now() - t0)}).`);
     }
@@ -567,14 +627,18 @@ async function migrateNative(url, migrator, started, waitedNote, waitS) {
   if (r.code !== 0 && r.failed.length && !r.ownFailure) {
     const names = r.failed;
     const sqlOf = (n) => readMigrationSql(migrator, n);
-    let plan = autoResolvePlan(names, sqlOf, []);
-    if (plan.ok) plan = autoResolvePlan(names, sqlOf, await migrationRows(url, names));
+    const plan = autoResolvePlan(names, sqlOf, await migrationRows(url, names));
     if (plan.ok) {
-      log(`La migración ${names.join(", ")} falló en un arranque anterior, pero va entera en una transacción (BEGIN/COMMIT): PostgreSQL deshizo lo que hizo y no quedó nada a medias. Se marca como revertida y se vuelve a aplicar (solo esta vez).`);
+      log(
+        plan.passing
+          ? `La migración ${names.join(", ")} no llegó a terminar en un arranque anterior (corte, disco o memoria): PostgreSQL la deshizo entera y se vuelve a intentar.`
+          : `La migración ${names.join(", ")} falló en un arranque anterior, pero va entera en una transacción (BEGIN/COMMIT): PostgreSQL deshizo lo que hizo y no quedó nada a medias. Se marca como revertida y se vuelve a aplicar (solo esta vez).`,
+      );
       retried = true;
       r = await applyNative(url, migrator, { rollBack: names });
       if (connectFailed(r)) return 1;
       if (r.code === 0) log(`La migración ${names.join(", ")} se ha aplicado bien al reintentarla.`);
+      else if (r.passing) return r.code || 1;
       else {
         err(`La migración ${names.join(", ")} ha vuelto a fallar al reintentarla (el error está justo encima): no se reintentará sola otra vez.`);
         for (const l of p3009Help(names)) err(l);

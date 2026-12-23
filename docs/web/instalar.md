@@ -155,7 +155,7 @@ aparte del código, y no se tocan al actualizar.
 
 **Otras opciones del instalador** (se añaden al final del comando):
 
-- `--version 1.49.0` instala esa versión en vez de la última (de la 1.38.0 en adelante).
+- `--version 1.49.0` instala esa versión en vez de la última (de la 1.47.0 en adelante).
 - `--dir /srv/pizarro` usa otra carpeta (por defecto, `/opt/pizarro`).
 - `--yes` instala Docker sin preguntar, si falta.
 - `--build` construye Pizarro en el servidor en vez de descargarlo ya hecho (necesita 2 GB de RAM).
@@ -172,7 +172,8 @@ nano /opt/pizarro/deploy/.env
 ```
 
 Muévete con las flechas y escribe o cambia lo que haga falta. Para guardar, pulsa **Ctrl+O** y luego Intro; para salir,
-**Ctrl+X** (también en un Mac: Ctrl, no Cmd). Después aplica el cambio:
+**Ctrl+X** (también en un Mac: Ctrl, no Cmd). Si una contraseña lleva el signo `$`, ponla entre comillas simples
+(`SMTP_PASS='a$b'`): entre dobles, Docker la recorta. Después aplica el cambio:
 
 ```bash
 cd /opt/pizarro/deploy
@@ -553,6 +554,9 @@ Si pierdes el servidor, necesitas el kit de recuperación y tu destino externo:
    docker compose up -d
    ```
 
+Si tus copias están en una carpeta (disco, NAS) y no en S3, móntala antes de restaurar como cuando la configuraste
+([documentación técnica](../INSTALL.md#4-copias-de-seguridad)) y usa `external:latest` en lugar de `s3:latest`.
+
 Para elegir una copia concreta, volver a una copia anterior en el mismo servidor o restaurar en Railway, Render o
 Fly.io, mira la
 [documentación técnica](../INSTALL.md#6-restaurar).
@@ -567,8 +571,8 @@ Antes de actualizar, haz una copia: *Administración → Copias de seguridad →
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh
 ```
 
-Descarga la última versión publicada, la arranca y conserva tu configuración, el kit de recuperación y tus datos. Los
-cambios que necesite la base de datos se aplican solos. Si la actualización se corta a medias, la instalación anterior
+Descarga la última versión publicada, la arranca y conserva tu configuración, el kit de recuperación, los ficheros que
+hayas añadido en `deploy/` y tus datos. Los cambios que necesite la base de datos se aplican solos. Si la actualización se corta a medias, la instalación anterior
 sigue intacta.
 
 **En Railway** no tienes que hacer nada: si el servicio sigue la rama `stable`, se actualiza solo cada vez que se

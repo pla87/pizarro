@@ -17,11 +17,13 @@ import * as v from "./validation";
  * `user` puede hacerlo. Borra, en la misma transacción, su petición de acceso pendiente. `taskId` hace que el enlace del
  * email abra esa tarea. Quien llama revalida las páginas.
  */
+export const REQUEST_ALREADY_RESOLVED = "Otra persona ya ha resuelto esta petición.";
+
 export async function addMemberToProject(
   user: CurrentUser,
   project: { id: string; name: string; isPrivate: boolean },
   userId: string,
-  opts: { taskId?: string | null } = {},
+  opts: { taskId?: string | null; requestId?: string } = {},
 ) {
   const target = await db.user.findFirst({
     where: { id: v.id.parse(userId), active: true },
@@ -30,6 +32,11 @@ export async function addMemberToProject(
   if (!target) throw new AppError("Usuario no válido.");
   const pick = !project.isPrivate && target.role === "ADMIN";
   const created = await db.$transaction(async (tx) => {
+    // Al aprobar una petición: solo si sigue pendiente (otra persona la pudo rechazar a la vez).
+    if (opts.requestId) {
+      const { count: pending } = await tx.projectAccessRequest.deleteMany({ where: { id: opts.requestId, rejectedAt: null } });
+      if (!pending) throw new AppError(REQUEST_ALREADY_RESOLVED);
+    }
     const { count } = await tx.projectMember.createMany({ data: [{ projectId: project.id, userId: target.id }], skipDuplicates: true });
     if (pick) await tx.adminProjectPick.createMany({ data: [{ projectId: project.id, userId: target.id }], skipDuplicates: true });
     // Una petición de acceso pendiente de esta persona ya no tiene objeto (se añada por donde se añada).

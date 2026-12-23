@@ -5,7 +5,7 @@
 #   ./install.sh --domain pizarro.example.com  sin preguntas
 #   ./install.sh --local                       solo red local, por HTTP (sin dominio)
 #   ./install.sh --no-start                    solo prepara deploy/.env y el kit de recuperación
-#   ./install.sh --version 1.38.0              fija esa versión de la imagen (ghcr.io/pla87/pizarro:1.38.0)
+#   ./install.sh --version 1.47.0              fija esa versión de la imagen (ghcr.io/pla87/pizarro:1.47.0)
 #   ./install.sh --unpin                       vuelve a seguir «latest» (quita una versión fijada antes)
 #   ./install.sh --build                       construye la imagen aquí, desde el código, en vez de descargarla
 
@@ -45,9 +45,9 @@ done
 VERSION_ARG="${VERSION_ARG#v}"
 case "$VERSION_ARG" in
   "") ;;
-  *[!0-9.]*|.*|*.|*..*) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." >&2; exit 2 ;;
+  *[!0-9.]*|.*|*.|*..*) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." >&2; exit 2 ;;
   *.*.*) ;;
-  *) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." >&2; exit 2 ;;
+  *) echo "La versión «$VERSION_ARG» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." >&2; exit 2 ;;
 esac
 [ "$BUILD" = 1 ] || BUILD=0
 
@@ -135,6 +135,23 @@ ask() { # $1 = pregunta, $2 = valor por defecto
   fi
 }
 
+# --- ¿Hay ya una base de datos de Pizarro en este servidor? ---------------------
+# Sin la contraseña de PostgreSQL en .env se generaría una nueva, pero un volumen que ya existe conserva la suya: la app
+# no podría entrar y, si es de otra instalación en marcha, se la dejaría parada (comparten nombre de proyecto). Se
+# comprueba antes de crear nada.
+if [ -z "$(get_var POSTGRES_PASSWORD)" ] && command -v docker >/dev/null 2>&1; then
+  project="${COMPOSE_PROJECT_NAME:-pizarro}"
+  if docker volume ls -q 2>/dev/null | grep -qx "${project}_pgdata"; then
+    other=$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | grep -v "^$DIR\$" | head -n 1) || other=""
+    if [ -n "$other" ] && [ -f "$other/.env" ]; then
+      die "En este servidor ya hay un Pizarro, en $(dirname "$other"). No se ha tocado nada. Para actualizarlo, usa esa carpeta (--dir $(dirname "$other")); en un mismo servidor solo cabe una instalación."
+    fi
+    die "Este servidor ya tiene datos de Pizarro (volumen ${project}_pgdata), pero falta su contraseña en $ENV_FILE. No se ha tocado nada.
+  Si quieres esos datos: recupera el deploy/.env de antes o sigue docs/INSTALL.md, sección 6.4 («He perdido deploy/.env»).
+  Si quieres empezar de cero y perderlos para siempre: borra los contenedores que queden y el volumen (docker volume rm ${project}_pgdata ${project}_uploads) y repite."
+  fi
+fi
+
 # --- .env ---------------------------------------------------------------------
 umask 077
 if [ ! -f "$ENV_FILE" ]; then
@@ -182,8 +199,9 @@ if [ -z "$cur_domain" ] || [ -z "$cur_url" ]; then
     [ -n "$dom" ] || dom=$(ask "Dominio de Pizarro (p. ej. pizarro.miempresa.com)" "")
     dom=$(printf '%s' "$dom" | tr 'A-Z' 'a-z' | sed 's#^https\{0,1\}://##; s#/.*$##')
     case "$dom" in
-      ""|*[!a-z0-9.-]*|.*|*..*) die "El dominio «$dom» no es válido." ;;
-      *.*) ;;
+      ""|*[!a-z0-9.-]*|.*|*..*|-*|*-) die "El dominio «$dom» no es válido." ;;
+      *[!0-9.]*.*|*.*[!0-9.]*) ;;
+      *.*) die "«$dom» es una dirección IP, no un dominio: para una IP no hay certificado HTTPS y el navegador daría error. Usa un dominio que apunte a este servidor o, si es solo para tu red local, --local." ;;
       *) die "El dominio «$dom» no es válido (falta el sufijo, p. ej. .com)." ;;
     esac
     set_var DOMAIN "$dom"
@@ -237,6 +255,13 @@ for v in POSTGRES_PASSWORD SESSION_SECRET BACKUP_KEY DOMAIN APP_URL; do
   [ -n "$(get_var "$v")" ] || die "Falta $v en $ENV_FILE."
 done
 
+# Docker Compose sustituye $algo dentro de los valores (vacío si no existe): una contraseña con «$» llega recortada a la
+# app y solo se nota en que el correo o las copias externas no conectan. Entre comillas simples va tal cual.
+dollar=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | grep -vE "^[^=]*='" | sed 's/\$\$//g; s/[[:space:]]#.*$//' | grep -F '$' | sed 's/=.*//' | tr '\n' ' ') || true
+if [ -n "$dollar" ]; then
+  say "AVISO: hay un «\$» en ${dollar% } ($ENV_FILE). Docker lo tomaría por una variable y recortaría el valor: ponlo entre comillas simples, como VARIABLE='va\$lor'."
+fi
+
 # --- Kit de recuperación --------------------------------------------------------
 # Opciones de get.sh para preparar el servidor nuevo: las de esta instalación (dominio o red local, y carpeta).
 kit_get_opts() {
@@ -275,7 +300,7 @@ write_kit() {
     echo "       curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- $(kit_get_opts)"
     echo "  2. En $DIR/.env, sustituye SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY y BACKUP_KEY por las de arriba"
     echo "     (si alguna pone «no definida», borra su línea) y añade las variables BACKUP_S3_* de tu destino externo"
-    echo "     (o BACKUP_EXTERNAL_DIR, si es una carpeta montada)."
+    echo "     (o BACKUP_EXTERNAL_DIR, si es una carpeta: móntala también con compose.override.yml, docs/INSTALL.md, sección 4.2)."
     echo "  3. Restaura y arranca (docs/INSTALL.md, sección 6.3; con una carpeta, external:latest en vez de s3:latest):"
     echo "       cd $DIR"
     echo "       docker compose up -d --wait postgres"
@@ -310,6 +335,13 @@ else
   fi
   say "Arrancando Pizarro..."
   docker compose up -d
+fi
+# Caddyfile va montado como fichero suelto: al cambiarlo, Compose no ve nada nuevo y el contenedor de Caddy sigue con el
+# de antes. Se reinicia solo si no es el mismo (un instante sin servicio).
+if [ -f Caddyfile ] && caddy_has=$(docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null </dev/null) \
+   && [ -n "$caddy_has" ] && [ "$caddy_has" != "$(cat Caddyfile)" ]; then
+  say "El Caddyfile ha cambiado: se reinicia Caddy para que lo use."
+  docker compose restart caddy
 fi
 
 say "Esperando a que la app esté lista..."

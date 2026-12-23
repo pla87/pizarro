@@ -16,6 +16,7 @@ export const importar: Record<string, string> = {
   "El archivo no es un JSON válido.": "The file is not valid JSON.",
   "El JSON no parece una exportación de un tablero de Trello (faltan «lists» y «cards»).": "The JSON does not look like a Trello board export (“lists” and “cards” are missing).",
   "El CSV no tiene filas de tareas (solo cabecera o está vacío).": "The CSV has no task rows (header only, or empty).",
+  "Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.": "There is an unclosed quote on line {line} of the CSV: close it (or export it again) and try once more.",
   "El CSV tiene demasiadas filas.": "The CSV has too many rows.",
   "El CSV no tiene ninguna fila con título.": "The CSV has no row with a title.",
   "El archivo no tiene ninguna tarea que importar.": "The file has no tasks to import.",

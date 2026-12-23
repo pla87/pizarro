@@ -466,7 +466,21 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         createdAt: k.createdAt ? date(k.createdAt) : new Date(importedAt + kindIndex.get(k.ref)!),
       });
     }
-    const labelIds = new Map(data.labels.map((l) => [l.ref, newId()]));
+    // Dos etiquetas que quedan con el mismo nombre al limpiarlo (espacios, caracteres invisibles) son una sola: el nombre es
+    // único en el proyecto y la importación entera fallaba con el error de la base de datos.
+    const labelIds = new Map<string, string>();
+    const labelRows: { id: string; projectId: string; name: string; color: string }[] = [];
+    const labelByName = new Map<string, string>();
+    for (const l of data.labels) {
+      const name = nameOrDefault(l.name);
+      let id = labelByName.get(name);
+      if (!id) {
+        id = newId();
+        labelByName.set(name, id);
+        labelRows.push({ id, projectId, name, color: l.color });
+      }
+      labelIds.set(l.ref, id);
+    }
     const deliverableIds = new Map(data.deliverables.map((d) => [d.ref, newId()]));
     const hiddenKindIds = [...new Set(data.hiddenGeneralKinds.map((n) => generalByName.get(n.toLowerCase())).filter((x): x is string => !!x))];
 
@@ -642,7 +656,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           if (defaultKindId) await tx.column.update({ where: { id: columnIds.get(c.ref)! }, data: { defaultKindId } });
         }
         if (hiddenKindIds.length) await tx.projectHiddenKind.createMany({ data: hiddenKindIds.map((kindId) => ({ projectId, kindId })) });
-        if (data.labels.length) await tx.label.createMany({ data: data.labels.map((l) => ({ id: labelIds.get(l.ref)!, projectId, name: nameOrDefault(l.name), color: l.color })) });
+        if (labelRows.length) await tx.label.createMany({ data: labelRows });
         if (data.deliverables.length) {
           await tx.deliverable.createMany({
             data: data.deliverables.map((d) => ({
@@ -665,7 +679,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           await tx.$executeRaw`UPDATE "Task" AS t SET "updatedAt" = d.u::timestamp FROM unnest(${data.tasks.map((x) => taskIds.get(x.ref)!)}::text[], ${data.tasks.map((x) => date(x.updatedAt).toISOString())}::text[]) AS d(id, u) WHERE t."id" = d.id`;
         }
         await insertChunks(
-          data.tasks.flatMap((x) => x.labelRefs.map((l) => ({ taskId: taskIds.get(x.ref)!, labelId: labelIds.get(l)! }))),
+          data.tasks.flatMap((x) => [...new Set(x.labelRefs.map((l) => labelIds.get(l)!))].map((labelId) => ({ taskId: taskIds.get(x.ref)!, labelId }))),
           (rows) => tx.taskLabel.createMany({ data: rows, skipDuplicates: true }),
         );
         await insertChunks(

@@ -6,7 +6,6 @@ import { listVisibleProjects } from "@/lib/access";
 import { unreadCount } from "@/lib/notification-access";
 import { pendingAccessRequestCount } from "@/lib/access-requests";
 import { outsideListProject } from "@/lib/project-visit";
-import { getPublicContactEmail } from "@/lib/google-config";
 import { licenseNudgeFor } from "@/lib/license-registry";
 import { buyHref } from "@/lib/product";
 import { releaseUse } from "@/lib/release-nav";
@@ -45,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     isAdmin ? lowDiskSpace(uploadDir()).then((d) => d !== null) : false,
     // Recordatorio de licencia (solo admins, como mucho una vez al mes; nunca falla): a dónde lleva «Comprar».
     isAdmin
-      ? licenseNudgeFor(user).then(async (show) => (show ? buyHref(await getPublicContactEmail().catch(() => ""), user.locale === "EN" ? "en" : "es") : null))
+      ? licenseNudgeFor(user).then((show) => (show ? buyHref(user.locale === "EN" ? "en" : "es") : null))
       : null,
     // «Informar de un error o enviar una sugerencia» (para todos, solo en builds oficiales; nunca falla ni espera a GitHub).
     getFeedbackStatus().catch(() => null),

@@ -28,7 +28,7 @@ En el servidor, como root (o con `sudo` disponible):
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- --domain pizarro.example.com
 ```
 
-Opciones: `--local` (solo red local, por HTTP y sin dominio), `--dir /opt/pizarro` (carpeta; por defecto esa), `--version X.Y.Z` (instala esa versión, de la 1.38.0 en adelante; sin ella, la última publicada), `--ref <rama|tag>` (código de una rama o etiqueta; una rama se construye en el servidor), `--build` (construye la imagen en el servidor en vez de descargarla, ver «Construir la imagen en tu servidor»), `--no-start`, `--yes` (instala Docker sin preguntar) y `--help`. Sin `--domain` ni `--local`, el script los pregunta.
+Opciones: `--local` (solo red local, por HTTP y sin dominio), `--dir /opt/pizarro` (carpeta; por defecto esa), `--version X.Y.Z` (instala esa versión, de la 1.47.0 en adelante; sin ella, la última publicada), `--ref <rama|tag>` (código de una rama o etiqueta; una rama se construye en el servidor), `--build` (construye la imagen en el servidor en vez de descargarla, ver «Construir la imagen en tu servidor»), `--no-start`, `--yes` (instala Docker sin preguntar) y `--help`. Sin `--domain` ni `--local`, el script los pregunta.
 
 El script:
 
@@ -37,7 +37,7 @@ El script:
 3. Averigua la última versión publicada (o usa la que pidas con `--version`), descarga el código de esa etiqueta de GitHub (sin necesitar `git`), comprueba que está completo y lo deja en la carpeta de instalación. Muestra la versión que va a instalar. Si no puede saber cuál es la última (sin red, límite de GitHub o todavía no hay ninguna publicada), **no construye `main` a escondidas**: en una instalación nueva se detiene y sugiere `--build` (que usa la rama `stable`, la de la última versión publicada) o `--ref stable`, y en una ya existente la deja intacta y sugiere `--version X.Y.Z` o reintentar más tarde.
 4. Ejecuta `deploy/install.sh`: descarga la **imagen ya construida** (ver «La imagen ya construida»), crea `deploy/.env` con secretos aleatorios, arranca los contenedores, espera a que la app esté sana y muestra la dirección, el código de `/setup` y el kit de recuperación.
 
-Repetir el mismo comando **actualiza** Pizarro a la última versión (sección 5): prepara el código nuevo aparte y lo cambia de golpe (si se interrumpe, la instalación anterior sigue intacta), y conserva `deploy/.env`, `deploy/recovery-kit.txt` y los datos (que viven en volúmenes de Docker, fuera de la carpeta). Si al actualizar pasas un `--domain` (o `--local`) distinto del que ya está en `deploy/.env`, el script avisa y mantiene el actual; para cambiarlo, edita `DOMAIN` y `APP_URL` en `deploy/.env` y ejecuta `docker compose up -d` en `deploy/`. Haz antes una copia (sección 4). Si prefieres revisar el script antes de ejecutarlo, descárgalo con `curl -fsSLO <url>`, léelo y lánzalo con `sh get.sh --domain …`.
+Repetir el mismo comando **actualiza** Pizarro a la última versión (sección 5): prepara el código nuevo aparte y lo cambia de golpe (si se interrumpe, la instalación anterior sigue intacta), y conserva `deploy/.env`, `deploy/recovery-kit.txt`, los ficheros que hayas añadido en `deploy/` (`compose.override.yml`, volcados…) y los datos (que viven en volúmenes de Docker, fuera de la carpeta). `Caddyfile` y `compose.yml` los pone la versión nueva; si eran distintos, los de antes quedan al lado como `.anterior`: para cambios propios usa `compose.override.yml`, que no se toca. Si al actualizar pasas un `--domain` (o `--local`) distinto del que ya está en `deploy/.env`, el script avisa y mantiene el actual; para cambiarlo, edita `DOMAIN` y `APP_URL` en `deploy/.env` y ejecuta `docker compose up -d` en `deploy/`. Haz antes una copia (sección 4). Si prefieres revisar el script antes de ejecutarlo, descárgalo con `curl -fsSLO <url>`, léelo y lánzalo con `sh get.sh --domain …`.
 
 ### La imagen ya construida
 
@@ -190,7 +190,7 @@ cd /opt/pizarro/deploy
 ./install.sh                                # pregunta el dominio (o el modo red local)
 ./install.sh --domain pizarro.example.com   # sin preguntas
 ./install.sh --local                        # solo red local, por HTTP (ver 3.3)
-./install.sh --version 1.38.0               # fija esa versión de la imagen (ver sección 5)
+./install.sh --version 1.47.0               # fija esa versión de la imagen (ver sección 5)
 ./install.sh --build                        # construye la imagen aquí en vez de descargarla
 ```
 
@@ -300,7 +300,7 @@ Dos cosas distintas, configurables desde Pizarro (como administrador) sin editar
 - *Gmail de un administrador (uso familiar):* activa la verificación en dos pasos en esa cuenta de Google, crea una contraseña de aplicación en `myaccount.google.com/apppasswords` y pégala en Pizarro junto con la dirección de Gmail (usa `smtp.gmail.com`, puerto 465, SSL/TLS).
 - *Servicio de correo de la empresa:* elige el proveedor y Pizarro rellena servidor, puerto y conexión; tú pones usuario y contraseña (cada preajuste explica cuáles). Disponibles: Google Workspace (buzón con contraseña de aplicación en `smtp.gmail.com:465`, o relay en `smtp-relay.gmail.com:587`), Brevo, Mailchimp Transactional (Mandrill), SendGrid (usuario `apikey`), Amazon SES (cambia la región), Mailgun y Outlook/Microsoft 365 (`smtp.office365.com:587`).
 
-El botón *Enviar email de prueba* manda un mensaje a tu dirección. Equivalente por variables: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. Con las variables, el puerto `465` usa TLS directo y cualquier otro (`587`) exige STARTTLS: si el servidor no lo ofrece, el email no sale (la contraseña y los enlaces de acceso no viajan en claro). Un servidor en la propia máquina (`localhost`, `127.0.0.1`, `::1`) puede ir sin cifrar; para otro sin TLS (un relay de la misma red privada), define `SMTP_ALLOW_PLAINTEXT=1` sabiendo que todo irá en claro. Si cambias el servidor, el puerto o el usuario, hay que escribir la contraseña de nuevo.
+El botón *Enviar email de prueba* manda un mensaje a tu dirección. Equivalente por variables (una contraseña con `$`, entre comillas simples: `SMTP_PASS='a$b'`): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. Con las variables, el puerto `465` usa TLS directo y cualquier otro (`587`) exige STARTTLS: si el servidor no lo ofrece, el email no sale (la contraseña y los enlaces de acceso no viajan en claro). Un servidor en la propia máquina (`localhost`, `127.0.0.1`, `::1`) puede ir sin cifrar; para otro sin TLS (un relay de la misma red privada), define `SMTP_ALLOW_PLAINTEXT=1` sabiendo que todo irá en claro. Si cambias el servidor, el puerto o el usuario, hay que escribir la contraseña de nuevo.
 
 **2. Acceso con Google** (entrar con «Iniciar sesión con Google» las personas que ya existen en Pizarro con el mismo email; también conecta Docs, Sheets y Slides). No envía emails. Necesita `APP_URL` en `.env` (la dirección pública, con `https://`). Antes de empezar decide con qué dirección van a entrar tus usuarios (la del servidor o un dominio propio): ver 3.7, «Paso 0». Integraciones muestra arriba la «Dirección pública de Pizarro» (`APP_URL`) y avisa si estás entrando por otra distinta. En *Administración → Integraciones → Acceso con Google* hay una guía desplegable, un paso por pantalla de Google Cloud, con las direcciones y el dominio listos para copiar. Resumen (Google Cloud usa ahora la interfaz «Google Auth Platform»: Overview, Branding, Audience, Clients, Data Access, Verification Center y Settings):
 
@@ -451,7 +451,7 @@ Esto solo funciona si no fijaste una versión (ver abajo): una instalación fija
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh -s -- --version 1.49.0
 ```
 
-Instala el código de la etiqueta `v1.49.0` y fija la imagen `ghcr.io/pla87/pizarro:1.49.0` (`PIZARRO_IMAGE` en `deploy/.env`). Admite de la 1.38.0 en adelante (la primera con imagen publicada); una anterior se rechaza con un aviso. Las versiones publicadas están en <https://github.com/pla87/pizarro/releases>. Para volver a seguir siempre la última: repite el comando sin `--version`. Sirve igual para actualizar a una versión concreta (no solo para volver atrás). Si la versión nueva no arranca, puedes volver a la anterior así, pero las migraciones de la base de datos solo avanzan: si la versión nueva ya migró los datos, volver puede exigir restaurar antes la copia de seguridad (sección 6), porque una versión anterior puede no entender una base migrada por otra posterior. Por eso la copia previa a actualizar es imprescindible.
+Instala el código de la etiqueta `v1.49.0` y fija la imagen `ghcr.io/pla87/pizarro:1.49.0` (`PIZARRO_IMAGE` en `deploy/.env`). Admite de la 1.47.0 en adelante (la primera con imagen publicada); una anterior se rechaza con un aviso. Las versiones publicadas están en <https://github.com/pla87/pizarro/releases>. Para volver a seguir siempre la última: repite el comando sin `--version`. Sirve igual para actualizar a una versión concreta (no solo para volver atrás). Si la versión nueva no arranca, puedes volver a la anterior así, pero las migraciones de la base de datos solo avanzan: si la versión nueva ya migró los datos, volver puede exigir restaurar antes la copia de seguridad (sección 6), porque una versión anterior puede no entender una base migrada por otra posterior. Por eso la copia previa a actualizar es imprescindible.
 
 **Railway** sigue construyendo desde el repositorio de GitHub con su `Dockerfile` (no usa la imagen publicada). Despliega desde la rama **`stable`**: el workflow *Release* la mueve al commit de cada versión publicada, así que Railway se actualiza solo al publicarse una versión, nunca con commits sueltos de `main`. Para quedarte en una versión, desactiva el despliegue automático del servicio (o apúntalo a la etiqueta `vX.Y.Z` si tu Railway lo permite). Para cambiar a `stable` una instalación que hoy sigue `main`: mira qué versión tienes (*Historial de versiones*) y cuál es la última publicada (<https://github.com/pla87/pizarro/releases>); si la tuya es más nueva (desplegaste commits de `main` posteriores), espera a la siguiente versión, porque una anterior puede no entender la base ya migrada. Haz una copia (*Administración → Copias de seguridad*) y, en el servicio de Pizarro, *Settings → Source → Branch* → `stable`: Railway despliega la última versión publicada. Si `stable` se ha quedado en una versión anterior a la última (falló el job «Rama stable» de *Release*), un mantenedor la pone al día con **Actions → Mover stable → Run workflow** (rama `main`).
 
@@ -505,6 +505,8 @@ Origen de la copia (primer argumento):
 | `s3:pizarro-backup-AAAAMMDDTHHMMSSZ` | Una copia concreta (con `local:`, `s3:` o `external:` delante). |
 | `/ruta/pizarro-backup-….pzman` | Una copia en una carpeta montada en el contenedor (con su `files/` al lado). Un `.pzbak` suelto (p. ej. el de *Descargar*) restaura solo la base de datos. |
 
+> Con un destino externo configurado (S3 o carpeta), los **ficheros** de los adjuntos solo se guardan en ese destino (salvo con `BACKUP_LOCAL_FILES=1`): la copia local lleva la base de datos. Para recuperar también los ficheros usa `s3:…` o `external:…`; con `external:…`, la carpeta tiene que estar montada en el contenedor (`docker-compose.override.yml`, como al configurarla).
+
 Opciones: `--files` (también los ficheros), `--files-only` (solo los ficheros; para reanudar si se cortó), `--list` (ver las copias del origen), `--force` (**borra** la base de destino aunque tenga datos).
 
 **Servidor nuevo o disco perdido.** Instala como en las secciones 2 y 3 con el **mismo `.env`** (la misma `BACKUP_KEY` y el mismo destino externo), pero **no arranques todavía la app**:
@@ -537,6 +539,35 @@ Notas:
 - Si la app llegó a arrancar contra la base nueva, ya tiene el administrador inicial y la restauración se niega: añade `--force` (borra todo lo que tenga esa base).
 - `--files` no borra ficheros que no estén en la copia; los sobrantes los quita la limpieza de huérfanos al día siguiente.
 - Para restaurar un `.pzbak` descargado: `docker compose run --rm --no-deps -v "$PWD":/restaurar app node dist/restore.mjs /restaurar/pizarro-backup-AAAAMMDDTHHMMSSZ.pzbak`.
+
+### 6.4 He perdido `deploy/.env` (y los datos siguen en el servidor)
+
+El instalador se niega a seguir («ya tiene datos de Pizarro… falta su contraseña»): crear claves nuevas dejaría la aplicación sin poder entrar en su base. Con el **kit de recuperación** se rehace el fichero; la contraseña de PostgreSQL no hace falta conocerla, se pone una nueva desde dentro del contenedor.
+
+1. Crea `/opt/pizarro/deploy/.env` con la dirección, las cuatro claves del kit y una contraseña inventada, larga y solo con letras y números:
+
+   ```bash
+   DOMAIN="pizarro.example.com"
+   APP_URL="https://pizarro.example.com"
+   SESSION_SECRET="…"
+   TOKEN_SECRET="…"
+   ENCRYPTION_KEY="…"
+   BACKUP_KEY="…"
+   POSTGRES_PASSWORD="una-inventada-larga"
+   ```
+
+   En red local, `DOMAIN=":80"` y `APP_URL="http://…"`. Si tenías otras variables (destino externo de copias, email…), añádelas.
+
+2. Pon esa misma contraseña en la base y arranca:
+
+   ```bash
+   cd /opt/pizarro/deploy
+   docker compose up -d --wait postgres
+   docker compose exec postgres psql -U pizarro -c "ALTER USER pizarro PASSWORD 'una-inventada-larga'"
+   ./install.sh
+   ```
+
+La aplicación entra entonces con el usuario principal de la base; para volver al rol sin superusuario, sección 3.5. Sin el kit también se recuperan los datos (deja que `install.sh` cree las cuatro claves), pero todos tendrán que configurar de nuevo su verificación en dos pasos y las copias antiguas no se podrán leer.
 
 ## 7. Estado y diagnóstico
 

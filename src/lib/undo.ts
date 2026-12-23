@@ -103,8 +103,10 @@ export type UndoOp =
    * entra en la huella.
    */
   | { t: "task.set"; id: string; data: TaskData; labelIds?: string[]; relink?: true }
-  | { t: "task.remove"; id: string }
-  | { t: "task.restore"; snap: TaskSnapshot }
+  /** `next`: nació sola al terminar una repetida (recurrence.ts). Si esa siguiente ya se terminó también, no se quita (ver applyOne). */
+  | { t: "task.remove"; id: string; next?: true }
+  /** `next`: su contraria es un `task.remove` con esa marca (rehacer y volver a deshacer lo que terminó la repetida). */
+  | { t: "task.restore"; snap: TaskSnapshot; next?: true }
   | { t: "subtask.set"; id: string; data: { title?: string; done?: boolean; position?: number } }
   | { t: "subtask.remove"; id: string }
   | { t: "subtask.restore"; row: SubtaskRow }
@@ -123,8 +125,8 @@ export type UndoOp =
    * `costOff`: la acción que se deshace activó el campo Coste al dar a esta columna el rol «Presupuesto»; al devolverle su
    * rol anterior se vuelve a desactivar, si ya no queda ninguna columna de presupuesto en el proyecto.
    */
-  | { t: "column.set"; id: string; data: { name?: string; position?: number; role?: string; isDone?: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null }; costOff?: true }
-  | { t: "column.remove"; id: string }
+  | { t: "column.set"; id: string; data: { name?: string; position?: number; role?: string; isDone?: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null }; costOff?: true; left?: ColumnLeft }
+  | { t: "column.remove"; id: string; left?: ColumnLeft }
   | { t: "column.restore"; row: ColumnRow }
   | { t: "release.remove"; id: string }
   /**
@@ -402,6 +404,24 @@ export function touchEverything(
   }
 }
 
+/** Cómo quedó la columna tras la acción (solo lo que la acción tocó): si al deshacer está de otra forma, la cambió otra persona. */
+export type ColumnLeft = Partial<Record<(typeof COLUMN_LEFT_KEYS)[number], string | number | boolean | null>>;
+/** Sin la posición: la recolocan también otras acciones (crear, borrar o mover otra columna). */
+export const COLUMN_LEFT_KEYS = ["name", "role", "isDone", "waitingDays", "routineTargetColumnId", "wipLimit", "assigneeId", "assignDueDays", "defaultKindId"] as const;
+
+async function withColumnLeft(projectId: string, ops: UndoOp[]): Promise<UndoOp[]> {
+  const ids = ops.flatMap((op) => (op.t === "column.set" || op.t === "column.remove" ? [op.id] : []));
+  if (!ids.length) return ops;
+  const rows = new Map((await db.column.findMany({ where: { id: { in: ids }, projectId } })).map((c) => [c.id, c]));
+  return ops.map((op) => {
+    if (op.t !== "column.set" && op.t !== "column.remove") return op;
+    const row = rows.get(op.id);
+    if (!row) return op;
+    const keys = COLUMN_LEFT_KEYS.filter((k) => op.t === "column.remove" || k in op.data);
+    return keys.length ? { ...op, left: Object.fromEntries(keys.map((k) => [k, row[k]])) } : op;
+  });
+}
+
 /** Entrada de historial (TaskEvent) tal como se guarda en la entrada de rehacer para poder recrearla. */
 export interface SavedEvent {
   taskId: string;
@@ -424,6 +444,8 @@ export async function saveUndo(
   history: { eventIds?: string[]; events?: SavedEvent[] } = {},
 ): Promise<string> {
   if (clearRedo) await discardUndo({ userId, projectId, kind: "REDO" });
+  // Las columnas no dejan historial por persona (TaskEvent): sin esto no se sabría si otra las cambió después.
+  if (kind === "UNDO") ops = await withColumnLeft(projectId, ops);
   const created = await db.undoEntry.create({
     data: {
       userId, projectId, taskId, kind, label: label.slice(0, 300), ops: ops as unknown as Prisma.InputJsonValue, fingerprint,
@@ -532,7 +554,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
   const once = (key: string) => (seen.has(key) ? false : (seen.add(key), true));
   const inProject = { task: { projectId } };
   const sets = new Map<string, { fields: TaskField[]; withLabels: boolean; slots: { id: string; slot: UndoOp[] }[] }>();
-  const removes: { id: string; slot: UndoOp[] }[] = [];
+  const removes: { id: string; slot: UndoOp[]; next?: true }[] = [];
   // Etiquetas: las que vuelven (label.restore) se aplican antes que nada (van al final: se aplica de la última a la
   // primera) y las que se quitan (label.remove), después de todo (van al principio), cuando ya no las usa ninguna tarea.
   const labelsFirst: UndoOp[] = [];
@@ -557,11 +579,11 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
         if (once(`task:${op.id}`)) {
           const slot: UndoOp[] = [];
           out.push(slot);
-          removes.push({ id: op.id, slot });
+          removes.push({ id: op.id, slot, ...(op.next ? { next: true } : {}) });
         }
         break;
       case "task.restore":
-        if (once(`task:${op.snap.task.id}`)) push({ t: "task.remove", id: op.snap.task.id });
+        if (once(`task:${op.snap.task.id}`)) push({ t: "task.remove", id: op.snap.task.id, ...(op.next ? { next: true } : {}) });
         break;
       case "subtask.set": {
         if (!once(`subtask.set:${op.id}`)) break;
@@ -689,7 +711,7 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
     }
     for (const x of removes) {
       const op = snaps.get(x.id);
-      if (op) x.slot.push(...(links.get(x.id) ?? []), op);
+      if (op) x.slot.push(...(links.get(x.id) ?? []), x.next && op.t === "task.restore" ? { ...op, next: true } : op);
     }
   }
   return [...labelsFirst, ...out.flat(), ...labelsLast];
@@ -933,7 +955,11 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           }
           const data = { ...op.data };
           if ("blockedById" in data && awaitingBlocker.size) blockSettled(op.id);
-          if (data.columnId) data.columnId = await safeColumn(data.columnId);
+          if (data.columnId) {
+            // Su columna ya no está: va a la primera, y se cuenta como parte que no se ha podido deshacer (el aviso lo dice).
+            if (!columnIds.has(data.columnId)) miss++;
+            data.columnId = await safeColumn(data.columnId);
+          }
           if (data.kindId && !(await db.taskKind.count({ where: { id: data.kindId } }))) delete data.kindId;
           if (data.deliverableId && !(await db.deliverable.count({ where: { id: data.deliverableId } }))) data.deliverableId = null;
           if (data.assigneeId) data.assigneeId = assignable(data.assigneeId);
@@ -957,6 +983,10 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           break;
         }
         case "task.remove": {
+          // La siguiente aparición de una repetida que ya se terminó (tiene a su vez la suya) se queda: quitarla borraba una
+          // tarea terminada y, al volver a terminar la de origen, la serie salía duplicada. Solo la que nació así: rehacer un
+          // borrado (o deshacer una importación) sí la quita.
+          if (op.next && await db.task.count({ where: { id: op.id, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } } })) { miss++; break; }
           const atts = await db.taskAttachment.findMany({ where: { taskId: op.id }, select: { id: true } });
           const { count } = await db.$transaction(async (tx) => {
             await lockTaskRowsForDelete(tx, [op.id]);
@@ -973,6 +1003,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const s = op.snap;
           if (await db.task.count({ where: { id: s.task.id } })) { miss++; break; }
           const t = s.task;
+          // Rehacer «terminar» una repetida que entretanto terminó otra persona: su siguiente aparición ya está; otra más
+          // duplicaba la serie.
+          if (op.next && t.recurrenceFromId && (await db.task.count({ where: { recurrenceFromId: t.recurrenceFromId } }))) break;
           const kindOk = await db.taskKind.count({ where: { id: t.kindId } });
           const kindId = kindOk ? t.kindId : (await db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }))?.id;
           const columnId = await safeColumn(t.columnId);
@@ -1242,12 +1275,13 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const labelOk = new Set(labels.map((l) => l.id));
     let first: Promise<string | undefined> | null = null;
     // Por juego de campos (los que quedan tras las comprobaciones) y si lleva etiquetas: cada grupo, una sentencia.
-    const groups = new Map<string, { keys: TaskField[]; withLabels: boolean; rows: { op: TaskSetOp; data: TaskData; labelIds: string[] }[] }>();
+    const groups = new Map<string, { keys: TaskField[]; withLabels: boolean; rows: { op: TaskSetOp; data: TaskData; labelIds: string[]; columnGone: boolean }[] }>();
     for (const op of run) {
       if (!presentIds.has(op.id)) { s++; continue; }
       const data = { ...op.data };
       if ("blockedById" in data && awaitingBlocker.size) blockSettled(op.id);
-      if (data.columnId) data.columnId = columnIds.has(data.columnId) ? data.columnId : await (first ??= firstColumn());
+      const columnGone = !!data.columnId && !columnIds.has(data.columnId); // cuenta como parte no deshecha, como en applyOne
+      if (columnGone) data.columnId = await (first ??= firstColumn());
       if (data.kindId && !kindOk.has(data.kindId)) delete data.kindId;
       if (data.deliverableId && !deliverableOk.has(data.deliverableId)) data.deliverableId = null;
       if (data.assigneeId) data.assigneeId = assignable(data.assigneeId);
@@ -1255,7 +1289,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       const keys = (Object.keys(data) as TaskField[]).filter((k) => TASK_DATA_KEYS.has(k) && data[k] !== undefined).sort();
       const key = `${keys.join(",")}|${op.labelIds ? "L" : ""}`;
       const g = groups.get(key) ?? { keys, withLabels: !!op.labelIds, rows: [] };
-      g.rows.push({ op, data, labelIds: (op.labelIds ?? []).filter((id) => labelOk.has(id)) });
+      g.rows.push({ op, data, labelIds: (op.labelIds ?? []).filter((id) => labelOk.has(id)), columnGone });
       groups.set(key, g);
     }
     const now = new Date();
@@ -1279,7 +1313,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           return n;
         });
         // Una tarea borrada justo entre la comprobación y el UPDATE: como el P2025 de task.update, cuenta como no aplicada.
-        s += g.rows.length - count;
+        s += g.rows.length - count + g.rows.filter((r) => r.columnGone).length;
       } catch (err) {
         console.error("[undo] lote task.set: se repite una a una", err);
         s += await oneByOne(g.rows.map((r) => r.op));
@@ -1290,8 +1324,10 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
 
   /** Lote de task.remove: un DELETE … RETURNING; ficheros y caché, solo de las que de verdad se borran. */
   const removeTasks = async (run: TaskRemoveOp[]): Promise<number> => {
-    const ids = run.map((op) => op.id);
     try {
+      // Las apariciones de una repetida que ya se terminaron se quedan (ver applyOne).
+      const kept = new Set((await db.task.findMany({ where: { id: { in: run.flatMap((op) => (op.next ? [op.id] : [])) }, projectId, recurrenceFromId: { not: null }, recurrenceNext: { isNot: null } }, select: { id: true } })).map((t) => t.id));
+      const ids = run.map((op) => op.id).filter((id) => !kept.has(id));
       const atts = await db.taskAttachment.findMany({ where: { taskId: { in: ids } }, select: { id: true, taskId: true } });
       const deleted = new Set(
         await db.$transaction(async (tx) => {

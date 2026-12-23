@@ -157,7 +157,7 @@ and updates don't touch it.
 
 **Other installer options** (added at the end of the command):
 
-- `--version 1.49.0` installs that version instead of the latest one (1.38.0 or later).
+- `--version 1.49.0` installs that version instead of the latest one (1.47.0 or later).
 - `--dir /srv/pizarro` uses another folder (by default, `/opt/pizarro`).
 - `--yes` installs Docker without asking, if it is missing.
 - `--build` builds Pizarro on the server instead of downloading it ready-made (needs 2 GB of RAM).
@@ -174,7 +174,8 @@ nano /opt/pizarro/deploy/.env
 ```
 
 Move around with the arrow keys and type or change what you need. To save, press **Ctrl+O** and then Enter; to exit,
-**Ctrl+X** (on a Mac too: Ctrl, not Cmd). Then apply the change:
+**Ctrl+X** (on a Mac too: Ctrl, not Cmd). If a password contains the `$` sign, put it in single quotes
+(`SMTP_PASS='a$b'`): in double quotes, Docker cuts it short. Then apply the change:
 
 ```bash
 cd /opt/pizarro/deploy
@@ -559,6 +560,9 @@ If you lose the server, you need the recovery kit and your external destination:
    docker compose up -d
    ```
 
+If your backups are in a folder (disk, NAS) and not in S3, mount it before restoring, the way you did when you set it up
+([technical documentation](../../INSTALL.md#4-copias-de-seguridad), in Spanish), and use `external:latest` instead of `s3:latest`.
+
 To pick a specific backup, go back to an earlier backup on the same server or restore on Railway, Render or Fly.io,
 see the
 [technical documentation](../../INSTALL.md#6-restaurar) (in Spanish).
@@ -573,8 +577,8 @@ Before updating, make a backup: *Administration → Backups → Create backup no
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/pla87/pizarro/stable/deploy/get.sh | sh
 ```
 
-It downloads the latest published version, starts it and keeps your configuration, the recovery kit and your data. Any
-changes the database needs are applied automatically. If the update is interrupted halfway, the previous installation
+It downloads the latest published version, starts it and keeps your configuration, the recovery kit, any files you added
+to `deploy/` and your data. Any changes the database needs are applied automatically. If the update is interrupted halfway, the previous installation
 stays intact.
 
 **On Railway** you don't need to do anything: if the service follows the `stable` branch, it updates itself every time

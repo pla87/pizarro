@@ -20,7 +20,7 @@ import {
   type FullManifest,
   type ManifestFile,
 } from "../src/lib/backup-files";
-import { restoreFiles } from "../src/lib/backup-restore";
+import { parseSource, resolveStem, restoreFiles } from "../src/lib/backup-restore";
 import { isDeleteRefused, S3Client } from "../src/lib/backup-s3";
 import { startFakeS3 } from "./fake-s3";
 
@@ -206,8 +206,18 @@ test("destinos: subida incremental, reanudación, retención y restauración de 
     bad[bad.length - 20] = bad[bad.length - 20]! ^ 1;
     s3.objects.set(victim, bad);
     await rm(path.join(target, "releases/r1.bin"));
-    await assert.rejects(restoreFiles(s3dest, m3, target, key), /releases\/r1.bin/);
+    // …pero no impide restaurar los demás (antes se paraba ahí y no había forma de saltarlo), ni uno que ya no está.
+    const absent = m3.files.find((f) => f.p === "a3.webp")!;
+    s3.objects.delete(`pizarro/${objectKey(absent.o)}`);
+    const target2 = await tmp();
+    const partial = await restoreFiles(s3dest, m3, target2, key);
+    assert.deepEqual([partial.restored, partial.failed.map((f) => f.path).sort()], [3, ["a3.webp", "releases/r1.bin"]]);
+    assert.deepEqual((await restoreFiles(s3dest, m3, target, key)).failed.map((f) => f.path), ["releases/r1.bin"]);
     await assert.rejects(readFile(path.join(target, "releases/r1.bin")), "no queda un fichero a medias");
+    // Lo que afecta a todos sí para: un almacenamiento que falla no se confunde con ficheros perdidos.
+    s3.failIf = (method, k) => method === "GET" && k.includes("files/");
+    await assert.rejects(restoreFiles(s3dest, m3, await tmp(), key), /HTTP 500/);
+    s3.failIf = null;
 
     // Firma: con otra clave secreta, S3 responde 403 y el error no muestra secretos.
     const wrong = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "otra-clave", prefix: "" });
@@ -215,6 +225,52 @@ test("destinos: subida incremental, reanudación, retención y restauración de 
   } finally {
     await s3.close();
   }
+});
+
+test("un fichero borrado durante la copia que tiene otro igual en disco: el contenido se guarda desde ese", async () => {
+  const root = await tmp();
+  const backups = path.join(root, "backups");
+  await mkdir(backups, { recursive: true });
+  for (const n of ["a.bin", "b.bin"]) await writeFile(path.join(root, n), "igual");
+  const b = await makeBackup(root, backups, new Date("2026-10-01T03:00:00Z"));
+  await rm(path.join(root, "a.bin"));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const r = await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+  assert.deepEqual([r.missing, r.uploaded], [undefined, 1]);
+  const target = await tmp();
+  const saved = await readManifest(dest, b.manifest.stem, key);
+  assert.deepEqual((await restoreFiles(dest, saved, target, key)).failed, []);
+  assert.equal(await readFile(path.join(target, "b.bin"), "utf8"), "igual");
+  // Un almacenamiento que no contesta para: no se da cada fichero por perdido (eran minutos de espera por cada uno).
+  const hung = Object.assign(Object.create(dest) as DirDestination, { get: () => { throw Object.assign(new Error("Sin respuesta de S3 en 60 s."), { code: "ETIMEDOUT" }); } });
+  await assert.rejects(restoreFiles(hung, saved, await tmp(), key), /Sin respuesta/);
+});
+
+test("un fichero borrado mientras se hace la copia no se promete en su manifiesto (restaurarla fallaba)", async () => {
+  const root = await tmp();
+  const backups = path.join(root, "backups");
+  await mkdir(backups, { recursive: true });
+  for (const n of ["a.bin", "b.bin", "c.bin"]) await writeFile(path.join(root, n), n);
+  const b = await makeBackup(root, backups, new Date("2026-10-01T03:00:00Z"));
+  await rm(path.join(root, "b.bin"));
+  const dest = new DirDestination("dir", await tmp(), true);
+  const r = await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+  assert.equal(r.missing, 1);
+  const saved = await readManifest(dest, b.manifest.stem, key);
+  assert.deepEqual([saved.files.map((f) => f.p), saved.fileCount, saved.fileBytes], [["a.bin", "c.bin"], 2, 10]);
+  assert.deepEqual((await restoreFiles(dest, saved, await tmp(), key)).failed, []);
+  // Repetir la subida no reescribe el manifiesto (con un bloqueo de retención fallaría).
+  assert.equal((await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root })).bytes, 0);
+});
+
+test("origen de la restauración: el nombre a secas es la carpeta local, una carpeta que no existe se dice y un .pzman sin su .pzbak también", async () => {
+  const root = await tmp();
+  const stem = "pizarro-backup-20261001T030000Z";
+  assert.equal(parseSource(stem, { localDir: root }).dest.id, "local");
+  await writeFile(path.join(root, `${stem}.pzman`), "x");
+  await assert.rejects(resolveStem(parseSource(stem, { localDir: root })), /Falta el volcado de la base de datos \(.*\.pzbak\)/);
+  const env = { BACKUP_EXTERNAL_DIR: path.join(root, "sin-montar") };
+  await assert.rejects(resolveStem(parseSource("external:latest", { localDir: root, env })), /sin-montar no existe aquí.*compose\.override\.yml/);
 });
 
 test("copia mucho menor que la del destino: se detecta con mínimos (filas y ficheros)", async () => {

@@ -14,6 +14,18 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 85 (aplicada en su rama, sin publicar; sesión en la nube):** caza de fallos con 689 comprobaciones ejecutadas,
+cada una con su resultado en `docs/BUGS-300.md` (riesgos ordenados por daño, tabla y estado). Un arreglo por commit, con su
+prueba. Lo que podía costar datos o servicio: el migrador se recupera de un corte o un disco lleno a mitad de una migración;
+actualizar conserva los ficheros añadidos en `deploy/` y estrena el Caddyfile nuevo (el propio queda en `.anterior`); el
+instalador no crea claves nuevas sobre una base que ya existe; restaurar sigue con los demás ficheros si uno está dañado y deja
+las tareas exactamente como estaban; la copia no promete ficheros que ya no están y busca otro igual; importar un CSV con unas
+comillas sin cerrar da error en vez de tragarse el resto. Lo que perdía trabajo: borradores que se borraban al entrar por un
+enlace o sin conexión, HTML escrito como texto en el editor con barra, deshacer sobre columnas o repetidas que tocó otra
+persona, soltar por debajo de la última tarjeta. Venta: «Comprar» abría un correo al propio cliente; ahora va al precio de
+getpizarro.com. Servicios caídos (Google, Telegram, correo): se dice qué pasa y qué revisar. Método: agentes por bloque sobre
+la aplicación en marcha y un revisor independiente que intentó desmentir los arreglos graves: encontró huecos en tres.
+
 **Ronda 84 (ya aplicada, v1.84.0; sesión en la nube; la «R75» del propietario):** (M1) la línea de soltar del editor
 con barra ya no sale con archivos que solo se adjuntan (`AttachAwareDropcursor`); (M2) clic en el margen derecho del
 editor → final de esa línea (`clickPastLineEnd`); (M3) el anillo de foco del panel de fijas rodea toda la fila

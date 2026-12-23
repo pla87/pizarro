@@ -166,7 +166,7 @@ The token is stored encrypted and never shown again (only its last 4 characters)
 
 ## Step 9. Each person connects their WhatsApp
 
-1. **My profile → Notices → Notices on your phone → WhatsApp**: type your number in international format (`+34…`).
+1. **My profile → Notifications → Notifications on your phone → WhatsApp**: type your number in international format (`+34…`).
 2. Check the **consent** box (you agree to receive Pizarro notices on WhatsApp at that number).
 3. Press **Save and send code**. A WhatsApp arrives with “123456 is your verification code.” and a **Copy code**
    button.

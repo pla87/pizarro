@@ -24,6 +24,10 @@ export const colaboracion: Record<string, string> = {
   "{names} tienen abierta esta tarea": "{names} have this task open",
   "Cambió el título de «{from}» a «{to}»": "Changed the title from “{from}” to “{to}”",
   "Editó la descripción": "Edited the description",
+  // Tipos de serie dentro de los mensajes del historial y de Logs (kindNameParam).
+  "Funcionalidad": "Feature",
+  "Corrección": "Bug fix",
+  "Respuesta": "Reply",
   "Cambió el tipo de «{from}» a «{to}»": "Changed the type from “{from}” to “{to}”",
   "Asignó la tarea a {name}": "Assigned the task to {name}",
   "Quitó el responsable": "Removed the assignee",

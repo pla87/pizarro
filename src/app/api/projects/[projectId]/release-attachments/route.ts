@@ -81,7 +81,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
   if (zip instanceof Response) return zip;
   const ticket = issueZipTicket(user.id, projectId, items);
   return Response.json(
-    { ...zipPlanBody(zip.packages, zip.maxMb, zip.entries), busy: zipSlotBusy(user.id), ticket },
+    { ...zipPlanBody(zip.packages, zip.maxMb, zip.entries), missing: zip.missing, busy: zipSlotBusy(user.id), ticket },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
@@ -124,7 +124,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
 }
 
 /** Adjuntos de esas tareas (visibles para esta persona) con su tamaño en disco y su reparto en paquetes. */
-async function loadZip(t: Awaited<ReturnType<typeof getT>>, user: User, projectId: string, items: readonly ZipItem[]): Promise<Response | { entries: ZipEntry[]; packages: ReturnType<typeof planZipEntries>; maxMb: number }> {
+async function loadZip(t: Awaited<ReturnType<typeof getT>>, user: User, projectId: string, items: readonly ZipItem[]): Promise<Response | { entries: ZipEntry[]; packages: ReturnType<typeof planZipEntries>; maxMb: number; missing: number }> {
   const ids = new Set(items.map((i) => i.taskId));
   const tasks = await db.task.findMany({
     where: { id: { in: [...ids] }, projectId, project: visibleProjectsWhere(user) },
@@ -148,10 +148,10 @@ async function loadZip(t: Awaited<ReturnType<typeof getT>>, user: User, projectI
       candidates.push({ id: a.id, name: names[i]!, file, open: () => createReadStream(file) });
     }
   }
-  // Fichero ausente en disco: se omite en lugar de romper toda la descarga.
+  // Fichero ausente en disco: se omite en lugar de romper toda la descarga (y la página lo dice).
   const entries = await sizedZipEntries(candidates, (c) => stat(c.file).then((st) => st.size, () => null));
   if (entries.length === 0) return new Response(t("No hay adjuntos disponibles"), { status: 404 });
-  return { entries, packages: planZipEntries(entries, releaseZipMaxMb), maxMb: releaseZipMaxMb };
+  return { entries, packages: planZipEntries(entries, releaseZipMaxMb), maxMb: releaseZipMaxMb, missing: candidates.length - entries.length };
 }
 
 /** Un paquete del vale, en descarga directa del navegador: el vale apunta si empezó, si terminó entero o si falló. */

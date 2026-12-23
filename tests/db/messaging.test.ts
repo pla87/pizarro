@@ -133,6 +133,13 @@ describe("Telegram: configuración", () => {
     // Telegram rechaza el token: se explica y no se guarda nada nuevo.
     replies.getMe = () => new Response(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }), { status: 401 });
     expectFail(await saveTelegramBot({ token: "987654321:BBHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0" }), /Telegram no acepta este token.*401/);
+    // Una caída, el límite de peticiones o un corte no dicen nada del token: no se culpa al token.
+    for (const reply of [() => new Response("{}", { status: 500 }), () => new Response(JSON.stringify({ ok: false, error_code: 429, description: "Too Many Requests" }), { status: 429 }), () => { throw new TypeError("fetch failed"); }]) {
+      replies.getMe = reply;
+      const res = await saveTelegramBot({ token: "987654321:BBHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0" });
+      expectFail(res, /No se ha podido comprobar el token/);
+    }
+    replies.getMe = () => new Response(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }), { status: 401 });
     // El registro de actividad no lleva el token.
     await flushLogs();
     const logs = await db.appLog.findMany({ where: { action: { startsWith: "settings." } }, select: { message: true, details: true } });

@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTaskLink, editComment, moveTask, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
+import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
+import { createColumn, deleteColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
+import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
 import { redoChecked, undoChecked, undoLast } from "../../src/actions/undo";
 import { fingerprintOps, isObsoleteFingerprint } from "../../src/lib/undo";
 
@@ -352,5 +354,141 @@ describe("la huella delata cambios ajenos sin historial", () => {
     assert.equal(isObsoleteFingerprint((await db.undoEntry.findUniqueOrThrow({ where: { id: oldOne.id } })).fingerprint), true);
     expectFail(await redoChecked(y.f.project.id, y.task.id), OBSOLETE_REDO);
     assert.notEqual(await title(y.task.id), "Mío");
+  });
+});
+
+describe("columnas: otra persona las cambió después", () => {
+  test("nombre, límite y rol: se pregunta antes de pisar su cambio, y al aceptar se aplica", async () => {
+    const { me, ana, f } = await team();
+    const id = f.columns.doing;
+    const steps = [
+      { mine: () => renameColumn(id, "Mío"), theirs: () => renameColumn(id, "De Ana") },
+      { mine: () => setColumnWipLimit(id, 3), theirs: () => setColumnWipLimit(id, 20) },
+      { mine: () => setColumnRole(id, "WAITING"), theirs: () => setColumnRole(id, "ROUTINES") },
+    ];
+    for (const s of steps) {
+      await loginAs(me);
+      const before = await db.column.findUniqueOrThrow({ where: { id } });
+      expectOk(await s.mine() as never);
+      await loginAs(ana);
+      expectOk(await s.theirs() as never);
+      const theirs = await db.column.findUniqueOrThrow({ where: { id } });
+      await loginAs(me);
+      const res = expectOk(await undoChecked(f.project.id));
+      assert.match(res.conflict?.message ?? "", /Otra persona ha cambiado esto después/);
+      assert.deepEqual(await db.column.findUniqueOrThrow({ where: { id } }), theirs, "sin confirmar no se toca");
+      expectOk(await undoChecked(f.project.id, null, res.conflict!.entryId));
+      const after = await db.column.findUniqueOrThrow({ where: { id } });
+      assert.deepEqual([after.name, after.wipLimit, after.role], [before.name, before.wipLimit, before.role]);
+    }
+  });
+
+  test("mis propios cambios seguidos en la misma columna se deshacen y rehacen sin preguntar", async () => {
+    const { me, f } = await team();
+    await loginAs(me);
+    const id = f.columns.doing;
+    expectOk(await renameColumn(id, "Uno"));
+    expectOk(await setColumnWipLimit(id, 4));
+    expectOk(await renameColumn(id, "Dos"));
+    for (let i = 0; i < 3; i++) assert.ok(expectOk(await undoChecked(f.project.id)).applied);
+    for (let i = 0; i < 3; i++) assert.ok(expectOk(await redoChecked(f.project.id)).applied);
+    for (let i = 0; i < 3; i++) assert.ok(expectOk(await undoChecked(f.project.id)).applied);
+    assert.equal((await db.column.findUniqueOrThrow({ where: { id } })).wipLimit, null);
+  });
+
+  test("columna que creé y otra persona renombró: se pregunta", async () => {
+    const { me, ana, f } = await team();
+    await loginAs(me);
+    const c = expectOk(await createColumn(f.project.id, "Borrador"));
+    await loginAs(ana);
+    expectOk(await renameColumn(c.id, "De Ana"));
+    await loginAs(me);
+    assert.ok(expectOk(await undoChecked(f.project.id)).conflict);
+    assert.equal(await db.column.count({ where: { id: c.id } }), 1);
+  });
+
+  test("web de «Compartir fuera» generada después por otra persona: se avisa de que su enlace se perdería", async () => {
+    const { me, ana, f } = await team();
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectOk(await setProjectShareOut(f.project.id, true));
+    const id = f.columns.doing;
+    await makeTask(f, { columnId: id });
+    await loginAs(me);
+    expectOk(await setColumnRole(id, "WAITING"));
+    expectOk(await setColumnRole(id, "NONE"));
+    await loginAs(ana);
+    expectOk(await setColumnShareOut(id));
+    expectOk(await generateShareWeb(id, {}));
+    await loginAs(me);
+    const res = expectOk(await undoChecked(f.project.id));
+    assert.match(res.conflict?.message ?? "", /enlace de «Compartir fuera» que se generó dejará de funcionar/);
+    assert.equal(res.conflict!.danger, true);
+    assert.equal((await db.columnShare.findFirstOrThrow({ where: { columnId: id } })).revokedAt, null);
+  });
+});
+
+describe("deshacer sin perder lo que ha pasado entretanto", () => {
+  test("terminar una repetida cuya copia ya terminó otra persona: la copia se queda y la serie no se duplica", async () => {
+    const { me, ana, f } = await team();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY", dueDate: new Date("2026-12-20") });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    const copy = await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } });
+    await loginAs(ana);
+    expectOk(await moveTask(copy.id, f.columns.done, null, null));
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id));
+    const res = expectOk(await undoChecked(f.project.id, null, ask.conflict!.entryId));
+    assert.equal(res.applied?.skipped, 1);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: copy.id } })).columnId, f.columns.done);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 3, "la original, la copia terminada y la siguiente");
+  });
+
+  test("rehacer el borrado de una repetida intermedia (con origen y siguiente) la vuelve a borrar, sola y en bloque", async () => {
+    const { me, f } = await team();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY", dueDate: new Date("2026-12-20") });
+    const other = await makeTask(f, { title: "Otra" });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    const mid = await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } });
+    expectOk(await moveTask(mid.id, f.columns.done, null, null));
+    for (const ids of [[mid.id], [mid.id, other.id]]) {
+      expectOk(await deleteTasks(ids));
+      assert.equal(expectOk(await undoChecked(f.project.id)).applied?.skipped, 0);
+      assert.equal(await db.task.count({ where: { id: { in: ids } } }), ids.length);
+      assert.equal(expectOk(await redoChecked(f.project.id)).applied?.skipped, 0);
+      assert.equal(await db.task.count({ where: { id: { in: ids } } }), 0);
+      expectOk(await undoChecked(f.project.id));
+    }
+  });
+
+  test("rehacer terminar una repetida que entretanto terminó otra persona no crea una segunda siguiente", async () => {
+    const { me, ana, f } = await team();
+    const t = await makeTask(f, { title: "Diaria", recurrence: "DAILY", dueDate: new Date("2026-12-20") });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    expectOk(await undoChecked(f.project.id));
+    assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 1);
+    await loginAs(ana);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    const next = await db.task.findFirstOrThrow({ where: { recurrenceFromId: t.id } });
+    await loginAs(me);
+    const ask = expectOk(await redoChecked(f.project.id));
+    if (ask.conflict) expectOk(await redoChecked(f.project.id, null, ask.conflict.entryId));
+    assert.deepEqual((await db.task.findMany({ where: { projectId: f.project.id, id: { not: t.id } }, select: { id: true } })).map((r) => r.id), [next.id]);
+  });
+
+  test("columna de origen borrada: la tarea va a la primera y se dice que no se ha podido del todo", async () => {
+    const { me, ana, f } = await team();
+    const t = await makeTask(f, { columnId: f.columns.doing, title: "Informe" });
+    await loginAs(me);
+    expectOk(await moveTask(t.id, f.columns.done, null, null));
+    await loginAs(ana);
+    expectOk(await deleteColumn(f.columns.doing));
+    await loginAs(me);
+    const res = expectOk(await undoChecked(f.project.id));
+    assert.equal(res.applied?.skipped, 1);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t.id } })).columnId, f.columns.todo);
   });
 });

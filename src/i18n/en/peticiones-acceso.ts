@@ -28,6 +28,7 @@ export const peticionesAcceso: Record<string, string> = {
   "{actor} pide acceso a {task}": "{actor} is asking for access to {task}",
   "{actor} te ha dado acceso a {task}": "{actor} has given you access to {task}",
   "Apruébalo o recházalo en Avisos, en «Peticiones de acceso».": "Approve or reject it in Notifications, under “Access requests”.",
+  "Otra persona ya ha resuelto esta petición.": "Someone else has already resolved this request.",
   "Abrir las peticiones de acceso": "Open the access requests",
   "{n} aviso(s) de petición de acceso creados ({external} con envío externo)": "{n} access request notice(s) created ({external} with external delivery)",
   "Aviso a quien pidió acceso: ya lo tiene": "Notice to the person who asked for access: they now have it",

@@ -262,6 +262,55 @@ test("migrador propio: arreglada la causa, el arranque siguiente reintenta sola 
   assert.match(again.stderr, /falló a medias \(P3009\): 20261120000000_vieja/);
 });
 
+test("migrador propio: si el proceso muere a mitad y PostgreSQL termina la migración sin él, el arranque siguiente la da por aplicada", async () => {
+  // Contenedor matado (memoria, plazo de parada agotado): PostgreSQL no se entera hasta acabar la consulta en curso y la confirma.
+  const name = "20270101000000_nueva";
+  const old = "20261120000000_vieja";
+  const { dir, url } = await setup("nat_kill", { ...INIT, [name]: '-- Prueba\nBEGIN;\nCREATE TABLE "Nueva" (id int);\nSELECT pg_sleep(1.5);\nCOMMIT;\n-- fin' });
+  const o = await setup("nat_kill_old", { ...INIT, [old]: 'CREATE TABLE "Vieja" (id int);\nSELECT pg_sleep(1.5) -- sin punto y coma\n' });
+  for (const [d, u, n, table] of [[dir, url, name, "Nueva"], [o.dir, o.url, old, "Vieja"]] as const) {
+    const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: u };
+    const child = spawn(process.execPath, [resolve("scripts/migrate.mjs"), "--wait", "5"], { cwd: d, env, stdio: "ignore" });
+    const db = new URL(u).pathname.slice(1);
+    const running = async () => (await admin(`SELECT 1 FROM pg_stat_activity WHERE datname = '${db}' AND state = 'active' AND query LIKE '%pg_sleep(1.5)%' AND pid <> pg_backend_pid()`)).rowCount;
+    for (let i = 0; i < 200 && !(await running()); i++) await sleep(25);
+    assert.ok(await running(), "la migración está en marcha");
+    child.kill("SIGKILL");
+    // Arranque inmediato: espera al candado de la conexión huérfana y no repite nada.
+    const next = await start(d, u);
+    assert.equal(next.status, 0, next.stdout + next.stderr);
+    assert.equal(await tableExists(u, table), true);
+    const rows = (await admin(`SELECT finished_at, rolled_back_at, applied_steps_count FROM _prisma_migrations WHERE migration_name = '${n}'`, u)).rows;
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].finished_at && !rows[0].rolled_back_at);
+    assert.equal(rows[0].applied_steps_count, 1);
+  }
+});
+
+test("migrador propio: un fallo pasajero (disco lleno) se reintenta en cada arranque hasta que se arregla; uno de verdad, una vez", async () => {
+  // Docker reinicia la app cada pocos segundos: con el disco aún lleno se gastaba el único reintento y, al liberar espacio, la app
+  // seguía sin arrancar. RAISE con el SQLSTATE 53100 hace de disco lleno mientras "Permiso" esté vacía.
+  const full = "DO $$ BEGIN IF (SELECT count(*) FROM \"Permiso\") = 0 THEN RAISE EXCEPTION 'could not extend file: No space left on device' USING ERRCODE = '53100'; END IF; END $$;";
+  const cases = { "20270101000000_nueva": `BEGIN;\nCREATE TABLE "T" (id int);\n${full}\nCOMMIT;\n`, "20261120000000_vieja": `CREATE TABLE "T" (id int);\n${full}\n` };
+  for (const [i, [name, sql]] of Object.entries(cases).entries()) {
+    const { dir, url } = await setup(`nat_full_${i}`, { ...INIT, [name]: sql });
+    for (let n = 0; n < 4; n++) {
+      const r = await start(dir, url, NATIVE);
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /sin espacio en el disco/);
+      assert.match(r.stderr, /se volverá a intentar sola/);
+      assert.doesNotMatch(r.stderr, /P3009/);
+      assert.equal(await tableExists(url, "T"), false);
+    }
+    // Los intentos no llenan la tabla: como mucho, el último revertido y el pendiente.
+    assert.ok((await rowsOf(url, name)).length <= 2);
+    await admin('INSERT INTO "Permiso" VALUES (1)', url);
+    const ok = await start(dir, url, NATIVE);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.equal(await tableExists(url, "T"), true);
+  }
+});
+
 test("migrador propio: comparte el candado de Prisma (pg_advisory_lock 72707369): espera a quien lo tiene y luego no repite nada", async () => {
   const { dir, url } = await setup("nat_lock", { ...INIT, "20270101000000_nueva": NUEVA });
   const holder = new pg.Client({ connectionString: url });

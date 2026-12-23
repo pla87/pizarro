@@ -100,7 +100,8 @@ export const createBoardCollisionDetection = (algos: {
     if (cardHits.length) return cardHits;
     // En el hueco entre dos tarjetas de la columna, la más cercana: si no, al cruzar cada hueco el destino saltaba a la
     // columna y volvía a la tarjeta siguiente, y todas las tarjetas de la columna se recolocaban dos veces (tirones).
-    // Por encima de la primera o por debajo de la última sigue mandando la columna (la tarjeta va al final).
+    // Por encima de la primera o por debajo de la última sigue mandando la columna (la tarjeta va al final), salvo si la
+    // arrastrada es de esa misma columna: con la columna de destino no se movía, y soltarla bajo la última no hacía nada.
     const pointer = args.pointerCoordinates;
     if (column) {
       let nearest: (typeof cards)[number] | null = null;
@@ -121,7 +122,7 @@ export const createBoardCollisionDetection = (algos: {
           nearest = card;
         }
       }
-      if (nearest && pointer.y > top && pointer.y < bottom) return [{ id: nearest.id, data: { droppableContainer: nearest, value: best } }];
+      if (nearest && pointer.y > top && (pointer.y < bottom || containerOf(args.active) === column)) return [{ id: nearest.id, data: { droppableContainer: nearest, value: best } }];
     }
     if (columnHits.length) return columnHits;
   }

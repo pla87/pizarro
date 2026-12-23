@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  envMailConfig, formatFrom, withSenderName, GMAIL_PRESET, isLocalSmtpHost, parseMailSettings, resolveMailConfig, sanitizeSmtpError, smtpPlaintextAllowed, validateMailSettings, EMPTY_MAIL_SETTINGS,
+  envMailConfig, formatFrom, withSenderName, GMAIL_PRESET, isLocalSmtpHost, parseMailSettings, resolveMailConfig, sanitizeSmtpError, smtpErrorHint, smtpPlaintextAllowed, validateMailSettings, EMPTY_MAIL_SETTINGS,
 } from "../src/lib/mail-settings-core";
 
 const saved = { ...EMPTY_MAIL_SETTINGS, host: "smtp.example.com", port: 587, secure: false, user: "u@example.com", fromName: "Pizarro", fromAddress: "p@example.com", hasPassword: true };
@@ -84,6 +84,17 @@ describe("ajustes de email (parte pura)", () => {
     assert.equal(validateMailSettings({ ...ok, port: 0 }).ok, false);
     assert.equal(validateMailSettings({ ...ok, fromAddress: "x" }).ok, false);
     assert.deepEqual(validateMailSettings({ ...ok, host: "" }), { ok: true, value: { host: "", port: 465, secure: true, user: "", fromName: "", fromAddress: "", mode: "gmail" } });
+  });
+
+  test("los fallos de conexión más comunes dicen qué revisar", () => {
+    const hint = (m: string) => smtpErrorHint(m) ?? "";
+    assert.match(hint("80B8:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number:../deps"), /465.*587/);
+    assert.match(hint("Greeting never received"), /465.*587/);
+    assert.match(hint("connect ECONNREFUSED 127.0.0.1:4999"), /puerto/);
+    assert.match(hint("getaddrinfo ENOTFOUND smtp.gmial.com"), /no se encuentra/);
+    assert.match(hint("self-signed certificate"), /certificado/);
+    assert.match(hint("Invalid login: 535 5.7.8"), /contraseña de aplicación/);
+    assert.equal(smtpErrorHint("451 4.3.0 temporary failure"), null);
   });
 
   test("el error de SMTP se limpia: sin secretos, una línea y acotado", () => {

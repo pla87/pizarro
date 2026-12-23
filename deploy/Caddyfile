@@ -9,6 +9,23 @@
 		header_up X-Real-IP {remote_host}
 	}
 
+	# La app aún no contesta (arrancando, o migrando la base tras actualizar): en vez de una página en blanco, un aviso
+	# que se recarga solo. Solo para páginas; lo demás recibe el código de error de siempre, sin cuerpo.
+	handle_errors 502 503 504 {
+		@page header Accept *text/html*
+		header @page Content-Type "text/html; charset=utf-8"
+		header @page Cache-Control no-store
+		header @page Refresh 5
+		respond @page <<HTML
+			<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pizarro</title>
+			<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto 0;padding:0 1.5rem}h1{font-size:1.25rem}p{opacity:.8}</style>
+			<h1>Pizarro está arrancando</h1><p>Suele tardar menos de un minuto; tras actualizar puede tardar algo más. Esta página se recarga sola.</p>
+			<h1 lang="en">Pizarro is starting</h1><p lang="en">It usually takes less than a minute, or a bit longer after an update. This page reloads by itself.</p>
+			</html>
+			HTML {err.status_code}
+		respond "" {err.status_code}
+	}
+
 	# Registro de accesos sin direcciones: la ruta de una petición puede llevar un token (calendario suscrito
 	# /api/calendar/<token>.ics, /reset/<token>, /confirm/<token>, /login/verify?token=…), y la cabecera Referer
 	# y la Location de una redirección, lo mismo (la app manda Referrer-Policy: same-origin, así que dentro del

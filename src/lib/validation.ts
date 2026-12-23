@@ -5,7 +5,7 @@ import { isHttpUrl, normalizeLinkUrl } from "./link-url";
 import { cleanName, cleanTitle } from "./name-spaces";
 import { isReservedName } from "./reserved-names";
 import { ID_RE } from "./row-id";
-import { MAX_CLIENT, MAX_COST, MAX_HOURS, TASK_PRIORITIES } from "./task-fields";
+import { MAX_CLIENT, MAX_COST, MAX_HOURS, plainDecimal, TASK_PRIORITIES } from "./task-fields";
 import { FILE_MAX_MAX_MB, FILE_MAX_MIN_MB } from "./upload-size";
 import { HEX_COLOR_RE, INPUT_COLUMN_ROLES, liveColumnRole, MAX_DESCRIPTION, MAX_TITLE, PALETTE, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "./constants";
 
@@ -81,7 +81,7 @@ function decimalField(max: number, message: string) {
     .nullable()
     .transform((val, ctx) => {
       if (val === null) return null;
-      const raw = typeof val === "number" ? String(val) : val.trim().replace(",", ".");
+      const raw = typeof val === "number" ? String(val) : plainDecimal(val);
       if (raw === "") return null;
       if (!/^\d{1,10}(\.\d{1,2})?$/.test(raw) || Number(raw) > max) {
         ctx.addIssue({ code: "custom", message });

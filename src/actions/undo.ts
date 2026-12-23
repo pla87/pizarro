@@ -73,7 +73,8 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const items = addedItems(c.added, t);
   // Quitar la tarea entera (deshacer su creación, rehacer su borrado) se lleva también lo que otros le añadieron.
   const loses = items ? ` ${t("También se borrará lo que añadieron: {items}.", { items })}` : "";
-  return { title: t("Cambios de otras personas"), message: `${what}${loses} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items };
+  const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
+  return { title: t("Cambios de otras personas"), message: `${what}${loses}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
 }
 
 /**

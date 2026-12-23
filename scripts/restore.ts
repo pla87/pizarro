@@ -15,7 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBackupKey } from "@/lib/backup-core";
 import { listStems } from "@/lib/backup-dest";
-import { findMigrationsDir, parseSource, restoreBackup } from "@/lib/backup-restore";
+import { connectPg } from "@/lib/backup-pg";
+import { assertSourceFolder, findMigrationsDir, parseSource, restoreBackup } from "@/lib/backup-restore";
+import { decryptSecretInfo } from "@/lib/keyring";
 import { backupsDir, uploadDir } from "@/lib/upload-dir";
 
 const USAGE = `Uso: node dist/restore.mjs <origen> [opciones]
@@ -53,6 +55,7 @@ async function main() {
   const source = parseSource(positional[0]!, { localDir: backupsDir() });
 
   if (flags.has("--list")) {
+    await assertSourceFolder(source.dest);
     const stems = await listStems(source.dest);
     if (!stems.length) log(`No hay copias en ${source.dest.label}.`);
     for (const s of stems) console.log(`${s.stem}  ${Math.round(s.dumpBytes / 1024)} KB  ${s.hasManifest ? "base de datos + ficheros" : s.partial ? "incompleta (se cortó antes del manifiesto)" : "solo base de datos"}`);
@@ -95,10 +98,48 @@ async function main() {
   });
   if (res.db) log(`Base de datos restaurada: ${res.db.totalRows} filas en ${res.db.tables.length} tablas (copia del ${res.db.createdAt}).`);
   if (res.manifest && !res.files && !filesOnly) log(`La copia incluye ${res.manifest.fileCount} ficheros: añade --files-only para restaurarlos ahora.`);
+  if (res.db && !(await secretsReadable(databaseUrl))) {
+    log("AVISO: ENCRYPTION_KEY (o SESSION_SECRET) no es la de la copia: quien tenga la verificación en dos pasos no podrá entrar con su app y las conexiones con Google, el correo y los avisos no funcionarán.");
+    log("Antes de arrancar, pon en .env las claves del kit de recuperación (SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY). No hace falta repetir la restauración.");
+  }
+  const failed = res.files?.failed ?? [];
+  if (failed.length) {
+    console.error(`[restore] ERROR: ${failed.length} de ${res.manifest?.fileCount ?? failed.length} ficheros no se han podido restaurar${res.db ? " (la base de datos y los demás, sí)" : " (los demás, sí)"}:`);
+    for (const f of failed.slice(0, 50)) console.error(`  ${f.path}: ${f.error}`);
+    if (failed.length > 50) console.error(`  … y ${failed.length - 50} más.`);
+    console.error("Prueba con otra copia (--list) u otro destino, con --files-only: solo se escriben los que faltan. La app funciona sin ellos.");
+    process.exitCode = 1;
+    return;
+  }
   log(`Hecho en ${Math.round((Date.now() - started) / 1000)} s. Arranca la app con normalidad (aplicará lo que falte y no tocará los datos).`);
 }
 
+/** ¿Se descifra con las claves de ahora lo que la copia guarda cifrado? (el primer secreto que haya; sin ninguno, sí). */
+async function secretsReadable(databaseUrl: string): Promise<boolean> {
+  const sql = await connectPg(databaseUrl);
+  try {
+    const rows = await sql.$queryRawUnsafe<{ s: string }[]>(`SELECT "totpSecretEnc" AS s FROM "User" WHERE "totpSecretEnc" IS NOT NULL LIMIT 1`);
+    if (rows[0]) decryptSecretInfo(rows[0].s);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await sql.end().catch(() => {});
+  }
+}
+
+/** Los errores más corrientes, con lo que hay que hacer; los demás, tal cual. */
+function explain(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: string } | null)?.code ?? "";
+  if (code === "3D000") return `La base de datos de destino no existe: créala (createdb) y repite. (${msg})`;
+  if (code === "28P01" || code === "28000") return `PostgreSQL no acepta el usuario o la contraseña de DATABASE_URL. (${msg})`;
+  if (/SignatureDoesNotMatch|InvalidAccessKeyId/.test(msg)) return `El almacenamiento S3 no acepta las claves: revisa BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY. (${msg})`;
+  if (code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "EAI_AGAIN") return `No se puede conectar (${msg || code}). Si es PostgreSQL, arráncalo antes: docker compose up -d --wait postgres.`;
+  return msg || code;
+}
+
 main().catch((err) => {
-  console.error("[restore] ERROR:", err instanceof Error ? err.message : err);
+  console.error("[restore] ERROR:", explain(err));
   process.exit(1);
 });

@@ -152,7 +152,7 @@ describe("moveTask", () => {
     assert.equal(next.columnId, f.columns.todo);
     assert.equal(data.spawned[0]!.id, next.id);
     assert.deepEqual(norm(await traces(f.project.id, "tasks.moveTask", since), { ...fixtureNames(f), [a.id]: "A", [next.id]: "NEXT" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Diaria\",\"from\":\"Por hacer\",\"to\":\"Hecho\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false } }, { t: "task.remove", id: "NEXT" }], taskId: "A" }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Diaria\",\"from\":\"Por hacer\",\"to\":\"Hecho\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false } }, { t: "task.remove", id: "NEXT", next: true }], taskId: "A" }],
       events: [{ taskId: "A", code: "done", label: "{\"k\":\"Movió la tarea de «{from}» a «{to}»\",\"p\":{\"from\":\"Por hacer\",\"to\":\"Hecho\"}}" }],
       logs: [{ level: "info", message: "Movió «Diaria» de «Por hacer» a «Hecho»" }],
     });
@@ -193,7 +193,7 @@ describe("moveTasks", () => {
       columnId: "DONE", moved: [{ id: "A", position: 3000 + STEP }, { id: "B", position: 3000 + 2 * STEP }], spawned: ["NEXT"], assigned: [], undo: { id: "<id>" },
     });
     assert.deepEqual(normSorted(await traces(f.project.id, "tasks.moveTasks", since), { ...fixtureNames(f), [a.id]: "A", [b.id]: "B", [next.id]: "NEXT" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió {count} a «{col}»\",\"p\":{\"count\":{\"k\":\"{n} tareas\",\"p\":{\"n\":2}},\"col\":\"Hecho\"}}", ops: sorted([{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.set", id: "B", data: { columnId: "DOING", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.remove", id: "NEXT" }]), taskId: null }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió {count} a «{col}»\",\"p\":{\"count\":{\"k\":\"{n} tareas\",\"p\":{\"n\":2}},\"col\":\"Hecho\"}}", ops: sorted([{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.set", id: "B", data: { columnId: "DOING", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.remove", id: "NEXT", next: true }]), taskId: null }],
       events: sorted([
         { taskId: "A", code: "done", label: "{\"k\":\"Movió la tarea a «{to}»\",\"p\":{\"to\":\"Hecho\"}}" },
         { taskId: "B", code: "done", label: "{\"k\":\"Movió la tarea a «{to}»\",\"p\":{\"to\":\"Hecho\"}}" },

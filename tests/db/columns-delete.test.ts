@@ -32,7 +32,7 @@ describe("borrar columnas a la vez", () => {
       expectOk(await deleteColumn(f.columns.doing));
       const created = expectOk(await createColumn(f.project.id, "Nueva"));
       const entry = await db.undoEntry.findFirstOrThrow({ where: { userId: user.id, projectId: f.project.id, kind: "UNDO" }, orderBy: { createdAt: "desc" }, select: { id: true, ops: true } });
-      assert.deepEqual(entry.ops, [{ t: "column.remove", id: created.id }]);
+      assert.deepEqual((entry.ops as { t: string; id: string }[]).map((o) => [o.t, o.id]), [["column.remove", created.id]]);
       await Promise.all([deleteColumn(f.columns.todo), undoEntry(entry.id)]);
       assert.equal(await columns(f.project.id), 1);
     }

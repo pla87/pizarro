@@ -19,7 +19,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileSha256, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { quoteIdent, restoreDatabase } from "./backup-db";
-import { DirDestination, dumpKey, externalDestinations, listObjectKeys, listStems, readManifest, type BackupDestination, type StemInfo } from "./backup-dest";
+import { DirDestination, dumpKey, externalDestinations, listObjectKeys, listStems, manifestKey, readManifest, type BackupDestination, type StemInfo } from "./backup-dest";
 import { decryptFileObject, mapLimit, objectKey, uniqueObjects, type FullManifest, type ManifestFile } from "./backup-files";
 import { connectPg, type PgSql } from "./backup-pg";
 
@@ -152,6 +152,8 @@ export function parseSource(spec: string, opts: { localDir: string; env?: Record
     if (!m) throw new Error(`«${s}» no es el nombre de una copia (pizarro-backup-AAAAMMDDTHHMMSSZ…) ni «latest».`);
     return m[1]!;
   };
+  // El nombre tal como lo da --list, sin nada delante: la carpeta de copias de esta instalación.
+  if (/^pizarro-backup-\d{8}T\d{6}Z$/.test(spec)) spec = `local:${spec}`;
   const m = /^(local|external|s3):(.+)$/.exec(spec);
   if (m || spec === "latest") {
     const where = m?.[1] ?? "local";
@@ -166,7 +168,15 @@ export function parseSource(spec: string, opts: { localDir: string; env?: Record
   return { dest: new DirDestination("dir", path.dirname(file), true), stem: stemOf(path.basename(file)) };
 }
 
+/** La carpeta de la copia existe. Con Docker, una carpeta externa sin montar parecía «no hay ninguna copia». */
+export async function assertSourceFolder(dest: BackupDestination): Promise<void> {
+  if (!(dest instanceof DirDestination) || dest.id === "local") return;
+  if (await stat(dest.root).then((s) => s.isDirectory(), () => false)) return;
+  throw new Error(`La carpeta ${dest.root} no existe aquí. Con Docker, tiene que estar montada en el contenedor de la app: con compose.override.yml (docs/INSTALL.md, sección 4.2) o con «-v /ruta/en/el/servidor:${dest.root}» en la orden.`);
+}
+
 export async function resolveStem(src: Source): Promise<StemInfo> {
+  await assertSourceFolder(src.dest);
   const stems = await listStems(src.dest);
   if (src.stem === "latest") {
     // La última completa: una copia cortada entre el volcado y el manifiesto no es «la última».
@@ -175,6 +185,7 @@ export async function resolveStem(src: Source): Promise<StemInfo> {
     return latest;
   }
   const found = stems.find((s) => s.stem === src.stem);
+  if (!found && (await src.dest.head(manifestKey(src.stem))) !== null) throw new Error(`Falta el volcado de la base de datos (${dumpKey(src.stem)}) junto a ${manifestKey(src.stem)}: hacen falta los dos.`);
   if (!found) throw new Error(`No existe la copia ${src.stem} en ${src.dest.label}.`);
   return found;
 }
@@ -204,7 +215,15 @@ interface RestoreResult {
   db: BackupManifest | null;
   migrationsBefore: number;
   migrationsAfter: number;
-  files: { restored: number; skipped: number; bytes: number } | null;
+  files: FilesResult | null;
+}
+
+interface FilesResult {
+  restored: number;
+  skipped: number;
+  bytes: number;
+  /** Los que la copia no tiene o tiene dañados: los demás se restauran igual. */
+  failed: { path: string; error: string }[];
 }
 
 /** Descarga (si hace falta) el volcado a un fichero local y comprueba su sha256. Devuelve la ruta y cómo limpiarla. */
@@ -244,6 +263,7 @@ export async function restoreDatabaseFromDump(opts: { databaseUrl: string; dumpF
     );
   }
   const sql = await connectPg(opts.databaseUrl);
+  let wiped = false;
   try {
     const state = await databaseState(sql);
     if (state.tables.length) {
@@ -256,6 +276,7 @@ export async function restoreDatabaseFromDump(opts: { databaseUrl: string; dumpF
         throw new Error("La base de datos de destino NO está vacía (tiene usuarios o proyectos). Restaura sobre una base de datos nueva o, si de verdad quieres BORRAR lo que tiene, añade --force.");
       }
       log(state.hasUserData ? "--force: se borra todo lo que tiene la base de datos de destino." : "La base de datos tiene tablas sin datos de usuario: se vacía.");
+      wiped = state.hasUserData;
       await wipeDatabase(sql);
     }
     const before = await applyMigrations(sql, opts.migrationsDir, { upTo: manifest.migration, log });
@@ -268,6 +289,9 @@ export async function restoreDatabaseFromDump(opts: { databaseUrl: string; dumpF
     await sql.exec(`DELETE FROM "Session"; DELETE FROM "KnownDevice"; DELETE FROM "LoginChallenge";`);
     log("Sesiones cerradas: todo el mundo vuelve a iniciar sesión. Lo que se revocó después de la fecha de la copia (enlaces de «Compartir fuera», calendarios suscritos, contraseñas) vuelve a como estaba en la copia: revísalo.");
     return { db: manifest, before, after };
+  } catch (err) {
+    if (wiped) throw new Error(`${err instanceof Error ? err.message : err}\nLa restauración no ha terminado y lo que había en la base de datos ya se había borrado. La copia sigue intacta: repite la misma orden.`);
+    throw err;
   } finally {
     await sql.end().catch(() => {});
   }
@@ -283,15 +307,23 @@ async function sameFile(file: string, entry: ManifestFile): Promise<boolean> {
   }
 }
 
+/** ¿El fallo es de ese fichero de la copia (no está, o no se descifra bien) y no del disco, la red o los permisos? */
+function isObjectProblem(err: unknown): boolean {
+  const { code, status } = err as { code?: string; status?: number };
+  if (status !== undefined) return status === 404;
+  return !code || code === "ENOENT" || code === "EIO" || code.startsWith("ERR_OSSL");
+}
+
 /**
  * Restaura los ficheros del manifiesto en `root` desde el almacén de `dest`. Los que ya están iguales se saltan
  * (se puede repetir tras un fallo). Cada fichero se descifra a un temporal y solo se renombra si cuadra el sha256.
- * No borra ficheros que no estén en la copia.
+ * No borra ficheros que no estén en la copia. Un fichero que falta o está dañado en la copia no impide restaurar los
+ * demás: queda en `failed`. Lo que afecta a todos (disco lleno, permisos, almacenamiento que no contesta) sí para.
  */
-export async function restoreFiles(dest: BackupDestination, manifest: FullManifest, root: string, key: Buffer, opts: { owner?: { uid: number; gid: number } | null; log?: Log } = {}): Promise<{ restored: number; skipped: number; bytes: number }> {
+export async function restoreFiles(dest: BackupDestination, manifest: FullManifest, root: string, key: Buffer, opts: { owner?: { uid: number; gid: number } | null; log?: Log } = {}): Promise<FilesResult> {
   const log = opts.log ?? (() => {});
   if (!dest.files) throw new Error(`${dest.label} no guarda los ficheros (BACKUP_LOCAL_FILES=0): restáuralos desde el destino externo (external:… o s3:…).`);
-  const res = { restored: 0, skipped: 0, bytes: 0 };
+  const res: FilesResult = { restored: 0, skipped: 0, bytes: 0, failed: [] };
   const madeDirs = new Set<string>();
   const ensureDir = async (dir: string) => {
     if (madeDirs.has(dir)) return;
@@ -317,13 +349,27 @@ export async function restoreFiles(dest: BackupDestination, manifest: FullManife
       await rename(tmp, file);
     } catch (err) {
       await rm(tmp, { force: true });
-      throw new Error(`No se pudo restaurar ${entry.p}: ${err instanceof Error ? err.message : err}`);
+      if (["ENOSPC", "EDQUOT"].includes((err as NodeJS.ErrnoException).code ?? "")) throw new Error(`El disco de ${root} se ha llenado. Libera espacio y repite con --files-only: sigue por donde iba.`);
+      const error = err instanceof Error ? err.message : String(err);
+      if (!isObjectProblem(err)) throw new Error(`No se pudo restaurar ${entry.p}: ${error}`);
+      res.failed.push({ path: entry.p, error: (err as NodeJS.ErrnoException).code === "ENOENT" ? "no está en la copia" : error });
+      return;
     }
     res.restored++;
     res.bytes += entry.s;
     if (res.restored % 500 === 0) log(`${res.restored} ficheros restaurados…`);
   });
   return res;
+}
+
+/** Ficheros del manifiesto que ni están ya en su sitio ni en el almacén local. */
+async function missingLocally(dest: BackupDestination, manifest: FullManifest, root: string): Promise<number> {
+  const present = await listObjectKeys(dest);
+  let n = 0;
+  await mapLimit(manifest.files, 4, async (entry) => {
+    if (!present.has(objectKey(entry.o)) && !(await sameFile(path.join(root, ...entry.p.split("/")), entry))) n++;
+  });
+  return n;
 }
 
 /** Restauración completa desde un origen: base de datos y/o ficheros. */
@@ -335,6 +381,14 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreResult
   if (manifest) log(`Manifiesto: ${manifest.db.rows} filas, ${manifest.fileCount} ficheros (${Math.round(manifest.fileBytes / 1024 / 1024)} MB), migración ${manifest.migration ?? "ninguna"}.`);
   else if (partial) log("Copia SIN manifiesto y posterior a copias que sí lo tienen: probablemente se cortó a medias (el volcado puede estar incompleto). Mejor restaura otra (--list las muestra).");
   else log("Copia sin manifiesto (anterior a las copias con ficheros): solo se puede restaurar la base de datos.");
+  if (opts.files) {
+    // Antes de tocar la base de datos.
+    if (!manifest) throw new Error("Esta copia no incluye ficheros (solo la base de datos). No se ha tocado nada: repite sin --files.");
+    if (opts.uploadRoot && manifest.localFiles === false && opts.source.dest.id === "local") {
+      const n = await missingLocally(opts.source.dest, manifest, path.resolve(opts.uploadRoot));
+      if (n) throw new Error(`La copia de este servidor solo guarda la base de datos (los ficheros van al destino externo) y faltan ${n} de ${manifest.fileCount} ficheros en ${opts.uploadRoot}. No se ha tocado nada: usa external:${stem} o s3:${stem}, o quita --files para restaurar solo la base de datos.`);
+    }
+  }
   const result: RestoreResult = { stem, manifest, db: null, migrationsBefore: 0, migrationsAfter: 0, files: null };
   if (opts.database !== false) {
     const dump = await localDump(opts.source.dest, stem, manifest?.db.sha256 ?? null, log);

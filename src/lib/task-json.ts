@@ -64,7 +64,7 @@ import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
-import { TASK_PRIORITIES, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
+import { plainDecimal, TASK_PRIORITIES, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
 import { isObject, TASK_JSON_FORMAT, TASK_JSON_MAX_CHARS, TASKS_JSON_FORMAT, TASKS_TEXT_MAX_CHARS } from "./task-json-core";
 
 // Marcadores, topes y Ctrl+V estricto viven en task-json-core.ts (sin imports, para el código del navegador que no lee
@@ -308,7 +308,7 @@ function decimal(v: unknown): string | null | undefined {
   if (v === null) return null;
   if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? String(Math.round(v * 100) / 100) : undefined;
   if (typeof v !== "string" || v.length > SHORT_TEXT_MAX) return undefined;
-  const s = v.trim().replace(/\s*(€|eur|h|horas?|hours?)$/i, "").replace(",", ".");
+  const s = plainDecimal(v.trim().replace(/\s*(€|eur|h|horas?|hours?)$/i, ""));
   if (s === "") return null;
   return /^\d+(\.\d+)?$/.test(s) ? s : undefined;
 }

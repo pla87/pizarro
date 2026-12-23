@@ -364,7 +364,8 @@ body {
 .prose-md pre { @apply my-2 overflow-x-auto rounded-lg bg-slate-100 p-3 dark:bg-slate-800; }
 .prose-md pre code { @apply bg-transparent p-0; }
 .prose-md blockquote { @apply my-2 border-l-4 border-slate-300 pl-3 text-slate-600 dark:border-slate-700 dark:text-slate-400; }
-.prose-md table { @apply my-2 w-full border-collapse text-left; }
+/* Más ancha que su hueco (móvil), se desplaza ella: si no, se desplazaba el detalle entero. */
+.prose-md table { @apply my-2 block w-fit max-w-full overflow-x-auto border-collapse text-left; }
 .prose-md th, .prose-md td { @apply border border-slate-200 px-2 py-1 dark:border-slate-700; }
 .prose-md hr { @apply my-4 border-slate-200 dark:border-slate-800; }
 .prose-md input[type="checkbox"] { @apply mr-1.5 align-middle; }

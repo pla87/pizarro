@@ -59,19 +59,24 @@ export const draftKey = (kind: "new" | "edit", userId: string, projectId: string
 /**
  * Guarda `get()` cada 5 s y al ocultar o cerrar la página (null = nada que guardar, se borra;
  * undefined = este modal no guarda borrador).
+ * `owns` dice si lo guardado es de este modal: el sitio es uno por proyecto, y el modal de otra tarea ni lo borra al no
+ * tener nada que guardar ni al cerrarse.
  * Devuelve una función que borra el borrador y detiene el guardado (para cancelar o guardar).
  */
-export function useDraftAutosave(key: string, get: () => unknown): () => void {
+export function useDraftAutosave(key: string, get: () => unknown, owns: () => boolean = () => true): () => void {
   const getter = useRef(get);
+  const owner = useRef(owns);
   const stopped = useRef(false);
   useEffect(() => {
     getter.current = get;
+    owner.current = owns;
   });
   useEffect(() => {
     stopped.current = false;
     const save = () => {
       const value = getter.current();
-      if (!stopped.current && value !== undefined) writeDraft(key, value);
+      if (stopped.current || value === undefined) return;
+      if (value !== null || owner.current()) writeDraft(key, value);
     };
     const timer = setInterval(save, SAVE_MS);
     const onHide = () => {
@@ -90,6 +95,6 @@ export function useDraftAutosave(key: string, get: () => unknown): () => void {
   }, [key]);
   return () => {
     stopped.current = true;
-    clearDraft(key);
+    if (owns()) clearDraft(key);
   };
 }

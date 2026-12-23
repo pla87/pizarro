@@ -105,6 +105,7 @@ export const mensajeria: Record<string, string> = {
   // Errores
   "El token no tiene el formato que da @BotFather (números, dos puntos y letras).": "The token doesn't have the format @BotFather gives (digits, a colon and letters).",
   "Pega primero el token del bot.": "Paste the bot token first.",
+  "No se ha podido comprobar el token: Telegram no responde bien ahora. Inténtalo dentro de unos minutos.": "The token could not be checked: Telegram is not responding properly right now. Try again in a few minutes.",
   "Telegram no acepta este token.": "Telegram doesn't accept this token.",
   "Telegram no acepta el token guardado.": "Telegram doesn't accept the saved token.",
   "El bot responde, pero no se pudo enviarte el mensaje de prueba.": "The bot answers, but the test message couldn't be sent to you.",

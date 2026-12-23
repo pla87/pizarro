@@ -49,10 +49,12 @@ export const MAX_CSV_FIELDS = MAX_HEADER_COLUMNS;
  * BOM UTF-8 al principio. Las líneas totalmente vacías se ignoran. Una comilla en mitad de un campo sin comillas es literal.
  * Con `maxRows` se lanza un AppError en cuanto se supera (sin llegar a crear el resto de las filas). De cada fila se
  * guardan los primeros MAX_CSV_FIELDS campos.
+ * Con `onOpenQuote`, unas comillas sin cerrar son un error con ese texto (recibe la línea donde se abren); sin él, el campo
+ * llega hasta el final. Al importar siempre se da: si no, el resto del archivo acababa en silencio dentro de un título.
  * Los campos se copian por tramos (indexOf/slice), no carácter a carácter: sumar un carácter cada vez crea una cadena
  * por carácter (unos 34 bytes cada una), y un CSV de 25 MB llegaba a ocupar 800 MB.
  */
-export function parseCsv(input: string, delimiter?: string, maxRows = Infinity): string[][] {
+export function parseCsv(input: string, delimiter?: string, maxRows = Infinity, onOpenQuote?: (line: number) => string): string[][] {
   const text = input.replace(/^\uFEFF/, "");
   const sep = delimiter ?? detectDelimiter(text);
   const sepCode = sep.length === 1 ? sep.charCodeAt(0) : -1;
@@ -65,6 +67,8 @@ export function parseCsv(input: string, delimiter?: string, maxRows = Infinity):
   let started = false;
   let quoted = false;
   let wasQuoted = false;
+  /** Dónde se abrió la última comilla. */
+  let quoteAt = 0;
   /** ¿Se guarda el campo actual? */
   let keep = true;
   const add = (part: string) => {
@@ -93,13 +97,17 @@ export function parseCsv(input: string, delimiter?: string, maxRows = Infinity):
   while (i < n) {
     if (quoted) {
       const j = text.indexOf('"', i);
-      if (j === -1) { add(text.slice(i)); break; }
+      if (j === -1) {
+        if (onOpenQuote) throw new AppError(onOpenQuote(text.slice(0, quoteAt).split(/\r\n|\r|\n/).length));
+        add(text.slice(i));
+        break;
+      }
       add(text.slice(i, j));
       if (text.charCodeAt(j + 1) === 34) { add('"'); i = j + 2; } else { quoted = false; i = j + 1; }
       continue;
     }
     const c = text.charCodeAt(i);
-    if (c === 34 && !started) { quoted = true; wasQuoted = true; i++; }
+    if (c === 34 && !started) { quoted = true; wasQuoted = true; quoteAt = i; i++; }
     else if (c === sepCode) { endField(); i++; }
     else if (c === 10) { endRow(); i++; }
     else if (c === 13) { i += text.charCodeAt(i + 1) === 10 ? 2 : 1; endRow(); }
@@ -230,8 +238,11 @@ export function assertCsvHeader(head: string): void {
   if (!first || !mapHeaders(first).columns.title) throw new AppError(NO_TITLE_COLUMN);
 }
 
+/** Texto del error de unas comillas sin cerrar, para parseCsv. */
+export const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
+
 export function parseCsvBoard(text: string, opts: CsvOptions): ForeignBoard {
-  return parseCsvRows(parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1), opts); // + la cabecera
+  return parseCsvRows(parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)), opts); // + la cabecera
 }
 
 /** Como parseCsvBoard, con las filas ya separadas (la primera es la cabecera): la importación de tareas las retoca antes. */

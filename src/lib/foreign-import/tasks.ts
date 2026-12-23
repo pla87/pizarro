@@ -18,7 +18,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
-import { foreignPriority, mapHeaders, parseCsv, parseCsvRows } from "./csv";
+import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -525,7 +525,7 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
 function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRead["source"]): ForeignTasksRead {
   const { t } = opts;
   try {
-    const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1);
+    const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
     const norm = normalizeCsv(rows, t);
     const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });

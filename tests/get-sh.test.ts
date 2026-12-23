@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 // deploy/get.sh con un docker falso, un tarball local y un install.sh de mentira (que anota sus argumentos).
 const GET = join(process.cwd(), "deploy", "get.sh");
@@ -102,6 +102,62 @@ test("get.sh: instala, pasa --domain a install.sh y en la 2ª ejecución conserv
   assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--no-start");
   assert.doesNotMatch(r3.stdout, /primer administrador/);
   assert.match(r3.stdout, /No se ha arrancado nada \(--no-start\)/);
+});
+
+// La guía manda crear deploy/compose.override.yml (destino externo de copias) y hacer el volcado previo en deploy/:
+// actualizar los borraba sin avisar.
+test("get.sh: al actualizar conserva los ficheros que se han añadido (override, volcados, carpetas) y copia de Caddyfile si cambia", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
+  const dir = join(root, "inst-mios");
+  const d = (...p: string[]) => join(dir, ...p);
+  assert.equal(run(["--local", "--dir", dir, "--tarball", makeTarball("m1", full({ "deploy/Caddyfile": "uno\n" }))]).status, 0);
+  mkdirSync(d("deploy", "mis copias"));
+  const mine: Record<string, string> = {
+    "deploy/compose.override.yml": "services: {}\n",
+    "deploy/pizarro-2026-01-01.dump": "volcado\n",
+    "deploy/uploads 2026.tgz": "adjuntos\n",
+    "deploy/.env.antes": "A=1\n",
+    "deploy/mis copias/a.pzbak": "copia\n",
+    "pizarro.dump": "volcado 2\n",
+  };
+  for (const [f, body] of Object.entries(mine)) writeFileSync(d(f), body);
+  writeFileSync(d("deploy", "Caddyfile"), "el mío\n");
+  const tar2 = makeTarball("m2", full({ "deploy/Caddyfile": "dos\n" }));
+  const r = run(["--local", "--dir", dir, "--tarball", tar2]);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  for (const [f, body] of Object.entries(mine)) assert.equal(readFileSync(d(f), "utf8"), body, f);
+  assert.match(r.stdout, /Se conservan también tus ficheros:\n(.*\n)*  deploy\/compose\.override\.yml/);
+  assert.equal(readFileSync(d("deploy", "Caddyfile"), "utf8"), "dos\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior"), "utf8"), "el mío\n");
+  assert.match(r.stdout, /Caddyfile\.anterior/);
+  assert.equal(existsSync(`${dir}.old`), false);
+
+  // Otra actualización que también lo cambia no pisa la copia de tus cambios.
+  assert.equal(run(["--local", "--dir", dir, "--tarball", makeTarball("m3", full({ "deploy/Caddyfile": "tres\n" }))]).status, 0);
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior"), "utf8"), "el mío\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile.anterior-2"), "utf8"), "dos\n");
+  assert.equal(readFileSync(d("deploy", "Caddyfile"), "utf8"), "tres\n");
+
+  // Cortada después del cambio: lo que quedó en .old se recupera antes de borrarlo.
+  mkdirSync(`${dir}.old/deploy`, { recursive: true });
+  writeFileSync(`${dir}.old/deploy/otro.dump`, "a medias\n");
+  assert.equal(run(["--local", "--dir", dir, "--tarball", tar2]).status, 0);
+  assert.equal(readFileSync(d("deploy", "otro.dump"), "utf8"), "a medias\n");
+  assert.equal(existsSync(`${dir}.old`), false);
+});
+
+test("get.sh: al volver a una versión anterior avisa de que la base de datos no se deshace; al subir, no", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
+  const dir = join(root, "inst-atras");
+  const v = (n: string) => makeTarball(`ver-${n}`, full({ "package.json": `{\n  "name": "pizarro",\n  "version": "${n}"\n}\n` }));
+  const nueva = v("1.100.0");
+  assert.doesNotMatch(run(["--local", "--dir", dir, "--tarball", nueva]).stdout, /AVISO/);
+  const down = run(["--local", "--dir", dir, "--tarball", v("1.60.0")]);
+  assert.equal(down.status, 0, down.stderr);
+  assert.match(down.stdout, /AVISO: vuelves de la 1\.100\.0 a la 1\.60\.0/);
+  assert.match(down.stdout, /has vuelto a la versión 1\.60\.0/);
+  assert.doesNotMatch(down.stdout, /está actualizado/);
+  const up = run(["--local", "--dir", dir, "--tarball", nueva]);
+  assert.doesNotMatch(up.stdout, /vuelves/);
+  assert.match(up.stdout, /Pizarro está actualizado/);
 });
 
 test("get.sh: --domain distinto del que ya hay avisa; el mismo no", { skip: process.getuid?.() !== 0 && "requiere root" }, () => {
@@ -215,7 +271,17 @@ test("get.sh: si falla la consulta de la última versión no construye main a es
   assert.equal(readFileSync(join(old, "deploy", ".env"), "utf8"), 'APP_URL="https://p.example.com"\n');
 });
 
-test("cleanup", () => {
+// Con la app parada o migrando, Caddy devolvía un 502 en blanco.
+test("Caddyfile: mientras la app no contesta sale un aviso en los dos idiomas que se recarga solo, y el código sigue siendo de error", () => {
+  const caddy = readFileSync("deploy/Caddyfile", "utf8");
+  const block = /\thandle_errors 502 503 504 \{\n([\s\S]*?)\n\t\}\n/.exec(caddy)?.[1] ?? "";
+  assert.match(block, /Pizarro está arrancando/);
+  assert.match(block, /Pizarro is starting/);
+  assert.match(block, /Refresh 5/);
+  assert.match(block, /HTML \{err\.status_code\}/);
+});
+
+after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -225,9 +291,9 @@ test("get.sh: --version valida el formato, no se mezcla con --ref y se pasa a in
   assert.match(run(["--version", "1.2.3", "--ref", "main"]).stderr, /no los dos/);
   const tar = makeTarball("v", full());
   const dir = join(root, "inst-v");
-  const r = run(["--domain", "pizarro.example.com", "--version", "v1.38.0", "--dir", dir, "--tarball", tar]);
+  const r = run(["--domain", "pizarro.example.com", "--version", "v1.47.0", "--dir", dir, "--tarball", tar]);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --version 1.38.0");
+  assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --version 1.47.0");
   const b = run(["--domain", "pizarro.example.com", "--build", "--dir", dir, "--tarball", tar]);
   assert.equal(b.status, 0, b.stderr + b.stdout);
   assert.equal(readFileSync(join(dir, "deploy", "args.txt"), "utf8").trim(), "--domain pizarro.example.com --build");
@@ -237,20 +303,19 @@ test("get.sh: --version valida el formato, no se mezcla con --ref y se pasa a in
   assert.match(readFileSync(join(dir, "deploy", "args.txt"), "utf8"), /--build/);
 });
 
-// La 1.38.0 trajo la imagen publicada y las opciones --version, --unpin y --build de install.sh (la 1.37.0 no las tenía):
-// una versión anterior fallaba con «Opción desconocida» después de haber cambiado ya el código de la carpeta.
-test("get.sh: rechaza con un mensaje claro --version (o --ref vX.Y.Z) anterior a la 1.38.0, antes de tocar nada", () => {
+// La 1.47.0 es la primera con etiqueta, release e imagen publicadas: con una anterior (la guía decía 1.38.0) la descarga
+// daba 404 y el mensaje mandaba comprobar la conexión.
+test("get.sh: rechaza con un mensaje claro --version (o --ref vX.Y.Z) anterior a la 1.47.0, antes de tocar nada", () => {
   const dir = join(root, "inst-old");
-  for (const args of [["--version", "1.37.0"], ["--version", "v1.9.12"], ["--version", "0.99.99"], ["--ref", "v1.20.0"]]) {
+  for (const args of [["--version", "1.46.0"], ["--version", "v1.9.12"], ["--version", "0.99.99"], ["--ref", "v1.20.0"]]) {
     const r = run([...args, "--local", "--dir", dir, "--tarball", "/nada"]);
     assert.equal(r.status, 1, args.join(" "));
-    assert.match(r.stderr, /es anterior a la 1\.38\.0, la primera que instala este script/, args.join(" "));
-    assert.match(r.stderr, /--version y --unpin/);
+    assert.match(r.stderr, /es anterior a la 1\.47\.0, la primera que se publicó/, args.join(" "));
     assert.doesNotMatch(r.stdout, /Docker listo/, "falla antes de mirar Docker");
     assert.equal(existsSync(dir), false);
   }
-  // 1.38.0 y posteriores (orden numérico: 1.100.0 > 1.38.0) pasan la comprobación y siguen.
-  for (const v of ["1.38.0", "1.100.0", "2.0.0"]) {
+  // 1.47.0 y posteriores (orden numérico: 1.100.0 > 1.47.0) pasan la comprobación y siguen.
+  for (const v of ["1.47.0", "1.100.0", "2.0.0"]) {
     const r = run(["--version", v, "--local", "--dir", dir, "--tarball", "/nada"]);
     assert.doesNotMatch(r.stderr, /es anterior/, v);
     assert.match(r.stderr, /No existe el fichero \/nada/, v);
@@ -285,14 +350,72 @@ test("install.sh: --version fija la imagen, --unpin la suelta, --build usa compo
     return readFileSync(join(dir, ".env"), "utf8");
   };
   assert.doesNotMatch(go(), /PIZARRO_IMAGE|COMPOSE_FILE/);
-  assert.match(go("--version", "v1.38.0"), /^PIZARRO_IMAGE="ghcr\.io\/pla87\/pizarro:1\.38\.0"$/m);
+  assert.match(go("--version", "v1.47.0"), /^PIZARRO_IMAGE="ghcr\.io\/pla87\/pizarro:1\.47\.0"$/m);
   assert.doesNotMatch(go("--unpin"), /PIZARRO_IMAGE/);
   assert.match(go("--build"), /^COMPOSE_FILE="compose\.yml:compose\.build\.yml"$/m);
   assert.doesNotMatch(go("--unpin"), /COMPOSE_FILE/);
   writeFileSync(join(dir, ".env"), `${readFileSync(join(dir, ".env"), "utf8")}PIZARRO_IMAGE="registro.example.com/pizarro:7"\n`);
   assert.match(go("--unpin"), /registro\.example\.com\/pizarro:7/);
+  // Un «$» sin comillas simples lo recorta Compose: se avisa de qué variable es, sin enseñar el valor.
+  const envOk = readFileSync(join(dir, ".env"), "utf8");
+  const warn = (line: string) => {
+    writeFileSync(join(dir, ".env"), `${envOk}${line}\n`);
+    return spawnSync("sh", [join(dir, "install.sh"), "--no-start"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).stdout;
+  };
+  assert.match(warn('SMTP_PASS="ab$cd"\nBACKUP_S3_SECRET=x$y'), /AVISO: hay un «\$» en SMTP_PASS BACKUP_S3_SECRET /);
+  assert.doesNotMatch(warn('SMTP_PASS="ab$cd"'), /ab\$cd/);
+  for (const line of ["SMTP_PASS='ab$cd'", '# SMTP_PASS="a$b"', 'SMTP_PASS="ab$$cd"', 'SMTP_PASS="abcd" # sin $ dentro']) assert.doesNotMatch(warn(line), /AVISO/, line);
   const bad = spawnSync("sh", [join(dir, "install.sh"), "--version", "1.x"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
   assert.equal(bad.status, 2);
+});
+
+test("install.sh --domain: una dirección IP o un guion al principio se rechazan, y con la IP dice que se use --local", () => {
+  const dir = join(root, "inst-dominio", "deploy");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
+  writeFileSync(join(dir, "install.sh"), readFileSync("deploy/install.sh", "utf8"));
+  const go = (domain: string) => {
+    rmSync(join(dir, ".env"), { force: true });
+    return spawnSync("sh", [join(dir, "install.sh"), "--no-start", "--domain", domain], { encoding: "utf8", env: mkEnv(`${bin}:${process.env.PATH}`), stdio: ["ignore", "pipe", "pipe"] });
+  };
+  const ip = go("http://203.0.113.5/");
+  assert.equal(ip.status, 1);
+  assert.match(ip.stderr, /«203\.0\.113\.5» es una dirección IP.*--local/);
+  for (const bad of ["-a.example.com", "a.example-"]) assert.match(go(bad).stderr, /no es válido/, bad);
+  for (const ok of ["a.example.com", "1.example.com", "360.es", "4.5a"]) assert.equal(go(ok).status, 0, ok);
+});
+
+// Otra carpeta (o la misma sin su .env) sobre un volumen que ya existe: se generaban claves nuevas, la app no podía entrar
+// en su base y, si había otra instalación en marcha, se quedaba parada.
+test("install.sh: con datos de Pizarro en el servidor y sin su contraseña, se para antes de crear nada y dice qué hacer", () => {
+  const dir = join(root, "inst-volumen", "deploy");
+  const other = join(root, "inst-otra", "deploy");
+  for (const d of [dir, other]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
+  writeFileSync(join(dir, "install.sh"), readFileSync("deploy/install.sh", "utf8"));
+  const vbin = join(root, "docker-vol-bin");
+  mkdirSync(vbin, { recursive: true });
+  writeFileSync(join(vbin, "docker"), `#!/bin/sh\ncase "$1" in\n  volume) printf 'x_pgdata\\n%s\\n' "$FAKE_VOL" ;;\n  ps) echo "$FAKE_DIR" ;;\nesac\nexit 0\n`);
+  chmodSync(join(vbin, "docker"), 0o755);
+  const go = (FAKE_VOL: string, FAKE_DIR: string) =>
+    spawnSync("sh", [join(dir, "install.sh"), "--local", "--no-start"], { encoding: "utf8", env: mkEnv(`${vbin}:${process.env.PATH}`, { FAKE_VOL, FAKE_DIR }), stdio: ["ignore", "pipe", "pipe"] });
+
+  const lost = go("pizarro_pgdata", "");
+  assert.equal(lost.status, 1);
+  assert.match(lost.stderr, /ya tiene datos de Pizarro.*falta su contraseña/);
+  assert.match(lost.stderr, /sección 6\.4/);
+  assert.equal(existsSync(join(dir, ".env")), false, "no se ha creado .env");
+
+  writeFileSync(join(other, ".env"), "A=1\n");
+  const second = go("pizarro_pgdata", other);
+  assert.equal(second.status, 1);
+  assert.ok(second.stderr.includes(`ya hay un Pizarro, en ${join(root, "inst-otra")}.`), second.stderr);
+
+  // Sin volumen, o con la contraseña ya puesta en .env (recuperar), sigue como siempre.
+  writeFileSync(join(dir, ".env"), 'POSTGRES_PASSWORD="la-de-antes"\n');
+  assert.equal(go("pizarro_pgdata", "").status, 0);
+  rmSync(join(dir, ".env"));
+  assert.equal(go("otro_pgdata", "").status, 0);
 });
 
 // Modo red local: la dirección va tal cual a APP_URL (http://…), así que se valida como el dominio.
@@ -361,13 +484,15 @@ test("install.sh: el kit de recuperación lleva las cuatro claves y los pasos de
   assert.doesNotMatch(k, /clona el repositorio|deploy\/install\.sh/);
   assert.match(k, /docker compose up -d --wait postgres\n.*restore\.mjs s3:latest --files/);
   assert.ok(k.includes(`En ${dir}/.env, sustituye`));
+  // Una carpeta externa hay que montarla en el contenedor: sin decirlo, la restauración no encontraba ninguna copia.
+  assert.match(k, /BACKUP_EXTERNAL_DIR.*compose\.override\.yml/);
   // Modo red local: el servidor nuevo se prepara con --local.
   assert.match(kit("--local").kit, / --local --dir .* --no-start/);
 });
 
 // Arranque con un docker falso que anota cada llamada: se descargan todas las imágenes (Caddy y PostgreSQL también se
 // actualizan), y con --build las de Caddy y PostgreSQL antes de construir la de Pizarro.
-test("install.sh: descarga las imágenes de todos los servicios, no solo la de la app", () => {
+test("install.sh: descarga las imágenes de todos los servicios, no solo la de la app, y Caddy estrena su Caddyfile", () => {
   const dir = join(root, "inst-pull", "deploy");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, ".env.example"), 'DOMAIN="pizarro.example.com"\nAPP_URL="https://pizarro.example.com"\nPOSTGRES_PASSWORD=""\nSESSION_SECRET=""\nBACKUP_KEY=""\n');
@@ -376,18 +501,25 @@ test("install.sh: descarga las imágenes de todos los servicios, no solo la de l
   const dbin = join(root, "docker-log-bin");
   mkdirSync(dbin, { recursive: true });
   const calls = join(root, "docker-calls.txt");
+  let caddyHas = "";
   writeFileSync(
     join(dbin, "docker"),
-    `#!/bin/sh\necho "$*" >> "${calls}"\ncase "$*" in\n  "compose ps -q app") echo cid ;;\n  inspect*) echo healthy ;;\n  "compose logs app") echo "introduce el código: ABCD-1234" ;;\nesac\nexit 0\n`,
+    `#!/bin/sh\necho "$*" >> "${calls}"\ncase "$*" in\n  "compose ps -q app") echo cid ;;\n  "compose exec -T caddy cat"*) echo "$CADDY_HAS" ;;\n  inspect*) echo healthy ;;\n  "compose logs app") echo "introduce el código: ABCD-1234" ;;\nesac\nexit 0\n`,
   );
   chmodSync(join(dbin, "docker"), 0o755);
   const go = (...args: string[]) => {
     rmSync(calls, { force: true });
-    const r = spawnSync("sh", [join(dir, "install.sh"), "--domain", "a.example.com", ...args], { encoding: "utf8", env: mkEnv(`${dbin}:${process.env.PATH}`), stdio: ["ignore", "pipe", "pipe"] });
+    const r = spawnSync("sh", [join(dir, "install.sh"), "--domain", "a.example.com", ...args], { encoding: "utf8", env: mkEnv(`${dbin}:${process.env.PATH}`, { CADDY_HAS: caddyHas }), stdio: ["ignore", "pipe", "pipe"] });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     return readFileSync(calls, "utf8").split("\n");
   };
+  // Caddy solo se reinicia si su contenedor tiene otro Caddyfile (montado como fichero suelto, Compose no ve el cambio).
+  writeFileSync(join(dir, "Caddyfile"), "nuevo\n");
+  caddyHas = "viejo";
+  assert.ok(go().includes("compose restart caddy"));
+  caddyHas = "nuevo";
   const normal = go();
+  assert.equal(normal.includes("compose restart caddy"), false);
   assert.ok(normal.includes("compose pull"), normal.join("\n"));
   assert.equal(normal.includes("compose pull app"), false);
   assert.ok(normal.indexOf("compose pull") < normal.indexOf("compose up -d"));

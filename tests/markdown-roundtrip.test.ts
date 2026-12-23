@@ -18,6 +18,15 @@ test("la lista de tareas, anidada, vuelve igual", () => {
   assert.equal(roundTrip(md), md);
 });
 
+test("un título dentro de un elemento de lista conserva sus almohadillas", () => {
+  for (const md of ["- ## Alcance\n- normal", "- # Uno\n  - #### Dos", "1. ### Paso\n2. otro", "> - ###### Nota\n> - otra", "- ## Alcance\n\n  Texto debajo.", "- ## Con **negrita** y `código`"]) {
+    assert.equal(editorMarkdown(md), md);
+    assert.equal(editorMarkdown(editorMarkdown(md)), md);
+  }
+  // Al partir el elemento, el nuevo es normal; y un «#» escrito como texto no pasa a título.
+  assert.equal(editorMarkdown("- \\## no es título"), "- \\## no es título");
+});
+
 test("cita, código en línea, bloque de código, regla y enlace se conservan", () => {
   assert.equal(roundTrip("> una cita"), "> una cita");
   assert.equal(roundTrip("texto con `código` dentro"), "texto con `código` dentro");

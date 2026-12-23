@@ -477,7 +477,7 @@ function buildSections(input: Pick<ReleaseInput, "kinds" | "tasks" | "releaseNum
   const known = new Set(input.kinds.map((k) => k.id));
   for (const kind of input.kinds) {
     const items = input.tasks.filter((t) => t.kindId === kind.id);
-    if (items.length) parts.push([`### ${kind.name}`, ...items.map(line)].join("\n"));
+    if (items.length) parts.push([`### ${escapeInlineMarkdown(kind.name)}`, ...items.map(line)].join("\n"));
   }
   const others = input.tasks.filter((task) => !known.has(task.kindId));
   if (others.length) parts.push([`### ${t("Otros")}`, ...others.map(line)].join("\n"));

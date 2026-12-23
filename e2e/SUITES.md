@@ -295,7 +295,7 @@ deja cerrar el editor nuevo, y el «Guardar» del pie espera a la imagen y la gu
 todo» a 1500 y 2100 px. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,pie,borrador,literal,pegado,ancho
 ```
 
 

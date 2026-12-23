@@ -202,6 +202,16 @@ export function validateMailSettings(input: MailSettingsInput): { ok: true; valu
   return { ok: true, value: { host, port, secure: Boolean(input.secure), user, fromName, fromAddress, mode } };
 }
 
+/** Qué revisar en los fallos de conexión más comunes (el texto del sistema sale en inglés y no lo dice); null si no es uno de ellos. */
+export function smtpErrorHint(message: string): string | null {
+  if (/wrong version number|Greeting never received/i.test(message)) return "El cifrado no parece el de ese puerto: prueba SSL/TLS con el 465 o STARTTLS con el 587.";
+  if (/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|Connection timeout/i.test(message)) return "No se llega al servidor: revisa el servidor y el puerto, y que tu proveedor no bloquee la salida de correo.";
+  if (/ENOTFOUND|EAI_AGAIN|EDNS/i.test(message)) return "Ese servidor no existe o no se encuentra: revisa cómo está escrito.";
+  if (/certificate|ERR_TLS_CERT/i.test(message)) return "El certificado del servidor no es de confianza (autofirmado, caducado o de otro nombre).";
+  if (/\b535\b|Invalid login/i.test(message)) return "Usuario o contraseña no aceptados. En Gmail hace falta una contraseña de aplicación.";
+  return null;
+}
+
 /** Mensaje de error de SMTP apto para mostrar: sin la contraseña ni el usuario, sin saltos de línea y acotado. */
 export function sanitizeSmtpError(err: unknown, secrets: string[] = []): string {
   const e = err as { message?: unknown; response?: unknown } | null;

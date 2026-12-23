@@ -5,6 +5,7 @@ export const compartirFuera: Record<string, string> = {
   "Compartir fuera": "Share outside",
   "Sus tareas se publican en una web sin cuenta para alguien de fuera: botón «Generar web» al pie.": "Its tasks are published on a page for someone outside, no account needed: “Generate page” button at the bottom.",
   "Columnas cuyas tareas se publican en una web sin cuenta. Solo lo activan los administradores.": "Columns whose tasks are published on a page that needs no account. Only admins can turn it on.",
+  "El enlace de «Compartir fuera» que se generó dejará de funcionar.": "The “Share outside” link that was generated will stop working.",
   "Permitir columnas «Compartir fuera»": "Allow “Share outside” columns",
   "Una columna con el rol «Compartir fuera» publica sus tareas en una web sin cuenta para alguien de fuera (un proveedor, un cliente), que puede verlas, marcarlas como hechas, cambiar su fecha, comentar y descargar sus adjuntos.":
     "A column with the “Share outside” role publishes its tasks on a page for someone outside (a supplier, a client) who needs no account: they can see them, mark them as done, change their date, comment and download their attachments.",

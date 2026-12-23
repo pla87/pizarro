@@ -30,7 +30,7 @@ const keep = (edited: string, from = base) => keepUntouchedMarkdown(from, edited
 test("el editor sí reescribe la release entera (por eso hace falta conservar lo no tocado)", () => {
   const raw = editorMarkdown(base);
   assert.notEqual(raw, base.trimEnd());
-  assert.doesNotMatch(raw, /^# Novedades/);
+  assert.match(raw, /esto es &lt;importante>/);
 });
 
 test("sin tocar nada se devuelve el texto exacto", () => {

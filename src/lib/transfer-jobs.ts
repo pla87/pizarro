@@ -128,8 +128,8 @@ export interface TransferJobView {
   status: TransferStatus;
   projectId: string | null;
   progress: TransferProgress;
-  /** Exportación: nombre y tamaño del archivo; importación: el resumen. */
-  result: { name: string; size: number } | ImportSummary | null;
+  /** Exportación: nombre y tamaño del archivo, y cuántos ficheros no se han encontrado en el servidor; importación: el resumen. */
+  result: { name: string; size: number; missingFiles: number } | ImportSummary | null;
   error: string | null;
   /** Trabajos en cola por delante de este (solo si está en cola). */
   ahead: number;
@@ -144,7 +144,7 @@ export async function toView(job: JobRow, t: T): Promise<TransferJobView> {
   const ahead = job.status === "QUEUED" ? await db.projectTransferJob.count({ where: { status: "QUEUED", OR: [{ createdAt: { lt: job.createdAt } }, { createdAt: job.createdAt, id: { lt: job.id } }] } }) : 0;
   let result: TransferJobView["result"] = null;
   if (job.result && job.status === "DONE") {
-    result = job.kind === "EXPORT" ? { name: (job.result as unknown as ExportJobResult).name, size: (job.result as unknown as ExportJobResult).size } : (job.result as unknown as ImportSummary);
+    result = job.kind === "EXPORT" ? { name: (job.result as unknown as ExportJobResult).name, size: (job.result as unknown as ExportJobResult).size, missingFiles: (job.result as unknown as ExportJobResult).missingFiles ?? 0 } : (job.result as unknown as ImportSummary);
   }
   return {
     id: job.id, kind: job.kind, status: job.status, projectId: job.projectId, progress: job.progress as TransferProgress, result,

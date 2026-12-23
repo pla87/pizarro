@@ -99,7 +99,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [title, setTitle] = useState(draft?.title ?? task.title);
   // Descripción en edición (la comunica el editor): para el botón Guardar y el borrador local.
-  const descDraft = useRef<string | null>(null);
+  // Con un borrador recuperado, desde el principio: si se sale antes de que el editor lo comunique, no se borra.
+  const descDraft = useRef<string | null>(draft?.description ?? null);
   // Texto vivo de la descripción abierta (sin el retardo del borrador): lo que Guardar debe enviar.
   const descLive = useRef<string | null>(null);
   // Las subtareas (nueva a medio escribir, renombrado en curso) se guardan con este callback al pulsar Guardar.
@@ -107,12 +108,17 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [draftUsed, setDraftUsed] = useState(false);
   // Borrador local cada 5 s: al volver tras cerrar la página, la tarea se reabre con lo escrito.
   // Solo hay borrador si queda algo sin guardar; si no, se borra (no se reabre una tarea ya cerrada).
-  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null => {
+  const ownsDraft = () => (readDraft<EditTaskDraft>(draftKey("edit", board.currentUserId, board.project.id))?.taskId ?? task.id) === task.id;
+  const discardDraft = useDraftAutosave(draftKey("edit", board.currentUserId, board.project.id), (): EditTaskDraft | null | undefined => {
     const desc = descDraft.current;
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
-    if (title === task.title && !descChanged) return null;
-    return { taskId: task.id, ...(detail ? { base: detail.textVersion } : {}), ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
-  });
+    // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
+    if (title === task.title && !descChanged) return detail ? null : undefined;
+    // Sin el detalle (sin red), un borrador recuperado conserva la versión de la que partió: sin ella, guardarlo después
+    // pisaba sin avisar lo que otra persona hubiera escrito entretanto.
+    const base = detail ? { base: detail.textVersion } : draft && "base" in draft ? { base: draft.base } : {};
+    return { taskId: task.id, ...base, ...(title !== task.title ? { title } : {}), ...(descChanged ? { description: desc } : {}) };
+  }, ownsDraft);
   const onClose = () => {
     discardDraft();
     forgetTaskReturn();
@@ -298,6 +304,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // Cómo estaba la tarea al abrir el diálogo (para «Descartar cambios»): la tarjeta al montar y el detalle en su primera carga.
   const initialTask = useRef(task);
   const initialDetail = useRef<TaskDetail | null>(null);
+  /** Adjuntos subidos desde este diálogo que siguen puestos (ver editedSinceOpen). */
+  const uploadedHere = useRef(new Set<string>());
   // Desde cuándo cuenta lo que se hace en el diálogo: la hora del servidor al cargar el detalle (sin depender del reloj
   // del navegador) o, si no llegó a cargarse, la del navegador al abrirlo.
   const [openedAtLocal] = useState(() => new Date().toISOString());
@@ -555,6 +563,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     if (keys.some((k) => t0[k] !== now[k])) return true;
     if ((t0.blockedBy?.id ?? null) !== (now.blockedBy?.id ?? null)) return true;
     if ([...t0.labelIds].sort().join() !== [...now.labelIds].sort().join()) return true;
+    // Lo subido mientras se esperaba a que terminase la subida aún no está en el `detail` de este clic.
+    if (uploadedHere.current.size) return true;
     const d0 = initialDetail.current;
     if (!d0 || !detail) return false;
     if (d0.description !== detail.description) return true;
@@ -768,6 +778,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
           setPending((p) => ({ ...p, [kind]: p[kind] - 1 }));
         }
         uploaded.push(att);
+        uploadedHere.current.add(att.id);
         setDetail((d) => (d ? { ...d, attachments: [...d.attachments, att] } : d));
         // Con el diálogo ya cerrado nadie recalcula desde la lista: los contadores de la tarjeta se ponen aquí.
         board.patchTask(task.id, monotonicTotals(board.getTask(task.id), att.totals));
@@ -802,6 +813,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const removeAttachment = async (id: string) => {
     const res = await board.track(deleteAttachment(id));
     if (!res.ok) return toast(res.error, "error");
+    uploadedHere.current.delete(id);
     setDetail((d) => (d ? { ...d, attachments: d.attachments.filter((x) => x.id !== id) } : d));
     setTotalRejected(false);
     // `independent`: el servidor deshace un borrado de adjuntos aunque no sea lo último (undoEntry).
@@ -1343,6 +1355,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             // Imágenes pegadas o soltadas con el editor abierto: adjuntos de la tarea e insertadas en el texto.
             onFiles={async (files) => (await upload(files)).filter((a) => a.isImage).map((a) => ({ id: a.id, name: a.originalName }))}
             onDraftChange={(md) => {
+              // El editor de mientras se carga la tarea (sin texto) no dice nada del borrador recuperado.
+              if (!detail) return;
               descDraft.current = md;
               if (md !== null && !draftUsed) setDraftUsed(true);
             }}
@@ -2540,7 +2554,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         />
       ) : (
         <span
-          className={cn("flex-1 rounded-sm text-sm focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-400 line-through")}
+          className={cn("min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-400 line-through")}
           tabIndex={0}
           aria-label={t("{title} (Enter o F2 para editar)", { title: s.title })}
           onDoubleClick={startEdit}

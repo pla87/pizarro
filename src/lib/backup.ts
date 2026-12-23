@@ -331,10 +331,11 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     // Ficheros: manifiesto con todos y, en el almacén local, solo los que aún no estaban.
     const files = await collectFiles(key);
     const local = localDestination();
-    const manifest = buildManifest({ stem, dbFile: name, dbBytes: bytes, dbSha256: dumpSha, db: dbManifest, files, localFiles: local.files });
+    let manifest = buildManifest({ stem, dbFile: name, dbBytes: bytes, dbSha256: dumpSha, db: dbManifest, files, localFiles: local.files });
     const manifestBytes = await encodeManifest(manifest, key);
     const finalPath = file;
     const sync = await syncBackup(local, manifest, manifestBytes, { size: bytes, open: () => createReadStream(tmpPath), place: () => rename(tmpPath, finalPath) }, { key, uploadRoot: uploadDir() });
+    if (sync.manifest) manifest = sync.manifest; // sin lo borrado mientras se hacía la copia
     // Resumen en claro junto al fichero (solo cuentas, migración y hashes; sin datos).
     await writeFile(`${file}.json`, JSON.stringify({ ...dbManifest, file: name, bytes, fileSha256: dumpSha }, null, 2));
     // La copia ya está completa. Antes de la retención, la última copia buena (la de antes de perder los datos, si la

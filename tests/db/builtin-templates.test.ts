@@ -51,6 +51,13 @@ describe("plantillas de proyecto de serie", () => {
     await db.projectTemplate.deleteMany({ where: { name: { startsWith: "Propia " } } });
     assert.deepEqual(expectOk(await restoreDefaultTemplates()), { restored: 2, left: 0 });
 
+    // Con la interfaz en inglés, Administración las enseña (y edita) en inglés; guardarla sin cambios no la modifica.
+    const enVibe = (await listTemplatesSorted(db, "en")).find((t) => t.builtinKey === "trabajo-clientes")!;
+    assert.equal(enVibe.name, canonicalTemplateEn("trabajo-clientes")!.name);
+    expectOk(await saveTemplate(enVibe, enVibe.id));
+    const kept = (await listTemplatesSorted(db)).find((t) => t.id === enVibe.id)!;
+    assert.deepEqual([kept.name, kept.builtinModified], [canonicalTemplate("trabajo-clientes")!.name, false]);
+
     // Editada: figura como modificada y «Restablecer» la devuelve a su contenido.
     const vibe = (await listTemplatesSorted(db)).find((t) => t.builtinKey === "vibecoding")!;
     expectOk(await saveTemplate({ ...vibe, name: "Mi vibecoding" }, vibe.id));

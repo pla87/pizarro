@@ -14,9 +14,9 @@ set -eu
 REPO="pla87/pizarro"
 DIR="/opt/pizarro"
 REF="" # vacío = la última versión publicada
-# Primera versión que este script sabe instalar: la 1.38.0 trajo la imagen publicada (ghcr.io/pla87/pizarro:X.Y.Z) y
-# las opciones --version, --unpin y --build de deploy/install.sh, que este script le pasa (la 1.37.0 aún no las tenía).
-MIN_VERSION="1.38.0"
+# Primera versión publicada (etiqueta, release e imagen ghcr.io/pla87/pizarro:X.Y.Z): de las anteriores no hay nada que
+# descargar.
+MIN_VERSION="1.47.0"
 VERSION=""
 BUILD=0
 DOMAIN_ARG=""
@@ -38,6 +38,10 @@ version_ge() {
   [ "$a2" -ne "$b2" ] && { [ "$a2" -gt "$b2" ]; return; }
   [ "$a3" -ge "$b3" ]
 }
+# Versión del código que hay en la carpeta $1 (package.json); vacío si no se sabe.
+code_version() {
+  $SUDO sed -n 's/^  "version": "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' "$1/package.json" 2>/dev/null </dev/null | head -n 1
+}
 usage() {
   cat <<'EOT'
 Instalación de Pizarro en un paso (Docker Compose: Caddy + Pizarro + PostgreSQL 16).
@@ -49,7 +53,7 @@ Opciones:
   --local             Solo red local, por HTTP y sin dominio
   --dir <ruta>        Carpeta de instalación, ruta absoluta (por defecto /opt/pizarro)
   --version <X.Y.Z>   Instala esa versión (código de la etiqueta vX.Y.Z e imagen ghcr.io/pla87/pizarro:X.Y.Z).
-                      Desde la 1.38.0. Sin ella se instala la última versión publicada (si no se puede saber cuál es,
+                      Desde la 1.47.0. Sin ella se instala la última versión publicada (si no se puede saber cuál es,
                       se aborta; con --build se usa la rama stable, la de la última versión publicada)
   --ref <rama|tag>    Descarga el código de esa rama o etiqueta (una rama se construye en el servidor)
   --build             Construye la imagen en el servidor, desde el código, en vez de descargar la publicada
@@ -63,8 +67,8 @@ código de la versión elegida (sin necesitar git), lo coloca en la carpeta de i
 deploy/install.sh, que descarga la imagen ya construida (no se construye nada en tu servidor).
 
 Se puede repetir sin riesgo: actualiza a la última versión (o a la que pidas con --version; sirve también
-para volver a una anterior) y conserva deploy/.env, el kit de recuperación y los
-datos (viven en volúmenes de Docker). Si pides otro dominio del que ya hay en deploy/.env, se avisa y
+para volver a una anterior) y conserva deploy/.env, el kit de recuperación, los
+ficheros que hayas añadido en deploy/ y los datos (viven en volúmenes de Docker). Si pides otro dominio del que ya hay en deploy/.env, se avisa y
 se mantiene el actual. Guía completa: docs/INSTALL.md.
 EOT
 }
@@ -100,24 +104,23 @@ main() {
   if [ -n "$VERSION" ]; then
     [ -z "$REF" ] || die "Usa --version o --ref, no los dos."
     case "$VERSION" in
-      *[!0-9.]*|.*|*.|*..*) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." ;;
+      *[!0-9.]*|.*|*.|*..*) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." ;;
       *.*.*) ;;
-      *) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.38.0)." ;;
+      *) die "La versión «$VERSION» no es válida (se espera X.Y.Z, p. ej. 1.47.0)." ;;
     esac
     REF="v$VERSION"
   fi
   case "$REF" in
     *[!A-Za-z0-9._/-]*|-*|*..*) die "La referencia «$REF» no es válida (solo letras, números, . _ - /, y sin «..»)." ;;
   esac
-  # Una versión anterior a la 1.38.0 no tiene imagen publicada y su install.sh no entiende las opciones que se le pasan
-  # (fallaba con «Opción desconocida: --version» después de haber cambiado el código de la carpeta).
+  # Una versión anterior a la 1.47.0 no está publicada: mejor decirlo que «Comprueba la conexión».
   case "$REF" in
     v[0-9]*.[0-9]*.[0-9]*)
       v="${REF#v}"
       case "$v" in
         *[!0-9.]*|*.*.*.*) ;;
         *) version_ge "$v" "$MIN_VERSION" \
-             || die "La versión $v es anterior a la $MIN_VERSION, la primera que instala este script (antes no había imagen publicada ni las opciones --version y --unpin). Elige la $MIN_VERSION o una posterior (https://github.com/$REPO/releases)." ;;
+             || die "La versión $v es anterior a la $MIN_VERSION, la primera que se publicó. Elige la $MIN_VERSION o una posterior (https://github.com/$REPO/releases)." ;;
       esac ;;
   esac
   case "$DIR" in
@@ -238,12 +241,37 @@ main() {
   fi
 
   # --- Colocar en la carpeta de instalación --------------------------------------------
-  # Solo se sustituye el código; se conservan deploy/.env y deploy/recovery-kit.txt. Los datos viven en
-  # volúmenes de Docker, fuera de esta carpeta. El código nuevo se prepara aparte ($DIR.new, en el mismo
-  # sistema de ficheros) y se cambia de golpe: una ejecución interrumpida nunca deja la carpeta vaciada.
+  # Solo se sustituye el código; se conservan deploy/.env, deploy/recovery-kit.txt y lo que haya puesto ahí quien
+  # administra el servidor (keep_yours). Los datos viven en volúmenes de Docker, fuera de esta carpeta. El código nuevo
+  # se prepara aparte ($DIR.new, en el mismo sistema de ficheros) y se cambia de golpe: una ejecución interrumpida nunca
+  # deja la carpeta vaciada.
+
+  # Pasa de la carpeta anterior ($1) a la nueva ($2) lo que la versión nueva no trae: todo lo de deploy/ (el
+  # compose.override.yml del destino externo de copias, los volcados de la guía, sección 4.3…) y, en la carpeta principal,
+  # los ficheros con pinta de copia. Se mueven, no se copian: un volcado grande no ocupa el doble y una carpeta montada
+  # en un contenedor sigue siendo la misma. Imprime lo que ha movido.
+  keep_yours() {
+    $SUDO sh -c '
+      set -e
+      old=$1; new=$2
+      move() { # $1 = ruta dentro de la carpeta
+        if [ ! -e "$old/$1" ] && [ ! -L "$old/$1" ]; then return 0; fi
+        if [ -e "$new/$1" ] || [ -L "$new/$1" ]; then return 0; fi
+        mv "$old/$1" "$new/$1"
+        printf "%s\n" "$1"
+      }
+      cd "$old"
+      for f in deploy/* deploy/.[!.]* deploy/postgres-init/* \
+               *.dump *.sql *.sql.gz *.tar *.tar.gz *.tgz *.zip *.pzbak *.pzman; do move "$f"; done
+    ' sh "$1" "$2" </dev/null
+  }
   $SUDO mkdir -p "$(dirname "$DIR")" </dev/null
   # Restos de una ejecución interrumpida: si se cortó entre los dos «mv», la copia buena está en $DIR.old.
   if [ ! -e "$DIR" ] && [ -d "$DIR.old" ]; then $SUDO mv "$DIR.old" "$DIR" </dev/null; fi
+  # Si se cortó después del cambio, en $DIR.old pueden quedar ficheros tuyos sin pasar.
+  if [ -d "$DIR.old" ] && [ -d "$DIR/deploy" ]; then
+    keep_yours "$DIR.old" "$DIR" >/dev/null || die "No se pudieron recuperar tus ficheros de $DIR.old. No se ha borrado nada."
+  fi
   $SUDO rm -rf "$DIR.old" "$DIR.new" </dev/null
   EXISTING=0
   if [ -e "$DIR" ] || [ -L "$DIR" ]; then
@@ -260,9 +288,22 @@ main() {
     fi
   fi
   if [ "$EXISTING" = 1 ]; then
-    say "Actualizando el código en $DIR (se conservan deploy/.env y el kit de recuperación)..."
+    say "Actualizando el código en $DIR (se conservan deploy/.env, el kit de recuperación y los ficheros que hayas añadido en deploy/)..."
   else
     say "Instalando en $DIR..."
+  fi
+  # ¿Se vuelve a una versión anterior? La base de datos no se deshace: hay que decirlo antes de arrancar.
+  OLDER=""
+  NEW_V=$(code_version "$SRC")
+  if [ "$EXISTING" = 1 ]; then
+    OLD_V=$(code_version "$DIR")
+    if [ -n "$OLD_V" ] && [ -n "$NEW_V" ] && ! version_ge "$NEW_V" "$OLD_V"; then
+      OLDER="$OLD_V"
+      say ""
+      say "AVISO: vuelves de la $OLD_V a la $NEW_V. Los cambios que la $OLD_V hizo en la base de datos no se deshacen, y la $NEW_V puede no entenderlos todos."
+      say "Si algo falla, vuelve a la $OLD_V (--version $OLD_V) o restaura la copia de antes de actualizar (docs/INSTALL.md, sección 6)."
+      say ""
+    fi
   fi
   NEWDIR="$DIR.new"
   $SUDO mkdir -p "$NEWDIR" </dev/null
@@ -274,12 +315,29 @@ main() {
         $SUDO cp -p "$DIR/deploy/$keep" "$NEWDIR/deploy/$keep" </dev/null || die "No se pudo conservar deploy/$keep."
       fi
     done
+    # Estos dos los sustituye la versión nueva: si eran distintos (quizá los cambiaste tú), queda copia al lado.
+    CHANGED=""
+    for f in Caddyfile compose.yml; do
+      if [ -f "$DIR/deploy/$f" ] && [ -f "$NEWDIR/deploy/$f" ] && ! $SUDO cmp -s "$DIR/deploy/$f" "$NEWDIR/deploy/$f" </dev/null; then
+        # Sin pisar la copia de otra actualización: ahí pueden estar tus cambios.
+        kept="$f.anterior"; n=2
+        while [ -e "$DIR/deploy/$kept" ]; do kept="$f.anterior-$n"; n=$((n + 1)); done
+        $SUDO cp -p "$DIR/deploy/$f" "$NEWDIR/deploy/$kept" </dev/null || die "No se pudo guardar copia de deploy/$f."
+        CHANGED="$CHANGED $kept"
+      fi
+    done
     $SUDO mv "$DIR" "$DIR.old" </dev/null || die "No se pudo apartar la carpeta actual $DIR."
     if ! $SUDO mv "$NEWDIR" "$DIR" </dev/null; then
       $SUDO mv "$DIR.old" "$DIR" </dev/null || true
       die "No se pudo colocar el código nuevo en $DIR (se ha dejado como estaba)."
     fi
     NEWDIR=""
+    YOURS=$(keep_yours "$DIR.old" "$DIR") || die "No se pudieron pasar tus ficheros a la carpeta nueva. Siguen en $DIR.old: no lo borres y repite el comando."
+    if [ -n "$YOURS" ]; then
+      say "Se conservan también tus ficheros:"
+      printf '%s\n' "$YOURS" | sed 's/^/  /'
+    fi
+    if [ -n "$CHANGED" ]; then say "Si habías cambiado Caddyfile o compose.yml, los de antes quedan en deploy/:$CHANGED"; fi
     $SUDO rm -rf "$DIR.old" </dev/null
   else
     $SUDO rm -rf "$DIR" </dev/null
@@ -358,6 +416,8 @@ main() {
     say "  1. Abre la dirección que ha mostrado el instalador (/setup) y crea el primer administrador con el código."
     say "  2. Guarda $DIR/deploy/recovery-kit.txt FUERA del servidor (sin él, las copias de seguridad no se pueden leer)."
     say "  3. Configura el email en Administración → Integraciones y revisa las copias (docs/INSTALL.md, sección 4)."
+  elif [ -n "$OLDER" ]; then
+    say "Hecho: has vuelto a la versión $NEW_V. La base de datos sigue como la dejó la $OLDER: comprueba que todo funciona."
   else
     say "Hecho: Pizarro está actualizado."
   fi

@@ -6,7 +6,7 @@ import { runAction } from "@/lib/action";
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
-import { addMemberToProject } from "@/lib/project-member-add";
+import { addMemberToProject, REQUEST_ALREADY_RESOLVED } from "@/lib/project-member-add";
 import { ACCESS_REQUEST_RENEW_MS, clearAccessRequestNotices, notifyAccessApproved, notifyAccessRequested } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { isRowId } from "@/lib/row-id";
@@ -82,7 +82,7 @@ export async function approveAccessRequest(requestId: string) {
     }
     const taskId = request.taskId && (await db.task.count({ where: { id: request.taskId, projectId: request.projectId } })) ? request.taskId : null;
     // Borra la petición en la misma transacción que añade al miembro (addMemberToProject).
-    await addMemberToProject(user, request.project, request.userId, { taskId });
+    await addMemberToProject(user, request.project, request.userId, { taskId, requestId: request.id });
     // La persona ya es miembro: un fallo al avisarla no convierte la aprobación en un error.
     await notifyAccessApproved({ approverId: user.id, userId: request.userId, projectId: request.projectId, taskId }).catch((err) => console.error("[access] avisar aprobación", err));
     revalidatePath("/", "layout");
@@ -96,7 +96,9 @@ export async function rejectAccessRequest(requestId: string) {
     const user = await requireUser();
     const request = await resolvable(user, requestId);
     await db.$transaction(async (tx) => {
-      await tx.projectAccessRequest.updateMany({ where: { id: request.id }, data: { rejectedAt: new Date() } });
+      // Si otra persona la acaba de aprobar, la petición ya no está: no se dice «rechazada» de quien ya ha entrado.
+      const { count } = await tx.projectAccessRequest.updateMany({ where: { id: request.id, rejectedAt: null }, data: { rejectedAt: new Date() } });
+      if (!count) throw new AppError(REQUEST_ALREADY_RESOLVED);
       await clearAccessRequestNotices(tx, request.projectId, request.userId);
     });
     describeAction("Rechazó la petición de acceso de «{name}» al proyecto «{project}»", { name: request.user.name, project: request.project.name });

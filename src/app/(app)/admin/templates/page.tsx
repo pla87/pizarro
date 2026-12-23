@@ -5,7 +5,7 @@ import { cn } from "@/components/ui/cn";
 import { db } from "@/lib/db";
 import { listTemplatesSorted, missingBuiltinKeys } from "@/lib/template-store";
 import { requireAdminPage } from "@/lib/session";
-import { getT } from "@/i18n/server";
+import { getLocale, getT } from "@/i18n/server";
 import { KindsAdmin } from "./KindsAdmin";
 import { TemplatesAdmin } from "./TemplatesAdmin";
 
@@ -54,7 +54,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
     );
   }
   const [templates, missing, kinds, projects] = await Promise.all([
-    listTemplatesSorted(db),
+    listTemplatesSorted(db, await getLocale()),
     missingBuiltinKeys(db),
     listKinds(),
     listVisibleProjects(user, { all: true }),
