@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { getProjectFormData } from "@/actions/tasks";
 import { BoardContext } from "@/components/board/context";
 import { stubBoard } from "@/components/board/stubBoard";
@@ -75,7 +75,12 @@ export function useDocTaskDialogs({ projectId, currentUserId, editorMode, viewer
 
   // La columna en la que esta persona creó su última tarea en el proyecto; sin ella, la primera.
   const columnId = form?.lastColumnId ?? form?.columns[0]?.id;
-  const api = useMemo(() => (form ? stubBoard(form, currentUserId, editorMode) : null), [form, currentUserId, editorMode]);
+  // Aquí no llegan los cambios en vivo del tablero: si crear falla (p. ej. han borrado la columna elegida), el diálogo pide
+  // las opciones otra vez y pasa a una que exista.
+  const refresh = useCallback(() => {
+    void getProjectFormData(projectId).catch(() => null).then((res) => res?.ok && setForm(res.data));
+  }, [projectId]);
+  const api = useMemo(() => (form ? stubBoard(form, currentUserId, editorMode, refresh) : null), [form, currentUserId, editorMode, refresh]);
   // Enlace al documento para la descripción de la tarea nueva (se abre en la documentación del proyecto).
   const link = typeof window === "undefined" || !doc ? "" : `[${doc.name.replace(/[[\]]/g, "")}](${window.location.origin}/p/${projectId}/docs?doc=${doc.id})`;
 

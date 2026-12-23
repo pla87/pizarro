@@ -2,8 +2,8 @@ import type { EditorModeValue, ProjectFormData } from "@/lib/types";
 import type { BoardApi } from "./context";
 import { createBoardStores } from "./stores";
 
-/** Un «tablero» mínimo para los diálogos de tareas fuera del tablero: las opciones del proyecto y nada de tarjetas. */
-export function stubBoard(form: ProjectFormData, currentUserId: string, editorMode: EditorModeValue): BoardApi {
+/** Un «tablero» mínimo para los diálogos de tareas fuera del tablero: las opciones del proyecto (`refresh` las vuelve a pedir) y nada de tarjetas. */
+export function stubBoard(form: ProjectFormData, currentUserId: string, editorMode: EditorModeValue, refresh: () => void): BoardApi {
   const noop = () => {};
   const passthrough = <T,>(p: Promise<T>) => p;
   const stores = createBoardStores([]);
@@ -33,6 +33,6 @@ export function stubBoard(form: ProjectFormData, currentUserId: string, editorMo
     track: passthrough,
     trackRaw: passthrough,
     settle: async () => {},
-    refresh: noop,
+    refresh,
   } as unknown as BoardApi;
 }

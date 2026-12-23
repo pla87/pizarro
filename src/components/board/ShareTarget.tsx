@@ -3,7 +3,7 @@
 import { Loader2, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getProjectFormData } from "@/actions/tasks";
 import { useT } from "@/i18n/client";
 import { shareTaskDescription, shareTaskTitle, SHARE_MAX_FILES, type SharedText, type ShareError } from "@/lib/share-core";
@@ -110,7 +110,11 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const api = useMemo(() => (form ? stubBoard(form, currentUserId, editorMode) : null), [form, currentUserId, editorMode]);
+  // Si crear falla (p. ej. han borrado la columna elegida), el diálogo pide las opciones otra vez.
+  const refresh = useCallback(() => {
+    if (projectId) void getProjectFormData(projectId).catch(() => null).then((res) => res?.ok && setForm(res.data));
+  }, [projectId]);
+  const api = useMemo(() => (form ? stubBoard(form, currentUserId, editorMode, refresh) : null), [form, currentUserId, editorMode, refresh]);
   // Título y descripción de lo compartido. Van como textos de partida (no como un borrador recuperado) para que el tipo
   // preseleccionado aplique su plantilla (descripción y subtareas) sin sustituir el título compartido.
   const initialTitle = shareTaskTitle(text) || (share?.files[0]?.name.replace(/\.[^.]{1,8}$/, "") ?? "");

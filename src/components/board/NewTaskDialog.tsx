@@ -18,6 +18,7 @@ import { Lightbox } from "../ui/Lightbox";
 import { Modal } from "../ui/Modal";
 import { useShortcut } from "./shortcuts";
 import { useToast } from "../ui/Toast";
+import { useDropGone } from "./useDropGone";
 import { boardClients, useBoard, useTasks } from "./context";
 import { fieldsError, fieldsForCreate, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { fieldsForDraft, fieldsFromDraft } from "@/lib/fields-form";
@@ -430,6 +431,22 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   useEffect(() => {
     if (lostColumn) toast(t("La columna elegida ya no existe. La tarea se creará en «{name}».", { name: lostColumn.name }), "error");
   }, [lostColumn, toast, t]);
+  useDropGone(loading ? [] : [
+    { what: t("Tipo"), gone: !!kindId && form.kinds.length > 0 && !form.kinds.some((k) => k.id === kindId), drop: () => setKindId(initialKindId(board.currentUserId, form.project.id, form.kinds)) },
+    { what: t("Responsable"), gone: !!assigneeId && !form.users.some((u) => u.id === assigneeId), drop: () => setAssigneeId("") },
+    { what: t("Entregable"), gone: !!deliverableId && !form.deliverables.some((x) => x.id === deliverableId), drop: () => setDeliverableId("") },
+  ]);
+  /**
+   * Crear ha fallado: puede que otra persona haya quitado la columna, el tipo, la persona… con el diálogo abierto. Se piden
+   * otra vez las opciones: en el tablero, su refresco; de otro proyecto, las suyas. Lo que ya no esté se cambia solo.
+   */
+  const refreshForm = async () => {
+    if (projectId === board.project.id) return board.refresh();
+    const res = await getProjectFormData(projectId).catch(() => null);
+    if (!res?.ok || wantedProject.current !== projectId) return;
+    formCache.current.set(projectId, res.data);
+    setOther(res.data);
+  };
   // La release y los planes de trabajo para IA tienen tareas fijas («Siempre en la release» / «Siempre en el plan»).
   const columnRole = form.columns.find((c) => c.id === columnId)?.role;
   const isReleaseColumn = hasEvergreenTasks(columnRole);
@@ -539,6 +556,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     if (!res.ok) {
       setBusy(false);
       busyRef.current = false;
+      void refreshForm();
       return toast(res.error, "error");
     }
     retry.done();
