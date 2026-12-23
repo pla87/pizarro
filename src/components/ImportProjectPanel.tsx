@@ -34,7 +34,6 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
   const locale = useIntlLocale();
   const router = useRouter();
   const safeRefresh = useSafeRefresh();
-  const input = useRef<HTMLInputElement>(null);
   const xhr = useRef<XMLHttpRequest | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -163,7 +162,7 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
       <div>
         <label className="label" htmlFor="import-file">{t("Archivo (.zip, .json o .csv)")}</label>
         <input
-          id="import-file" ref={input} type="file" accept=".zip,.json,.csv,.tsv,.txt,application/zip,application/json,text/csv,text/plain" className="input" disabled={busy}
+          id="import-file" type="file" accept=".zip,.json,.csv,.tsv,.txt,application/zip,application/json,text/csv,text/plain" className="input" disabled={busy}
           onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(null); }}
         />
       </div>
