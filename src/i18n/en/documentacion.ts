@@ -44,6 +44,7 @@ export const documentacion: Record<string, string> = {
   "Volver a la documentación": "Back to documentation",
   "A los {days} días se eliminan para siempre; hasta entonces ocupan espacio del proyecto.": "They are deleted forever after {days} days; until then they use project space.",
   "La papelera está vacía.": "The trash is empty.",
+  "cambiada el {date}": "changed on {date}",
   "Borrado por {name} el {date}": "Deleted by {name} on {date}",
   "se elimina hoy": "removed today",
   "queda 1 día": "1 day left",

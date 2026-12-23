@@ -301,6 +301,16 @@ if (only.includes("fijar") && noteId) {
   await L.checkEventually("FIJAR: desde el visor se quita", async () => !(await noteById(noteId))?.pinnedAt);
   await closeViewer(page);
   await L.checkEventually("FIJAR: sin fijadas no hay sección", async () => (await page.getByTestId("docs-pinned-list").count()) === 0);
+  // Creada un día y editada otro: la fila y el visor dicen las dos fechas.
+  const [{ createdAt, updatedAt }] = await L.q(`SELECT "createdAt"::text AS "createdAt", "updatedAt"::text AS "updatedAt" FROM "ProjectDocument" WHERE id=$1`, [noteId]);
+  await L.q(`UPDATE "ProjectDocument" SET "createdAt"='2026-01-05 12:00', "updatedAt"='2026-02-10 12:00' WHERE id=$1`, [noteId]);
+  await gotoDocs(page);
+  const noteRow = page.locator(`[data-doc-open="${noteId}"]`);
+  L.check("FECHAS: la fila de una nota editada dice cuándo se cambió", /cambiada el 10\b/.test(await noteRow.innerText()), await noteRow.innerText());
+  await noteRow.click();
+  await L.checkEventually("FECHAS: el visor, también", async () => /cambiada el 10\b/.test(await U.dialog(page).innerText()));
+  await closeViewer(page);
+  await L.q(`UPDATE "ProjectDocument" SET "createdAt"=$2::timestamp, "updatedAt"=$3::timestamp WHERE id=$1`, [noteId, createdAt, updatedAt]);
   L.assertNoErrors("FIJAR", [s]);
 }
 
