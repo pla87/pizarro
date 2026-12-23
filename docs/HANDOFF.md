@@ -275,6 +275,9 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 
 - **Ronda 88 (sin publicar):** «Nueva tarea» y «Varias tareas» junto al visor de Documentación se abren en la columna de la última
   tarea de la persona en el proyecto. Sin migraciones. 3966 e2e. Prueba en real: `docs/PRUEBAS.md` §37.
+- **Ronda 89 (sin publicar):** 261 comprobaciones más (`docs/BUGS-300.md`, 690 a 950) y sus 63 fallos arreglados: cuentas (seguridad, en
+  privado), formularios que pisaban cambios ajenos, calendario, deshacer, columna del móvil, corte de red, lista consolidada y copiar
+  tareas en JSON. Sin migraciones. 4009 e2e. Prueba en real: `docs/PRUEBAS.md` §38. Mejoras 17 a 29 del registro, por decidir.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de

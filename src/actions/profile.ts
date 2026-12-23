@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { MAX_TEMPLATE, PLAN_TEMPLATE_KINDS, RELEASE_TEMPLATE_KINDS, TEMPLATE_KINDS, type TemplateKindValue } from "@/lib/constants";
 import { AppError, notFound } from "@/lib/errors";
-import { applyNewPassword } from "@/lib/account";
+import { applyNewPassword, PASSWORD_CHANGED_MEANWHILE } from "@/lib/account";
 import { sendAccountDeletedMail, sendEmailChangeMail, sendEmailChangeRequestedMail, sendPasswordChangeMail } from "@/lib/auth-mail";
 import { issueAuthToken } from "@/lib/auth-token";
 import { appUrl, emailEnabled, sendMailInBackground } from "@/lib/mail";
@@ -20,6 +20,7 @@ import { disconnectGoogleAccount, googleEnabled } from "@/lib/google";
 import { rateLimit } from "@/lib/rate-limit";
 import * as v from "@/lib/validation";
 import { isReservedName } from "@/lib/reserved-names";
+import { onlySent } from "@/lib/changed-fields";
 import { sameName } from "@/lib/name-spaces";
 import { revokeSession as cutSessionStreams } from "@/lib/revoke";
 import { describeAction } from "@/lib/action-context";
@@ -78,12 +79,13 @@ async function ownTemplate(templateId: string) {
   return t;
 }
 
-export async function updateReleaseTemplate(templateId: string, input: { name: string; content: string }) {
+export async function updateReleaseTemplate(templateId: string, input: { name?: string; content?: string }) {
   return runAction({ name: "profile.updateReleaseTemplate", args: [templateId, input] }, async () => {
     const t = await ownTemplate(templateId);
-    const data = templateSchema.parse(input);
+    // Solo los campos que vienen: los que no se han tocado se quedan como estén (otra ventana pudo cambiarlos).
+    const data = onlySent(templateSchema.partial().parse(input), input);
     await db.releaseTemplate.update({ where: { id: t.id }, data });
-    if (data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
+    if (data.name !== undefined && data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
     else describeAction("Editó su plantilla «{name}» ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
   });
 }
@@ -222,7 +224,8 @@ export async function changePassword(current: string, next: string) {
     if (await verifyPasswordCounted(pw, row.passwordHash, rateKey)) throw new AppError("La contraseña nueva debe ser distinta de la actual.");
     const passwordHash = await hashPassword(pw);
     if (emailEnabled()) {
-      const token = await issueAuthToken(user.id, "PASSWORD_CHANGE", { passwordHash });
+      const token = await issueAuthToken(user.id, "PASSWORD_CHANGE", { passwordHash }, row.passwordHash);
+      if (!token) throw new AppError(PASSWORD_CHANGED_MEANWHILE, 409);
       try {
         await sendPasswordChangeMail(user, `${appUrl()}/confirm/${token}`);
       } catch (err) {
@@ -232,10 +235,10 @@ export async function changePassword(current: string, next: string) {
       describeAction("Pidió cambiar su contraseña (se confirma desde el email)");
       return { pending: true };
     }
-    await applyNewPassword(user.id, passwordHash, { notice: false });
+    await applyNewPassword(user.id, passwordHash, { currentHash: row.passwordHash }, { notice: false });
     describeAction("Cambió su contraseña");
     // Se cierran todas las sesiones y se abre una nueva en este dispositivo.
-    await createSession(user.id);
+    if (!(await createSession(user.id, { proof: { passwordHash } }))) throw new AppError(PASSWORD_CHANGED_MEANWHILE, 409);
     return { pending: false };
   });
 }
@@ -262,7 +265,8 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
     if (!rateLimit(`${rateKey}:day`, 5, 24 * 60 * 60_000)) throw new AppError("Has pedido demasiados cambios de email hoy. Vuelve a intentarlo mañana.");
     const taken = (await db.user.count({ where: { email: { equals: email, mode: "insensitive" } } })) > 0;
     if (!taken) {
-      const token = await issueAuthToken(user.id, "EMAIL_CHANGE", { newEmail: email });
+      const token = await issueAuthToken(user.id, "EMAIL_CHANGE", { newEmail: email }, row.passwordHash);
+      if (!token) throw new AppError(PASSWORD_CHANGED_MEANWHILE, 409);
       sendMailInBackground("confirmar el email nuevo", () => sendEmailChangeMail(user, email, `${appUrl()}/confirm/${token}`));
     }
     // Aviso a la dirección actual; si falla, el cambio sigue pendiente de confirmar.

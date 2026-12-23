@@ -12,7 +12,7 @@ import { lockProject } from "./caps";
 import { listKinds } from "./board";
 import { projectUsersWhere } from "./access";
 import { generalKindNames, localizeGeneralKind } from "./kinds-localize";
-import { normalizeSearch } from "./search-accents";
+import { foldName, labelNamed, sameNamed, withoutHash } from "./closest-name";
 import { mentionsToPlain } from "./mentions";
 import { clampTitle } from "./title-clamp";
 import { ellipsize } from "./graphemes";
@@ -79,8 +79,7 @@ export function checkPastedTask(task: TaskJsonInput, t: T): { ok: true; data: Pa
   return { ok: false, error: t("El JSON de la tarea no es válido: «{field}» es demasiado largo o no se entiende.", { field: name }) };
 }
 
-/** Comparación de nombres sin mayúsculas, tildes ni espacios repetidos. */
-export const foldName = (s: string) => normalizeSearch(s).replace(/\s+/g, " ").trim();
+export { foldName };
 /** Un nombre del JSON dentro de un aviso: corto y sin saltos de línea. */
 export const quoteName = (s: string) => ellipsize(s.replace(/\s+/g, " "), 40);
 
@@ -167,15 +166,14 @@ export class TaskJsonResolver {
     const kinds = await this.kinds();
     const want = foldName(name);
     return (
-      kinds.find((k) => foldName(localizeGeneralKind(k, this.locale).name) === want) ??
-      kinds.find((k) => foldName(k.name) === want) ??
+      sameNamed(kinds, (k) => localizeGeneralKind(k, this.locale).name, name)[0] ??
+      sameNamed(kinds, (k) => k.name, name)[0] ??
       kinds.find((k) => generalKindNames(k).some((n) => foldName(n) === want))
     )?.id;
   }
   /** Columna por nombre. */
   async columnId(name: string): Promise<string | undefined> {
-    const want = foldName(name);
-    return (await this.columns()).find((c) => foldName(c.name) === want)?.id;
+    return sameNamed(await this.columns(), (c) => c.name, name)[0]?.id;
   }
 
   /**
@@ -189,8 +187,7 @@ export class TaskJsonResolver {
       if (byId) return byId.id;
     }
     if (a.name) {
-      const name = foldName(a.name);
-      const same = people.filter((p) => foldName(p.name) === name);
+      const same = sameNamed(people, (p) => p.name, a.name);
       if (same.length === 1) return same[0]!.id;
     }
     const email = a.email?.trim().toLowerCase();
@@ -246,8 +243,7 @@ export class TaskJsonResolver {
     if (json.deliverable !== undefined) {
       if (json.deliverable === null) out.deliverableId = null;
       else {
-        const want = foldName(json.deliverable);
-        const found = (await this.deliverables()).find((d) => foldName(d.name) === want);
+        const found = sameNamed(await this.deliverables(), (d) => d.name, json.deliverable)[0];
         if (found) out.deliverableId = found.id;
         else skip(t("entregable «{name}» (no existe)", { name: quoteName(json.deliverable) }));
       }
@@ -306,21 +302,25 @@ export class TaskJsonResolver {
   /**
    * Ids de las etiquetas con esos nombres (sin mirar mayúsculas ni tildes); las que no existen se crean si caben (tope del
    * proyecto y ritmo), todas en una transacción. `skipOf(name)` da a quién avisar de la que no se puede crear (al importar,
-   * a cada tarea que la pedía). Devuelve el id por nombre plegado y las creadas (para el deshacer).
+   * a cada tarea que la pedía). Devuelve el id por nombre pedido y las creadas (para el deshacer).
    */
   async ensureLabels(names: string[], skipOf: (name: string) => (what: string) => void): Promise<{ ids: Map<string, string>; created: string[] }> {
     const t = this.t;
     const existing = await this.labels();
     const ids = new Map<string, string>();
-    for (const l of existing) if (!ids.has(foldName(l.name))) ids.set(foldName(l.name), l.id);
     const wanted: { key: string; name: string; clean: string | null }[] = [];
     const seen = new Set<string>();
+    /** Las pedidas que no existen, por su nombre plegado: «Urgente» y «#urgente» crean una sola. */
+    const missingKeys = new Map<string, string>();
     const labelName = v.name.max(40);
     for (const name of names) {
-      const key = foldName(name);
-      if (ids.has(key) || seen.has(key)) continue;
+      const found = labelNamed(existing, name);
+      if (found) { ids.set(name, found.id); continue; }
+      const key = foldName(withoutHash(name));
+      missingKeys.set(name, key);
+      if (seen.has(key)) continue;
       seen.add(key);
-      const clean = labelName.safeParse(name);
+      const clean = labelName.safeParse(withoutHash(name));
       wanted.push({ key, name, clean: clean.success && rateLimit(`create-label:${this.user.id}`, LABEL_CREATE_PER_MINUTE, 60_000) ? clean.data : null });
     }
     const created: string[] = [];
@@ -344,12 +344,12 @@ export class TaskJsonResolver {
       });
       for (const r of rows) {
         existing.push({ id: r.id, name: r.name });
-        if (!ids.has(foldName(r.name))) ids.set(foldName(r.name), r.id);
+        for (const [name, key] of missingKeys) if (key === foldName(r.name)) ids.set(name, r.id);
         if (r.mine) created.push(r.id);
       }
     }
     // Avisos en el orden de los nombres pedidos (nombre de más de 40 caracteres, ritmo o tope de 50 etiquetas).
-    for (const w of wanted) if (!ids.has(w.key)) skipOf(w.name)(t("etiqueta «{name}» (no se ha podido crear)", { name: quoteName(w.name) }));
+    for (const w of wanted) if (!ids.has(w.name)) skipOf(w.name)(t("etiqueta «{name}» (no se ha podido crear)", { name: quoteName(w.name) }));
     return { ids, created };
   }
 

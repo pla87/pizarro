@@ -7,6 +7,7 @@ import { runAction } from "@/lib/action";
 import { findManageableProject } from "@/lib/access";
 import { db } from "@/lib/db";
 import { appStateVersion, assertVersion } from "@/lib/edit-conflict";
+import { inTurn } from "@/lib/in-turn";
 import { AppError, forbidden } from "@/lib/errors";
 import { QUOTA_MAX_MB, QUOTA_MIN_MB, type QuotaSetting } from "@/lib/quota";
 import { getQuotaSettings, saveQuotaSettings } from "@/lib/quota-settings";
@@ -38,7 +39,7 @@ const describe = (s: QuotaSetting, t: "project" | "total"): string | Label =>
 
 /** Administración → Ajustes → Almacenamiento: cuotas generales guardadas en la aplicación (las variables de entorno, si existen, mandan). */
 export async function saveStorageQuotas(input: { project: QuotaSetting; total: QuotaSetting }, since?: string) {
-  return runAction({ name: "storage.saveQuotas", args: [input] }, async () => {
+  return runAction({ name: "storage.saveQuotas", args: [input] }, () => inTurn("settings", async () => {
     await requireAdmin();
     // Si otro administrador cambió las cuotas desde que se abrió la página, no se pisan (edit-conflict.ts).
     assertVersion(since, await appStateVersion(QUOTA_KEYS));
@@ -52,7 +53,7 @@ export async function saveStorageQuotas(input: { project: QuotaSetting; total: Q
     });
     revalidatePath("/admin/settings");
     return { version: await appStateVersion(QUOTA_KEYS) };
-  });
+  }));
 }
 
 /** Cuota propia de un proyecto (MB) o null para usar la general. Solo administradores. */

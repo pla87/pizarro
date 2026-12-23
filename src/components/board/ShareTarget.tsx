@@ -33,6 +33,8 @@ interface Props {
   error: ShareError | null;
   /** Archivos que no se guardaron por llegar sin sesión. */
   lostFiles: number;
+  /** Llegó sin sesión (con un envío grande no se guardan ni los textos). */
+  afterLogin: boolean;
   /** Archivos que pasaban del tope por envío. */
   skippedFiles: number;
 }
@@ -46,7 +48,7 @@ function dropShare(id: string): void {
  * «Compartir → Pizarro»: «Nueva tarea» (el diálogo de siempre, con selector de proyecto) con lo compartido. Los archivos
  * se suben a la tarea al crearla, por la ruta de siempre (límites del proyecto, cuota, deshacer con la creación).
  */
-export function ShareTarget({ projectId, outside, currentUserId, editorMode, share, text, expired, error, lostFiles, skippedFiles }: Props) {
+export function ShareTarget({ projectId, outside, currentUserId, editorMode, share, text, expired, error, lostFiles, afterLogin, skippedFiles }: Props) {
   const t = useT();
   const toast = useToast();
   const router = useRouter();
@@ -139,7 +141,7 @@ export function ShareTarget({ projectId, outside, currentUserId, editorMode, sha
   if (nothing || failed) {
     return panel(
       <>
-        <p role="alert">{failed ?? problem ?? t("No ha llegado nada que compartir.")}</p>
+        <p role="alert">{failed ?? problem ?? (afterLogin ? t("Has tenido que iniciar sesión y lo compartido no se ha guardado. Vuelve a compartirlo ahora.") : t("No ha llegado nada que compartir."))}</p>
         <Link href={`/p/${projectId}`} className="btn-secondary">{t("Ir al tablero")}</Link>
       </>,
     );

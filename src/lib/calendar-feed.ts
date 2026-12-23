@@ -5,6 +5,7 @@ import { FEED_CACHE_NAME, FEED_FUTURE_DAYS, FEED_MAX_DELIVERABLES, FEED_MAX_REPE
 import { appTimeZone } from "./board";
 import { addDaysIso, dateToIso, isoToDate, todayIso } from "./dates";
 import { db } from "./db";
+import { startOfDayInZone } from "./log-range";
 import { DESCRIPTION_READ, descriptionHeads } from "./description-heads";
 import { buildIcs, descriptionToPlain, type IcsEvent } from "./ics";
 import { appUrl } from "./mail";
@@ -190,7 +191,7 @@ async function buildFeedIcs(user: FeedOwner, scope: CalendarFeedScope, now: Date
   const until = addDaysIso(today, FEED_FUTURE_DAYS);
   // Inicio de hoy: una serie de una tarea vencida empieza en la primera aparición desde hoy y se mueve cada día; sin subir
   // DTSTAMP y SEQUENCE, algunos calendarios (Outlook, Apple) no reemplazan el evento y lo siguen enseñando en la fecha vieja.
-  const todayStart = isoToDate(today);
+  const todayStart = startOfDayInZone(today, appTimeZone());
   for (const x of repeating) {
     const changedAt = x.updatedAt > x.project.updatedAt ? x.updatedAt : x.project.updatedAt;
     const due = dateToIso(x.dueDate);

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
+import { inTurn } from "@/lib/in-turn";
 import { AppError } from "@/lib/errors";
 import { isPlainEmail } from "@/lib/google-config-core";
 import { assertVersion } from "@/lib/edit-conflict";
@@ -17,7 +18,7 @@ import { requireAdmin } from "@/lib/session";
  * abrió (`versions[kind]`); si otra persona lo cambió después, no se pisa (código `edit_conflict`).
  */
 export async function saveLegalPage(input: { kind: string; es: string; en: string; since?: string }) {
-  return runAction({ name: "legal.savePage" }, async () => {
+  return runAction({ name: "legal.savePage" }, () => inTurn("legal", async () => {
     await requireAdmin();
     if (!isLegalKind(input?.kind)) throw new AppError("Página no válida.");
     const es = validateLegalText(input.es);
@@ -36,12 +37,12 @@ export async function saveLegalPage(input: { kind: string; es: string; en: strin
     revalidatePath("/terms");
     revalidatePath("/admin/legal");
     return { texts: settings.texts[kind], updatedAt: settings.updatedAt[kind], version: settings.versions[kind] };
-  });
+  }));
 }
 
 /** Guarda el nombre del responsable y el email de contacto público (`since`, como en saveLegalPage). */
 export async function saveLegalIdentity(input: { responsible: string; email: string; since?: string }) {
-  return runAction({ name: "legal.saveIdentity" }, async () => {
+  return runAction({ name: "legal.saveIdentity" }, () => inTurn("legal", async () => {
     await requireAdmin();
     const responsible = typeof input?.responsible === "string" ? input.responsible.replace(/\s+/g, " ").trim() : "";
     const email = typeof input?.email === "string" ? input.email.trim() : "";
@@ -55,5 +56,5 @@ export async function saveLegalIdentity(input: { responsible: string; email: str
     revalidatePath("/admin/legal");
     revalidatePath("/admin/integrations");
     return { responsible, email, version: (await getLegalSettings()).versions.contact };
-  });
+  }));
 }

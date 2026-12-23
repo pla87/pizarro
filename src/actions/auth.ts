@@ -3,13 +3,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { applyNewPassword } from "@/lib/account";
+import { Prisma } from "@/generated/prisma/client";
+import { applyNewPassword, PASSWORD_CHANGED_MEANWHILE } from "@/lib/account";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { sendEmailChangedMail, sendPasswordResetMail } from "@/lib/auth-mail";
 import { googleOnly, passwordLoginAllowed } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
-import { consumeToken, findUsableToken, issueAuthToken } from "@/lib/auth-token";
+import { consumeToken, findUsableToken, INVALID_LINK, issueAuthToken } from "@/lib/auth-token";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/log";
@@ -24,6 +25,7 @@ import { retargetReportSchedules } from "@/lib/report-recipient";
 import { safeNextPath } from "@/lib/redirect";
 import { createSession, destroySession, getCurrentUser, requirePendingUser } from "@/lib/session";
 import { isKnownDevice, knownDeviceCheck } from "@/lib/devices";
+import { lockUserIf } from "@/lib/user-lock";
 import { secondStepFor, sendEmailCode, startChallenge } from "@/lib/two-factor";
 import * as v from "@/lib/validation";
 import { getT } from "@/i18n/server";
@@ -129,12 +131,13 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   // Segundo paso: todavía NO hay sesión, solo un estado pendiente (cookie pz_2fa, 10 min) hasta que el código sea correcto.
   const step = await secondStepFor(user);
   if (step) {
-    const challenge = await startChallenge(user.id, step === "VERIFY" ? "LOGIN" : "SETUP", { next });
+    const challenge = await startChallenge(user.id, step === "VERIFY" ? "LOGIN" : "SETUP", { next, passwordHash: user.passwordHash });
+    if (!challenge) return { error: t("Credenciales incorrectas.") };
     if (step === "VERIFY" && user.twoFactorMethod === "EMAIL") await sendEmailCode(challenge, user).catch(() => {});
     logEvent({ category: "auth", action: "auth.secondStepRequested", label: { k: "{name}: contraseña correcta, falta la verificación en dos pasos", p: { name: user.name } }, userId: user.id, userName: user.name, path: "/login", ip });
     redirect("/login/verify");
   }
-  await completeLogin(user, { method: "password", path: "/login" });
+  if (!(await completeLogin(user, { method: "password", path: "/login", proof: { passwordHash: user.passwordHash } }))) return { error: t("Credenciales incorrectas.") };
   if (user.mustChangePassword) redirect("/change-password");
   redirect(next);
 }
@@ -208,7 +211,6 @@ export async function requestPasswordReset(email: string) {
   });
 }
 
-const INVALID_LINK = "El enlace no es válido o ha caducado.";
 
 /** Página /reset/[token]: elige la contraseña con un enlace de restablecimiento o de invitación. */
 export async function resetPassword(token: string, password: string) {
@@ -217,8 +219,8 @@ export async function resetPassword(token: string, password: string) {
     if (!rateLimit(`reset-submit:ip:${rateIp(ip)}`, 20, 15 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
     const pw = passwordSchema().parse(password);
     const row = await findUsableToken(String(token), ["PASSWORD_RESET", "INVITE"]);
-    if (!row || !(await consumeToken(row.id))) throw new AppError(INVALID_LINK);
-    await applyNewPassword(row.userId, await hashPassword(pw), { notice: row.purpose === "PASSWORD_RESET" });
+    if (!row) throw new AppError(INVALID_LINK);
+    await applyNewPassword(row.userId, await hashPassword(pw), { tokenId: row.id }, { notice: row.purpose === "PASSWORD_RESET" });
     // Quien demuestra que controla su email sale del bloqueo por intentos fallidos (si no, seguía sin poder entrar).
     resetRateLimit(loginRateKeys(ip, row.user.email).account);
     describeAction(row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", { name: row.user.name });
@@ -240,8 +242,7 @@ export async function confirmAccountChange(token: string) {
     const data = z.object({ passwordHash: z.string().min(20).optional(), newEmail: v.email.optional() }).parse(row.data ?? {});
     if (row.purpose === "PASSWORD_CHANGE") {
       if (!data.passwordHash) throw new AppError(INVALID_LINK);
-      if (!(await consumeToken(row.id))) throw new AppError(INVALID_LINK);
-      await applyNewPassword(row.userId, data.passwordHash);
+      await applyNewPassword(row.userId, data.passwordHash, { tokenId: row.id });
       describeAction("{name} ha confirmado el cambio de contraseña", { name: row.user.name });
       logEvent({ category: "auth", action: "auth.passwordChanged", label: { k: "{name} ha confirmado el cambio de contraseña", p: { name: row.user.name } }, userId: row.userId, userName: row.user.name, ip });
       return { kind: "PASSWORD" as const };
@@ -249,15 +250,21 @@ export async function confirmAccountChange(token: string) {
     if (!data.newEmail) throw new AppError(INVALID_LINK);
     // La unicidad se vuelve a comprobar: otra cuenta pudo quedarse con esa dirección mientras tanto.
     if (await db.user.count({ where: { email: data.newEmail, id: { not: row.userId } } })) throw new AppError("Ya existe un usuario con ese email.");
-    if (!(await consumeToken(row.id))) throw new AppError(INVALID_LINK);
-    const oldEmail = row.user.email;
     const newEmail = data.newEmail;
-    await db.$transaction(async (tx) => {
+    const oldEmail = await db.$transaction(async (tx) => {
+      // El enlace se gasta aquí, con la fila de la persona bloqueada: si un administrador le ha puesto otro email a la vez,
+      // ese cambio ya lo ha anulado; y si la dirección acaba de quedársela otra cuenta, el enlace no queda gastado.
+      if (!(await lockUserIf(tx, row.userId)) || !(await consumeToken(row.id, tx))) throw new AppError(INVALID_LINK);
+      const { email } = await tx.user.findUniqueOrThrow({ where: { id: row.userId }, select: { email: true } });
       // La cuenta de Google vinculada era la de la dirección anterior; los enlaces enviados allí dejan de valer.
       await tx.user.update({ where: { id: row.userId }, data: { email: newEmail, googleSub: null } });
       await tx.authToken.deleteMany({ where: { userId: row.userId, purpose: { in: ["INVITE", "PASSWORD_RESET", "PASSWORD_CHANGE", "EMAIL_CHANGE"] } } });
       // Los informes semanales que le llegaban siguen llegándole, ahora a la dirección nueva.
-      await retargetReportSchedules(tx, oldEmail, newEmail);
+      await retargetReportSchedules(tx, email, newEmail);
+      return email;
+    }).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new AppError("Ya existe un usuario con ese email.");
+      throw err;
     });
     sendMailInBackground("aviso de email cambiado", () => sendEmailChangedMail(row.user, oldEmail, data.newEmail!));
     describeAction("{name} ha confirmado su nuevo email", { name: row.user.name });
@@ -275,8 +282,9 @@ export async function setNewPassword(password: string) {
     const pw = passwordSchema().parse(password);
     const row = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { passwordHash: true } });
     if (await verifyPasswordCounted(pw, row.passwordHash, rateKey)) throw new AppError("La contraseña nueva debe ser distinta de la actual.");
-    await applyNewPassword(user.id, await hashPassword(pw));
-    await createSession(user.id, { mustChangePassword: false });
+    const passwordHash = await hashPassword(pw);
+    await applyNewPassword(user.id, passwordHash, { currentHash: row.passwordHash });
+    if (!(await createSession(user.id, { mustChangePassword: false, proof: { passwordHash } }))) throw new AppError(PASSWORD_CHANGED_MEANWHILE, 409);
     describeAction("{name} ha elegido una contraseña nueva", { name: user.name });
     logEvent({ category: "auth", action: "auth.passwordChosen", label: { k: "{name} ha elegido una contraseña nueva", p: { name: user.name } }, userId: user.id, userName: user.name });
   });

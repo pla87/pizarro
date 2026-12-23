@@ -31,6 +31,21 @@ export function noteSaveStop(code: string | undefined, chars: number): NoteSaveS
   return null;
 }
 
+/** Notas abiertas en un editor: cómo guardar ya lo escrito (dice si quedó todo guardado). */
+const openNotes = new Map<string, () => Promise<boolean>>();
+
+export function registerOpenNote(id: string, flush: () => Promise<boolean>): () => void {
+  openNotes.set(id, flush);
+  return () => {
+    if (openNotes.get(id) === flush) openNotes.delete(id);
+  };
+}
+
+/** Guarda ya lo escrito en la nota `id`, si está abierta en un editor. `false`: queda algo sin guardar (sin red, conflicto…). */
+export async function flushNote(id: string): Promise<boolean> {
+  return (await openNotes.get(id)?.()) ?? true;
+}
+
 /**
  * ¿Sigue parado el guardado con este texto? Pasar del máximo se arregla quitando texto; la cuota, con un texto más corto
  * que el que no cupo (o pulsando «Reintentar»). La papelera, nunca desde el editor.

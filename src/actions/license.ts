@@ -1,5 +1,6 @@
 "use server";
 
+import { inTurn } from "@/lib/in-turn";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { runAction } from "@/lib/action";
@@ -22,7 +23,7 @@ const today = () => todayIso(appTimeZone());
 
 /** Anota los datos de la licencia comercial de esta instalación. Solo informativo: no activa ni bloquea nada. */
 export async function saveLicense(value: { holder: string; reference: string; email: string }) {
-  return runAction({ name: "settings.saveLicense" }, async () => {
+  return runAction({ name: "settings.saveLicense" }, () => inTurn("license", async () => {
     await requireAdmin();
     const v = input.parse(value);
     const prev = await getLicense();
@@ -33,19 +34,19 @@ export async function saveLicense(value: { holder: string; reference: string; em
     else describeAction("Registró la licencia comercial: {holder}", { holder: rec.holder });
     revalidatePath("/", "layout");
     return rec;
-  });
+  }));
 }
 
 /** Quita los datos de licencia registrados (la instalación vuelve a figurar «sin licencia registrada»). */
 export async function removeLicense() {
-  return runAction({ name: "settings.removeLicense" }, async () => {
+  return runAction({ name: "settings.removeLicense" }, () => inTurn("license", async () => {
     await requireAdmin();
     const prev = await getLicense();
     await clearLicense();
     describeAction("Quitó el registro de la licencia comercial{who}", { who: prev ? `: ${prev.holder}${prev.reference ? ` (${prev.reference})` : ""}` : "" });
     revalidatePath("/", "layout");
     return null;
-  });
+  }));
 }
 
 /**
@@ -53,7 +54,7 @@ export async function removeLicense() {
  * licencia en toda la instalación. Si había una licencia registrada, se quita (los dos estados se excluyen).
  */
 export async function setPersonalUseDeclared(personal: boolean) {
-  return runAction({ name: "settings.setPersonalUse" }, async () => {
+  return runAction({ name: "settings.setPersonalUse" }, () => inTurn("license", async () => {
     await requireAdmin();
     const flag = z.boolean().parse(personal);
     if (flag) {
@@ -67,7 +68,7 @@ export async function setPersonalUseDeclared(personal: boolean) {
     describeAction("Retiró la declaración de uso personal o educativo");
     revalidatePath("/", "layout");
     return null;
-  });
+  }));
 }
 
 /**

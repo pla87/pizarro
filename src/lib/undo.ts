@@ -84,8 +84,15 @@ export type ReleaseRow = {
 };
 type ColumnRow = { id: string; projectId: string; name: string; position: number; role: string; isDone: boolean; waitingDays?: number | null; routineTargetColumnId?: string | null; wipLimit?: number | null; planCount?: number; assigneeId?: string | null; assignDueDays?: number | null; defaultKindId?: string | null };
 
+/**
+ * Desde cuándo está la tarea en su columna y si ya se avisó de que espera («Esperando · N días»). Un disparador lo pone a
+ * cero al cambiar de columna: al deshacer el cambio vuelve con ella (restoreEntered). Va aparte de `data`: no entra en la huella.
+ */
+export type ColumnEntered = { at: string; notified: string | null };
+
 /** Todo lo necesario para recrear una tarea borrada con sus hijos. */
 interface TaskSnapshot {
+  entered?: ColumnEntered;
   task: TaskData & { id: string; projectId: string; title: string; columnId: string; kindId: string; position: number; createdById: string | null; createdAt: string };
   labelIds: string[];
   subtasks: SubtaskRow[];
@@ -102,7 +109,7 @@ export type UndoOp =
    * además, solo si la tarea que vuelve no tiene ya otra siguiente (ver dependentLinkOps); ese no cuenta como conflicto ni
    * entra en la huella.
    */
-  | { t: "task.set"; id: string; data: TaskData; labelIds?: string[]; relink?: true }
+  | { t: "task.set"; id: string; data: TaskData; labelIds?: string[]; relink?: true; entered?: ColumnEntered }
   /** `next`: nació sola al terminar una repetida (recurrence.ts). Si esa siguiente ya se terminó también, no se quita (ver applyOne). */
   | { t: "task.remove"; id: string; next?: true }
   /** `next`: su contraria es un `task.remove` con esa marca (rehacer y volver a deshacer lo que terminó la repetida). */
@@ -175,7 +182,7 @@ export async function captureTasks(ids: string[], fields: readonly TaskField[], 
   const only = Object.fromEntries(fields.filter((f) => f in TASK_SELECT).map((f) => [f, true])) as Partial<Record<TaskField, true>>;
   const rows = await db.task.findMany({
     where: { id: { in: ids } },
-    select: { id: true, ...only, ...(withLabels ? { labels: { select: { labelId: true } } } : {}) },
+    select: { id: true, ...only, ...(fields.includes("columnId") ? ENTERED_SELECT : {}), ...(withLabels ? { labels: { select: { labelId: true } } } : {}) },
   });
   return rows.map((r) => taskSetOp(r as unknown as TaskRowFull & { id: string }, fields, withLabels ? (r as unknown as { labels: { labelId: string }[] }).labels : undefined));
 }
@@ -183,12 +190,32 @@ export async function captureTasks(ids: string[], fields: readonly TaskField[], 
 /** Campos que necesita taskSetOp: quien ya ha leído la tarea los incluye en su consulta y se ahorra captureTasks. */
 export const TASK_UNDO_SELECT = TASK_SELECT;
 
+/** Lo de ColumnEntered, para leerlo con la tarea. */
+export const ENTERED_SELECT = { columnEnteredAt: true, waitingNotifiedAt: true } as const;
+type EnteredRow = { columnEnteredAt: Date; waitingNotifiedAt: Date | null };
+export const enteredOf = (row: EnteredRow): ColumnEntered => ({ at: row.columnEnteredAt.toISOString(), notified: iso(row.waitingNotifiedAt) });
+
+/**
+ * Tras devolver tareas a su columna, los días que llevaban en ella. Solo si están en la columna guardada (si ya no existe
+ * y han ido a otra, cuentan desde ahora) y si de verdad ha cambiado (reordenar dentro de la columna no reinicia nada).
+ */
+async function restoreEntered(tx: Prisma.TransactionClient, ops: { id: string; columnId?: string; entered?: ColumnEntered }[]): Promise<void> {
+  const rows = ops.filter((op) => op.entered && op.columnId);
+  if (!rows.length) return;
+  const values = Prisma.join(rows.map((op) => Prisma.sql`(${op.id}::text, ${op.columnId!}::text, ((${op.entered!.at}::text)::timestamptz AT TIME ZONE 'UTC'), ((${op.entered!.notified}::text)::timestamptz AT TIME ZONE 'UTC'))`));
+  await tx.$executeRaw`
+    UPDATE "Task" AS t SET "columnEnteredAt" = v."at", "waitingNotifiedAt" = v."notified"
+    FROM (VALUES ${values}) AS v("id", "columnId", "at", "notified")
+    WHERE t."id" = v."id" AND t."columnId" = v."columnId" AND t."columnEnteredAt" IS DISTINCT FROM v."at"`;
+}
+
 /** Lo mismo que captureTasks para una fila ya leída (con TASK_UNDO_SELECT y, si se pasan, sus etiquetas). */
-export function taskSetOp(row: TaskRowFull & { id: string }, fields: readonly TaskField[], labels?: { labelId: string }[]): UndoOp {
+export function taskSetOp(row: TaskRowFull & { id: string } & Partial<EnteredRow>, fields: readonly TaskField[], labels?: { labelId: string }[]): UndoOp {
   return {
     t: "task.set" as const,
     id: row.id,
     data: toTaskData(row, fields),
+    ...(row.columnEnteredAt && fields.includes("columnId") ? { entered: enteredOf(row as EnteredRow) } : {}),
     ...(labels ? { labelIds: labels.map((l) => l.labelId) } : {}),
   };
 }
@@ -199,7 +226,7 @@ export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
   const rows = await db.task.findMany({
     where: { id: { in: ids } },
     select: {
-      id: true, projectId: true, createdById: true, createdAt: true, ...TASK_SELECT,
+      id: true, projectId: true, createdById: true, createdAt: true, ...ENTERED_SELECT, ...TASK_SELECT,
       labels: { select: { labelId: true } },
       subtasks: true,
       comments: true,
@@ -219,6 +246,7 @@ export async function snapshotTasks(ids: string[]): Promise<UndoOp[]> {
         id: r.id, projectId: r.projectId, title: r.title, columnId: r.columnId, kindId: r.kindId, position: r.position,
         createdById: r.createdById, createdAt: r.createdAt.toISOString(),
       },
+      entered: enteredOf(r),
       labelIds: r.labels.map((l) => l.labelId),
       subtasks: r.subtasks.map((s) => ({ id: s.id, taskId: s.taskId, title: s.title, done: s.done, position: s.position })),
       comments: r.comments.map((c) => ({ id: c.id, taskId: c.taskId, authorId: c.authorId, authorName: c.authorName, body: c.body, createdAt: c.createdAt.toISOString(), editedAt: iso(c.editedAt), parentId: c.parentId, deletedAt: iso(c.deletedAt) })),
@@ -975,6 +1003,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             // Etiquetas: borrar y volver a crear con la fila bloqueada (dos cambios a la vez creaban las mismas filas).
             if (labelRows) await lockTaskRows(tx, [op.id]);
             await tx.task.update({ where: { id: op.id }, data: taskUpdateData(data), select: { id: true } });
+            await restoreEntered(tx, [{ id: op.id, columnId: op.data.columnId, entered: op.entered }]);
             if (labelRows) {
               await tx.taskLabel.deleteMany({ where: { taskId: op.id } });
               await tx.taskLabel.createMany({ data: labelRows.map((l) => ({ taskId: op.id, labelId: l.id })) });
@@ -1031,6 +1060,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
                 id: t.id, projectId, title: t.title, position: t.position, createdById: known(t.createdById), createdAt: new Date(t.createdAt),
               },
             });
+            await restoreEntered(tx, [{ id: t.id, columnId: t.columnId, entered: s.entered }]);
             await tx.taskLabel.createMany({ data: labels.map((l) => ({ taskId: t.id, labelId: l.id })) });
             await tx.subtask.createMany({ data: s.subtasks });
             await tx.taskComment.createMany({ data: s.comments.map((c) => ({ ...c, authorId: known(c.authorId), createdAt: new Date(c.createdAt), editedAt: date(c.editedAt), deletedAt: date(c.deletedAt) })) });
@@ -1306,6 +1336,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           // cruzarse (40P01). Aquí no se toma ningún otro candado (ni de proyecto ni de columna) antes ni después.
           await lockTaskRows(tx, g.rows.map((r) => r.op.id));
           const n = await tx.$executeRaw`UPDATE "Task" AS t SET ${sets}, "updatedAt" = ${now} FROM (VALUES ${values}) AS v("id", ${cols}) WHERE t."id" = v."id"`;
+          await restoreEntered(tx, g.rows.map((r) => ({ id: r.op.id, columnId: r.op.data.columnId, entered: r.op.entered })));
           if (g.withLabels) {
             await tx.taskLabel.deleteMany({ where: { taskId: { in: g.rows.map((r) => r.op.id) } } });
             await tx.taskLabel.createMany({ data: g.rows.flatMap((r) => r.labelIds.map((labelId) => ({ taskId: r.op.id, labelId }))) });
@@ -1387,6 +1418,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     try {
       await db.$transaction(async (tx) => {
         await tx.task.createMany({ data: rows.map((r) => r.data) });
+        await restoreEntered(tx, ok.map((x) => ({ id: x.task.id, columnId: x.task.columnId, entered: x.entered })));
         await tx.taskLabel.createMany({ data: ok.flatMap((x) => x.labelIds.filter((id) => labelOk.has(id)).map((labelId) => ({ taskId: x.task.id, labelId }))) });
         await tx.subtask.createMany({ data: ok.flatMap((x) => x.subtasks) });
         await tx.taskComment.createMany({ data: ok.flatMap((x) => x.comments.map((c) => ({ ...c, authorId: known(c.authorId), createdAt: new Date(c.createdAt), editedAt: date(c.editedAt), deletedAt: date(c.deletedAt) }))) });

@@ -127,16 +127,22 @@ export async function getShareLink(columnId: string) {
  */
 export async function setShareExpiry(columnId: string, days: number) {
   return runAction({ name: "shareOut.setExpiry", args: [columnId, days] }, async (): Promise<BoardShareInfo> => {
-    const { column, share } = await findShareColumn(columnId);
     if (!isShareExpiry(days)) throw new AppError("Caducidad no válida.");
-    const now = new Date();
-    const current = shareLinkState(share, now);
-    const data = current.state === "active"
-      ? { expiryDays: days, lastUsedAt: now }
-      : current.state === "ended" && !share.revokedAt ? { expiryDays: days, revokedAt: current.endsAt ?? now, tokenEnc: null } : { expiryDays: days };
-    const row = await db.columnShare.update({ where: { id: share.id }, data });
-    describeAction("Cambió la caducidad de la web de «{col}» a {n} días sin uso", { col: column.name, n: days });
-    return shareInfoOf(row);
+    // Solo sobre el enlace que se ha leído: si a la vez alguien genera otro, se vuelve a leer (si no, el nuevo heredaba el
+    // final del anterior y nacía revocado).
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { column, share } = await findShareColumn(columnId);
+      const now = new Date();
+      const current = shareLinkState(share, now);
+      const data = current.state === "active"
+        ? { expiryDays: days, lastUsedAt: now }
+        : current.state === "ended" && !share.revokedAt ? { expiryDays: days, revokedAt: current.endsAt ?? now, tokenEnc: null } : { expiryDays: days };
+      const { count } = await db.columnShare.updateMany({ where: { id: share.id, tokenHash: share.tokenHash, revokedAt: share.revokedAt }, data });
+      if (!count) continue;
+      describeAction("Cambió la caducidad de la web de «{col}» a {n} días sin uso", { col: column.name, n: days });
+      return shareInfoOf({ ...share, ...data });
+    }
+    throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
   });
 }
 

@@ -555,7 +555,7 @@ if (only.includes("archivada")) {
   await dlg.getByRole("button", { name: "Aplicar", exact: true }).click();
   await dlg.waitFor({ state: "detached", timeout: 15000 });
   L.eq("ARCH: «Revisión» se ha quitado", Number((await L.q(`SELECT count(*) n FROM "Column" WHERE id='bh50a_rev'`))[0].n), 0);
-  await page.goto(`${L.BASE}/p/${BH50A}`);
+  await L.goto(page, `${L.BASE}/p/${BH50A}`);
   await L.colLoc(page, "Materiales").waitFor({ timeout: 15000 });
   await page.getByRole("button", { name: "Archivadas" }).first().click();
   const arch = page.getByRole("dialog").filter({ hasText: "Tareas archivadas" });

@@ -26,7 +26,7 @@ import {
 import type { SharePageData } from "./share-out-page";
 import { eventsOf } from "./task-events";
 import { COLUMN_ORDER, lockColumns, placeInColumn, TASK_ORDER } from "./task-positions";
-import { discardUndo, saveUndo } from "./undo";
+import { discardUndo, ENTERED_SELECT, enteredOf, saveUndo } from "./undo";
 import { encodeLabel, renderLabel, type Label } from "./undo-label";
 import { intlLocale, makeT, type Locale, type T } from "../i18n/core";
 
@@ -369,7 +369,7 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
   if (!share.taskIds.includes(taskId)) return "gone";
   const task = await db.task.findFirst({
     where: { id: taskId, projectId: share.projectId, archivedAt: null },
-    select: { id: true, title: true, columnId: true, position: true, evergreen: true, evergreenEvery: true, dueDate: true, startDate: true, assigneeId: true, column: { select: { name: true, isDone: true } }, assignee: { select: { active: true } } },
+    select: { id: true, title: true, columnId: true, position: true, evergreen: true, evergreenEvery: true, ...ENTERED_SELECT, dueDate: true, startDate: true, assigneeId: true, column: { select: { name: true, isDone: true } }, assignee: { select: { active: true } } },
   });
   if (!task) return "gone";
   const op = input.op;
@@ -405,7 +405,7 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
           return assignOnEnter(tx, room, [taskId]);
         });
         const assignUndo = assignUndoOps(assigned)[0]?.data ?? {};
-        ctx.undo = [{ t: "task.set", id: taskId, data: { columnId: task.columnId, position: task.position, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } }];
+        ctx.undo = [{ t: "task.set", id: taskId, entered: enteredOf(task), data: { columnId: task.columnId, position: task.position, evergreen: task.evergreen, ...(task.evergreen ? { evergreenEvery: task.evergreenEvery } : {}), ...assignUndo } }];
         ctx.events = [{ taskId, code: "done", label: { k: "Movió la tarea de «{from}» a «{to}»", p: { from: task.column.name, to: target.name } } }];
         // Ya está hecha: lo de después (asignar, la siguiente aparición de una tarea fija, el aviso) no la deshace si falla.
         await sideEffect("assign", () => finishAssignOnEnter(assigned, ownerId, { undo: false }));

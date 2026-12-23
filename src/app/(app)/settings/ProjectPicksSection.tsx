@@ -71,7 +71,7 @@ export function ProjectPicksSection({ projects }: { projects: PickProject[] }) {
         disabled={pending || !dirty}
         onClick={() =>
           start(async () => {
-            const res = await setMyProjectPicks([...picked]);
+            const res = await setMyProjectPicks([...picked], [...saved]);
             toast(res.ok ? t("Proyectos actualizados") : res.error, res.ok ? "success" : "error");
             if (res.ok) {
               setSaved(picked);

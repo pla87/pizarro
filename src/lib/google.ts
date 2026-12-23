@@ -145,11 +145,13 @@ async function decryptOrReset(userId: string, value: string, field: "accessToken
   }
 }
 
-async function accessToken(userId: string): Promise<string> {
+/** `rejected`: el token que Google acaba de rechazar (401) aunque no había caducado; ese no se vuelve a usar. */
+async function accessToken(userId: string, rejected?: string): Promise<string> {
   const account = await db.googleAccount.findUnique({ where: { userId } });
   if (!account) throw new AppError("Conecta tu cuenta de Google en «Mi perfil» para crear documentos.", 412);
   if (account.accessTokenEnc && account.accessTokenExpiry && account.accessTokenExpiry > new Date()) {
-    return decryptOrReset(userId, account.accessTokenEnc, "accessTokenEnc");
+    const current = await decryptOrReset(userId, account.accessTokenEnc, "accessTokenEnc");
+    if (current !== rejected) return current;
   }
   const refreshToken = await decryptOrReset(userId, account.refreshTokenEnc, "refreshTokenEnc");
   let tokens: TokenResponse;
@@ -193,13 +195,19 @@ interface ShareOutcome { status: ShareStatus; failed: number }
 
 /** Crea el archivo y lo comparte con `share` y el rol `role` (según el modo del proyecto, ver google-share.ts). */
 export async function createDriveFile(userId: string, kind: GoogleFileKind, name: string, share: DriveShareTarget | null = { type: "domain" }, role = "writer") {
-  const token = await accessToken(userId);
-  const res = await googleFetch(`${DRIVE_FILES_URL}?fields=id,name,webViewLink&supportsAllDrives=true`, {
+  const create = (bearer: string) => googleFetch(`${DRIVE_FILES_URL}?fields=id,name,webViewLink&supportsAllDrives=true`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
     body: JSON.stringify({ name, mimeType: GOOGLE_MIME[kind] }),
     signal: AbortSignal.timeout(15_000),
   });
+  let token = await accessToken(userId);
+  let res = await create(token);
+  // Permiso retirado (o token anulado) antes de caducar: se renueva una vez; si ya no hay permiso, pide reconectar.
+  if (res.status === 401) {
+    token = await accessToken(userId, token);
+    res = await create(token);
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     console.error("[google] Error al crear archivo", res.status, json?.error?.message);

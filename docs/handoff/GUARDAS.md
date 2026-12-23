@@ -123,6 +123,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 86) Alt+↑/↓ busca la vecina entre `visibleIds` (el filtro) y envía las vecinas reales de la lista completa (`stepWithin`,
   `keyboardBlock`). `selectionRange` (Board.tsx) es el mismo para Mayús+flechas, Mayús+clic (`rangeTo`) y la casilla, que pone el
   ancla: quien marque tarjetas por otra vía no la mueve.
+- (Ronda 89) La columna del móvil va en la entrada del historial (`pzColumn`), también la recordada: cerrar una tarea hace
+  `history.back()` y `onPop` pone la que diga la entrada; sin ella salta a la primera.
+- (Ronda 89) Un `fetch` del tablero que falla por la red llama a `reportOffline()` **antes** de refrescar: el canal en vivo que lo
+  provocó da el servidor por bueno 3 s y `router.refresh()` acababa en la página de error del navegador.
 
 ## Navegador e interfaz
 
@@ -194,6 +198,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 86) Los borradores de tareas en edición van uno por tarea (`editDraftKey`, `draft-storage.ts`); al montar el tablero solo
   se reabre el último (`latestEditDraft`), y `adoptOldEditDraft` pasa el único de antes al sitio de su tarea. El editor de mientras
   se carga el detalle no lo toca, y sin detalle se reescribe con su `base` (si no, guardarlo pisa sin avisar).
+- (Ronda 89) Formularios de ajustes: se manda solo lo cambiado (`changedFields`) y la acción guarda solo lo recibido (`onlySent`: los
+  valores por defecto de zod no cuentan como enviados). Las casillas en grupo mandan también lo que se veía (`mergeToggles`). Mandar el
+  formulario entero devuelve a su valor viejo lo que otra persona haya cambiado.
+- (Ronda 89) «Nueva tarea» junto al visor de Documentación lo monta la página (`DocsManager`), no el visor: al cerrarlo se perdía lo
+  escrito. Antes de adjuntar una nota abierta se llama a `flushNote`.
 
 ## Logs
 
@@ -284,6 +293,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   en el índice, PostgreSQL deja de usarlo (lo comprueba `tests/db/log-filters.test.ts`).
 - (Ronda 86) Búsqueda en Archivadas: los títulos con menciones se comparan en JavaScript (`mentionTitleMatches`), con el nombre
   guardado y con el actual; las consultas los apartan con `NOT LIKE '%](user:%'`, que también aprovecha `Task_title_fold_idx`.
+- (Ronda 89) Todo lo que cambia la contraseña, el email, los dos pasos o los enlaces de una cuenta toma antes su candado
+  (`src/lib/user-lock.ts`) y vuelve a leer lo comprobado dentro de la transacción. `createSession` recibe la prueba de lo que se
+  verificó y puede devolver `false`.
+- (Ronda 89) Asignar a alguien: `assertAssignable(…, tx)` dentro de la transacción (bloquea el proyecto en `FOR SHARE`; quitar el acceso
+  lo bloquea para escribir). Ajustes guardados en `AppState` por varias claves: `inTurn(nombre, …)`.
 
 ## PDF y descargas
 
@@ -370,6 +384,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 76) `createExportJob` rechaza con `tooBigForJson()` si la estimación supera `MAX_ESTIMATED_JSON_BYTES` (64 MB × 1,25) antes de leer nada. `fitImportLimits` recorta las plantillas de cabecera/pie a 20 por tipo y nombres de 60; `releaseSchema.number` ≤ 1.000.000.
 - (Ronda 85) `parseCsv` tolera unas comillas sin cerrar (la detección de formato lee solo el principio); quien lee todas las
   filas pasa `openQuoteText(t)` para dar el error con la línea.
+- (Ronda 89) Nombres de un JSON de tarea → ids: siempre `sameNamed`/`labelNamed` (`src/lib/closest-name.ts`), primero el nombre exacto
+  y luego sin mayúsculas ni tildes, igual en el navegador y en el servidor.
 
 ## i18n
 
@@ -393,6 +409,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   Ajustes) y el diagnóstico la marca `invalid`.
 - «Hoy» a medianoche fuera del tablero: `useMidnightRefresh(today, refresh)` / `<MidnightRefresh today>`
   (`src/components/useMidnightRefresh.ts`, regla pura `midnightStep` en `dates.ts`), en el Calendario y Mis tareas.
+- (Ronda 89) `.ics`: lo que se ve en un evento (fecha, título, columna) solo puede cambiar si sube `SEQUENCE`. Por eso renombrar una
+  columna toca `Project.updatedAt` y las series vencidas cuentan desde la medianoche de la zona de la app.
 
 ## Servidor, arranque y red
 
@@ -623,6 +641,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   entradas anteriores no lo llevan y se aplican como antes. `task.remove` lleva `next: true` solo cuando la tarea nació al
   terminar una repetida (`recurrence.ts`): esa no se quita si ya se terminó. El espejo la conserva en `task.restore`; sin la
   marca, rehacer un borrado no borraba la repetida intermedia.
+- (Ronda 89) `task.set` y la instantánea de una tarea llevan `entered` (`columnEnteredAt`, `waitingNotifiedAt`): una operación que
+  devuelva la tarea a otra columna sin él reinicia los días de «Esperando». Un botón «Deshacer» propio usa `undoEntry(id)`, no
+  `undoLast(proyecto, tarea)`, que deshace lo último de la tarea aunque sea otra cosa.
 
 ## Pruebas y código sin uso
 

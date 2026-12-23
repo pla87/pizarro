@@ -34,6 +34,12 @@ test("monthGrid con semana en lunes: octubre 2026 (empieza en jueves)", () => {
   assert.equal(g.weeks[4]![6]!.inMonth, false);
 });
 
+test("monthGrid: diciembre de 2100, el último mes, sale entero", () => {
+  const g = monthGrid("2100-12");
+  assert.equal(g.weeks.flat().filter((d) => d.inMonth).length, 31);
+  assert.equal(g.weeks.flat().filter((d) => d.inMonth).at(-1)!.iso, "2100-12-31");
+});
+
 test("monthGrid con semana en domingo y mes que empieza en domingo", () => {
   const g = monthGrid("2026-02", 1); // 1 feb 2026 es domingo; 28 feb es sábado
   assert.equal(g.start, "2026-01-26");

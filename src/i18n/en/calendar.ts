@@ -1,5 +1,6 @@
 // Traducciones al inglés (calendario). Clave: texto exacto en español.
 export const calendar: Record<string, string> = {
+  "Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano.": "You have made another change since, so this one can no longer be undone from here: set the date back by hand.",
   "Calendario": "Calendar",
   "Fecha límite cambiada al {date}": "Due date changed to {date}",
   "Semana del {from} al {to}": "Week of {from} to {to}",

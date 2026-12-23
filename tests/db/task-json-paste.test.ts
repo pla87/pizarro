@@ -443,3 +443,20 @@ describe("pasteTaskJson: dependencias de otro proyecto, etiquetas al deshacer, t
     assert.ok([...expectOk(a).skipped, ...expectOk(b).skipped].includes("documentos de Google (máximo 100 por tarea)"));
   });
 });
+
+test("copiar y pegar con nombres casi iguales: va a la columna, la persona y las etiquetas exactas, y las subtareas no cambian", async () => {
+  const [ana, other] = [await makeUser({ name: "Ana" }), await makeUser({ name: "Aña" })];
+  const f = await makeProject({ members: [ana, other] });
+  const pid = f.project.id;
+  await db.column.update({ where: { id: f.columns.todo }, data: { name: "Revision" } });
+  await db.column.update({ where: { id: f.columns.doing }, data: { name: "Revisión" } });
+  await db.label.createMany({ data: ["Urgente", "urgente", "#web", "web"].map((name) => ({ projectId: pid, name, color: "#ef4444" })) });
+  const target = await makeTask(f, {});
+  await loginAs(ana);
+  expectOk(await paste(target.id, { format: "pizarro.task", title: "T", column: "Revisión", assignee: { name: "Aña" }, labels: ["urgente", "#web", "#Nueva", "nueva"], subtasks: [{ text: "- 3 grados", done: false }] }));
+  const row = await db.task.findUniqueOrThrow({ where: { id: target.id }, include: { labels: { include: { label: true } }, subtasks: true } });
+  assert.equal(row.assigneeId, other.id);
+  assert.deepEqual(row.labels.map((l) => l.label.name).sort(), ["#web", "Nueva", "urgente"].sort());
+  assert.deepEqual(row.subtasks.map((x) => x.title), ["- 3 grados"]);
+  assert.equal(row.columnId, f.columns.doing);
+});

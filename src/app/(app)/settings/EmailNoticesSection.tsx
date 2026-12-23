@@ -6,6 +6,7 @@ import { useState } from "react";
 import { cn } from "@/components/ui/cn";
 import { updateEmailPrefs } from "@/actions/collab-prefs";
 import { useToast } from "@/components/ui/Toast";
+import { changedFields } from "@/lib/changed-fields";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
 import { noticeLabels, type NoticeKind } from "./notice-labels";
@@ -80,11 +81,8 @@ export function EmailNoticesSection({ prefs, emailAvailable, adminNotices, timeZ
           e.preventDefault();
           const sent = form;
           start(async () => {
-            const res = await updateEmailPrefs({
-              emailNotices: sent.emailNotices, notifyEmail: sent.notifyEmail, notifyAssignedEmail: sent.notifyAssignedEmail, notifyDueEmail: sent.notifyDueEmail,
-              notifyCommentEmail: sent.notifyCommentEmail, dailyDigest: sent.dailyDigest, digestHour: sent.digestHour,
-              notifyAdminEmail: sent.notifyAdminEmail,
-            });
+            // Solo lo que se ha tocado: otra ventana pudo cambiar el resto.
+            const res = await updateEmailPrefs(changedFields(sent, saved));
             toast(res.ok ? t("Preferencias guardadas") : res.error, res.ok ? "success" : "error");
             if (res.ok) setSaved(sent);
           });

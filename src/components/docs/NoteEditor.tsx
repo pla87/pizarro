@@ -12,7 +12,7 @@ import { loadWhenOnline, refreshWhenOnline } from "@/lib/connection";
 import { isUntypedImage, NOTE_MAX_CHARS } from "@/lib/document-kind";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { EditorModeValue, UserOption } from "@/lib/types";
-import { NOTE_DRAFT_DELAY_MS, NOTE_RETRY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, type NoteSaveStop } from "./note-save";
+import { NOTE_DRAFT_DELAY_MS, NOTE_RETRY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, registerOpenNote, type NoteSaveStop } from "./note-save";
 import { uploadDocument } from "./uploadDocuments";
 
 // Editor de una nota de Documentación (texto en la base, sin fichero): el mismo campo que las descripciones (modo visual o
@@ -86,6 +86,8 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
+  /** Quien espera a que acabe el guardado en curso (flushNote). */
+  const waiting = useRef<(() => void)[]>([]);
   const callbacks = useRef({ onSaved, onUploaded, onTrashed, onDiscarded });
   const discardRef = useRef(discardIfEmpty);
   /** El texto del servidor ya se cargó (sin eso, «vacía» no se sabe). */
@@ -153,6 +155,9 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
       return actionThrowResult(e, t);
     });
     inflight.current = false;
+    // Al terminar de anotar el resultado (en el mismo turno, más abajo), no antes.
+    const done = waiting.current.splice(0);
+    if (done.length) queueMicrotask(() => done.forEach((f) => f()));
     if (!res.ok) {
       const why = offline ? null : noteSaveStop("code" in res ? res.code : undefined, sending.length);
       if (why) stop(why, res.error);
@@ -214,6 +219,17 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  // «Adjuntar» la nota a una tarea desde el diálogo de al lado: antes se guarda lo recién escrito (si no, iba la versión anterior).
+  useEffect(() => registerOpenNote(docId, async () => {
+    // Un guardado en curso puede llevar un texto anterior: se espera y se guarda otra vez lo que falte.
+    for (let i = 0; i < 3 && dirty(); i++) {
+      if (inflight.current) await new Promise<void>((done) => waiting.current.push(done));
+      else await saveRef.current();
+      if (conflictRef.current || stopRef.current) break;
+    }
+    return !dirty();
+  }), [docId]);
 
   // Al abrir: el texto del servidor y, si hay un borrador local distinto, se recupera (o se avisa si la nota cambió desde entonces).
   useEffect(() => {

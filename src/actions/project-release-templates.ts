@@ -8,6 +8,7 @@ import { describeAction, noteProject } from "@/lib/action-context";
 import { templateKindLog } from "@/lib/template-log";
 import { lockProject } from "@/lib/caps";
 import { MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, TEMPLATE_KINDS, type TemplateKindValue } from "@/lib/constants";
+import { onlySent } from "@/lib/changed-fields";
 import { db } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
@@ -59,12 +60,13 @@ async function accessibleTemplate(templateId: string) {
   return t;
 }
 
-export async function updateProjectReleaseTemplate(templateId: string, input: { name: string; content: string }) {
+export async function updateProjectReleaseTemplate(templateId: string, input: { name?: string; content?: string }) {
   return runAction({ name: "projectReleaseTemplates.update", args: [templateId, input] }, async () => {
-    const data = templateSchema.parse(input);
+    // Solo los campos que vienen: los que no se han tocado se quedan como estén (los cambia cualquiera del proyecto).
+    const data = onlySent(templateSchema.partial().parse(input), input);
     const t = await accessibleTemplate(templateId);
     await db.projectReleaseTemplate.update({ where: { id: t.id }, data });
-    if (data.name !== t.name) describeAction("Editó la plantilla «{from}» del proyecto (ahora «{to}»)", { from: t.name, to: data.name });
+    if (data.name !== undefined && data.name !== t.name) describeAction("Editó la plantilla «{from}» del proyecto (ahora «{to}»)", { from: t.name, to: data.name });
     else describeAction("Editó la plantilla «{name}» del proyecto ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
     revalidatePath(`/p/${t.projectId}`, "layout");
   });

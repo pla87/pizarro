@@ -874,7 +874,12 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             stores.selection.set(new Set([...sel].filter((id) => !gone.has(id))));
           }
         })
-        .catch(() => refresh())
+        .catch((err) => {
+          // Sin red: hay que decirlo antes de refrescar. El aviso en vivo que lo ha pedido acaba de llegar y daba el servidor
+          // por bueno: la recarga acababa en la página de error del navegador (connection.ts).
+          if (isNetworkError(err)) reportOffline();
+          refresh();
+        })
         .finally(() => {
           patching.current = false;
           // Lo que llegó mientras tanto (o lo devuelto a la cola): otra vuelta en cuanto se pueda.
@@ -1585,7 +1590,11 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       } catch {
         // Sin almacenamiento: la primera con tarjetas.
       }
-      if (saved && columnsNow.current.some((c) => c.id === saved)) setMobileColumn(saved);
+      if (saved && columnsNow.current.some((c) => c.id === saved)) {
+        setMobileColumn(saved);
+        // Y se apunta en esta entrada del historial: al cerrar una tarea (atrás), onPop vuelve a ella y no a la primera.
+        window.history.replaceState({ ...(window.history.state ?? {}), pzColumn: saved }, "");
+      }
     });
     return () => cancelAnimationFrame(frame);
     // Solo al abrir el tablero (o al cambiar de proyecto).

@@ -126,12 +126,16 @@ export function assertNotArchivedRow(task: { archivedAt: Date | null }): void {
   if (task.archivedAt) throw new AppError("La tarea está archivada. Restáurala para modificarla.");
 }
 
-/** Lanza error si el usuario no puede ser asignado a tareas del proyecto. */
-export async function assertAssignable(projectId: string, userId: string): Promise<void> {
-  const [user, project] = await Promise.all([
-    db.user.findFirst({ where: { id: userId, active: true }, select: { role: true, memberships: { where: { projectId }, select: { userId: true } } } }),
-    db.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } }),
-  ]);
+/**
+ * Lanza error si el usuario no puede ser asignado a tareas del proyecto. Con `tx` se repite dentro de la transacción que
+ * asigna, con el proyecto bloqueado (quitar a alguien o hacerlo privado también lo bloquea, y desasigna sus tarjetas): si
+ * no, quien acaba de perder el acceso se quedaba con la tarjeta. Llámalo antes de bloquear la tarea o la columna.
+ */
+export async function assertAssignable(projectId: string, userId: string, tx?: Prisma.TransactionClient): Promise<void> {
+  const client = tx ?? db;
+  if (tx) await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR SHARE`;
+  const user = await client.user.findFirst({ where: { id: userId, active: true }, select: { role: true, memberships: { where: { projectId }, select: { userId: true } } } });
+  const project = await client.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
   if (!user || !project) throw notFound();
   // Privado: solo sus miembros. Equipo: miembros asignados y administradores.
   if (user.memberships.length === 0 && (project.isPrivate || user.role !== "ADMIN")) throw notFound();

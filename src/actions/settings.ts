@@ -1,5 +1,6 @@
 "use server";
 
+import { inTurn } from "@/lib/in-turn";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { runAction } from "@/lib/action";
@@ -22,7 +23,7 @@ const commentLimit = z
  * `since`: versión de lo guardado cuando se abrió la página; si otro administrador lo cambió después, no se pisa.
  */
 export async function saveMaxCommentsPerTask(value: number, since?: string) {
-  return runAction({ name: "settings.saveMaxCommentsPerTask", args: [value] }, async () => {
+  return runAction({ name: "settings.saveMaxCommentsPerTask", args: [value] }, () => inTurn("settings", async () => {
     await requireAdmin();
     const next = commentLimit.parse(value);
     assertVersion(since, await appStateVersion(COMMENT_LIMIT_KEYS));
@@ -31,12 +32,12 @@ export async function saveMaxCommentsPerTask(value: number, since?: string) {
     describeAction("Cambió el máximo de comentarios por tarea de {from} a {to}", { from: prev, to: next });
     revalidatePath("/admin/settings");
     return { value: next, version: await appStateVersion(COMMENT_LIMIT_KEYS) };
-  });
+  }));
 }
 
 /** Administración → Ajustes → Instalación: nombre de la organización, idioma por defecto y zona horaria (`since`, como arriba). */
 export async function saveInstallationSettings(input: { orgName: string; locale: string; timeZone: string; since?: string }) {
-  return runAction({ name: "settings.saveInstallationSettings", args: [input] }, async () => {
+  return runAction({ name: "settings.saveInstallationSettings", args: [input] }, () => inTurn("settings", async () => {
     await requireAdmin();
     const { since, ...fields } = input;
     assertVersion(since, await appStateVersion(INSTANCE_KEYS));
@@ -45,7 +46,7 @@ export async function saveInstallationSettings(input: { orgName: string; locale:
     // Nombre en los títulos, idioma de las pantallas sin sesión y zona de las fechas: cambia lo ya pintado.
     revalidatePath("/", "layout");
     return { ...after, version: await appStateVersion(INSTANCE_KEYS) };
-  });
+  }));
 }
 
 /**

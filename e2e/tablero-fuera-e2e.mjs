@@ -210,9 +210,14 @@ try {
     const hist = await L.q(`SELECT "userName" FROM "TaskEvent" WHERE "taskId"=$1 ORDER BY "createdAt"`, [taskA]);
     L.check("FUERA: el historial lo firma la columna (fuera)", hist.length > 0 && hist.every((e) => e.userName === `${SHARE_COL} (fuera)`), hist.map((e) => e.userName).join(" | "));
     // Lo de fuera (shareOut.done/due/comment) va con «/x/…»; lo de la app (generar, el enlace…), con la página del tablero.
-    const logs = await L.q(`SELECT path FROM "AppLog" WHERE action IN ('shareOut.done','shareOut.due','shareOut.comment') AND "projectId"=$1`, [P]);
+    // El registro se escribe por tandas: se espera a que esté lo último (el comentario).
+    let logs = [];
+    await L.waitFor(async () => {
+      logs = await L.q(`SELECT action,path FROM "AppLog" WHERE action IN ('shareOut.done','shareOut.due','shareOut.comment') AND "projectId"=$1`, [P]);
+      return logs.some((l) => l.action === "shareOut.comment");
+    });
     const all = await L.q(`SELECT action,path,message,details FROM "AppLog" WHERE "projectId"=$1`, [P]);
-    L.check("LOGS: con «/x/…», nunca el token", logs.length > 0 && logs.every((l) => l.path === "/x/…") && !JSON.stringify(all).includes(url.split("/x/")[1]));
+    L.check("LOGS: con «/x/…», nunca el token", logs.length > 0 && logs.every((l) => l.path === "/x/…") && !JSON.stringify(all).includes(url.split("/x/")[1]), JSON.stringify(logs));
     // Adjunto.
     if (attFile) {
       const [dl] = await Promise.all([op.waitForEvent("download", { timeout: 15000 }), card.getByRole("link", { name: "presupuesto-f68.txt" }).click()]);

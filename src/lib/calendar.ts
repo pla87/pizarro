@@ -48,7 +48,7 @@ export function calendarWeekStart(locale: Locale): 1 | 7 {
 /** Cuadrícula del mes: semanas completas de 7 días empezando en `weekStart` (1 = lunes … 7 = domingo). */
 export function monthGrid(month: MonthKey, weekStart: number = 1): MonthGrid {
   const first = `${month}-01`;
-  const last = addDaysIso(`${shiftMonth(month, 1)}-01`, -1);
+  const last = addDaysIso(`${addDaysIso(first, 31).slice(0, 7)}-01`, -1); // no con shiftMonth: se queda en diciembre de 2100
   const lead = (isoWeekday(first) - weekStart + 7) % 7;
   const trail = 6 - ((isoWeekday(last) - weekStart + 7) % 7);
   const start = addDaysIso(first, -lead);

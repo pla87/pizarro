@@ -59,6 +59,8 @@ async function traces(projectId: string, action: string, since: Date) {
   return { undo, events, logs };
 }
 
+/** Lo que guarda el deshacer sobre la espera en la columna: desde cuándo y si ya se recordó. */
+const ENTERED = { at: "<iso>", notified: null };
 const sorted = <T,>(list: T[]): T[] => [...list].sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1));
 
 // Con varias tareas el orden de las ops y de los eventos sale de la BD (sin ORDER BY): se ordenan para comparar.
@@ -95,7 +97,7 @@ describe("moveTask", () => {
     assert.equal(row.columnId, f.columns.doing);
     assert.equal(row.position, 1500);
     assert.deepEqual(norm(await traces(f.project.id, "tasks.moveTask", since), { ...fixtureNames(f), [a.id]: "A" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Mover @Ana esto\",\"from\":\"Por hacer\",\"to\":\"En curso\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false } }], taskId: "A" }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Mover @Ana esto\",\"from\":\"Por hacer\",\"to\":\"En curso\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false }, entered: ENTERED }], taskId: "A" }],
       events: [{ taskId: "A", code: "move", label: "{\"k\":\"Movió la tarea de «{from}» a «{to}»\",\"p\":{\"from\":\"Por hacer\",\"to\":\"En curso\"}}" }],
       logs: [{ level: "info", message: "Movió «Mover @Ana esto» de «Por hacer» a «En curso»" }],
     });
@@ -110,7 +112,7 @@ describe("moveTask", () => {
     counts.moveTaskReorder = q;
     const data = expectOk(res);
     assert.deepEqual(norm(await traces(f.project.id, "tasks.moveTask", since), { ...fixtureNames(f), [a.id]: "A" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Reordenó «{title}» en «{to}»\",\"p\":{\"title\":\"A\",\"from\":\"Por hacer\",\"to\":\"Por hacer\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false } }], taskId: "A" }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Reordenó «{title}» en «{to}»\",\"p\":{\"title\":\"A\",\"from\":\"Por hacer\",\"to\":\"Por hacer\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false }, entered: ENTERED }], taskId: "A" }],
       events: [],
       logs: [{ level: "info", message: "Reordenó «A» en «Por hacer»" }],
     });
@@ -136,7 +138,7 @@ describe("moveTask", () => {
     const res = expectOk(await moveTask(self.id, f.columns.doing, p.id, n.id));
     assert.equal(res.position, 1.5 * STEP);
     const t = await traces(f.project.id, "tasks.moveTask", since);
-    assert.deepEqual(norm(t.undo.map((u) => u.ops), { ...fixtureNames(f), [self.id]: "SELF" }), [[{ t: "task.set", id: "SELF", data: { columnId: "DOING", position: 3 * STEP, evergreen: false } }]]);
+    assert.deepEqual(norm(t.undo.map((u) => u.ops), { ...fixtureNames(f), [self.id]: "SELF" }), [[{ t: "task.set", id: "SELF", data: { columnId: "DOING", position: 3 * STEP, evergreen: false }, entered: ENTERED }]]);
     assert.deepEqual((await db.task.findMany({ where: { columnId: f.columns.doing }, orderBy: { position: "asc" }, select: { id: true } })).map((r) => r.id), [p.id, self.id, n.id]);
   });
 
@@ -152,7 +154,7 @@ describe("moveTask", () => {
     assert.equal(next.columnId, f.columns.todo);
     assert.equal(data.spawned[0]!.id, next.id);
     assert.deepEqual(norm(await traces(f.project.id, "tasks.moveTask", since), { ...fixtureNames(f), [a.id]: "A", [next.id]: "NEXT" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Diaria\",\"from\":\"Por hacer\",\"to\":\"Hecho\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false } }, { t: "task.remove", id: "NEXT", next: true }], taskId: "A" }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió «{title}» de «{from}» a «{to}»\",\"p\":{\"title\":\"Diaria\",\"from\":\"Por hacer\",\"to\":\"Hecho\"}}", ops: [{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false }, entered: ENTERED }, { t: "task.remove", id: "NEXT", next: true }], taskId: "A" }],
       events: [{ taskId: "A", code: "done", label: "{\"k\":\"Movió la tarea de «{from}» a «{to}»\",\"p\":{\"from\":\"Por hacer\",\"to\":\"Hecho\"}}" }],
       logs: [{ level: "info", message: "Movió «Diaria» de «Por hacer» a «Hecho»" }],
     });
@@ -193,7 +195,7 @@ describe("moveTasks", () => {
       columnId: "DONE", moved: [{ id: "A", position: 3000 + STEP }, { id: "B", position: 3000 + 2 * STEP }], spawned: ["NEXT"], assigned: [], undo: { id: "<id>" },
     });
     assert.deepEqual(normSorted(await traces(f.project.id, "tasks.moveTasks", since), { ...fixtureNames(f), [a.id]: "A", [b.id]: "B", [next.id]: "NEXT" }), {
-      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió {count} a «{col}»\",\"p\":{\"count\":{\"k\":\"{n} tareas\",\"p\":{\"n\":2}},\"col\":\"Hecho\"}}", ops: sorted([{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.set", id: "B", data: { columnId: "DOING", position: 1000, evergreen: false, evergreenEvery: 1 } }, { t: "task.remove", id: "NEXT", next: true }]), taskId: null }],
+      undo: [{ kind: "UNDO", label: "{\"k\":\"Movió {count} a «{col}»\",\"p\":{\"count\":{\"k\":\"{n} tareas\",\"p\":{\"n\":2}},\"col\":\"Hecho\"}}", ops: sorted([{ t: "task.set", id: "A", data: { columnId: "TODO", position: 1000, evergreen: false, evergreenEvery: 1 }, entered: ENTERED }, { t: "task.set", id: "B", data: { columnId: "DOING", position: 1000, evergreen: false, evergreenEvery: 1 }, entered: ENTERED }, { t: "task.remove", id: "NEXT", next: true }]), taskId: null }],
       events: sorted([
         { taskId: "A", code: "done", label: "{\"k\":\"Movió la tarea a «{to}»\",\"p\":{\"to\":\"Hecho\"}}" },
         { taskId: "B", code: "done", label: "{\"k\":\"Movió la tarea a «{to}»\",\"p\":{\"to\":\"Hecho\"}}" },
@@ -344,9 +346,9 @@ describe("deployRelease", () => {
         label: "{\"k\":\"Desplegó la release «{title}» con {count}{archived}{fixed}\",\"p\":{\"title\":\"R uno\",\"count\":{\"k\":\"{n} tareas\",\"p\":{\"n\":3}},\"archived\":\"\",\"fixed\":{\"k\":\" (1 fija se queda)\"}}}",
         ops: sorted(
           [
-          { t: "task.set", id: "B", data: { columnId: "TODO", position: 2000, archivedAt: null, archivedFromColumnId: null, evergreen: false, title: "B" } },
-          { t: "task.set", id: "A", data: { columnId: "DOING", position: 1000, archivedAt: null, archivedFromColumnId: null, evergreen: false, title: "A" } },
-          { t: "task.set", id: "E", data: { columnId: "DOING", position: 3000, archivedAt: null, archivedFromColumnId: null, evergreen: true, title: "Fija" } },
+          { t: "task.set", id: "B", data: { columnId: "TODO", position: 2000, archivedAt: null, archivedFromColumnId: null, evergreen: false, title: "B" }, entered: ENTERED },
+          { t: "task.set", id: "A", data: { columnId: "DOING", position: 1000, archivedAt: null, archivedFromColumnId: null, evergreen: false, title: "A" }, entered: ENTERED },
+          { t: "task.set", id: "E", data: { columnId: "DOING", position: 3000, archivedAt: null, archivedFromColumnId: null, evergreen: true, title: "Fija" }, entered: ENTERED },
           { t: "release.remove", id: "REL" },
         ],
         ),

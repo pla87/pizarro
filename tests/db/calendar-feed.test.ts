@@ -5,12 +5,15 @@ import { db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWait
 import { calendarFeedUsage, createCalendarFeed, disableCalendarFeed, setCalendarFeedScope, suggestedCalendarFeedScope } from "../../src/actions/calendar-feed";
 import { GET } from "../../src/app/api/calendar/[file]/route";
 import { onRequestError } from "../../src/instrumentation";
+import { renameColumn } from "../../src/actions/columns";
 import { createProject, removeProjectMember } from "../../src/actions/projects";
 import { cachedFeedIcs, defaultFeedScope, EMPTY_FEED_ICS, FEED_CACHE_MAX, FEED_CACHE_MAX_BYTES, FEED_CACHE_MS, feedCacheForTests, feedMaxAgeSec, resolveFeedToken } from "../../src/lib/calendar-feed";
 import { revokeUser } from "../../src/lib/revoke";
 import pg from "pg";
 import { flushLogs } from "../../src/lib/log";
 import { appTimeZone } from "../../src/lib/board";
+import { sequenceOf } from "../../src/lib/calendar-feed-core";
+import { startOfDayInZone } from "../../src/lib/log-range";
 import { dateToIso, isoWeekday, todayIso } from "../../src/lib/dates";
 import { firstOccurrence } from "../../src/lib/recurrence-series";
 import { seedBuiltinTemplates } from "../../src/lib/template-store";
@@ -462,6 +465,20 @@ describe("calendario suscrito", () => {
     assert.equal(Number(/SEQUENCE:(\d+)/.exec(b)![1]), Math.floor(later.getTime() / 1000));
   });
 
+  test("renombrar una columna sube la versión de sus eventos (la descripción la nombra)", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    const task = await makeTask(f, { dueDate: inDays(5) });
+    const old = new Date(Date.now() - 86_400_000);
+    await db.$executeRaw`UPDATE "Task" SET "updatedAt" = ${old} WHERE "id" = ${task.id}`;
+    await db.$executeRaw`UPDATE "Project" SET "updatedAt" = ${old} WHERE "id" = ${f.project.id}`;
+    const { token } = await feedFor(user);
+    const seq = async () => Number(/SEQUENCE:(\d+)/.exec((await fetchFeed(token)).text)![1]);
+    const before = await seq();
+    expectOk(await renameColumn(f.columns.todo, "Con otro nombre"));
+    assert.ok((await seq()) > before);
+  });
+
   test("ETag: un If-None-Match con el prefijo débil W/ también da 304", async () => {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });
@@ -600,6 +617,20 @@ describe("tareas que se repiten en el calendario suscrito", () => {
     const monthly = text.match(new RegExp(`UID:${m30.id}-repeat-\\d{4}-\\d{2}-\\d{2}@pizarro`, "g")) ?? [];
     assert.ok(monthly.length >= 11 && monthly.length <= 13, `eventos mensuales: ${monthly.length}`);
     assert.equal(text.split("\r\n").filter((l) => l.startsWith("RRULE:")).length, 3, "semanal, siguiente y vencida");
+  });
+
+  test("una serie vencida que hoy se mueve sube de versión desde el inicio de hoy en la zona de la app, no en UTC", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    const task = await makeTask(f, { recurrence: "DAILY", dueDate: inDays(-3) });
+    // Tocada ayer por última vez, justo antes de la medianoche de la app.
+    const midnight = startOfDayInZone(todayIso(appTimeZone()), appTimeZone());
+    const last = new Date(midnight.getTime() - 60_000);
+    await db.$executeRaw`UPDATE "Task" SET "updatedAt" = ${last} WHERE "id" = ${task.id}`;
+    await db.$executeRaw`UPDATE "Project" SET "updatedAt" = ${last} WHERE "id" = ${f.project.id}`;
+    const { token } = await feedFor(user);
+    const sequences = [...(await fetchFeed(token)).text.matchAll(/SEQUENCE:(\d+)/g)].map((m) => Number(m[1]));
+    assert.ok(sequences.includes(sequenceOf(midnight)), `${sequences.join(", ")} sin ${sequenceOf(midnight)}`);
   });
 
   test("«Solo las mías»: solo las series de las tareas asignadas a la persona", async () => {

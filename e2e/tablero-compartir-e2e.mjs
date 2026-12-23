@@ -111,6 +111,24 @@ try {
   await dlg.getByRole("button", { name: "Crear tarea" }).click();
   await L.eqEventually("ÚLTIMO: en la columna de su última tarea", async () => (await L.q(`SELECT "columnId" FROM "Task" WHERE title='Desde el móvil r87'`))[0]?.columnId ?? null, `${OTHER}_col2`, { timeout: 20000 });
   await page.waitForURL(new RegExp(`/p/${OTHER}`), { timeout: 15000, waitUntil: "commit" }).catch(() => {});
+
+  // Un archivo que no cabe en el proyecto propuesto, pero sí en el que se elige: vuelve (y al revés se aparta y se dice).
+  await L.q(`UPDATE "Project" SET "fileMaxMb"=1 WHERE id=$1`, [OTHER]);
+  const res4 = await page.request.post(`${L.BASE}/api/share`, { headers: { "sec-fetch-site": "none" }, multipart: { title: "Vídeo r89", files: { name: "video-r89.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(2_000_000, 7) } }, maxRedirects: 0 });
+  await page.goto(`${L.BASE}${res4.headers().location}`);
+  await dlg.waitFor({ timeout: 15000 });
+  const hasFile = () => dlg.getByText("video-r89.bin").count().then((n) => n > 0);
+  await L.checkEventually("CABE: en el proyecto de 1 MB, avisa y no se adjunta", async () => (await page.locator("body").innerText()).includes("no se ha adjuntado") && !(await hasFile()));
+  const project = dlg.getByLabel("Proyecto", { exact: true });
+  await project.selectOption(proj.id);
+  await L.eqEventually("CABE: en el que admite más, vuelve", hasFile, true);
+  await project.selectOption(OTHER);
+  await L.eqEventually("CABE: de vuelta al de 1 MB, se aparta", hasFile, false);
+  await project.selectOption(proj.id);
+  await L.eqEventually("CABE: y vuelve otra vez", hasFile, true);
+  await dlg.getByRole("button", { name: "Crear tarea" }).click();
+  await L.eqEventually("CABE: la tarea se crea con él", async () => (await L.q(`SELECT a.size FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title='Vídeo r89'`)).map((x) => Number(x.size)), [2_000_000], { timeout: 20000 });
+  await page.waitForURL(new RegExp(`/p/${proj.id}`), { timeout: 15000, waitUntil: "commit" }).catch(() => {});
 } finally {
   await page.goto(`${L.BASE}/p/${proj.id}`).catch(() => {});
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [OTHER]);
@@ -172,6 +190,13 @@ await anon.waitForURL(/\/share\?/, { timeout: 20000 });
 await U.dialog(anon).waitFor({ timeout: 15000 });
 await L.eqEventually("ANON: tras entrar, «Nueva tarea» con el título compartido", () => U.dialog(anon).locator('input[id$="-title"]').inputValue(), "Sin sesión r57");
 L.check("ANON: avisa de que el archivo no se guardó sin sesión", await anon.getByText(/Sin sesión no se guardan los archivos compartidos \(1\)/).isVisible());
+// Una foto de móvil (más de 256 KB): sin sesión no se lee nada, y al entrar se dice por qué no está (no «no ha llegado nada»).
+const r3 = await anon.request.post(`${L.BASE}/api/share`, {
+  headers: { "sec-fetch-site": "none", cookie: "" }, multipart: { title: "Foto grande r89", files: { name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(400_000, 1) } }, maxRedirects: 0,
+});
+L.eq("ANON: la foto grande, sin sesión, solo deja la vuelta a /share", r3.headers().location, "/login?next=%2Fshare%3Fsesion%3D1");
+await anon.goto(`${L.BASE}/share?sesion=1`);
+await L.checkEventually("ANON: tras entrar, pide volver a compartirla", async () => (await anon.locator("[data-share-page]").innerText()).includes("Vuelve a compartirlo ahora"));
 await ctx.close();
 
 await L.closeBrowser(); await L.closeDb();

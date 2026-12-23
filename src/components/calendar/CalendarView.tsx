@@ -4,7 +4,7 @@ import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Load
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { undoLast } from "@/actions/undo";
+import { undoEntry } from "@/actions/undo";
 import { moveDeliverable } from "@/actions/projects";
 import { updateTask } from "@/actions/tasks";
 import { BAND_DAYS, PERSON_UNASSIGNED, TOUCH_DRAG_DELAY_MS, bandsForWeek, outsideGrid, visibleBands, columnAt, dragRange, groupByDay, groupWeeks, isRange, pendingBandDrag, rangeBandsForWeek, shiftMonth, weekRangeEnds, type Band, type CalendarDay, type RangeDragMode } from "@/lib/calendar";
@@ -80,7 +80,7 @@ interface Preview {
 }
 
 /** Último cambio hecho desde el calendario (el que deshace Ctrl+Z). */
-type Last = { kind: "task"; taskId: string; projectId: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string };
+type Last = { kind: "task"; taskId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string };
 
 interface BandDrag {
   kind: "task" | "del";
@@ -407,7 +407,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         toast(res.error, "error");
         return;
       }
-      setLast({ kind: "task", taskId: task.id, projectId: task.projectId, from });
+      // Sin entrada, la fecha ya era esa: no hay nada que deshacer.
+      setLast(res.data.undo.id ? { kind: "task", taskId: task.id, undo: res.data.undo.id, from } : null);
       toast(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }));
       safeRefresh();
     },
@@ -453,8 +454,13 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         safeRefresh();
         return;
       }
-      const res = await undoLast(last.projectId, last.taskId).catch((e) => actionThrowResult(e, t));
-      if (!res.ok) return toast(res.error, "error");
+      const res = await undoEntry(last.undo).catch((e) => actionThrowResult(e, t));
+      if (!res.ok) {
+        // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar.
+        if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return toast(res.error, "error");
+        setLast(null);
+        return toast(t("Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano."), "info");
+      }
       setOverrides((o) => ({ ...o, [last.taskId]: last.from }));
       setLast(null);
       toast(undoneText(t, res.data), "undo");

@@ -6,6 +6,8 @@
  * igual en los adjuntos que en las imágenes de Documentación.
  */
 const CLIENT_MAX_WIDTH = 1280;
+/** El alto máximo de WebP (una captura de página entera puede pasarlo). */
+const WEBP_MAX_HEIGHT = 16_383;
 /** Por debajo de este peso no merece la pena reducir: se sube tal cual (salvo con `checkPixels`). */
 const SMALL_BYTES = 1_500_000;
 /** Lo que admite sharp en el servidor (MAX_INPUT_PIXELS en lib/uploads.ts). */
@@ -24,15 +26,15 @@ export async function shrinkImage(file: File, { checkPixels = false }: { checkPi
   if ((small && !checkPixels) || !/^image\/(png|jpeg|webp)$/.test(file.type) || typeof createImageBitmap !== "function") return file;
   try {
     const bitmap = await createImageBitmap(file);
-    if (bitmap.width <= CLIENT_MAX_WIDTH || (small && bitmap.width * bitmap.height <= SERVER_MAX_PIXELS)) {
+    if ((bitmap.width <= CLIENT_MAX_WIDTH && bitmap.height <= WEBP_MAX_HEIGHT) || (small && bitmap.width * bitmap.height <= SERVER_MAX_PIXELS)) {
       bitmap.close();
       return file;
     }
     // Más de lo que admite el servidor: la reducida aunque pese más (la original no se guardaría como imagen).
     const tooBig = bitmap.width * bitmap.height > SERVER_MAX_PIXELS;
-    const scale = CLIENT_MAX_WIDTH / bitmap.width;
+    const scale = Math.min(CLIENT_MAX_WIDTH / bitmap.width, WEBP_MAX_HEIGHT / bitmap.height);
     const canvas = document.createElement("canvas");
-    canvas.width = CLIENT_MAX_WIDTH;
+    canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();

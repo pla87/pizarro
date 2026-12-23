@@ -1,5 +1,7 @@
 // Traducciones al inglés: cuentas y seguridad (acceso, enlaces por email, sesiones, avisos). Clave: texto exacto en español.
 export const cuentas: Record<string, string> = {
+  "La cuenta está desactivada: actívala antes de forzar el cambio de contraseña.": "The account is deactivated: activate it before forcing the password change.",
+  "Tu contraseña ha cambiado mientras tanto. Vuelve a entrar.": "Your password has changed in the meantime. Sign in again.",
   // Administración de usuarios
   // Filas de Logs de versiones anteriores (ahora va dentro de «Editó a «{name}»: {changes}»).
   "Quitó el rol de administrador a «{name}»; sin asignar en proyectos que ya no ve: {count}": "Removed the admin role from “{name}”; unassigned in projects they can no longer see: {count}",

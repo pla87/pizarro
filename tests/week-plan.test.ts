@@ -37,6 +37,12 @@ test("por persona: por nombre, con «Sin responsable» al final y ordenadas por 
   assert.deepEqual(s[1]!.tasks.map((x) => x.title), ["Vencida", "Domingo"]);
 });
 
+test("por persona: dos que se llaman igual, cada una su sección", () => {
+  const two = [{ title: "Una", kind: "K", assigneeId: "a", assigneeName: "Ana", dueDate: null }, { title: "Otra", kind: "K", assigneeId: "b", assigneeName: "Ana", dueDate: null }];
+  const s = buildWeekPlan(two, "2026-10-27", "person", t, "es-ES");
+  assert.deepEqual(s.map((x) => [x.key, x.label, x.tasks.length]), [["p:a", "Ana", 1], ["p:b", "Ana", 1]]);
+});
+
 test("por día, en inglés: fechas de EE. UU. («Monday, Oct 26»), con la semana aún de lunes a domingo", () => {
   const s = buildWeekPlan(tasks, "2026-10-27", "day", makeT("en"), intlLocale("en"));
   assert.deepEqual(s.map((x) => x.label), ["Monday, Oct 26", "Sunday, Nov 1", "Other dates", "No date"]);

@@ -12,6 +12,7 @@ import type { EditorModeValue, TemplateOption } from "@/lib/types";
 import type { TemplateKindValue } from "@/lib/constants";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
+import { changedFields } from "@/lib/changed-fields";
 import { actionThrowResult } from "@/lib/stale-action";
 
 const NO_USERS: never[] = [];
@@ -21,7 +22,7 @@ type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
 /** Qué hace cada botón: las plantillas del usuario y las del proyecto usan la misma lista con acciones distintas. */
 interface ReleaseTemplateActions {
   create: (kind: TemplateKindValue, input: { name: string; content: string }) => Promise<Result<TemplateOption>>;
-  update: (id: string, input: { name: string; content: string }) => Promise<Result>;
+  update: (id: string, input: { name?: string; content?: string }) => Promise<Result>;
   move: (id: string, direction: -1 | 1) => Promise<Result>;
   remove: (id: string) => Promise<Result>;
 }
@@ -141,9 +142,10 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
         setEditing(null);
         focusAfterClose(res.data.id);
       } else if (id) {
-        const res = await actions.update(id, form);
+        const sent = changedFields(form, original.current);
+        const res = await actions.update(id, sent);
         if (!res.ok) return toast(res.error, "error");
-        setItems((l) => l.map((x) => (x.id === id ? { ...x, name: form.name.trim(), content: form.content } : x)));
+        setItems((l) => l.map((x) => (x.id === id ? { ...x, ...(sent.name !== undefined ? { name: sent.name.trim() } : {}), ...(sent.content !== undefined ? { content: sent.content } : {}) } : x)));
         setEditing(null);
         focusAfterClose(id);
       }

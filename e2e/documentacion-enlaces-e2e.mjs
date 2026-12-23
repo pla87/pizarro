@@ -418,7 +418,63 @@ if (only.includes("tareas")) {
   await column().waitFor({ state: "detached" });
   await button("Abrir «Varias tareas» al lado").click();
   await L.eqEventually("DOC: «Varias tareas», también", chosen, L.COL.doing);
-  L.assertNoErrors("DOC tareas", [s]);
+  // Cerrar el visor (o mandar el documento a la papelera) no se lleva lo que se está escribiendo al lado (ronda 89).
+  const dialogs = page.locator("[role=dialog]");
+  const viewer = () => dialogs.filter({ hasText: "Enviar a la papelera" });
+  const closeViewer = async () => {
+    await viewer().getByRole("button", { name: "Cerrar" }).first().click();
+    await viewer().waitFor({ state: "detached" });
+  };
+  await dialogs.locator("textarea").fill("Una r89\nDos r89");
+  await closeViewer();
+  await L.eqEventually("DOC: al cerrar el visor, «Varias tareas» sigue con lo escrito", () => dialogs.locator("textarea").inputValue(), "Una r89\nDos r89");
+  await dialogs.getByRole("radio").first().click();
+  await page.locator("[role=dialog] button[type=submit]").click();
+  await L.eqEventually("DOC: y se pueden crear", async () => (await L.dbOrder(L.COL.doing)).filter((x) => x.endsWith("r89")).length, 2);
+  await openDoc(page, p.id, "tareas-r88.html");
+  await button("Abrir otra tarea nueva al lado").click();
+  await page.locator('[role=dialog] input[id$="-title"]').fill("A medias r89");
+  await viewer().getByRole("button", { name: "Enviar a la papelera" }).click();
+  await viewer().waitFor({ state: "detached" });
+  await L.eqEventually("DOC: al mandar el documento a la papelera, la tarea a medias sigue", () => page.locator('[role=dialog] input[id$="-title"]').inputValue(), "A medias r89");
+  await button("Crear tarea").click();
+  await L.eqEventually("DOC: y se crea", async () => (await L.dbOrder(L.COL.doing)).includes("A medias r89"), true);
+
+  // «Adjuntar» una nota recién escrita: con lo último, sin esperar al guardado automático (antes iba la versión anterior).
+  await page.goto(`${L.BASE}/p/${p.id}/docs`);
+  await sleep(800); // hidratación
+  await button("Nueva nota").first().click();
+  const box = page.locator("[data-testid=note-editor] textarea, [data-testid=note-editor] [contenteditable=true]").first();
+  await box.click();
+  await page.keyboard.type("Primera versión");
+  await L.eqEventually("NOTA: guardada la primera versión", () => page.locator("[data-testid=note-status]").innerText(), "Guardado");
+  await button("Abrir otra tarea nueva al lado").click();
+  await column().waitFor();
+  await box.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" con lo último");
+  await page.getByTestId("attach-open-document").click();
+  await page.locator('[role=dialog] input[id$="-title"]').fill("Con la nota r89");
+  await L.eqEventually("NOTA: queda adjunta", () => dialogs.getByRole("button", { name: /^Quitar «/ }).count(), 1);
+  await button("Crear tarea").click();
+  const attached = async () => (await L.q(`SELECT a.id FROM "TaskAttachment" a JOIN "Task" t ON t.id=a."taskId" WHERE t.title='Con la nota r89'`))[0]?.id;
+  await L.checkEventually("NOTA: la tarea tiene el adjunto", async () => !!(await attached()));
+  L.eq("NOTA: el adjunto lleva lo último escrito", (await (await page.request.get(`${L.BASE}/api/attachments/${await attached()}`)).text()).trim(), "Primera versión con lo último");
+  await closeViewer().catch(() => {});
+
+  // Subidas rechazadas después de irse a otra página: se dicen (la lista de subidas ya no está).
+  await page.goto(`${L.BASE}/p/${p.id}/docs`);
+  await sleep(800); // hidratación
+  await page.route("**/api/projects/*/documents*", async (route) => { await sleep(1500); await route.continue(); });
+  await page.locator("input[type=file][aria-label='Subir archivos']").setInputFiles([
+    { name: "bien-r89.txt", mimeType: "text/plain", buffer: Buffer.from("hola") },
+    { name: "vacio-r89.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) },
+  ]);
+  await page.getByRole("link", { name: "Tablero", exact: true }).first().click();
+  await L.checkEventually("SUBIR: en otra página, avisa del que no se ha subido", async () => { const x = await page.locator("body").innerText(); return [/No se ha subido «vacio-r89\.txt»/.test(x), x.slice(-300)]; }, { timeout: 15000 });
+  await page.unroute("**/api/projects/*/documents*");
+  // El 400 es de la subida rechazada a propósito.
+  L.assertNoErrors("DOC tareas", [{ errors: s.errors.filter((e) => !/status of 400/.test(e)) }]);
   await s.ctx.close();
 }
 

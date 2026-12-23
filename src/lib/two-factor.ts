@@ -12,6 +12,7 @@ import { emailEnabled } from "./mail";
 import { logMailError } from "./mask-email";
 import { rateLimit, rateLimitReached } from "./rate-limit";
 import { cookieSecure } from "./session-config";
+import { lockUserIf } from "./user-lock";
 import {
   EMAIL_CODE_TTL_MS, RECOVERY_CODE_COUNT, emailCodeHashes, generateEmailCode, generateRecoveryCodes, hashEmailCode, hashRecoveryCode, normalizeRecoveryCode,
   recoveryCodeHashes, verifyTotp,
@@ -54,15 +55,25 @@ async function clearChallengeCookie(): Promise<void> {
   (await cookies()).delete(CHALLENGE_COOKIE);
 }
 
-/** Abre el estado pendiente de este navegador (sustituye a cualquier otro de la misma persona). */
-export async function startChallenge(userId: string, kind: "LOGIN" | "SETUP", opts: { next?: string; remember?: boolean; via?: "google" } = {}): Promise<Challenge> {
+/**
+ * Abre el estado pendiente de este navegador (sustituye a cualquier otro de la misma persona). `passwordHash`: el que se
+ * acaba de comprobar; si la contraseña ya es otra, no lo abre y devuelve null (lockUserIf).
+ */
+export async function startChallenge(userId: string, kind: "LOGIN" | "SETUP", opts?: { next?: string; via: "google" }): Promise<Challenge>;
+export async function startChallenge(userId: string, kind: "LOGIN" | "SETUP", opts: { next?: string; passwordHash: string }): Promise<Challenge | null>;
+export async function startChallenge(userId: string, kind: "LOGIN" | "SETUP", opts: { next?: string; via?: "google"; passwordHash?: string } = {}): Promise<Challenge | null> {
   const token = newToken();
   const ttl = challengeTtlMs(kind);
-  await db.loginChallenge.deleteMany({ where: { OR: [{ userId, kind: { in: ["LOGIN", "SETUP"] } }, { expiresAt: { lt: new Date() } }] } });
-  const row = await db.loginChallenge.create({
-    data: { userId, kind, tokenHash: hashAuthToken(token), next: opts.next?.slice(0, 500) || null, via: opts.via ?? null, expiresAt: new Date(Date.now() + ttl) },
-    include: challengeInclude,
+  await db.loginChallenge.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  const row = await db.$transaction(async (tx) => {
+    if (!(await lockUserIf(tx, userId, opts.passwordHash))) return null;
+    await tx.loginChallenge.deleteMany({ where: { userId, kind: { in: ["LOGIN", "SETUP"] } } });
+    return tx.loginChallenge.create({
+      data: { userId, kind, tokenHash: hashAuthToken(token), next: opts.next?.slice(0, 500) || null, via: opts.via ?? null, expiresAt: new Date(Date.now() + ttl) },
+      include: challengeInclude,
+    });
   });
+  if (!row) return null;
   await setChallengeCookie(token, ttl);
   return row;
 }
@@ -81,6 +92,9 @@ export async function dropChallenge(id: string): Promise<void> {
   await db.loginChallenge.deleteMany({ where: { id } });
   await clearChallengeCookie();
 }
+
+/** Tras abrir la sesión (que ya ha gastado el desafío): quita la cookie. */
+export { clearChallengeCookie };
 
 const safeEq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -255,10 +269,12 @@ export async function commitEnrollment(userId: string, method: "TOTP" | "EMAIL",
 /** Cambia los códigos de recuperación por 10 nuevos. */
 export async function replaceRecoveryCodes(userId: string): Promise<string[]> {
   const codes = generateRecoveryCodes(RECOVERY_CODE_COUNT);
-  await db.$transaction([
-    db.recoveryCode.deleteMany({ where: { userId } }),
-    db.recoveryCode.createMany({ data: codes.map((c) => ({ userId, codeHash: hashRecoveryCode(c) })) }),
-  ]);
+  await db.$transaction(async (tx) => {
+    // En fila: pedidos a la vez desde dos pestañas, valían los 20 (y se creían anulados 10).
+    await lockUserIf(tx, userId);
+    await tx.recoveryCode.deleteMany({ where: { userId } });
+    await tx.recoveryCode.createMany({ data: codes.map((c) => ({ userId, codeHash: hashRecoveryCode(c) })) });
+  });
   return codes;
 }
 

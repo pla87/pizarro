@@ -50,6 +50,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
       expired={!!id && !meta}
       error={error}
       lostFiles={lost}
+      afterLogin={one(sp.sesion) === "1"}
       skippedFiles={skipped}
     />
   );

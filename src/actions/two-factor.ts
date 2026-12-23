@@ -20,7 +20,7 @@ import { clientIp } from "@/lib/request";
 import { safeNextPath } from "@/lib/redirect";
 import { requireUser } from "@/lib/session";
 import {
-  CHALLENGE_TTL_MS, checkCode, clearTwoFactor, commitEnrollment, dropChallenge, readChallenge, replaceRecoveryCodes, sendEmailCode, verifyEmailCode, } from "@/lib/two-factor";
+  CHALLENGE_TTL_MS, checkCode, clearChallengeCookie, clearTwoFactor, commitEnrollment, dropChallenge, readChallenge, replaceRecoveryCodes, sendEmailCode, verifyEmailCode, } from "@/lib/two-factor";
 import { generateTotpSecret, otpauthUri } from "@/lib/two-factor-core";
 import { getT } from "@/i18n/server";
 
@@ -65,8 +65,9 @@ export async function verifyLoginCode(_prev: VerifyState, formData: FormData): P
     logEvent({ level: "warn", category: "auth", action: "auth.secondStepFailed", label: { k: "{name}: código de verificación incorrecto", p: { name: ch.user.name } }, userId: ch.userId, userName: ch.user.name, path: "/login/verify", ip });
     return { error: t("Código incorrecto o caducado.") };
   }
-  await dropChallenge(ch.id);
-  await completeLogin(ch.user, { method: ch.via === "google" ? "google+2fa" : "password+2fa", rememberDevice: formData.get("remember") === "on", path: "/login/verify" });
+  const entered = await completeLogin(ch.user, { method: ch.via === "google" ? "google+2fa" : "password+2fa", rememberDevice: formData.get("remember") === "on", path: "/login/verify", proof: { challengeId: ch.id } });
+  await clearChallengeCookie();
+  if (!entered) redirect("/login?error=twofactor_expired");
   redirect(ch.user.mustChangePassword ? "/change-password" : safeNextPath(ch.next ?? ""));
 }
 
@@ -138,8 +139,9 @@ export async function confirmSetup(code: string, emailCode?: string) {
 export async function finishSetup(): Promise<void> {
   const ch = await readChallenge();
   if (!ch || ch.kind !== "SETUP" || !ch.confirmed) redirect("/login");
-  await dropChallenge(ch.id);
-  await completeLogin(ch.user, { method: ch.via === "google" ? "google+2fa" : "password+2fa", path: "/login/verify" });
+  const entered = await completeLogin(ch.user, { method: ch.via === "google" ? "google+2fa" : "password+2fa", path: "/login/verify", proof: { challengeId: ch.id } });
+  await clearChallengeCookie();
+  if (!entered) redirect("/login?error=twofactor_expired");
   redirect(ch.user.mustChangePassword ? "/change-password" : safeNextPath(ch.next ?? ""));
 }
 

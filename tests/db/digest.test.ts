@@ -31,7 +31,7 @@ describe("resumen diario", () => {
   });
 
   // Antes, una tarea terminada y archivada antes del envío desaparecía de «Terminadas» (se filtraba por archivedAt).
-  test("«Terminadas» incluye las que se terminaron y luego se archivaron, pero no las de proyectos ajenos", async () => {
+  test("«Terminadas» incluye las que se terminaron y luego se archivaron, pero no las de proyectos ajenos ni las que se han vuelto a abrir", async () => {
     const user = await makeUser();
     const other = await makeUser();
     const f = await makeProject({ members: [user, other] });
@@ -44,6 +44,9 @@ describe("resumen diario", () => {
     await done(f, "Terminada", false);
     await done(f, "Terminada y archivada", true);
     await done(foreign, "De un proyecto ajeno", true);
+    // Terminada y vuelta a abrir: ya no lo está.
+    await done(f, "Reabierta", false);
+    await db.task.updateMany({ where: { title: "Reabierta", projectId: f.project.id }, data: { columnId: f.columns.doing } });
     const now = new Date();
     const d = await gatherDigest({ id: user.id, role: "MEMBER" }, now, now.toISOString().slice(0, 10));
     assert.deepEqual(d.done.filter((x) => [f.project.id, foreign.project.id].includes(x.projectId)).map((x) => x.title).sort(), ["Terminada", "Terminada y archivada"]);

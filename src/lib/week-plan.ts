@@ -8,6 +8,8 @@ export type WeekPlanGroupBy = "day" | "person";
 export interface WeekPlanTask {
   title: string;
   kind: string;
+  /** Dos personas pueden llamarse igual: cada una, su sección. */
+  assigneeId?: string | null;
   assigneeName: string | null;
   /** YYYY-MM-DD */
   dueDate: string | null;
@@ -34,8 +36,11 @@ function weekDayLabel(iso: string, locale: string): string {
 export function buildWeekPlan(tasks: WeekPlanTask[], today: string, groupBy: WeekPlanGroupBy, t: T, locale: string): WeekPlanSection[] {
   const sections: WeekPlanSection[] = [];
   if (groupBy === "person") {
-    const names = [...new Set(tasks.map((x) => x.assigneeName).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b, locale));
-    for (const name of names) sections.push({ key: `p:${name}`, label: name, tasks: tasks.filter((x) => x.assigneeName === name).sort(byDueThenTitle) });
+    const who = (x: WeekPlanTask) => x.assigneeId ?? x.assigneeName;
+    const people = new Map(tasks.flatMap((x) => (x.assigneeName ? [[who(x)!, x.assigneeName] as const] : [])));
+    for (const [id, name] of [...people].sort((a, b) => a[1].localeCompare(b[1], locale) || a[0].localeCompare(b[0]))) {
+      sections.push({ key: `p:${id}`, label: name, tasks: tasks.filter((x) => x.assigneeName && who(x) === id).sort(byDueThenTitle) });
+    }
     const free = tasks.filter((x) => !x.assigneeName).sort(byDueThenTitle);
     if (free.length) sections.push({ key: "p:none", label: t("Sin responsable"), tasks: free });
     return sections;
