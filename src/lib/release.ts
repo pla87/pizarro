@@ -5,7 +5,7 @@ import { formatDay, isoInZone } from "./dates";
 import { addDays, startOfDayInZone } from "./log-range";
 import { blankEmptyParagraphs, decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
-import { FENCE_CLOSE, FENCE_OPEN } from "./form-sections";
+import { fenceTracker } from "./form-sections";
 import { MAX_RELEASE_CONTENT, MAX_TITLE, MAX_TITLE_UNITS } from "./constants";
 import { clampTitle } from "./title-clamp";
 import { partSuffix } from "./zip-plan";
@@ -294,19 +294,6 @@ export function attachmentFileMap(code: string, attachments: ReleaseAttachmentIn
 /** Imagen de Markdown con su texto y su dirección (`![texto](dirección)`, la dirección sin espacios ni paréntesis). */
 const MD_IMAGE = /!\[((?:\\.|[^\\[\]\n])*)\]\(\s*(<[^<>\n]*>|[^\s()<>]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 const APP_ATTACHMENT = /^(?:https?:\/\/[^/\s]+)?\/api\/attachments\/([^/?#\s]+)/;
-/**
- * Sigue los bloques de código línea a línea (con cualquier sangría: en la release todo va sangrado bajo su punto): devuelve
- * la marca del bloque abierto tras `line`, o null fuera de bloque. Misma regla que el cierre de formatReleaseDescription
- * (CommonMark): cierra solo una marca igual o más larga sin nada detrás («```js» no cierra), y «```a`b» no abre.
- */
-function fenceAfter(open: string | null, line: string): string | null {
-  if (open === null) {
-    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    return m && !(m[1]![0] === "`" && m[2]!.includes("`")) ? m[1]! : null;
-  }
-  const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
-  return close && close[0] === open[0] && close.length >= open.length ? null : open;
-}
 /** Fila de tabla, cita o elemento de lista: partir la línea para sacar la imagen rompería la tabla, la cita o la lista. */
 const KEEPS_LINE = /^\s*(?:\||>|(?:[-*+]|\d+[.)])\s)/;
 
@@ -326,11 +313,9 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
     while (end < lines.length && (!lines[end]!.trim() || /^\s/.test(lines[end]!))) end++;
     const block = lines.slice(i, end);
     const cited = new Set<string>();
-    let fence: string | null = null;
+    const code = fenceTracker();
     for (const l of block) {
-      const was = fence;
-      fence = fenceAfter(fence, l);
-      if (was !== null || fence !== null || l.startsWith(prefix) || !l.includes("](")) continue;
+      if (code.next(l) || l.startsWith(prefix) || !l.includes("](")) continue;
       // matchAll parte del lastIndex que dejó otro uso de la expresión (global): se clona limpia.
       for (const m of l.matchAll(new RegExp(MD_IMAGE))) {
         const file = files.get(APP_ATTACHMENT.exec(m[2]!.startsWith("<") ? m[2]!.slice(1, -1) : m[2]!)?.[1] ?? "");
@@ -365,23 +350,22 @@ function withoutCitedAttachments(lines: string[], files: ReadonlyMap<string, str
  * va dentro de un bloque de código. `t`: idioma de quien lo descarga.
  */
 export function releaseDownloadText(text: string, files: ReadonlyMap<string, string>, t: T = esT): string {
-  let fence: string | null = null;
+  const code = fenceTracker();
   const out: string[] = [];
   for (const line of withoutCitedAttachments(text.split("\n"), files, t)) {
-    const was = fence;
-    fence = fenceAfter(fence, line);
-    if (was !== null || fence !== null || !line.includes("](")) {
+    if (code.next(line) || !line.includes("](")) {
       out.push(line);
       continue;
     }
-    if (KEEPS_LINE.test(line)) {
+    // Una imagen que es un enlace ([![a](…)](…)) tampoco se saca de su línea: el enlace se partiría.
+    if (KEEPS_LINE.test(line) || /\[\s*!\[/.test(line)) {
       out.push(line.replace(MD_IMAGE, (whole: string, alt: string, dest: string, at: number) => {
         const appId = APP_ATTACHMENT.exec(dest.startsWith("<") ? dest.slice(1, -1) : dest)?.[1] ?? "";
         if (!appId) return whole;
         const file = files.get(appId);
         const label = alt.replace(/\\(.)/g, "$1").trim();
         const image = file ? `![${alt}](${file})` : label ? `[${t("imagen")}: ${label}]` : `[${t("imagen")}]`;
-        return at > 0 && !/\s/.test(line[at - 1]!) ? ` ${image}` : image;
+        return at > 0 && !/[\s[]/.test(line[at - 1]!) ? ` ${image}` : image;
       }));
       continue;
     }
@@ -423,6 +407,9 @@ export function releaseDownloadText(text: string, files: ReadonlyMap<string, str
   return out.join("\n");
 }
 
+/** Comienzo de un bloque HTML que no acaba en una línea en blanco (CommonMark, tipos 1 a 5), como en el plan para IA. */
+export const HTML_BLOCK = /^( {0,3})(<(?:!--|\?|!\[CDATA\[|![A-Za-z]|(?:pre|script|style|textarea)(?=[\s>]|$)))/i;
+
 /** Descripción sangrada 2 espacios: menciones en texto plano, sin espacios finales ni líneas en blanco repetidas. */
 function formatReleaseDescription(description: string | null | undefined): string[] {
   const lines: string[] = [];
@@ -436,21 +423,17 @@ function formatReleaseDescription(description: string | null | undefined): strin
   // Un bloque de código sin cerrar se tragaría la línea de adjuntos y las tareas siguientes: se cierra con su misma marca.
   // Mismo criterio que el plan para IA (FENCE_OPEN/FENCE_CLOSE): «```js» no cierra; el cierre lleva la sangría de la
   // apertura (dentro de una lista, sin ella abriría otro bloque).
-  let open: string | null = null;
-  let indent = "";
-  for (const l of lines) {
-    if (open === null) {
-      const m = FENCE_OPEN.exec(l);
-      if (m && !(m[1]![0] === "`" && m[2]!.includes("`"))) {
-        open = m[1]!;
-        indent = /^ */.exec(l)![0];
-      }
-      continue;
-    }
-    const close = FENCE_CLOSE.exec(l)?.[1];
-    if (close && close[0] === open[0] && close.length >= open.length) open = null;
-  }
-  if (open !== null) lines.push(`${indent}${open}`);
+  const code = fenceTracker();
+  lines.forEach((l, i) => {
+    // Un comentario HTML, un <pre>… que no se cierra escondía la línea de adjuntos: fuera del código, su «<» se escapa.
+    if (code.next(l)) return;
+    const html = HTML_BLOCK.exec(l);
+    if (!html) return;
+    const end = html[2]!.startsWith("<!--") ? "-->" : html[2]!.startsWith("<?") ? "?>" : /^<!\[/.test(html[2]!) ? "]]>" : html[2]!.startsWith("<!") ? ">" : /<\/(?:pre|script|style|textarea)>/i;
+    if (!lines.slice(i).some((x, j) => (typeof end === "string" ? (j ? x : x.slice(html[0].length)).includes(end) : end.test(x)))) lines[i] = l.replace(HTML_BLOCK, "$1\\$2");
+  });
+  const closing = code.closing();
+  if (closing !== null) lines.push(closing);
   return lines.map((l) => (l ? `  ${l}` : ""));
 }
 
@@ -514,7 +497,10 @@ export function swapTemplateBlock(text: string, previous: string, next: string, 
   const prev = releaseTemplateText(previous);
   const nxt = releaseTemplateText(next);
   if (prev) {
-    const idx = where === "start" ? text.indexOf(prev) : text.lastIndexOf(prev);
+    // Solo si sigue en sus propias líneas: esas palabras dentro de una tarea («Cambios» en «Cambios en el informe») no son la cabecera.
+    const own = (i: number) => (i === 0 || text[i - 1] === "\n") && (i + prev.length === text.length || text[i + prev.length] === "\n");
+    let idx = where === "start" ? text.indexOf(prev) : text.lastIndexOf(prev);
+    while (idx >= 0 && !own(idx)) idx = where === "start" ? text.indexOf(prev, idx + 1) : idx === 0 ? -1 : text.lastIndexOf(prev, idx - 1);
     if (idx >= 0) {
       const before = text.slice(0, idx);
       const after = text.slice(idx + prev.length);

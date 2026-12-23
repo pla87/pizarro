@@ -501,3 +501,30 @@ test("descarga: tras un bloque con «```js» (que no cierra) y su cierre automá
   assert.match(text, /\n {2}!\[plano\]\(R5F2_plano\.webp\)/);
   assert.ok(!text.includes("/api/attachments/"), text);
 });
+
+test("cambiar de cabecera no toca esas mismas palabras dentro de una tarea", () => {
+  const text = "Lo nuevo de marzo\n\n### Mejoras\n\n- **R3M1** · Cambios en el informe\n";
+  assert.equal(swapTemplateBlock(text, "Cambios", "Para ACME", "start"), `Para ACME\n\n${text}`);
+  assert.equal(swapTemplateBlock(text, "Cambios", "", "start"), text);
+  assert.equal(swapTemplateBlock("- Cambios\n\nCambios\n", "Cambios", "Otra", "end"), "- Cambios\n\nOtra\n");
+});
+
+test("la línea «Adjuntos» se ve aunque la descripción deje abierto un comentario HTML, un <pre> o el código de una lista", () => {
+  const md = (description: string) =>
+    buildReleaseMarkdown({ header: "", footer: "PIE", kinds: [{ id: "k", name: "Mejora" }], releaseNumber: 3, tasks: [{ id: "t", title: "Una", kindId: "k", description, attachments: [{ originalName: "a.pdf", isImage: false, createdAt: "2026-01-01T00:00:00Z" }] }] } as never);
+  assert.match(md("<!-- nota sin cerrar"), /^ {2}\\<!-- nota/m);
+  assert.match(md("<pre>\ncódigo"), /^ {2}\\<pre>/m);
+  // Uno que sí se cierra se queda como está.
+  assert.match(md("<!-- nota -->\ntexto"), /^ {2}<!-- nota -->/m);
+  assert.match(md("<!-- nota\nlarga -->"), /^ {2}<!-- nota$/m);
+  // El «```» sin sangría no cierra el del punto de la lista: abre otro, y ese es el que hay que cerrar.
+  assert.match(md("1. Ejecuta:\n   ```\n   npm i\n```"), /npm i\n {2}```\n {2}```\n\n {2}Adjuntos: /);
+  // El del punto termina al salirse de la lista: no hay nada que cerrar.
+  assert.match(md("- paso\n  ```\n  c\n\nun párrafo"), /un párrafo\n\n {2}Adjuntos: /);
+});
+
+test("descarga: una imagen que es un enlace se queda dentro de él", () => {
+  const files = new Map([["img1", "R1_foto.webp"]]);
+  assert.equal(releaseDownloadText("ver [![foto](/api/attachments/img1)](https://example.com) aquí", files), "ver [![foto](R1_foto.webp)](https://example.com) aquí");
+  assert.equal(releaseDownloadText("[![foto](/api/attachments/otra)](https://example.com)", files), "[[imagen: foto]](https://example.com)");
+});

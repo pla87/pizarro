@@ -8,6 +8,56 @@ export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 /** Cierre: el mismo carácter, al menos tantos como la apertura y nada más que espacios. */
 export const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 
+/**
+ * Sigue los bloques de código («```», «~~~») línea a línea, también dentro de listas, como CommonMark: el bloque de un punto
+ * de la lista acaba en su cierre o en la primera línea que se sale del punto (menos sangría que su texto). Sin eso, un «```»
+ * sin sangría parecía cerrar el de la lista cuando en realidad abre otro, que se tragaba el resto del plan o de la release.
+ */
+export interface FenceTracker {
+  /** ¿Es esta línea parte de un bloque de código (también su apertura y su cierre)? Hay que pasarlas todas, en orden. */
+  next(line: string): boolean;
+  /** Cierre que falta (con su sangría), o null si no hay ningún bloque abierto. */
+  closing(): string | null;
+}
+
+const LIST_MARKER = /^([-*+]|\d{1,9}[.)])( +|$)/;
+
+export function fenceTracker(): FenceTracker {
+  /** Sangría del texto de cada punto de lista abierto, del de fuera al de dentro. */
+  const items: number[] = [];
+  let fence: { mark: string; base: number; indent: number } | null = null;
+  return {
+    next(raw) {
+      const line = raw.replace(/^[ \t]+/, (m) => { let n = 0; for (const c of m) n += c === "\t" ? 4 - (n % 4) : 1; return " ".repeat(n); });
+      let at = line.length - line.trimStart().length;
+      let rest = line.slice(at);
+      if (!rest.trim()) return fence !== null;
+      if (fence) {
+        if (at >= fence.base) {
+          const close = at - fence.base <= 3 ? /^(`{3,}|~{3,})\s*$/.exec(rest)?.[1] : undefined;
+          if (close && close[0] === fence.mark[0] && close.length >= fence.mark.length) fence = null;
+          return true;
+        }
+        fence = null;
+      }
+      while (items.length && items.at(-1)! > at) items.pop();
+      let base = items.at(-1) ?? 0;
+      if (at - base > 3) return false; // código por sangría o la continuación de un párrafo
+      for (let m = LIST_MARKER.exec(rest); m; m = LIST_MARKER.exec(rest)) {
+        const wide = m[1]!.length + (m[2]!.length > 4 || !m[2] ? 1 : m[2]!.length);
+        at = base = at + wide;
+        items.push(base);
+        rest = rest.slice(wide);
+      }
+      const open = /^(`{3,}|~{3,})(.*)$/.exec(rest);
+      if (!open || (open[1]![0] === "`" && open[2]!.includes("`"))) return false;
+      fence = { mark: open[1]!, base, indent: at };
+      return true;
+    },
+    closing: () => (fence ? `${" ".repeat(fence.indent)}${fence.mark}` : null),
+  };
+}
+
 /** Etiqueta de formulario sola en su línea («**Por qué:**» o «**Por qué**:»), como las de los tipos. */
 export const FORM_LABEL_ONLY = /^\*\*[^*\n]+(?::\*\*|\*\*:)$/;
 /** Etiqueta de formulario, sola o con la respuesta detrás («**Riesgo:** ninguno»); no una negrita sin «:» («**1.** Abrir»). */
@@ -22,14 +72,14 @@ const FORM_LABEL = /^\*\*[^*\n]+(?::\*\*|\*\*:)/;
  */
 export function withoutEmptyFormSections(lines: readonly string[]): string[] {
   const out: string[] = [];
-  let fence: string | null = null;
+  const code = fenceTracker();
   /** Dónde empieza en `out` el apartado sin respuesta en curso (su etiqueta). */
   let pending: number | null = null;
   for (const raw of lines) {
     const l = raw.trim();
-    if (fence) {
-      const close = FENCE_CLOSE.exec(raw)?.[1];
-      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+    const inside = code.closing() !== null;
+    const isCode = code.next(raw);
+    if (inside && isCode) {
       out.push(raw);
       continue;
     }
@@ -43,9 +93,7 @@ export function withoutEmptyFormSections(lines: readonly string[]): string[] {
       if (FORM_LABEL.test(l)) out.length = pending;
       pending = null;
     }
-    const open = FENCE_OPEN.exec(raw);
-    if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) fence = open[1]!;
-    else if (FORM_LABEL_ONLY.test(l)) pending = out.length;
+    if (!isCode && FORM_LABEL_ONLY.test(l)) pending = out.length;
     out.push(raw);
   }
   if (pending !== null) out.length = pending;

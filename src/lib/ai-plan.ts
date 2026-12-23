@@ -4,11 +4,11 @@
 // Sin enlaces a Pizarro (a la tarea, al proyecto, a los adjuntos ni los de las descripciones): la IA no puede abrirlos
 // (piden la sesión iniciada). Los adjuntos se citan por su ruta en el ZIP que va con el plan, o por su nombre.
 
-import { FENCE_CLOSE, FENCE_OPEN, withoutEmptyFormSections } from "./form-sections";
+import { fenceTracker, withoutEmptyFormSections } from "./form-sections";
 import { formatDay } from "./dates";
 import { decodeEntities } from "./markdown-entities";
 import { mentionsToPlain } from "./mentions";
-import { escapeInlineMarkdown, plainAttachmentFileNames, releaseTemplateText } from "./release";
+import { escapeInlineMarkdown, HTML_BLOCK, plainAttachmentFileNames, releaseTemplateText } from "./release";
 import { esT, type T } from "@/i18n/shared";
 import { MAX_RELEASE_CONTENT } from "./constants";
 
@@ -205,7 +205,7 @@ const NOT_PARAGRAPH = /^(?:\s*$| {4}|\t| {0,3}(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|
  * `<![CDATA[`, `<pre`, `<script`, `<style` y `<textarea`. Uno que no se cierra se traga el resto del plan (las demás
  * tareas y el pie) en la vista previa y en cualquier visor de Markdown.
  */
-const HTML_BLOCK_START = /^( {0,3})(<(?:!--|\?|!\[CDATA\[|![A-Za-z]|(?:pre|script|style|textarea)(?=[\s>]|$)))/i;
+const HTML_BLOCK_START = HTML_BLOCK;
 /**
  * Enlace o imagen de Markdown en línea: «!» (imagen), texto (sin corchetes sin escapar), destino (entre <> o sin espacios)
  * y título opcional. Un texto con corchetes anidados no casa y el enlace se queda como está.
@@ -347,26 +347,14 @@ function withoutAppLinks(line: string, t: T, origin: string | null | undefined, 
 export function planDescription(description: string | null | undefined, origin?: string | null, paths?: ReadonlyMap<string, string>, cited?: Set<string>, t: T = esT): string {
   const text = decodeEntities(mentionsToPlain(description ?? ""));
   const out: string[] = [];
-  /** Apertura del bloque de código en curso («```», «````», «~~~»…). */
-  let fence: string | null = null;
-  /** Sangría de esa apertura: el cierre que se añade lleva la misma (dentro de una lista, sin ella abriría otro bloque). */
-  let fenceIndent = "";
+  const code = fenceTracker();
   /** Líneas seguidas de texto normal al final de `out` (las que un subrayado setext convertiría en título). */
   let paragraph = 0;
   for (const raw of withoutEmptyFormSections(text.split(/\r\n|\r|\n/))) {
     const blank = raw.trim() === "";
-    if (fence) {
-      const close = FENCE_CLOSE.exec(raw)?.[1];
-      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
-      out.push(blank ? "" : raw);
-      continue;
-    }
-    const open = FENCE_OPEN.exec(raw);
-    if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
-      fence = open[1]!;
-      fenceIndent = /^ */.exec(raw)![0];
+    if (code.next(raw)) {
       paragraph = 0;
-      out.push(raw);
+      out.push(blank ? "" : raw);
       continue;
     }
     if (blank) {
@@ -402,7 +390,8 @@ export function planDescription(description: string | null | undefined, origin?:
     }
   }
   while (out.at(-1) === "") out.pop();
-  if (fence) out.push(`${fenceIndent}${fence}`);
+  const closing = code.closing();
+  if (closing !== null) out.push(closing);
   return out.join("\n");
 }
 
