@@ -30,7 +30,7 @@ function applyKindTemplate(
 
 /** Máximo de subtareas por plantilla de tipo y por tarea nueva (el de createTask). */
 export const MAX_KIND_SUBTASKS = 50;
-const MAX_SUBTASK_LEN = 200;
+export const MAX_SUBTASK_LEN = 200;
 
 const sameSubtask = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -43,6 +43,22 @@ export function parseSubtaskLines(text: string): string[] {
     if (out.length >= MAX_KIND_SUBTASKS) break;
   }
   return out;
+}
+
+/** Lo que `parseSubtaskLines` no guarda entero: líneas que pasan del máximo (sin contar repetidas) y líneas que se cortan. */
+export function subtaskLinesOver(text: string): { extra: number; long: number } {
+  const seen = new Set<string>();
+  let extra = 0;
+  let long = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const title = cutText(line.trim(), MAX_SUBTASK_LEN).trimEnd();
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) continue;
+    seen.add(key);
+    if (seen.size > MAX_KIND_SUBTASKS) extra++;
+    else if (line.trim().length > MAX_SUBTASK_LEN) long++;
+  }
+  return { extra, long };
 }
 
 /** Añade al final las subtareas de la plantilla que aún no estén (sin distinguir mayúsculas), hasta el máximo. */

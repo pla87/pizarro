@@ -538,6 +538,17 @@ if (only.includes("tipos")) {
       await sleep(300);
       L.eq(`TIPOS: editor de tipos: tras el Atrás n.º ${n} y «Seguir editando», lo escrito sigue`, await kd.locator("input").first().inputValue().catch((e) => e.message), "Tipo R83 a medias");
     }
+    // «Subtareas predefinidas»: lo que no se va a guardar entero se dice mientras se escribe.
+    const box = kd.getByLabel("Subtareas predefinidas");
+    const note = kd.locator("[data-subtask-lines-note]");
+    await box.fill(Array.from({ length: 50 }, (_, i) => `Paso ${i + 1}`).join("\n"));
+    L.eq("TIPOS: con 50 subtareas predefinidas no hay aviso", await note.count(), 0);
+    await box.fill([...Array.from({ length: 59 }, (_, i) => `Paso ${i + 1}`), "x".repeat(250)].join("\n"));
+    L.check("TIPOS: con 60, dice cuántas sobran", await note.getByText("Sobran 10 subtareas: solo se guardan las 50 primeras.").waitFor({ timeout: 3000 }).then(() => true, () => false));
+    await box.fill("x".repeat(250));
+    L.check("TIPOS: una línea de más de 200 caracteres: dice que se cortará", await note.getByText("1 línea pasa de 200 caracteres").waitFor({ timeout: 3000 }).then(() => true, () => false));
+    // Recargar o cerrar la pestaña con el formulario a medias: el aviso del navegador.
+    L.check("TIPOS: editor de tipos con cambios: recargar avisa", await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))));
     await kd.getByRole("button", { name: "Cancelar" }).click();
     await ask.waitFor({ timeout: 5000 });
     await ask.getByRole("button", { name: "Descartar cambios" }).click();

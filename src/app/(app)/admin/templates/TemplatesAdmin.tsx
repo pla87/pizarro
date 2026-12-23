@@ -20,6 +20,7 @@ import type { T } from "@/i18n/core";
 import type { EditorModeValue } from "@/lib/types";
 import { isUniqueColumnRole, MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, COLUMN_ROLES, liveColumnRole, PALETTE, type ColumnRoleValue } from "@/lib/constants";
 import { parseSubtaskLines } from "@/lib/kinds-special";
+import { SubtaskLinesNote } from "@/components/kinds/SubtaskLinesNote";
 import { normalizeTaskFields, type TaskFieldKey } from "@/lib/task-fields";
 import { dropColumnDefaultKind, followKindRename, generalKindUsed, missingTemplateName, type MissingTemplateName, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed } from "@/lib/project-templates-core";
 import type { TemplateDto, TemplateInput } from "@/lib/project-templates";
@@ -532,6 +533,7 @@ export function TemplatesAdmin({ templates, generalKinds, projects, missingBuilt
                       <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-14" value={k.descriptionTemplate} onValueChange={(v) => setKind({ descriptionTemplate: v })} users={NO_USERS} placeholder={t("Texto inicial de la descripción (opcional)")} />
                       <TooLongNotice value={k.descriptionTemplate} max={MAX_DESCRIPTION} text={t("El texto inicial es demasiado largo.")} />
                       <textarea className="input" rows={2} value={k.subtaskTemplate.join("\n")} onChange={(e) => setKind({ subtaskTemplate: e.target.value.split("\n") })} placeholder={t("Subtareas predefinidas (una por línea, opcional)")} aria-label={t("Subtareas predefinidas")} />
+                      <SubtaskLinesNote text={k.subtaskTemplate.join("\n")} />
                     </li>
                   );
                 })}

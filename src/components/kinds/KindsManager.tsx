@@ -18,6 +18,8 @@ import { MAX_DESCRIPTION, PALETTE } from "@/lib/constants";
 import { changedFields } from "@/lib/changed-fields";
 import { markdownToPlain } from "@/lib/ics";
 import { describeKindAutomation, MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
+import { SubtaskLinesNote } from "./SubtaskLinesNote";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { useActionTransition } from "@/components/useActionTransition";
 
@@ -77,14 +79,15 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
     setForm(values);
     setEditing(id);
   };
+  const formChanged = () => {
+    const i = initial.current;
+    return form.name !== i.name || form.color !== i.color || form.titleTemplate !== i.titleTemplate || form.descriptionTemplate !== i.descriptionTemplate || form.subtasks !== i.subtasks;
+  };
   // Devuelve si se cerró: con «Seguir editando», false, y useBackToClose (Modal) vuelve a poner la entrada del historial
   // para que el siguiente Atrás pregunte otra vez en vez de salir de la página.
   const closeForm = async (): Promise<boolean> => {
     if (asking.current) return false;
-    const f = form;
-    const i = initial.current;
-    const changed = f.name !== i.name || f.color !== i.color || f.titleTemplate !== i.titleTemplate || f.descriptionTemplate !== i.descriptionTemplate || f.subtasks !== i.subtasks;
-    if (changed) {
+    if (formChanged()) {
       asking.current = true;
       const ok = await confirm({
         title: t("Cambios sin guardar"),
@@ -99,6 +102,8 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
     setEditing(null);
     return true;
   };
+  // Y al recargar o cerrar la pestaña, el aviso del navegador.
+  useUnsavedChangesGuard(editing !== null, () => editing !== null && formChanged(), closeForm);
   const [deleting, setDeleting] = useState<KindRow | null>(null);
   const [replacement, setReplacement] = useState("");
   // Los generales no se pueden quedar a cero; los de proyecto sí.
@@ -230,6 +235,7 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
                 <p className="mt-1 text-xs text-slate-500">
                   {t("Se añaden al crear una tarea de este tipo (máx. {n}).", { n: MAX_KIND_SUBTASKS })}
                 </p>
+                <SubtaskLinesNote text={form.subtasks} />
               </div>
             </div>
           </form>

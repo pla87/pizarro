@@ -198,6 +198,10 @@ export const settings: Record<string, string> = {
   "{n} subtareas predefinidas": "{n} predefined subtasks",
   "Una por línea": "One per line",
   "Se añaden al crear una tarea de este tipo (máx. {n}).": "Added when you create a task of this type (max. {n}).",
+  "Sobra 1 subtarea: solo se guardan las {max} primeras.": "1 subtask too many: only the first {max} are saved.",
+  "Sobran {n} subtareas: solo se guardan las {max} primeras.": "{n} subtasks too many: only the first {max} are saved.",
+  "1 línea pasa de {max} caracteres y se guardará cortada.": "1 line is longer than {max} characters and will be cut when saved.",
+  "{n} líneas pasan de {max} caracteres y se guardarán cortadas.": "{n} lines are longer than {max} characters and will be cut when saved.",
   // Confirmaciones (ui/ConfirmDialog)
   "Hacer el proyecto privado": "Make the project private",
   "Hacer privado": "Make private",

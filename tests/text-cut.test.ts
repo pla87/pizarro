@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cutText, ellipsize } from "../src/lib/graphemes";
 import { excerpt } from "../src/lib/mentions";
-import { parseSubtaskLines } from "../src/lib/kinds-special";
+import { parseSubtaskLines, subtaskLinesOver } from "../src/lib/kinds-special";
 import { telegramNoticeText } from "../src/lib/messaging-core";
 import { esT } from "../src/i18n/shared";
 
@@ -52,4 +52,15 @@ test("Telegram: el título, el proyecto y el extracto se recortan sin partir emo
 test("subtareas de un tipo: una línea larga se corta sin partir un emoji", () => {
   const [line] = parseSubtaskLines(`${"s".repeat(199)}😀😀`);
   assert.equal(loneSurrogate(line!), false);
+});
+
+test("subtareas de un tipo: se cuenta lo que no se guardará entero (más de 50, más de 200 caracteres), sin contar repetidas ni vacías", () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `Paso ${i + 1}`);
+  assert.deepEqual(subtaskLinesOver(lines(50).join("\n")), { extra: 0, long: 0 });
+  assert.deepEqual(subtaskLinesOver([...lines(60), "", "paso 1", "  "].join("\n")), { extra: 10, long: 0 });
+  assert.deepEqual(subtaskLinesOver(["x".repeat(250), "y".repeat(200), "z"].join("\n")), { extra: 0, long: 1 });
+  for (const text of [lines(60).join("\n"), lines(50).join("\n"), "a\na\nb"]) {
+    const unique = new Set(text.split("\n")).size;
+    assert.equal(parseSubtaskLines(text).length, unique - subtaskLinesOver(text).extra);
+  }
 });
