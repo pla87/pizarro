@@ -14,6 +14,7 @@ export const task: Record<string, string> = {
   "Tarea borrada": "Task deleted",
   "Tarea archivada": "Task archived",
   "¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después.": "Delete this task and its attachments? You can undo it right after.",
+  "¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después, pero lo que has escrito sin guardar se perderá.": "Delete this task and its attachments? You can undo it right after, but anything you typed without saving will be lost.",
   "La integración con Google no está configurada en el servidor.": "The Google integration is not configured on the server.",
   "Conecta tu cuenta de Google en «Mi perfil» para crear documentos.": "Connect your Google account in “My profile” to create documents.",
   "Hoja de cálculo creada": "Spreadsheet created",

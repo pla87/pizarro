@@ -164,6 +164,19 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    */
   const requestClose = (): Promise<boolean> => closeOr();
   const closeOr = async (next?: () => void): Promise<boolean> => {
+    if (!(await confirmLeave())) return false;
+    if (next) {
+      // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
+      closeGuard.current = "idle";
+      discardDraft();
+      next();
+      return true;
+    }
+    onClose();
+    return true;
+  };
+  /** Las preguntas antes de dejar el detalle con algo sin guardar (al cerrar, al ir a otra tarea y al archivar). `false`: seguir editando. */
+  const confirmLeave = async (archiving = false): Promise<boolean> => {
     if (closeGuard.current !== "idle") return false;
     const desc = descLive.current;
     const descDirty = desc !== null && desc !== (detail?.description ?? "") && (descDirtyCheck.current?.() ?? true);
@@ -173,7 +186,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       closeGuard.current = "confirming";
       const ok = await confirm({
         title: t("Cambios sin guardar"),
-        message: [descDirty, subDirty, commentDirty].filter(Boolean).length > 1
+        message: archiving ? t("Hay cambios sin guardar en esta tarea. ¿Archivarla y descartarlos?") : [descDirty, subDirty, commentDirty].filter(Boolean).length > 1
           ? descDirty && subDirty && !commentDirty
             ? t("La descripción tiene cambios sin guardar y hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarlos?")
             : t("Hay varios cambios sin guardar (descripción, subtareas o un comentario en edición). ¿Cerrar la tarea y descartarlos?")
@@ -182,7 +195,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             : subDirty
               ? t("Hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarla?")
               : t("Estás editando un comentario y tiene cambios sin guardar. ¿Cerrar la tarea y descartarlos?"),
-        confirmLabel: t("Descartar cambios"),
+        confirmLabel: archiving ? t("Archivar") : t("Descartar cambios"),
         cancelLabel: t("Seguir editando"),
         danger: true,
       }).catch(() => false);
@@ -204,22 +217,14 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       await textSaving.current;
       const ok = !unsavedAfterFailure() || await confirm({
         title: t("Cambios sin guardar"),
-        message: t("No se ha podido guardar el título o el enlace. ¿Cerrar la tarea y descartarlo?"),
-        confirmLabel: t("Descartar cambios"),
+        message: archiving ? t("No se ha podido guardar el título o el enlace. ¿Archivar la tarea y descartarlo?") : t("No se ha podido guardar el título o el enlace. ¿Cerrar la tarea y descartarlo?"),
+        confirmLabel: archiving ? t("Archivar") : t("Descartar cambios"),
         cancelLabel: t("Seguir editando"),
         danger: true,
       }).catch(() => false);
       closeGuard.current = "idle";
       if (!ok) return false;
     }
-    if (next) {
-      // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
-      closeGuard.current = "idle";
-      discardDraft();
-      next();
-      return true;
-    }
-    onClose();
     return true;
   };
   /**
@@ -867,7 +872,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [dropInDesc, setDropInDesc] = useState(false);
 
   const remove = async () => {
-    if (!(await confirm({ title: t("Borrar tarea"), message: t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después."), confirmLabel: t("Borrar"), danger: true }))) return;
+    const message = typedUnsaved()
+      ? t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después, pero lo que has escrito sin guardar se perderá.")
+      : t("¿Borrar esta tarea y sus adjuntos? Puedes deshacerlo justo después.");
+    if (!(await confirm({ title: t("Borrar tarea"), message, confirmLabel: t("Borrar"), danger: true }))) return;
     // Optimista: el diálogo se cierra y la tarjeta desaparece al momento; si el servidor falla (o no hay red) vuelve a su sitio.
     const before = board.getTask(task.id);
     board.removeTask(task.id);
@@ -885,6 +893,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   };
 
   const archive = async () => {
+    // Con algo sin guardar se pregunta como al cerrar: al archivarse, el borrador se borra.
+    if (!(await confirmLeave(true))) return;
     // Optimista (como borrar): se cierra y desaparece al momento; si falla, la tarjeta vuelve y sale el aviso.
     const before = board.getTask(task.id);
     board.removeTask(task.id);

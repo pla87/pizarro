@@ -77,7 +77,12 @@ if (only.includes("down")) try {
   await titleField(page).fill("Escrito con el servidor caído");
   await page.keyboard.press("Tab");
   await sleep(1500);
-  await page.keyboard.press("Alt+A"); // archivar: también falla
+  // Archivar: con el título sin guardar pregunta antes (al archivarse se perdería) y, sin servidor, también falla.
+  await page.keyboard.press("Alt+A");
+  const askTitle = page.locator("[role=dialog]").filter({ hasText: "¿Archivar la tarea y descartarlo?" });
+  await askTitle.waitFor({ timeout: 5000 }).catch(() => {});
+  L.check("DOWN: archivar con el título sin guardar pregunta antes", (await askTitle.count()) > 0);
+  await askTitle.getByRole("button", { name: "Archivar", exact: true }).click({ timeout: 3000 }).catch(() => {});
   await sleep(2500);
   L.check("DOWN: la página no se cambia por la de error del navegador", inApp(page), page.url());
   // Archivar desde el detalle es optimista (v1.55): el diálogo se cierra, el archivado falla y la tarjeta vuelve; al abrirla
@@ -591,10 +596,23 @@ if (only.includes("borrador")) try {
     await U.openTask(p, title);
     await typeDescription(text);
     await s.ctx.setOffline(true);
-    if (action === "archivar") await U.dialog(p).getByRole("button", { name: "Archivar" }).first().click();
-    else {
+    if (action === "archivar") {
+      const ask = p.locator("[role=dialog]").filter({ hasText: "¿Archivarla y descartarlos?" });
+      const press = async () => {
+        await p.locator("[role=dialog]").first().getByRole("button", { name: "Archivar", exact: true }).first().click();
+        await ask.waitFor({ timeout: 3000 }).catch(() => {});
+      };
+      await press();
+      L.check("archivar con la descripción sin guardar pregunta antes", (await ask.count()) > 0);
+      await ask.getByRole("button", { name: "Seguir editando" }).click();
+      await ask.waitFor({ state: "detached", timeout: 3000 });
+      L.check("archivar: «Seguir editando» deja la tarea abierta con lo escrito", (await U.dialog(p).locator("[role=textbox][contenteditable]").first().innerText()).includes(text));
+      await press();
+      await ask.getByRole("button", { name: "Archivar", exact: true }).click();
+    } else {
       // El de la tarea (con la descripción abierta también hay un «Borrar» del texto).
       await U.dialog(p).getByRole("button", { name: "Borrar", exact: true }).last().click();
+      L.check("borrar con la descripción sin guardar avisa de que lo escrito se pierde", await p.getByText("pero lo que has escrito sin guardar se perderá").waitFor({ timeout: 3000 }).then(() => true, () => false));
       await p.locator("[role=dialog]").filter({ hasText: "¿Borrar esta tarea" }).getByRole("button", { name: "Borrar", exact: true }).click();
     }
     await U.dialog(p).waitFor({ state: "detached", timeout: 3000 });

@@ -14,6 +14,8 @@ export const detalle: Record<string, string> = {
   "Añadió {subs} en «{task}»": "Added {subs} in “{task}”",
   // Cerrar el detalle con cambios sin guardar
   "La descripción tiene cambios sin guardar. ¿Cerrar la tarea y descartarlos?": "The description has unsaved changes. Close the task and discard them?",
+  "Hay cambios sin guardar en esta tarea. ¿Archivarla y descartarlos?": "This task has unsaved changes. Archive it and discard them?",
+  "No se ha podido guardar el título o el enlace. ¿Archivar la tarea y descartarlo?": "The title or the link couldn't be saved. Archive the task and discard it?",
   "Hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarla?": "There is a half-written subtask. Close the task and discard it?",
   "La descripción tiene cambios sin guardar y hay una subtarea a medio escribir. ¿Cerrar la tarea y descartarlos?":
     "The description has unsaved changes and there is a half-written subtask. Close the task and discard them?",
