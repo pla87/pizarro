@@ -25,6 +25,7 @@ import { useMidnightRefresh } from "@/components/useMidnightRefresh";
 import { initialsOf } from "@/lib/graphemes";
 import type { RecurrenceRule } from "@/lib/recurrence-date";
 import { recurrenceLabel } from "@/components/board/recurrence-ui";
+import { OFFLINE_MESSAGE } from "@/lib/connection";
 import { actionThrowResult } from "@/lib/stale-action";
 import { undoneText } from "@/components/undo-text";
 import { undoAsking } from "@/components/undoAsking";
@@ -82,8 +83,13 @@ interface Preview {
   due: string;
 }
 
-/** Último cambio hecho desde el calendario (el que deshace Ctrl+Z). */
-type Last = { kind: "task"; taskId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string; to: string };
+/** Un cambio hecho desde el calendario. Ctrl+Z los deshace del último al primero (los 10 últimos, como en el tablero). */
+type Change = { kind: "task"; taskId: string; projectId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string; to: string };
+
+/** Los mismos que guarda el tablero (saveUndo). */
+const UNDO_STEPS = 10;
+/** Fallos que no son del cambio: sigue en la pila para repetirlo. Con cualquier otro, el siguiente Ctrl+Z va por el anterior. */
+const RETRY_UNDO = [OFFLINE_MESSAGE, "Error inesperado. Inténtalo de nuevo.", "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.", "Hay una versión nueva de Pizarro. Recarga para seguir."];
 
 interface BandDrag {
   kind: "task" | "del";
@@ -241,7 +247,9 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const [last, setLast] = useState<Last | null>(null);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const addChange = useCallback((change: Change) => setChanges((all) => [...all, change].slice(-UNDO_STEPS)), []);
+  const last = changes.at(-1);
   const [undoing, setUndoing] = useState(false);
   const focusAfter = useRef<string | null>(null);
   // Banda movida con el teclado: se sigue dibujando aunque en su nueva semana quede detrás de «+N más», para no perder el
@@ -446,11 +454,11 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         return;
       }
       // Sin entrada, la fecha ya era esa: no hay nada que deshacer.
-      setLast(res.data.undo.id ? { kind: "task", taskId: task.id, undo: res.data.undo.id, from } : null);
+      if (res.data.undo.id) addChange({ kind: "task", taskId: task.id, projectId: task.projectId, undo: res.data.undo.id, from });
       toast(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }));
       safeRefresh();
     },
-    [overrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [overrides, addChange, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
   // Un chip (sin rango) se mueve entero: el inicio, si lo tiene, acompaña a la fecha límite.
   const moveTask = useCallback(
@@ -475,16 +483,21 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
-      setLast({ kind: "deliverable", id: d.id, from, to });
+      addChange({ kind: "deliverable", id: d.id, from, to });
       toast(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }));
       safeRefresh();
     },
-    [delOverrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [delOverrides, addChange, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
 
   const undo = useCallback(async () => {
     if (!last || undoing) return;
     setUndoing(true);
+    const drop = (gone: (c: Change) => boolean = (c) => c === last) => setChanges((all) => all.filter((c) => !gone(c)));
+    const refused = (error: string) => {
+      if (!RETRY_UNDO.some((m) => t(m) === error)) drop();
+      toast(error, "error");
+    };
     try {
       if (last.kind === "deliverable") {
         let res = await moveDeliverable(last.id, last.from, last.to).catch((e) => actionThrowResult(e, t));
@@ -494,9 +507,9 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
           if (!(await confirm({ title: t("Ha cambiado después"), message: t("Esto ha cambiado después.") + " " + t("¿Deshacer igualmente?"), confirmLabel: t("Deshacer igualmente") }))) return;
           res = await moveDeliverable(last.id, last.from).catch((e) => actionThrowResult(e, t));
         }
-        if (!res.ok) return toast(res.error, "error");
+        if (!res.ok) return refused(res.error);
         setDelOverrides((o) => ({ ...o, [last.id]: last.from }));
-        setLast(null);
+        drop();
         toast(t("Deshecho: {label}", { label: t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) }), "undo");
         safeRefresh();
         return;
@@ -504,13 +517,14 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       const res = await undoAsking((entryId) => undoEntry(last.undo, !!entryId).catch((e) => actionThrowResult(e, t)), confirm);
       if (!res) return;
       if (!res.ok) {
-        // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar.
-        if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return toast(res.error, "error");
-        setLast(null);
+        // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar. Ese cambio va
+        // también por delante de los anteriores del mismo proyecto.
+        if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return refused(res.error);
+        drop((c) => c.kind === "task" && c.projectId === last.projectId);
         return toast(t("Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano."), "info");
       }
       setOverrides((o) => ({ ...o, [last.taskId]: last.from }));
-      setLast(null);
+      drop();
       toast(undoneText(t, res.data), "undo");
       safeRefresh();
     } finally {
@@ -518,17 +532,17 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     }
   }, [last, undoing, toast, t, confirm, safeRefresh, today, locale]);
 
-  // Ctrl/⌘+Z deshace el último cambio de fecha hecho desde el calendario.
+  // Ctrl/⌘+Z deshace, del último al primero, los cambios de fecha hechos desde el calendario.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]")) return;
-      if (!last) return;
       e.preventDefault();
-      void undo();
+      if (last) void undo();
+      else toast(t("No hay nada que deshacer."), "error");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [last, undo]);
+  }, [last, undo, toast, t]);
 
   // Cierra el panel «+N más». Con Escape o «Cerrar» el foco vuelve al botón que lo abrió (si estaba en el panel o se ha
   // perdido): al desmontarse el panel el foco caía en <body>.
