@@ -535,6 +535,7 @@ export const admin: Record<string, string> = {
   "Fallo al procesar un mensaje del bot de Telegram: {error}": "Failed to process a Telegram bot message: {error}",
   "Fallo al dar de baja un email: {error}": "Failed to unsubscribe an email: {error}",
   "Error no controlado en {method} {path}: {error}": "Unhandled error in {method} {path}: {error}",
+  "Demasiados errores seguidos en las peticiones: durante un minuto, los siguientes solo salen en la consola del servidor.": "Too many request errors in a row: for the next minute, further ones only appear in the server console.",
   "Disco lleno: no se han copiado los adjuntos {purpose} ({size})": "Disk full: the attachments were not copied {purpose} ({size})",
   "No se pudo copiar el adjunto «{name}» {purpose}: {error}": "Could not copy the attachment “{name}” {purpose}: {error}",
   "No se pudieron guardar los adjuntos copiados {purpose}: {error}": "Could not save the copied attachments {purpose}: {error}",

@@ -598,6 +598,33 @@ describe("calendario suscrito", () => {
     for (const r of rows) assert.ok(!JSON.stringify(r).includes(secret), `filtrado en ${r.path}: ${r.message}`);
     assert.ok(rows.some((r) => r.path === "/p/abc?task=1" && r.message.includes("otro")));
   });
+
+  test("onRequestError: como mucho 10 filas por minuto y dirección; quien se va a mitad no es un error y cada fila lleva su IP", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    const { resetRateLimit } = await import("../../src/lib/rate-limit");
+    const before = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = "1";
+    const send = (error: unknown, ip: string) => onRequestError(error, { path: "/login", method: "POST", headers: { "x-forwarded-for": ip, accept: ["a", "b"] } }, { routerKind: "App Router", routePath: "/login", routeType: "action" });
+    const rows = async (action = "system.uncaughtError") => (await flushLogs(), await db.appLog.findMany({ where: { action, path: action === "system.uncaughtError" ? "/login" : null } }));
+    try {
+      for (const k of ["ip:203.0.113.7", "ip:203.0.113.8", "all", "notice"]) resetRateLimit(`request-errors:${k}`);
+      await db.appLog.deleteMany({ where: { action: { startsWith: "system.uncaughtError" } } });
+      // Se fue a mitad, o una redirección de Next con la página a medio enviar: nada. Un corte con un servicio externo sí es un error.
+      for (const e of [new Error("Connection closed."), new Error("aborted"), Object.assign(new Error("x"), { digest: "NEXT_REDIRECT;replace;/login;307;" })]) await send(e, "203.0.113.7");
+      assert.equal((await rows()).length, 0);
+      await send(new Error("read ECONNRESET"), "203.0.113.7");
+      assert.deepEqual((await rows()).map((r) => r.ip), ["203.0.113.7"]);
+      for (let i = 0; i < 40; i++) await send(new Error("Unexpected end of form"), "203.0.113.7");
+      await send(new Error("el de otra persona"), "203.0.113.8");
+      const all = await rows();
+      assert.equal(all.filter((r) => r.ip === "203.0.113.7").length, 10);
+      assert.equal(all.filter((r) => r.ip === "203.0.113.8").length, 1, "el aluvión de una IP no tapa el error de otra");
+      assert.equal((await rows("system.uncaughtErrorLimit")).length, 1);
+    } finally {
+      if (before === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = before;
+    }
+  });
 });
 
 describe("tareas que se repiten en el calendario suscrito", () => {
