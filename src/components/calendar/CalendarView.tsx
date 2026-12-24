@@ -97,6 +97,7 @@ interface BandDrag {
   held: boolean;
   pointerType: string;
   last: string | null;
+  /** Fechas del día bajo el puntero; null fuera de la cuadrícula (soltar ahí no guarda nada). */
   result: Preview | null;
   stop: () => void;
 }
@@ -621,7 +622,13 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       drag.moved = true;
       if (labelRef.current) labelRef.current.style.transform = `translate(${ev.clientX + 14}px, ${ev.clientY + 14}px)`;
       const day = dayAtPoint(ev.clientX, ev.clientY);
-      if (!day) return;
+      if (!day) {
+        // Fuera de la cuadrícula: la banda vuelve a su sitio, y soltarla ahí no cambia nada (como una tarea de un día).
+        drag.last = null;
+        drag.result = null;
+        setPreview(null);
+        return;
+      }
       const next = dragRange(origin, mode, grabbed, day);
       const key = `${next.start}|${next.due}`;
       if (drag.last === key) return;
