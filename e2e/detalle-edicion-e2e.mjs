@@ -865,7 +865,7 @@ if (only.includes("literal")) {
 if (only.includes("pegado")) {
   L.scenario("pegado: una tabla y un bloque de código en Markdown");
   const s = await L.session();
-  for (const [name, md, tag] of [["tabla", "| a | b |\n|---|---|\n| 1 | 2 |", "table"], ["código", "```\nif (a < b) {\n    return;\n}\n```", "pre"]]) {
+  for (const [name, md, tag] of [["tabla", "| a | b |\n|---|---|\n| 1 | 2 |", "table"], ["código", "```\nif (a < b) {\n    return;\n}\n```", "pre"], ["registro", "Error: sin conexión\n    at connect (db.js:10:5)\n    at main (app.js:3:1)", "pre"]]) {
     const [id] = await L.seedTasks(COL.backlog, [`Pegado ${name}`]);
     await L.reload(s.page);
     await U.openTask(s.page, `Pegado ${name}`);
@@ -878,7 +878,8 @@ if (only.includes("pegado")) {
       document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     }, md);
     await saveDesc(d).click();
-    await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), md);
+    // Un registro (líneas sangradas, sin nada de Markdown) entra en un bloque de código, sin líneas en blanco de más.
+    await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), name === "registro" ? `\`\`\`\n${md}\n\`\`\`` : md);
     L.eq(`PEGADO ${name}: y se ve como ${tag}`, await d.locator(`.prose-md ${tag}`).count(), 1);
     await U.closeDialog(s.page);
   }

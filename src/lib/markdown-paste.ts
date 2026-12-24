@@ -27,12 +27,35 @@ export function isPlainWrapperHtml(html: string): boolean {
   return true;
 }
 
+/** Una frase: ocho palabras o más y acaba en un signo de puntuación. */
+const isSentence = (line: string) => /\p{L}[.,:;!?…]$/u.test(line) && line.split(/\s+/).length >= 8;
+
+/**
+ * ¿Es texto con sus líneas ya colocadas (un registro, una traza de error, un trozo de configuración)? Varias líneas y,
+ * después de la primera, alguna sangrada con un tabulador o dos espacios o más. No lo son los párrafos con sangría.
+ */
+export function looksPreformatted(text: string): boolean {
+  const lines = text.split(/\r\n?|\n/).filter((l) => l.trim());
+  const indented = lines.slice(1).filter((l) => /^(?:\t| {2,})\s*[^\s•·]/.test(l)).map((l) => l.trim());
+  return indented.length > 0 && indented.filter(isSentence).length * 2 <= indented.length;
+}
+
+/** El texto en un bloque de código de Markdown, tal cual (con una valla más larga que las que lleve dentro). */
+function fenced(text: string): string {
+  const body = text.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const longest = Math.max(2, ...[...body.matchAll(/`{3,}/g)].map((m) => m[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}\n${body}\n${fence}`;
+}
+
 /**
  * Decide si un pegado debe tratarse como Markdown: hay texto plano que lo parece y el HTML (si lo hay)
- * no lleva formato real. Devuelve el texto a interpretar, o null para dejar el pegado normal.
+ * no lleva formato real. Un registro o una traza de error (líneas sangradas) va en un bloque de código: como texto, cada
+ * línea quedaba en su propio párrafo, con una en blanco entre medias, y las sangradas se leían como código a trozos.
+ * Devuelve el texto a interpretar, o null para dejar el pegado normal.
  */
 export function markdownFromPaste(plain: string, html: string): string | null {
-  if (!plain || !looksLikeMarkdown(plain)) return null;
-  if (html && !isPlainWrapperHtml(html)) return null;
-  return plain;
+  if (!plain || (html && !isPlainWrapperHtml(html))) return null;
+  if (looksLikeMarkdown(plain)) return plain;
+  return looksPreformatted(plain) ? fenced(plain) : null;
 }

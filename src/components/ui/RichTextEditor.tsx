@@ -285,7 +285,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       },
       // Texto plano con aspecto de Markdown: se interpreta como Markdown. El HTML que solo envuelve el texto
       // (div/span/br que añaden los teclados y navegadores móviles) cuenta como texto plano.
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const data = event.clipboardData;
         if (!data) return false;
         // Copiado con «Copiar descripción» de Pizarro: se pega el Markdown original (conserva menciones y subrayado).
@@ -300,7 +300,8 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
             // Markdown que el editor no admite: se pega el HTML con el comportamiento normal.
           }
         }
-        const text = markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
+        // Dentro de un bloque de código, el pegado normal: el texto tal cual.
+        const text = view.state.selection.$from.parent.type.spec.code ? null : markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
         if (!text) return false;
         try {
           if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).setMeta(PASTED, true).run()) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isPlainWrapperHtml, looksLikeMarkdown, markdownFromPaste } from "../src/lib/markdown-paste";
+import { isPlainWrapperHtml, looksLikeMarkdown, looksPreformatted, markdownFromPaste } from "../src/lib/markdown-paste";
+import { assertFast } from "./timing";
 
 const MD = "## Título\n\n- uno\n- **dos**";
 
@@ -55,4 +56,32 @@ test("R42C1: la línea de un .txt con viñeta, negrita y código se trata como M
   const line = "* **Guardado Local en Borrador (`localStorage`):**";
   assert.equal(markdownFromPaste(line, ""), line);
   assert.equal(markdownFromPaste(line, `<meta charset="utf-8"><div><span>${line}</span></div>`), line);
+});
+
+test("un registro o una traza con líneas sangradas se pega en un bloque de código, línea a línea", () => {
+  const trace = "Error: no hay conexión\n    at connect (db.js:10:5)\n    at main (app.js:3:1)\n\nReintento en 5 s";
+  assert.equal(markdownFromPaste(`${trace}\n`, ""), `\`\`\`\n${trace}\n\`\`\``);
+  // Con el envoltorio de un teclado o de un editor de código, y con saltos de línea de Windows.
+  assert.equal(markdownFromPaste("servicio:\r\n\tpuerto: 80\r\n", "<div>servicio:</div><div>puerto: 80</div>"), "```\nservicio:\n\tpuerto: 80\n```");
+  // Con comillas de código dentro, la valla es más larga.
+  assert.equal(markdownFromPaste("a ``` b\n    c", ""), "````\na ``` b\n    c\n````");
+  // Con formato de verdad en el HTML, el pegado de siempre.
+  assert.equal(markdownFromPaste(trace, "<p><b>Error</b></p>"), null);
+});
+
+test("el texto corriente no pasa a bloque de código", () => {
+  for (const s of [
+    "una línea",
+    "    una sola línea sangrada",
+    "uno\ndos\ntres",
+    " uno\n dos",
+    "Primer párrafo de la carta.\n   El segundo empieza con sangría y sigue con varias palabras más.",
+    "Lista:\n  • uno\n  • dos",
+  ]) {
+    assert.equal(looksPreformatted(s), false, s);
+    assert.equal(markdownFromPaste(s, ""), null, s);
+  }
+  // Una línea larguísima no cuesta más de la cuenta.
+  const long = `a\n  ${"palabra ".repeat(100_000)}`;
+  assert.equal(assertFast(500, () => looksPreformatted(long), "línea larguísima"), true);
 });
