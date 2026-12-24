@@ -6,6 +6,7 @@ import { addComment, addSubtask, addSubtasks, archiveTasks, createTask, deleteAt
 import { createColumn, deleteColumn, placeColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
 import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
 import { deleteLabel, moveDeliverable } from "../../src/actions/projects";
+import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 import { redoChecked, undoChecked, undoEntry, undoLast } from "../../src/actions/undo";
 import { undoneText } from "../../src/components/undo-text";
 import { makeT } from "../../src/i18n/core";
@@ -756,6 +757,27 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     await db.task.update({ where: { id: t.id }, data: { columnId: col.id } });
     expectFail(await undoChecked(f.project.id), /No se ha podido deshacer: la columna se queda: ya tiene tarjetas\./);
     assert.equal(await db.column.count({ where: { id: col.id } }), 1);
+  });
+
+  test("un tipo general desactivado entretanto en el proyecto no vuelve: las tareas quedan con uno que el proyecto tiene", async () => {
+    const { me, f } = await team();
+    const general = await db.taskKind.create({ data: { name: `General ${f.project.id}`, color: "#123456", position: 1 } });
+    const other = await db.taskKind.create({ data: { name: "Propio", color: "#654321", position: 2, projectId: f.project.id } });
+    const tasks = await Promise.all([1, 2, 3, 4].map((n) => makeTask(f, { title: `T${n}` })));
+    await db.task.updateMany({ where: { projectId: f.project.id }, data: { kindId: general.id } });
+    await loginAs(me);
+    const kindOf = async (id: string) => (await db.task.findUniqueOrThrow({ where: { id } })).kindId;
+    const has = async (id: string) => (await db.taskKind.count({ where: { id: await kindOf(id), OR: [{ projectId: f.project.id }, { projectId: null, hiddenIn: { none: { projectId: f.project.id } } }] } })) === 1;
+    // Cambiar el tipo (de una y de varias) y deshacerlo con el de antes ya desactivado.
+    expectOk(await updateTask(tasks[0]!.id, { kindId: other.id }));
+    expectOk(await deleteTasks([tasks[1]!.id]));
+    expectOk(await deleteTasks([tasks[2]!.id, tasks[3]!.id]));
+    expectOk(await setGeneralKindEnabled(f.project.id, general.id, false, other.id));
+    expectOk(await undoChecked(f.project.id));
+    expectOk(await undoChecked(f.project.id));
+    for (const t of tasks.slice(1)) assert.ok(await has(t.id), t.title);
+    expectFail(await undoChecked(f.project.id), /No se ha podido deshacer/);
+    assert.equal(await kindOf(tasks[0]!.id), other.id);
   });
 
   test("si no se sabe quién cambió (p. ej. fui yo desde Ajustes), no se le echa la culpa a otra persona", async () => {

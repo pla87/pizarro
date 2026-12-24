@@ -1074,7 +1074,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   );
   const known = (id: string | null | undefined) => (id && existingIds.has(id) ? id : null);
   const assignable = (id: string | null | undefined) => (id && assignableIds.has(id) ? id : null);
-  const existingKind = async (id: string | null | undefined) => (id && (await db.taskKind.count({ where: { id } })) ? id : null);
+  /** Los tipos que tiene el proyecto: un general desactivado en él entretanto cuenta como borrado (la tarea quedaba sin tipo a la vista). */
+  const ownKinds = { OR: [{ projectId: null, hiddenIn: { none: { projectId } } }, { projectId }] } satisfies Prisma.TaskKindWhereInput;
+  const existingKind = async (id: string | null | undefined) => (id && (await db.taskKind.count({ where: { id, ...ownKinds } })) ? id : null);
 
   // Bloqueos entre tareas que vuelven en esta misma entrada: si la bloqueada se recrea antes que la que la bloquea
   // (el orden de las operaciones no lo garantiza: la entrada de un rehacer deshecho solo trae las tareas), su bloqueo
@@ -1158,7 +1160,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             if (!columnIds.has(data.columnId)) miss += lost();
             data.columnId = await safeColumn(data.columnId);
           }
-          if (data.kindId && !(await db.taskKind.count({ where: { id: data.kindId } }))) {
+          if (data.kindId && !(await existingKind(data.kindId))) {
             delete data.kindId;
             if (!Object.keys(data).length && !op.labelIds) { miss++; break; } // solo devolvía el tipo: no hay nada que hacer
             miss += lost();
@@ -1217,8 +1219,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           // Rehacer «terminar» una repetida que entretanto terminó otra persona: su siguiente aparición ya está; otra más
           // duplicaba la serie.
           if (op.next && t.recurrenceFromId && (await db.task.count({ where: { recurrenceFromId: t.recurrenceFromId } }))) break;
-          const kindOk = await db.taskKind.count({ where: { id: t.kindId } });
-          const kindId = kindOk ? t.kindId : (await db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }))?.id;
+          const kindId = (await existingKind(t.kindId)) ?? (await db.taskKind.findFirst({ where: ownKinds, orderBy: { position: "asc" }, select: { id: true } }))?.id;
           const columnId = await safeColumn(t.columnId);
           if (!kindId || !columnId) { miss++; break; }
           // La tarea de la que salió puede haberse borrado (clave foránea): entonces se queda sin origen. Tampoco lo
@@ -1485,7 +1486,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const labelIds = [...new Set(run.flatMap((op) => currentLabels(op.labelIds ?? [])))];
     const [present, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: run.map((op) => op.id) }, projectId }, select: { id: true } }),
-      kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds } }, select: { id: true } }) : [],
+      kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds }, ...ownKinds }, select: { id: true } }) : [],
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
       labelIds.length ? db.label.findMany({ where: { id: { in: labelIds }, projectId }, select: { id: true } }) : [],
     ]);
@@ -1585,7 +1586,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const deliverableIds = [...new Set(snaps.flatMap((x) => (x.task.deliverableId ? [x.task.deliverableId] : [])))];
     const [existing, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: snaps.map((x) => x.task.id) } }, select: { id: true } }),
-      db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] } }, select: { id: true } }),
+      db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] }, ...ownKinds }, select: { id: true } }),
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
       db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => currentLabels(x.labelIds)))] }, projectId }, select: { id: true } }),
     ]);
@@ -1601,7 +1602,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       if (exists.has(t.id)) { s++; continue; }
       const kindId = kindOk.has(t.kindId)
         ? t.kindId
-        : await (fallbackKind ??= db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }).then((k) => k?.id));
+        : await (fallbackKind ??= db.taskKind.findFirst({ where: ownKinds, orderBy: { position: "asc" }, select: { id: true } }).then((k) => k?.id));
       const columnId = t.columnId && columnIds.has(t.columnId) ? t.columnId : await (first ??= firstColumn());
       if (!kindId || !columnId) { s++; continue; }
       const deliverableId = t.deliverableId && deliverableOk.has(t.deliverableId) ? t.deliverableId : null;
