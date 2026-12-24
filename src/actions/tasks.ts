@@ -645,10 +645,11 @@ async function assertNoTextConflict(
 export async function updateTask(taskId: string, patch: z.input<typeof updateSchema> & z.input<typeof taskFieldSchema>, since?: string | null | TextSince) {
   return runAction({ name: "tasks.updateTask", args: [taskId, patch, since] }, async () => {
     const user = await requireUser();
-    await applyTaskUpdate(user, taskId, patch, since);
+    const was = await applyTaskUpdate(user, taskId, patch, since);
+    // `was`: las fechas que tenía hasta ahora, si se cambia la fecha límite (el calendario avisa si no eran las que enseñaba).
     // `undo`: la entrada de deshacer de este guardado, para que el «Deshacer» de un aviso («Descripción borrada») deshaga
     // eso y no lo último que se haya hecho en la tarea después.
-    return { ...withClip(await loadBoardTask(taskId), clipOf(patch.title)), undo: trackUndoEntry() };
+    return { ...withClip(await loadBoardTask(taskId), clipOf(patch.title)), undo: trackUndoEntry(), ...(patch.dueDate !== undefined ? { was } : {}) };
   });
 }
 
@@ -751,7 +752,7 @@ async function applyTaskUpdate(
   since?: string | null | TextSince,
   /** Algo más que hacer en la misma transacción, tras escribir la tarea (con `prev`, los valores de antes). */
   alsoInTx?: (tx: Prisma.TransactionClient, prev: { kindId: string }) => Promise<void>,
-): Promise<void> {
+): Promise<{ start: string | null; due: string | null }> {
   {
     since = sinceSchema.parse(since);
     const data = updateSchema.parse(patch);
@@ -767,6 +768,7 @@ async function applyTaskUpdate(
     const loaded = await loadTaskWithAccess(user, id, { id: true, ...TASK_UNDO_SELECT, description: editsDescription });
     const task = loaded as Omit<typeof loaded, "description"> & { description?: string };
     const { projectId } = task;
+    const was = { start: dateToIso(task.startDate), due: dateToIso(task.dueDate) };
     assertNotArchivedRow(task);
     const editsText = data.title !== undefined || data.description !== undefined;
     const checkConflict = editsText && since !== undefined;
@@ -824,7 +826,7 @@ async function applyTaskUpdate(
       describeAction("Modificó «{title}»: {changes}", { title: mentionsToPlain(task.title), changes: describeChanges({}) }, { taskId });
       skipTaskEvents();
       skipPublish();
-      return;
+      return was;
     }
     const prev = task;
     // Lo que devuelve el deshacer: los valores que había justo antes de escribir, leídos con la fila bloqueada. Los de la
@@ -924,6 +926,7 @@ async function applyTaskUpdate(
     if (dueDate !== undefined && dueDate !== oldDue && assigneeNow && !assigneeChanged) {
       await queueDueChange({ taskId, recipientId: assigneeNow, actorId: user.id, from: oldDue, to: dueDate });
     }
+    return was;
   }
 }
 

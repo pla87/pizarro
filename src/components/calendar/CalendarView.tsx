@@ -435,6 +435,12 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   /** ¿El servidor dice que ya no está? (borrada, archivada o de un proyecto al que ya no se tiene acceso). */
   const isGone = useCallback((error: string) => error === t("No encontrado o sin acceso.") || error === t("La tarea está archivada. Restáurala para modificarla."), [t]);
 
+  /** El aviso de una fecha cambiada. Si la que tenía no era la que se veía aquí (alguien la había cambiado entretanto), lo dice. */
+  const moved = useCallback((text: string, seen: string, was: string | null) => {
+    if (was === seen) return toast(text);
+    toast(was ? t("{text}. Ojo: desde que abriste el calendario se había cambiado al {date}.", { text, date: formatDay(was, today, locale) }) : t("{text}. Ojo: desde que abriste el calendario se le había quitado la fecha.", { text }), "info");
+  }, [toast, t, today, locale]);
+
   // Guarda las fechas nuevas de una tarea en una sola actualización (con deshacer en el servidor).
   const saveTask = useCallback(
     async (task: CalendarTask, next: TaskDates) => {
@@ -453,12 +459,14 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
+      // La fecha que tenía de verdad: esta pantalla podía ir atrasada (otra persona la había movido ya).
+      const was = res.data.was;
       // Sin entrada, la fecha ya era esa: no hay nada que deshacer.
-      if (res.data.undo.id) addChange({ kind: "task", taskId: task.id, projectId: task.projectId, undo: res.data.undo.id, from });
-      toast(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }));
+      if (res.data.undo.id) addChange({ kind: "task", taskId: task.id, projectId: task.projectId, undo: res.data.undo.id, from: was?.due ? { start: was.start, due: was.due } : from });
+      moved(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }), from.due, was ? was.due : from.due);
       safeRefresh();
     },
-    [overrides, addChange, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [overrides, addChange, moved, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
   // Un chip (sin rango) se mueve entero: el inicio, si lo tiene, acompaña a la fecha límite.
   const moveTask = useCallback(
@@ -483,11 +491,11 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
-      addChange({ kind: "deliverable", id: d.id, from, to });
-      toast(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }));
+      addChange({ kind: "deliverable", id: d.id, from: res.data.from ?? from, to });
+      moved(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }), from, res.data.from);
       safeRefresh();
     },
-    [delOverrides, addChange, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [delOverrides, addChange, moved, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
 
   const undo = useCallback(async () => {
@@ -537,6 +545,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]")) return;
       e.preventDefault();
+      if (e.repeat) return; // cada pulsación deshace una cosa, como en el tablero
       if (last) void undo();
       else toast(t("No hay nada que deshacer."), "error");
     };
