@@ -275,7 +275,9 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
         if (warning && !(await confirm({ title: t("Desactivar a {name}", { name: user.name }), message: warning, confirmLabel: t("Desactivar usuario"), danger: true }))) return;
         const res = await updateUser(user.id, { name, email, role, active, expected: { name: user.name, email: user.email, role: user.role, active: user.active } });
         if (!res.ok) return toast(res.error, "error");
-        toast(t("Usuario actualizado"));
+        // Si la invitación ha dejado de valer, el aviso dice qué hacer.
+        if (res.data.needsInvite) toast(emailAvailable ? t("Usuario actualizado. Su invitación anterior ya no vale: pulsa «Reenviar invitación» en su fila.") : t("Usuario actualizado. Su invitación anterior ya no vale: genera un enlace nuevo en su fila y pásaselo."), "info");
+        else toast(t("Usuario actualizado"));
       } else {
         // La cuenta se crea siempre como invitación; sin email, o si el email no sale, se muestra el enlace.
         const res = await createUser({ name, email, role, locale }, retry.keyFor([name, email, role, locale]));

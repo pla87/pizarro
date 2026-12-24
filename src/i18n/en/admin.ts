@@ -69,6 +69,8 @@ export const admin: Record<string, string> = {
   "Miembro": "Member",
   "Inactivo": "Inactive",
   "Usuario actualizado": "User updated",
+  "Usuario actualizado. Su invitación anterior ya no vale: pulsa «Reenviar invitación» en su fila.": "User updated. Their previous invitation no longer works: click “Resend invitation” in their row.",
+  "Usuario actualizado. Su invitación anterior ya no vale: genera un enlace nuevo en su fila y pásaselo.": "User updated. Their previous invitation no longer works: generate a new link in their row and share it with them.",
   "Usuario creado": "User created",
   "Editar usuario": "Edit user",
   "Rol": "Role",

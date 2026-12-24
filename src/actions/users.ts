@@ -155,8 +155,8 @@ export async function inviteToProject(projectId: string, email: string, requestK
 }
 
 /** ¿Invitación pendiente? Debe elegir contraseña y nunca ha entrado (invitePendingFrom, user-entered.ts). */
-async function invitePending(userId: string): Promise<boolean> {
-  const user = await db.user.findUnique({
+async function invitePending(userId: string, client: Prisma.TransactionClient | typeof db = db): Promise<boolean> {
+  const user = await client.user.findUnique({
     where: { id: userId },
     select: { mustChangePassword: true, googleSub: true, _count: { select: { sessions: true, knownDevices: true } } },
   });
@@ -278,7 +278,7 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
     // Solo al cambiar el nombre: los que ya existen se pueden seguir guardando tal cual.
     if (changed.has("name") && isReservedName(wanted.name)) throw new AppError("Ese nombre está reservado porque podría confundirse con un mensaje de Pizarro. Elige otro.");
     const unassigned = { count: 0, projectIds: [] as string[] };
-    const { user, data } = await db.$transaction(async (tx) => {
+    const { user, data, pending } = await db.$transaction(async (tx) => {
       // Candados en orden fijo: plazas de usuarios (reactivar), administradores (quitar uno) y la fila de la persona.
       // Así dos administradores que la editan a la vez van en fila y el segundo compara con lo que dejó el primero;
       // «Borrar mi cuenta» (eraseUser) toma también pz:admins antes de borrar la fila.
@@ -307,6 +307,7 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
         if ((await tx.user.count({ where: { id: { not: user.id }, role: "ADMIN", active: true, ...HAS_ENTERED } })) === 0) throw new AppError("Debe quedar al menos un administrador activo.");
       }
       const emailChanged = data.email !== user.email;
+      const pending = await invitePending(user.id, tx);
       // Con otro email, la cuenta de Google vinculada deja de valer (era la de la dirección anterior).
       await tx.user.update({ where: { id: user.id }, data: emailChanged ? { ...data, googleSub: null } : data });
       // Y los enlaces pendientes enviados a la dirección anterior (invitación, restablecer, confirmar) ya no sirven.
@@ -342,10 +343,11 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
         await tx.session.deleteMany({ where: { userId: user.id } });
         await tx.loginChallenge.deleteMany({ where: { userId: user.id, kind: { in: ["LOGIN", "SETUP"] } } });
       }
-      return { user, data };
+      return { user, data, pending };
     });
-    // Aviso a la dirección antigua: si alguien se hiciera con la cuenta, el dueño se entera.
-    if (data.email !== user.email && emailEnabled()) {
+    // Aviso a la dirección antigua: si alguien se hiciera con la cuenta, el dueño se entera. A quien aún no ha entrado, no:
+    // casi siempre se corrige una errata, y la dirección mal escrita es de otra persona (se le contaría la buena).
+    if (data.email !== user.email && !pending && emailEnabled()) {
       sendMailInBackground("aviso de email cambiado por un administrador", () => sendEmailChangedMail(user, user.email, data.email));
     }
     // Cualquier canal en vivo (SSE, presencia) del usuario se corta si se ha desactivado o ha cambiado de rol.
@@ -366,6 +368,8 @@ export async function updateUser(userId: string, input: z.input<typeof updateSch
     if (changes.length) describeAction("Editó a «{name}»: {changes}", { name: data.name, changes: andList(changes) }, unassigned.count ? { unassigned: unassigned.count } : {});
     else describeAction("Guardó a «{name}» sin cambios", { name: data.name });
     revalidatePath("/admin/users");
+    // Aún no ha entrado y su invitación ha dejado de valer (otro email, o la cuenta estaba desactivada): hay que enviarle otra.
+    return { needsInvite: pending && data.active && (data.email !== user.email || !user.active) };
   });
 }
 
