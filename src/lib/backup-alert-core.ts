@@ -5,6 +5,8 @@ import type { T } from "@/i18n/shared";
 export const BACKUP_STALE_MS = 48 * 60 * 60 * 1000;
 /** Margen tras arrancar: la primera copia (y su subida) se hacen solas en los primeros minutos; aún no llegan tarde. */
 export const BACKUP_FIRST_COPY_MS = 60 * 60 * 1000;
+/** Sin BACKUP_KEY y habiendo copias se avisa durante este tiempo desde la última: después, es que se han quitado a propósito. */
+const BACKUP_KEY_LOST_MS = 30 * 24 * 60 * 60 * 1000;
 /** Como mucho un email de aviso a los administradores cada 24 h. */
 const BACKUP_ALERT_MAIL_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -51,6 +53,8 @@ export interface BackupAlert {
   lastAt: string | null;
   /** Solo con «shrunk»: qué se redujo y cuánto. */
   shrink?: BackupShrinkInfo;
+  /** Solo con «stale»: no se hacen copias porque BACKUP_KEY ya no está o no vale (y antes sí se hacían). */
+  key?: "missing" | "invalid";
   /** Solo con «testFailed»: cuándo y por qué falló (texto en español, o el del sistema). */
   test?: FailedRestoreTest;
 }
@@ -61,7 +65,8 @@ const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) ? new Dat
 export const isPastTime = (t: number, now: number): boolean => Number.isFinite(t) && t <= now + 60 * 60_000;
 
 /**
- * ¿Hay que avisar? Solo con BACKUP_KEY válida (sin clave las copias están desactivadas a propósito y ya se avisa aparte).
+ * ¿Hay que avisar? Sin ninguna copia, solo con BACKUP_KEY válida (sin clave están desactivadas a propósito y la página lo dice).
+ * Si hay copias y la clave ha desaparecido o ha dejado de valer (`key`), también: nadie se enteraba de que ya no se hacían.
  * `lastOkAt` es la fecha de la última copia correcta (la más reciente entre el estado y los ficheros), o null.
  * `external`: si hay destino externo configurado, la fecha de la última subida correcta (la más antigua entre los destinos).
  * `waiting` y `external.waiting`: Pizarro acaba de arrancar y no ha fallado ningún intento; que no haya copia aún es normal.
@@ -69,9 +74,12 @@ export const isPastTime = (t: number, now: number): boolean => Number.isFinite(t
  * Primero cuenta que la copia local exista y esté al día; después, que no sea sospechosamente pequeña; después, la externa; y al
  * final, `failedTest`: la última prueba de restauración (mensual, y a diario mientras falle) no salió bien.
  */
-export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; now: number; waiting?: boolean; external?: { configured: boolean; lastOkAt: number | null; waiting?: boolean }; shrink?: BackupShrinkInfo | null; failedTest?: FailedRestoreTest | null }): BackupAlert {
+export function backupAlertFor(opts: { key: "ok" | "missing" | "invalid"; lastOkAt: number | null; now: number; waiting?: boolean; external?: { configured: boolean; lastOkAt: number | null; waiting?: boolean }; shrink?: BackupShrinkInfo | null; failedTest?: FailedRestoreTest | null }): BackupAlert {
   const lastAt = iso(opts.lastOkAt);
-  if (!opts.keyOk) return { active: false, reason: null, lastAt };
+  if (opts.key !== "ok") {
+    const age = lastAt === null ? 0 : opts.now - opts.lastOkAt!;
+    return age > BACKUP_STALE_MS && (opts.key === "invalid" || age <= BACKUP_KEY_LOST_MS) ? { active: true, reason: "stale", lastAt, key: opts.key } : { active: false, reason: null, lastAt };
+  }
   if (lastAt === null) return { active: !opts.waiting, reason: opts.waiting ? null : "none", lastAt: null };
   if (opts.now - opts.lastOkAt! > BACKUP_STALE_MS) return { active: true, reason: "stale", lastAt };
   if (opts.shrink) return { active: true, reason: "shrunk", lastAt, shrink: opts.shrink };

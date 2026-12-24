@@ -248,7 +248,7 @@ export function sendAccountDeletedMail(user: Recipient): Promise<void> {
 }
 
 /** Aviso a los administradores: la última copia de seguridad correcta tiene más de 48 h (o no existe). */
-export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | null; external?: boolean; shrink?: BackupShrinkInfo; test?: FailedRestoreTest }): Promise<void> {
+export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | null; external?: boolean; shrink?: BackupShrinkInfo; test?: FailedRestoreTest; key?: "missing" | "invalid" }): Promise<void> {
   const shrink = info.shrink;
   if (shrink) {
     return send(admin, admin.locale, (t) => ({
@@ -288,7 +288,9 @@ export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | n
         : info.lastAt
           ? t("La última copia de seguridad correcta es del {date}, hace más de 48 horas.", { date: formatDateTimeZone(info.lastAt, intlLocale(toLocale(admin.locale))) })
           : t("Todavía no hay ninguna copia de seguridad correcta y la clave BACKUP_KEY está configurada."),
-      t("Revisa los Logs de Administración y prueba «Crear copia ahora» en Administración → Copias de seguridad."),
+      info.key
+        ? `${info.key === "missing" ? t("No se hacen copias porque falta la variable BACKUP_KEY.") : t("No se hacen copias porque BACKUP_KEY no es una clave válida.")} ${t("Vuelve a poner la clave que guardaste fuera del servidor y reinicia Pizarro.")}`
+        : t("Revisa los Logs de Administración y prueba «Crear copia ahora» en Administración → Copias de seguridad."),
     ],
     button: { label: t("Abrir Copias de seguridad"), url: `${appUrl()}/admin/backups` },
     note: t("Este aviso se repite como mucho una vez al día mientras el problema continúe."),

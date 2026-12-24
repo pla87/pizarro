@@ -18,8 +18,7 @@ const MAIL_STATE_KEY = "backupAlertMailAt";
 export async function computeBackupAlert(now: number = Date.now()): Promise<BackupAlert> {
   const up = now - (Date.now() - process.uptime() * 1000);
   const justStarted = up >= 0 && up < BACKUP_FIRST_COPY_MS;
-  const keyOk = backupKeyState() === "ok";
-  if (!keyOk) return backupAlertFor({ keyOk, lastOkAt: null, now });
+  const key = backupKeyState();
   const [status, latest] = await Promise.all([readStatus(), latestBackupTime(now)]);
   const times = [status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : NaN, latest ?? NaN].filter((t) => isPastTime(t, now));
   // Destino externo: cuenta el que lleve más tiempo sin una subida correcta (una configuración incompleta cuenta como «nunca»).
@@ -31,7 +30,7 @@ export async function computeBackupAlert(now: number = Date.now()): Promise<Back
   const day = (stem: string) => stemDate(stem)?.toISOString() ?? null;
   const shrink = sh ? { what: sh.what, local: sh.local, remote: sh.remote, stem: sh.stem, goodStem: sh.goodStem, at: day(sh.stem), goodAt: day(sh.goodStem) } : null;
   return backupAlertFor({
-    keyOk, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, shrink,
+    key, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, shrink,
     failedTest: status.lastRestoreTest?.ok === false && status.lastRestoreTest.file ? { at: status.lastRestoreTest.at, error: status.lastRestoreTest.error ?? "" } : null,
     waiting: justStarted && status.lastBackup?.ok !== false,
     external: { configured, lastOkAt: extLast, waiting: justStarted && ext.errors.length === 0 && ext.external.every((d) => status.external?.[d.id]?.last?.ok !== false) },
@@ -78,7 +77,7 @@ export async function notifyBackupAlertIfDue(now: number = Date.now()): Promise<
   let sent = 0;
   for (const a of admins) {
     try {
-      await sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink, test: alert.test });
+      await sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink, test: alert.test, key: alert.key });
       sent++;
     } catch (err) {
       logMailError("[backup-alert] email", err);

@@ -352,6 +352,33 @@ describe("copias completas", () => {
     }
   });
 
+  test("aviso: se pierde BACKUP_KEY (o queda cortada) y ya había copias: menú y email, con lo que hay que hacer", async () => {
+    const saved = process.env.BACKUP_KEY!;
+    const outbox = process.env.MAIL_OUTBOX_DIR = await mkdtemp(path.join(tmpdir(), "pz-key-mail-"));
+    process.env.MAIL_OUTBOX_IN_PRODUCTION = "1";
+    const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+    const later = Date.now() + 5 * 24 * 3600 * 1000;
+    try {
+      await makeUser({ role: "ADMIN" });
+      for (const [value, key, text] of [["", "missing", "falta la variable BACKUP_KEY"], [saved.slice(0, 20), "invalid", "BACKUP_KEY no es una clave v"]] as const) {
+        process.env.BACKUP_KEY = value;
+        await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+        assert.equal((await computeBackupAlert()).active, false, "la última es de hoy");
+        const alert = await computeBackupAlert(later);
+        assert.deepEqual([alert.active, alert.reason, alert.key], [true, "stale", key]);
+        assert.ok((await notifyBackupAlertIfDue(later)) > 0);
+        const mails = await Promise.all((await readdir(outbox)).map((f) => readFile(path.join(outbox, f), "utf8")));
+        assert.ok(mails.some((m) => m.includes(text)), mails.at(-1)?.slice(0, 900));
+      }
+    } finally {
+      process.env.BACKUP_KEY = saved;
+      delete process.env.MAIL_OUTBOX_DIR;
+      delete process.env.MAIL_OUTBOX_IN_PRODUCTION;
+      await rm(outbox, { recursive: true, force: true });
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+    }
+  });
+
   test("aviso: destino externo configurado sin ninguna subida correcta", async () => {
     const saved = process.env.BACKUP_S3_BUCKET;
     process.env.BACKUP_S3_BUCKET = "";

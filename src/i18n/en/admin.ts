@@ -819,6 +819,9 @@ export const admin: Record<string, string> = {
   "Falta la base de datos de la copia {stem} en {dest}.": "The database of backup {stem} is missing in {dest}.",
   "La base de datos de la copia {stem} está dañada en {dest}: no es la que se subió y no se podría restaurar desde allí.":
     "The database of backup {stem} is damaged in {dest}: it isn't the one that was uploaded and couldn't be restored from there.",
+  "No se hacen copias porque falta la variable BACKUP_KEY.": "No backups are being made because the BACKUP_KEY variable is missing.",
+  "No se hacen copias porque BACKUP_KEY no es una clave válida.": "No backups are being made because BACKUP_KEY isn't a valid key.",
+  "Vuelve a poner la clave que guardaste fuera del servidor y reinicia Pizarro.": "Put back the key you saved outside the server and restart Pizarro.",
   "El destino externo no es una carpeta: {path}.": "The external destination is not a folder: {path}.",
   "El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.": "The external destination is full: {path}. Free up space or make it bigger: the backup is retried on its own every hour.",
   "Escritura incompleta en {key} ({size} de {expected} bytes).": "Incomplete write to {key} ({size} of {expected} bytes).",
