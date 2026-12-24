@@ -90,7 +90,7 @@ export function ArchivedTaskView({ task, onClose, onRestore, restoring }: {
         {c.deleted ? (
           <p className="mt-0.5 rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm italic text-slate-400 dark:border-slate-700">{t("Comentario borrado")}</p>
         ) : (
-          <div className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60"><Markdown>{c.body}</Markdown></div>
+          <div className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60"><Markdown keepBreaks>{c.body}</Markdown></div>
         )}
       </div>
     </div>

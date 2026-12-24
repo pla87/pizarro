@@ -356,7 +356,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
           />
         ) : (
           <div className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-            <Markdown>{c.body}</Markdown>
+            <Markdown keepBreaks>{c.body}</Markdown>
           </div>
         )}
       </div>

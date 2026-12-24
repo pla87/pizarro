@@ -20,7 +20,7 @@ test("StaticMarkdown es un componente de servidor y comparte los elementos con M
     assert.match(src, /tooDeepMarkdown\(source\)/, f);
     // Toda dirección pasa por safeMarkdownUrl, también la que cambia la Documentación (`resolveUrl`).
     assert.match(src, /urlTransform=\{(?:safeMarkdownUrl|resolveUrl \? \(url, key\) => \(key === "href" \|\| key === "src" \? safeMarkdownUrl\(resolveUrl\(url, key\)\) : safeMarkdownUrl\(url\)\) : safeMarkdownUrl)\}/, f);
-    assert.match(src, /remarkPlugins=\{\[remarkGfm\]\}/, f);
+    assert.match(src, /remarkPlugins=\{(?:\[remarkGfm\]|keepBreaks \? REMARK_BREAKS : REMARK)\}/, f);
   }
   assert.doesNotMatch(read("src/components/ui/markdown-parts.tsx"), /^["']use client["']/m);
 });
@@ -68,4 +68,27 @@ test("cada casilla «- [ ]» se llama como el texto de su línea, sin lo que cue
   // Los dos componentes lo llevan.
   assert.match(read("src/components/ui/StaticMarkdown.tsx"), /rehypePlugins=\{\[rehypeTaskLabels, /);
   assert.match(read("src/components/ui/Markdown.tsx"), /PLUGINS = \[rehypeTaskLabels, /);
+});
+
+test("un comentario se ve con los saltos de línea con los que se escribió", () => {
+  // `npm test` corre con la condición react-server (sin react-dom/server): se pinta en un proceso aparte.
+  const script = `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import ReactMarkdown from "react-markdown";
+    import remarkGfm from "remark-gfm";
+    import { remarkKeepBreaks } from "./src/lib/markdown-breaks";
+    const html = (md) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, remarkKeepBreaks], children: md }));
+    process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(html)));
+  `;
+  const cases = [
+    ["Horario:\n9:00 Ana\n11:30 **Pepe**\ny Luis", "<p>Horario:<br/>\n9:00 Ana<br/>\n11:30 <strong>Pepe</strong><br/>\ny Luis</p>"],
+    ["- uno\n  sigue\n- dos", "<ul>\n<li>uno<br/>\nsigue</li>\n<li>dos</li>\n</ul>"],
+    // El código, igual; y un salto escrito como tal en Markdown no sale dos veces.
+    ["```\na\nb\n```", "<pre><code>a\nb\n</code></pre>"],
+    ["a  \nb", "<p>a<br/>\nb</p>"],
+  ];
+  const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, JSON.stringify(cases.map(([md]) => md))], { encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual(JSON.parse(out), cases.map(([, html]) => html));
+  for (const f of ["src/components/board/TaskComments.tsx", "src/components/board/ArchivedTaskView.tsx"]) assert.match(read(f), /<Markdown keepBreaks>\{c\.body\}/, f);
 });
