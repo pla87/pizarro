@@ -280,11 +280,13 @@ anteriores»), editar el propio comentario en el móvil (el botón dice «Editar
 borra; la mención nueva avisa una sola vez, la otra persona ve «(editado)» en vivo, queda en el historial y se deshace;
 ronda 57), el editor de la descripción con red lenta (CDP, y el trozo del editor retrasado 6 s: lo tecleado antes y
 durante su llegada no se pierde), dos pestañas de la misma persona guardando la descripción (la segunda, que la escribía a
-la vez, recibe el aviso; una sola pestaña guardando seguido no) y una release cuyo texto se generó antes de renombrar una tarea. Misma base y
-servidor:
+la vez, recibe el aviso; una sola pestaña guardando seguido no) y una release cuyo texto se generó antes de renombrar una tarea.
+Ronda 93, `borrador`: la subtarea a medio escribir y el comentario en edición vuelven al recargar y se borran al guardar,
+cancelar o descartar; si el comentario ha cambiado entretanto se elige («Quedarme con la mía» / «Usar la otra»), si se ha
+borrado se puede copiar lo escrito, y otra persona en el mismo navegador no ve nada. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-comentarios-e2e.mjs   # PART=comments,edit,desc,tabs,rel
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-comentarios-e2e.mjs   # PART=comments,edit,borrador,desc,tabs,rel
 ```
 
 ### Editar en el detalle: tipo, foco, conflicto, avisos e imágenes en la descripción (rondas 67 y 68)

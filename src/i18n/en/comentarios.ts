@@ -12,4 +12,10 @@ export const comentarios: Record<string, string> = {
 
   // Borradores de comentarios al cerrar sesión
   "Útil en un ordenador compartido. Los borradores de comentarios se borran siempre al cerrar sesión.": "Useful on a shared computer. Comment drafts are always deleted when you sign out.",
+
+  // Ronda 93: borrador del comentario que se está editando
+  "Este comentario ha cambiado mientras lo editabas. Lo tuyo aún no se ha guardado.": "This comment changed while you were editing it. Yours hasn't been saved yet.",
+  "Tienes a medio editar un comentario anterior: pulsa «Ver anteriores» para seguir.": "You have a half-finished edit of an earlier comment: press “Show earlier” to continue.",
+  "El comentario que estabas editando se ha borrado. Lo que habías escrito no se ha guardado:": "The comment you were editing has been deleted. What you had written wasn't saved:",
+  "No guardó la edición de un comentario en «{title}»: había cambiado mientras tanto": "Didn't save the edit to a comment on “{title}”: it had changed in the meantime",
 };

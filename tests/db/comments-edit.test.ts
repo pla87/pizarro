@@ -7,6 +7,7 @@ import { addComment, archiveTask, deleteComment, editComment, getRecentComments,
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { mentionToken } from "../../src/lib/mentions";
 import { subscribeProject } from "../../src/lib/realtime";
+import { textHash } from "../../src/lib/text-version";
 
 describe("editar un comentario", () => {
   test("solo su autor; un admin tampoco (aunque sí puede borrarlo) y alguien sin acceso no lo ve", async () => {
@@ -87,6 +88,25 @@ describe("editar un comentario", () => {
     // El extracto del aviso que creó el comentario se actualiza con el texto nuevo.
     const n = await db.notification.findFirstOrThrow({ where: { userId: ana.id, taskId: task.id, type: "MENTION" } });
     assert.match(n.excerpt, /^adiós @Ana/);
+  });
+
+  test("escrito sobre un texto que ya no es el guardado (otra pestaña): no lo pisa, lo devuelve y no queda en el historial", async () => {
+    const author = await makeUser();
+    const f = await makeProject({ members: [author] });
+    const task = await makeTask(f);
+    await loginAs(author);
+    const c = expectOk(await addComment(task.id, "original"));
+    const since = textHash("original");
+    expectOk(await editComment(c.id, "desde otra pestaña", since));
+    const events = () => db.taskEvent.count({ where: { taskId: task.id } });
+    const before = await events();
+    const res = expectOk(await editComment(c.id, "desde esta", since));
+    assert.deepEqual([res.stale, res.body], [true, "desde otra pestaña"]);
+    assert.equal((await db.taskComment.findUniqueOrThrow({ where: { id: c.id } })).body, "desde otra pestaña");
+    assert.equal(await events(), before);
+    // El mismo texto no es un choque, y «Quedarme con la mía» guarda sobre lo que se ha visto.
+    assert.equal(expectOk(await editComment(c.id, "desde otra pestaña", since)).stale, undefined);
+    assert.equal(expectOk(await editComment(c.id, "desde esta", textHash("desde otra pestaña"))).body, "desde esta");
   });
 
   test("queda en el historial, deshacer devuelve el texto y la marca anteriores, rehacer la edición", async () => {

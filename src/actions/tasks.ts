@@ -47,7 +47,7 @@ import { kindNameParam, localizeGeneralKinds } from "@/lib/kinds-localize";
 import { normalizeTaskFields } from "@/lib/task-fields";
 import { assertFieldsEnabled, assertStartBeforeDue, enabledTaskFields, fieldData, fieldKeyOf, onlyChangedFields, patchedFieldKeys, pickTaskFields, taskFieldSchema, taskFieldShape } from "@/lib/task-field-input";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
-import { textConflicts, type TextSince } from "@/lib/text-version";
+import { textConflicts, textHash, type TextSince } from "@/lib/text-version";
 import type { ArchivedTask, BoardTask, CommentInfo, ProjectFormData, SubtaskInfo, TaskDetail, TaskLinkInfo } from "@/lib/types";
 import { getLocale, getT } from "@/i18n/server";
 import { intlLocale } from "@/i18n/core";
@@ -2174,9 +2174,11 @@ export async function addComment(taskId: string, body: string, parentId?: string
  * persona escribió. Mismas reglas de texto que al crear; avisa solo a quien se menciona por primera vez en este
  * comentario (ni a quien ya estaba en el texto anterior ni a quien ya tiene un aviso de mención de él: quitar y volver
  * a poner una mención no avisa otra vez), actualiza el extracto de los avisos que creó y se puede deshacer.
+ * `since`: huella (`textHash`) del texto sobre el que se escribió. Si el comentario ha cambiado entretanto (otra pestaña,
+ * deshacer), no se guarda y se devuelve como está ahora, con `stale`.
  */
-export async function editComment(commentId: string, body: string) {
-  return runAction({ name: "tasks.editComment", args: [commentId, body] }, async (): Promise<CommentInfo> => {
+export async function editComment(commentId: string, body: string, since?: string) {
+  return runAction({ name: "tasks.editComment", args: [commentId, body] }, async (): Promise<CommentInfo & { stale?: boolean }> => {
     const user = await requireUser();
     const found = await db.taskComment.findFirst({
       where: { id: v.id.parse(commentId), deletedAt: null, task: { project: visibleProjectsWhere(user) } },
@@ -2190,20 +2192,27 @@ export async function editComment(commentId: string, body: string) {
     noteTask(taskId);
     await assertNotArchived(taskId);
     const text = commentBody.parse(body);
+    const seen = z.string().max(16).optional().parse(since);
     if (!rateLimit(`comment:${user.id}`, 30, 60_000)) throw new AppError("Demasiados comentarios seguidos. Espera un momento.");
     // Con la fila bloqueada: dos ediciones a la vez (dos pestañas) no calculan las menciones nuevas sobre el mismo texto.
-    const { before, updated } = await db.$transaction(async (tx) => {
+    const { before, updated, stale } = await db.$transaction(async (tx) => {
       await lockActiveTask(tx, taskId);
       const [row] = await tx.$queryRaw<{ body: string; editedAt: Date | null; deletedAt: Date | null }[]>`SELECT "body", "editedAt", "deletedAt" FROM "TaskComment" WHERE "id" = ${found.id} FOR UPDATE`;
       if (!row || row.deletedAt) throw notFound();
       if (row.body === text) return { before: row, updated: null };
+      if (seen !== undefined && textHash(row.body) !== seen) return { before: row, updated: null, stale: true };
       const updated = await tx.taskComment.update({ where: { id: found.id }, data: { body: text, editedAt: new Date() }, select: commentSelect });
       // Los avisos que creó el comentario llevan un extracto de su texto: pasan a mostrar el nuevo.
       await setCommentNoticesText(tx, { ...found, body: row.body }, makeExcerpt(text));
       return { before: row, updated };
     });
+    if (stale) {
+      describeAction("No guardó la edición de un comentario en «{title}»: había cambiado mientras tanto", { title: mentionsToPlain(found.task.title) }, { taskId });
+      skipTaskEvents();
+      skipPublish();
+    }
     // Sin cambios: no hay nada que anotar ni deshacer.
-    if (!updated) return toCommentInfo((await db.taskComment.findUniqueOrThrow({ where: { id: found.id }, select: commentSelect })));
+    if (!updated) return { ...toCommentInfo((await db.taskComment.findUniqueOrThrow({ where: { id: found.id }, select: commentSelect }))), ...(stale ? { stale } : {}) };
     addUndo({ t: "comment.set", id: found.id, body: before.body, editedAt: before.editedAt?.toISOString() ?? null });
     describeAction("Editó un comentario en «{title}»", { title: mentionsToPlain(found.task.title) }, { taskId });
     const old = new Set(extractMentionIds(before.body));

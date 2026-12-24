@@ -73,7 +73,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { editDraftKey, readCommentDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
@@ -142,6 +142,16 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const descUploadWait = useRef<(() => Promise<string | null> | null) | null>(null);
   // ¿Hay un comentario en edición con cambios? (lo comunica la lista de comentarios).
   const commentEditDirty = useRef<(() => boolean) | null>(null);
+  /** Borra los borradores de la subtarea nueva y del comentario en edición (se guardan al escribir). */
+  const dropTypedDrafts = () => {
+    saveSubtaskDraft(board.currentUserId, task.id, "");
+    saveCommentEditDraft(board.currentUserId, task.id, null);
+  };
+  /** Al descartar lo escrito: el de un comentario que aún no se ha cargado, por el que no se ha preguntado, se queda. */
+  const discardTyped = () => {
+    if (commentEditDirty.current?.()) dropTypedDrafts();
+    else saveSubtaskDraft(board.currentUserId, task.id, "");
+  };
   // Cierre en curso: «confirming» mientras se pregunta, «discarding» tras «Descartar cambios». En ambos, salir del campo
   // de renombrar una subtarea no la guarda: al abrirse la pregunta el campo pierde el foco (atrás en el móvil, clic fuera)
   // y antes eso guardaba el renombrado aunque luego se eligiera descartar.
@@ -170,6 +180,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const requestClose = (): Promise<boolean> => closeOr();
   const closeOr = async (next?: () => void): Promise<boolean> => {
     if (!(await confirmLeave())) return false;
+    discardTyped();
     if (next) {
       // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
       closeGuard.current = "idle";
@@ -502,10 +513,15 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
 
   // La tarea ha desaparecido (otra persona la borró o archivó): antes el detalle se esfumaba sin aviso, con lo escrito, y
   // si luego se deshacía volvía a abrirse solo. Ahora se avisa (quién, si se sabe), se ofrece copiar lo que no estaba
-  // guardado (título, descripción y comentario a medio escribir) y se cierra del todo.
+  // guardado (título, descripción, subtarea y comentarios a medio escribir) y se cierra del todo.
   useEffect(() => {
     if (!gone) return;
-    const text = [...typedTexts(), mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? "")].filter((x) => x.trim()).join("\n\n");
+    const text = [
+      ...typedTexts(),
+      readSubtaskDraft(board.currentUserId, task.id),
+      mentionsToPlain(readCommentEditDraft(board.currentUserId, task.id)?.text ?? ""),
+      mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? ""),
+    ].filter((x) => x.trim()).join("\n\n");
     toast(gone, "error", text ? copyTypedAction(text, toast, t) : undefined);
     onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando desaparece
@@ -623,6 +639,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       uploadAbort.current = new AbortController(); // si falla y el diálogo sigue abierto, se puede volver a subir
       if (!edited) {
         discardHeldUploads(task.id, { t, toast });
+        discardTyped();
         return onClose();
       }
       const t0 = initialTask.current;
@@ -649,6 +666,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       board.upsertTask(res.data.task);
       res.data.removed.forEach(board.removeTask);
       discardHeldUploads(task.id, { t, toast });
+      discardTyped();
       onClose();
       // Solo había cambios de otras personas («Descartar cambios» no los toca): nada que descartar ni que deshacer.
       if (!res.data.changed) return;
@@ -899,6 +917,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     discardDraft();
+    dropTypedDrafts();
     toast(t("Tarea borrada"));
   };
 
@@ -919,6 +938,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     res.data.spawned.forEach(board.upsertTask);
     if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     discardDraft();
+    dropTypedDrafts();
     toast(t("Tarea archivada"));
   };
 
@@ -2319,10 +2339,12 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
 }) {
   const t = useT();
   const toast = useToast();
-  const [newTitle, setNewTitle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const board = useLiveSubtasks({ taskId, detail, setDetail, initialDetail, editingId, dragging });
+  // Con borrador local, al momento, como el comentario nuevo: lo escrito y sin añadir vuelve al abrir otra vez la tarea.
+  const [newTitle, setNewTitle] = useState(() => readSubtaskDraft(board.currentUserId, taskId));
+  useEffect(() => saveSubtaskDraft(board.currentUserId, taskId, newTitle), [board.currentUserId, taskId, newTitle]);
   const subtasks = detail?.subtasks;
   const list = subtasks ?? [];
   const done = list.filter((s) => s.done).length;
