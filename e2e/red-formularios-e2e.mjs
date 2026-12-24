@@ -2,13 +2,13 @@
 // guardado» en vez de la pantalla «Algo ha fallado», sin perder lo escrito), deshacer «Enviar a la papelera» de un
 // documento sin red, IP del cliente que no se falsea con X-Real-IP / X-Forwarded-For sin proxy delante (TRUST_PROXY) y
 // páginas legales pintadas en el servidor. Misma base y servidor que tablero-e2e.mjs (arrancado con `next start`, sin
-// TRUST_PROXY):
+// TRUST_PROXY). «Nuevo usuario» con datos escritos pregunta al cerrar (ronda 93):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,profile,docs,ip,legal,reintento,ajustes").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,ajustes").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -55,6 +55,47 @@ if (only.includes("admin")) {
   } finally {
     await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await L.q(`DELETE FROM "User" WHERE email=$1`, [NEW_EMAIL]);
+    await ctx.close();
+  }
+}
+
+// --- Administración → Usuarios: cerrar «Nuevo usuario» con datos escritos ---------------------------------------------
+if (only.includes("descartar")) {
+  L.scenario("descartar: «Nuevo usuario» pregunta antes de cerrar con datos escritos");
+  const s = await L.session();
+  const { page, ctx } = s;
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  try {
+    await page.goto(`${L.BASE}/admin/users`);
+    const form = page.getByRole("dialog").filter({ has: page.locator("#u-name") });
+    const ask = page.getByRole("dialog").filter({ hasText: "Has escrito los datos de una persona nueva" });
+    const open = async () => { await page.getByRole("button", { name: "Nuevo usuario" }).click(); await form.waitFor(); };
+    await open();
+    await page.keyboard.press("Escape");
+    await L.eqEventually("DESCARTAR: vacío se cierra sin preguntar", async () => [await form.count(), await ask.count()], [0, 0]);
+    await open();
+    await form.getByLabel("Nombre").fill("Persona a medias");
+    const ways = [
+      ["Escape", () => page.keyboard.press("Escape")],
+      ["un clic fuera", () => page.mouse.click(5, 300)],
+      ["la X", () => form.getByRole("button", { name: "Cerrar", exact: true }).click()],
+      ["Cancelar", () => form.getByRole("button", { name: "Cancelar", exact: true }).click()],
+    ];
+    for (const [name, close] of ways) {
+      await close();
+      await L.eqEventually(`DESCARTAR: ${name} pregunta y no cierra`, async () => [await ask.count(), await form.count()], [1, 1]);
+      if (name === "Escape") await page.screenshot({ path: `${SHOTS}/r93-nuevo-usuario-descartar.png` });
+      await ask.getByRole("button", { name: "Seguir editando" }).click();
+      await L.eqEventually(`DESCARTAR: ${name} y «Seguir editando»: sigue lo escrito`, async () => [await ask.count(), await form.getByLabel("Nombre").inputValue()], [0, "Persona a medias"]);
+    }
+    await page.keyboard.press("Escape");
+    await ask.getByRole("button", { name: "Descartar cambios" }).click();
+    await L.eqEventually("DESCARTAR: «Descartar cambios» cierra", async () => [await form.count(), await ask.count()], [0, 0]);
+    await open();
+    L.eq("DESCARTAR: y al abrirlo otra vez está vacío", await form.getByLabel("Nombre").inputValue(), "");
+    L.assertNoErrors("DESCARTAR", [s]);
+  } finally {
+    await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await ctx.close();
   }
 }

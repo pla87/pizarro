@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { copyText } from "@/components/ui/clipboard";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { personDutiesWarning } from "@/components/personDutiesWarning";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { MaxUsersSource } from "@/lib/limits";
@@ -256,6 +257,13 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
   const confirm = useConfirm();
   // Reintentar tras un corte (la cuenta pudo crearse sin que llegara la respuesta) devuelve la misma, con su enlace.
   const [retry] = useState(retryKeys);
+  // «Nuevo usuario» con el nombre o el email escritos: cerrar pregunta antes (Escape, Cancelar, la X o fuera).
+  const confirmDiscard = useConfirmDiscard(!user, () => !user && !!(name.trim() || email.trim()), t("Has escrito los datos de una persona nueva y aún no la has creado. ¿Cerrar y descartarlos?"));
+  const requestClose = async (): Promise<boolean> => {
+    if (!user && (pending || !(await confirmDiscard()))) return false;
+    onClose();
+    return true;
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,7 +291,7 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
   };
 
   return (
-    <Modal open onClose={onClose} title={user ? t("Editar usuario") : t("Nuevo usuario")} size="sm">
+    <Modal open onClose={requestClose} title={user ? t("Editar usuario") : t("Nuevo usuario")} size="sm">
       <form onSubmit={submit} className="space-y-3">
         <div>
           <label className="label" htmlFor="u-name">{t("Nombre")}</label>
@@ -334,7 +342,7 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
           </label>
         )}
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
+          <button type="button" className="btn-secondary" onClick={() => void requestClose()}>{t("Cancelar")}</button>
           <button className="btn-primary" disabled={pending}>{user ? t("Guardar") : t("Crear usuario")}</button>
         </div>
       </form>

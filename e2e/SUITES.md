@@ -898,11 +898,12 @@ guarda. Deshacer «Enviar a la papelera» de un documento sin red. Con el servid
 start`), unas cabeceras `X-Real-IP` / `X-Forwarded-For` inventadas no llegan a la sesión ni al registro. Privacidad,
 condiciones y licencia llegan pintadas sin JavaScript. Desde la ronda 90: `reintento` (la respuesta de un alta se pierde y
 al repetir no se crea dos veces) y `ajustes` (guardar una etiqueta no pisa el color que puso otra persona, el foco al
-editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Misma
-base y servidor:
+editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Desde la
+ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no).
+Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,profile,docs,ip,legal,reintento,ajustes
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,ajustes
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)
