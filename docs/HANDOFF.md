@@ -293,7 +293,6 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   asignación sale a los 20 s y se retira al deshacerla, subtareas al momento entre dos personas, borradores de subtareas y comentarios,
   quien pierde el acceso lo sabe al momento en cualquier página, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y
   Excel (con coste y horas), pegar listas de Word, avisos de copias más claros, botón «atrás» del móvil y zonas de toque. Dos migraciones que solo añaden. 4528 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
-
 - **Ronda 94 (en `main` cuando el propietario lo apruebe; sin versión publicada):** las 11 mejoras que quedaban del registro (26, 27, 29,
   43 a 47 y 58 a 60), pedidas por el propietario: descargas que se reanudan, aviso de que el reloj del servidor ha dado un salto,
   deslizar entre imágenes en el móvil, Ctrl+Z varias veces en el calendario, enlaces internos que siguen valiendo en un proyecto
