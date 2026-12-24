@@ -2,6 +2,47 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.87.0 — 2026-12-24 14:13
+
+Los cambios de otra persona se ven al momento, el aviso de una tarea asignada espera 20 segundos, importar CSV con coste y horas, y copias que explican sus fallos
+
+### Nuevas funcionalidades
+
+- Las subtareas que añade, marca, ordena o borra otra persona se ven al momento en la tarea abierta, sin perder lo que estés escribiendo.
+- Quien pierde el acceso a un proyecto lo sabe al momento en cualquier página, y puede copiar lo que estaba escribiendo.
+- Importar tareas por CSV: se leen también el coste y las horas estimadas y reales.
+- Pegar una lista de Word u Outlook entra como lista de verdad, con sus niveles.
+
+### Mejoras
+
+- El aviso y el email de «te han asignado una tarea» salen a los 20 segundos: si se corrige antes, no llega nada. Al deshacer la asignación después, el aviso sin leer se retira.
+- Los emails de avisos que fallan por algo pasajero se reintentan aunque el servidor se reinicie.
+- Se guarda como borrador lo que dejas a medias al añadir una subtarea o editar un comentario.
+- Deshacer la creación de una tarea dice cuántas subtareas y comentarios de otras personas se van con ella.
+- Ajustes del proyecto: si otra persona cambia a la vez el nombre o la descripción, eliges con cuál te quedas. Quitar a alguien del proyecto pregunta siempre antes.
+- Calendario, «Mis tareas» y Releases se ponen al día al volver a la pestaña.
+- Teléfono y tableta: el botón «atrás» cierra el desplegable abierto, las subtareas y los botones de los comentarios se aciertan mejor con el dedo, y se ven los botones de editar y borrar.
+- Importar: funcionan los CSV de Excel que empiezan por «sep=;», las tareas ya terminadas de Asana y Linear no entran como pendientes, y se dice qué datos pierde una fila que pasa a subtarea.
+- Exportar un proyecto: el archivo ocupa mucho menos.
+- Los diálogos de una columna («Asignación a persona», «Tipo por defecto», «Destino de la siguiente aparición») y el de nuevo usuario no pierden lo escrito si falla el guardado o los cierras sin querer.
+- Al borrar un adjunto se avisa si la descripción o un comentario aún lo citan.
+- Cuando el coste, las horas o la zona horaria no valen, el mensaje enseña cómo escribirlos.
+- Teclado y lector de pantalla: al archivar una tarea el foco pasa a la de al lado, y las casillas de una descripción y el tablero del móvil tienen nombre.
+- Copias de seguridad: si la carpeta no se puede escribir o el destino externo está lleno, se dice en claro y con qué hacer, también en «Última copia».
+
+### Correcciones
+
+- Una instalación recién hecha ya no avisa de «Copia atrasada» antes de poder hacer la primera copia.
+- Calendario: soltar una tarea de varios días fuera de la cuadrícula la deja como estaba, y una que ya no existe desaparece al moverla.
+- «Compartir fuera»: una descarga cortada solo cuenta en el límite por hora lo que se envió.
+- Guardar una plantilla con tipos o etiquetas repetidos o de más dice cuáles sobran.
+- Textos que se cortaban en pantallas estrechas: barra de selección, Novedades y «Proyectos existentes».
+
+### Cambios técnicos / DB
+
+- Dos migraciones que solo añaden: la tabla PendingAssignedNotice y la columna Notification.emailRetryAt.
+- mysql2, que viene con la herramienta de Prisma y Pizarro no usa (va con PostgreSQL), sube a una versión sin avisos de seguridad.
+
 ## v1.86.1 — 2026-12-24 06:05
 
 Guardar con Ctrl+Intro ya no borra texto, deshacer respeta lo que cambió otra persona, mejor en el móvil e instalación más clara

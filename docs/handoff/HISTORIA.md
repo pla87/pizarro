@@ -14,8 +14,8 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
-**Ronda 93 (aplicada, sin publicar todavía; sesión en la nube):** 24 mejoras del registro (`docs/BUGS-300.md`, 30 a 42, 48 a 57 y
-61), elegidas una a una por el propietario. Decisiones suyas: el aviso de una asignación (y su email) sale **20 segundos después**,
+**Ronda 93 (ya aplicada, v1.87.0; sesión en la nube):** 35 mejoras del registro (`docs/BUGS-300.md`, 11 a 16, 30 a 42, 48 a 57 y
+61 a 66), elegidas una a una por el propietario. Decisiones suyas: el aviso de una asignación (y su email) sale **20 segundos después**,
 para no avisar de lo que se corrige enseguida (52); 58 a 60 (deslizar entre imágenes, enlaces a la documentación al importar y
 deshacer varios pasos en el calendario), más adelante; y **no** avisar nunca de que existe una instalación, ni con una casilla
 voluntaria (`docs/FUTURO.md`, «Descartado»). Dos migraciones que solo añaden (`PendingAssignedNotice` y `Notification.emailRetryAt`).

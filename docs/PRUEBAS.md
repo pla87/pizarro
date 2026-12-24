@@ -1286,7 +1286,7 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 12. **Instalación de prueba, variables:** pon `APP_URL` sin `https://` y mira el log al arrancar: dice cómo la lee, y los enlaces de los
     emails funcionan. *Administración → Ajustes → Descargar diagnóstico* no debe traer avisos nuevos.
 
-## 42. Novedades de la ronda 93 (la versión siguiente a la v1.86.1)
+## 42. Novedades de la v1.87.0 (ronda 93)
 
 Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 

@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.86.1 (`stable` y la etiqueta `v1.86.1`, publicada desde la sesión en la nube de la ronda 92).
+**Versión publicada:** la v1.87.0 (`stable` y la etiqueta `v1.87.0`, publicada desde la sesión en la nube de la ronda 93).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -289,7 +289,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - **Ronda 92 (v1.86.1):** 615 comprobaciones más (`docs/BUGS-300.md`, 1296 a 1910) y sus fallos arreglados: editor visual,
   deshacer cuando otra persona ha cambiado lo mismo, móvil con el teclado abierto, foco, instalación con variables mal escritas y
   seguridad (en privado). Sin migraciones. 4270 e2e. Prueba en real: `docs/PRUEBAS.md` §41.
-- **Ronda 93 (sin publicar todavía):** 35 mejoras del registro, elegidas por el propietario (11 a 16, 30 a 42, 48 a 57 y 61 a 66): el aviso de una
+- **Ronda 93 (v1.87.0):** 35 mejoras del registro, elegidas por el propietario (11 a 16, 30 a 42, 48 a 57 y 61 a 66): el aviso de una
   asignación sale a los 20 s y se retira al deshacerla, subtareas al momento entre dos personas, borradores de subtareas y comentarios,
   quien pierde el acceso lo sabe al momento en cualquier página, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y
   Excel (con coste y horas), pegar listas de Word, avisos de copias más claros, botón «atrás» del móvil y zonas de toque. Dos migraciones que solo añaden. 4528 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
@@ -315,7 +315,7 @@ propietario la elija.
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §42 (ronda 93, cuando se publique), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §42 (v1.87.0), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir
