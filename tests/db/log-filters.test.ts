@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { logsAfter, logWhere, parseLogFilters } from "../../src/lib/log-query";
+import { logsAfter, logSearchForms, logWhere, parseLogFilters } from "../../src/lib/log-query";
 import { flushLogs, logEvent } from "../../src/lib/log";
 import { logDetailsShown, logMessageText } from "../../src/lib/log-message";
 import { updateAccent, updateLocale, updateTheme } from "../../src/actions/profile";
@@ -65,6 +65,46 @@ describe("búsqueda de texto en los logs", () => {
     assert.deepEqual(await found("a_b"), ["a_b literal"]);
     assert.deepEqual(await found("%"), ["al 50% de carga"]);
     assert.deepEqual(await found("\\"), []);
+  });
+});
+
+describe("búsqueda sin tildes", () => {
+  test("«zoe» encuentra «Zoë» y al revés, en los dos idiomas, en los errores del navegador, en la lista y en el CSV", async () => {
+    const tag = `tilde${Date.now()}`;
+    await db.appLog.createMany({
+      data: [
+        { action: "a", message: "Zoë Núñez ha iniciado sesión", messageEn: "Zoë Núñez signed in" },
+        { action: "b", message: "ZOE entró", messageEn: null },
+        { action: "c", message: "Zoé (50%) importó", messageEn: "Zoé (50%) imported" },
+        { action: "d", message: "Otra persona", messageEn: null },
+        { action: "e", category: "client", message: "Error en el navegador", messageEn: null, details: { error: "No está el botón de Zoë" } },
+        { action: "f", message: "zap y zip", messageEn: null },
+      ].map((r) => ({ level: "warn", category: tag, ...r, action: `${tag}.${r.action}` })),
+    });
+    const found = async (q: string, locale: "es" | "en" = "es") => {
+      const f = { ...parseLogFilters({ q, consultas: "1" }), locale };
+      const rows = await db.appLog.findMany({ where: { AND: [{ action: { startsWith: tag } }, logWhere({ ...f, forms: await logSearchForms(f) }, [])] }, orderBy: { action: "asc" } });
+      return rows.map((r) => r.action.slice(tag.length + 1)).join("");
+    };
+    assert.equal(await found("zoe"), "abce");
+    assert.equal(await found("ZOË"), "abce", "y escrito con tilde, las que no la llevan");
+    assert.equal(await found("zoe", "en"), "abce");
+    assert.equal(await found("nunez ha iniciado sesion"), "a");
+    assert.equal(await found("nunez ha iniciado sesion", "en"), "", "en inglés se busca en el inglés");
+    // Los signos siguen siendo literales (también los de una expresión regular).
+    for (const [q, hits] of [["zoe (50%)", "c"], ["z.e", ""], ["zoe (", "c"], ["[zoe]", ""], ["zoe|persona", ""], ["\\", ""], ["***", ""]] as const) assert.equal(await found(q), hits, q);
+    assert.equal(await logSearchForms(parseLogFilters({})), undefined);
+    // La descarga CSV, con lo mismo que la lista.
+    const admin = await makeUser({ role: "ADMIN" });
+    await loginAs(admin);
+    const csv = await (await logsCsv(new Request(`https://x.test/api/admin/logs?range=24h&consultas=1&q=zoe&category=${tag}`))).text();
+    assert.equal((csv.match(new RegExp(`${tag}\\.`, "g")) ?? []).length, 3);
+    // Usa el índice trigram, como la búsqueda de siempre: con muchos registros no se lee toda la tabla.
+    const plan = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+      return tx.$queryRaw<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT 1 FROM "AppLog" WHERE "message" ~* 'z[oóòöôõ][eéèëê] n[uúùüû][nñ]'`;
+    });
+    assert.match(plan.map((r) => r["QUERY PLAN"]).join("\n"), /AppLog_search_idx/);
   });
 });
 

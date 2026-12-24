@@ -29,6 +29,16 @@ export function foldAccents(text: string): string {
   return text.toLowerCase().replace(/[áàäâãéèëêíìïîóòöôõúùüûñç]/g, (c) => UNACCENTED[ACCENTED.indexOf(c)]!);
 }
 
+/**
+ * Expresión regular de PostgreSQL (para `~*`) que casa con lo buscado escrito con o sin tildes: «zoe» → «z[oóòöôõ][eéèëê]».
+ */
+export function accentPattern(query: string): string {
+  return [...foldAccents(query)].map((c) => {
+    const accents = [...ACCENTED.slice(0, ACCENTED.length / 2)].filter((_, i) => UNACCENTED[i] === c).join("");
+    return accents ? `[${c}${accents}]` : c.replace(/[^\p{L}\p{N}\s]/u, "\\$&");
+  }).join("");
+}
+
 /** Patrón de LIKE «contiene» para comparar con translate(lower(columna), ACCENTED, UNACCENTED). */
 export function foldedContains(query: string): string {
   return `%${foldAccents(query).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

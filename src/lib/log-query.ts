@@ -1,10 +1,11 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/i18n/shared";
 import { db } from "./db";
 import { logRetentionDays } from "./log";
 import { cleanText, clipText } from "./log-clean";
 import { likeLiteral } from "./same-text";
+import { accentPattern } from "./search-accents";
 
 // Filtros compartidos por la página de logs y la descarga CSV (Administración → Logs).
 
@@ -20,6 +21,11 @@ export const LOG_RANGES = [
  */
 export const CUSTOM_RANGE = "custom";
 
+interface LogSearchForms {
+  text: string[];
+  error: string[];
+}
+
 interface LogFilters {
   /** Uno de LOG_RANGES o CUSTOM_RANGE. */
   range: string;
@@ -34,6 +40,8 @@ interface LogFilters {
   reads: boolean;
   /** Intervalo explícito que sustituye al periodo fijo (periodo personalizado, o las fechas de la descarga CSV). */
   period?: { gte: Date; lt: Date };
+  /** Cómo está escrito `q` en los registros del periodo, con sus tildes (logSearchForms): «zoe» también busca «Zoë». */
+  forms?: LogSearchForms;
   /** Idioma de quien mira: en inglés, el texto se busca en el mensaje en inglés (o en el español si la fila no lo tiene). */
   locale?: Locale;
 }
@@ -110,16 +118,45 @@ export function isMaskedLog(row: { privateProjectId: string | null }, memberProj
   return !!row.privateProjectId && !memberProjectIds.includes(row.privateProjectId);
 }
 
+/** Intervalo que pide el filtro. */
+function logPeriod(f: LogFilters): { gte: Date; lt?: Date } {
+  if (f.period) return { gte: f.period.gte, lt: f.period.lt };
+  // Un periodo personalizado sin `period` (fechas que no valen) se queda en las últimas 24 h, como sin filtro.
+  const hours = LOG_RANGES.find((r) => r.value === f.range)?.hours ?? 24;
+  return { gte: new Date(Date.now() - Math.min(hours * 3_600_000, logRetentionDays() * 86_400_000)) };
+}
+
+/** Maneras distintas de escribir lo buscado que se miran como mucho (con más, las menos frecuentes no saldrían). */
+const MAX_SEARCH_FORMS = 40;
+
+/**
+ * Cómo está escrito lo buscado en los registros del periodo («zoe» → «Zoë», «importacion» → «Importación»), para que
+ * logWhere las busque también: Prisma no sabe comparar sin tildes. La expresión regular usa el mismo índice trigram que la
+ * búsqueda ("AppLog_search_idx"). Sin nada que buscar, o si solo está escrito tal cual, no añade nada.
+ */
+export async function logSearchForms(f: LogFilters): Promise<LogSearchForms | undefined> {
+  const pattern = f.q && accentPattern(f.q);
+  if (!pattern) return undefined;
+  const { gte, lt } = logPeriod(f);
+  const range = Prisma.sql`"createdAt" >= ${gte} ${lt ? Prisma.sql`AND "createdAt" < ${lt}` : Prisma.empty}`;
+  // Se busca en el mismo sitio que logWhere: en inglés, el mensaje en español solo si la fila no tiene el suyo.
+  const text = f.locale === "en" ? Prisma.sql`coalesce("messageEn", "message")` : Prisma.sql`"message"`;
+  const hit = f.locale === "en" ? Prisma.sql`("messageEn" ~* ${pattern} OR ("messageEn" IS NULL AND "message" ~* ${pattern}))` : Prisma.sql`"message" ~* ${pattern}`;
+  const anyCase = `(?i)${pattern}`;
+  const [texts, errors] = await Promise.all([
+    db.$queryRaw<{ form: string | null }[]>`SELECT DISTINCT lower(substring(${text} FROM ${anyCase})) AS "form" FROM "AppLog" WHERE ${range} AND ${hit} LIMIT ${MAX_SEARCH_FORMS}`,
+    db.$queryRaw<{ form: string | null }[]>`SELECT DISTINCT substring("details"->>'error' FROM ${anyCase}) AS "form" FROM "AppLog" WHERE ${range} AND "category" = 'client' AND "details"->>'error' ~* ${pattern} LIMIT ${MAX_SEARCH_FORMS}`,
+  ]);
+  const forms = (rows: { form: string | null }[]) => rows.map((r) => r.form ?? "").filter(Boolean);
+  return { text: forms(texts), error: forms(errors) };
+}
+
 /**
  * Condición de Prisma para el filtro (`memberProjectIds`: privados de los que el visor es miembro); `withLevel` false sirve para contar por nivel. Los filtros
  * por nivel, categoría y texto solo miran registros no ocultos (para no revelar su contenido).
  */
 export function logWhere(f: LogFilters, memberProjectIds: readonly string[], withLevel = true): Prisma.AppLogWhereInput {
-  // Un periodo personalizado sin `period` (fechas que no valen) se queda en las últimas 24 h, como sin filtro.
-  const hours = LOG_RANGES.find((r) => r.value === f.range)?.hours ?? 24;
-  const maxMs = logRetentionDays() * 86_400_000;
-  const since = new Date(Date.now() - Math.min(hours * 3_600_000, maxMs));
-  const and: Prisma.AppLogWhereInput[] = [{ createdAt: f.period ? { gte: f.period.gte, lt: f.period.lt } : { gte: since } }];
+  const and: Prisma.AppLogWhereInput[] = [{ createdAt: logPeriod(f) }];
   const visible: Prisma.AppLogWhereInput = { OR: [{ privateProjectId: null }, { privateProjectId: { in: [...memberProjectIds] } }] };
   if ((withLevel && f.level) || f.category || f.q || !withLevel) and.push(visible);
   if (withLevel && f.level) and.push({ level: f.level });
@@ -129,17 +166,20 @@ export function logWhere(f: LogFilters, memberProjectIds: readonly string[], wit
   if (f.userId) and.push({ userId: f.userId });
   if (f.q) {
     // Prisma pasa el texto tal cual a ILIKE: sin escapar, «%» o «_» casaban con cualquier cosa (y «50%» con «500»).
-    const q = likeLiteral(f.q);
+    const contains = (text: string) => {
+      const q = likeLiteral(text);
+      return { contains: q, mode: "insensitive" as const };
+    };
+    const typed = contains(f.q);
+    const texts = [typed, ...(f.forms?.text ?? []).filter((x) => x !== f.q.toLowerCase()).map(contains)];
     and.push({
       OR: [
-        { action: { contains: q, mode: "insensitive" } },
-        ...(f.locale === "en"
-          ? [{ messageEn: { contains: q, mode: "insensitive" as const } }, { messageEn: null, message: { contains: q, mode: "insensitive" as const } }]
-          : [{ message: { contains: q, mode: "insensitive" as const } }]),
-        { path: { contains: q, mode: "insensitive" } },
+        { action: typed },
+        ...texts.flatMap((x): Prisma.AppLogWhereInput[] => (f.locale === "en" ? [{ messageEn: x }, { messageEn: null, message: x }] : [{ message: x }])),
+        { path: typed },
         // Errores del navegador: su texto técnico va en los detalles, no en el mensaje (api/client-errors). Aquí Prisma no
-        // admite «insensitive»: distingue mayúsculas.
-        { category: "client", details: { path: ["error"], string_contains: q } },
+        // admite «insensitive»: distingue mayúsculas, salvo por las maneras de escribirlo que trae `forms`.
+        ...[f.q, ...(f.forms?.error ?? []).filter((x) => x !== f.q)].map((x) => ({ category: "client", details: { path: ["error"], string_contains: likeLiteral(x) } })),
       ],
     });
   }
