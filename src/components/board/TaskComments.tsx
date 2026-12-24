@@ -18,6 +18,7 @@ import { purgeExpiredCommentDrafts, readCommentDraft, saveCommentDraft, type Com
 import { REMOTE_CHANGE_EVENT, touchesComments, type RemoteChange } from "./remoteChange";
 import { actionThrowResult } from "@/lib/stale-action";
 import { mergeComments } from "./comment-list";
+import { useTypedText } from "./typedText";
 import { applyFirstPage } from "@/lib/comment-refresh";
 import { cutText } from "@/lib/graphemes";
 import { retryKeys } from "@/lib/retry-key";
@@ -82,6 +83,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
       editDirtyRef.current = null;
     };
   }, [editDirtyRef]);
+  useTypedText(() => [mentionsToPlain(text), editing && editDirtyLatest.current() && mentionsToPlain(editing.text)]);
   const older = detail?.olderComments ?? 0;
   // Respuestas por comentario raíz. Una respuesta cuyo comentario aún no se ha cargado sale suelta, con un aviso.
   const ids = new Set(comments.map((c) => c.id));

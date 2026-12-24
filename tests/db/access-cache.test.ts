@@ -1,11 +1,12 @@
 // Caché de acceso a proyectos (presencia, quién mira una tarea) y aviso de cambios propios, contra PostgreSQL real.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { db, expectOk, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
 import { addSubtask, addSubtasks, deleteSubtask, deleteTaskLink, moveTask, reorderSubtask, updateSubtask } from "../../src/actions/tasks";
 import { canAccessProject, projectOfTask } from "../../src/lib/access-cache";
 import { revokeProject, revokeUser } from "../../src/lib/revoke";
 import { subscribeProject } from "../../src/lib/realtime";
+import { GET as accessRoute } from "../../src/app/api/projects/[projectId]/access/route";
 
 describe("canAccessProject", () => {
   test("guarda el sí hasta que revoke lo vacía; el no no se guarda", async () => {
@@ -38,6 +39,26 @@ describe("canAccessProject", () => {
     const task = await makeTask(f);
     assert.equal(await projectOfTask(task.id), f.project.id);
     assert.equal(await projectOfTask("c000000000000000000000000"), null);
+  });
+});
+
+describe("GET /api/projects/[id]/access (el tablero abierto pregunta si sigue teniendo acceso)", () => {
+  const ask = async (projectId: string) => {
+    const res = await accessRoute(new Request("http://localhost/"), { params: Promise.resolve({ projectId }) });
+    return res.status === 200 ? ((await res.json()) as unknown) : res.status;
+  };
+  test("sí a quien lo ve; un proyecto que no existe contesta igual que uno sin acceso", async () => {
+    const member = await makeUser();
+    const f = await makeProject({ members: [member] });
+    await loginAs(member);
+    assert.deepEqual(await ask(f.project.id), { access: true });
+    // Sin avisar a la caché: se lee siempre de la base.
+    await db.projectMember.deleteMany({ where: { projectId: f.project.id, userId: member.id } });
+    assert.deepEqual(await ask(f.project.id), { access: false });
+    assert.deepEqual(await ask("c000000000000000000000000"), { access: false });
+    assert.deepEqual(await ask("no-es-un-id"), { access: false });
+    logout();
+    assert.equal(await ask(f.project.id), 401);
   });
 });
 

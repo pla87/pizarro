@@ -57,6 +57,7 @@ import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage } from "@/lib/connection";
 import { subtasksDidNotFit } from "./count-texts";
+import { useTypedText } from "./typedText";
 import { RecurrencePicker } from "./RecurrencePicker";
 import { isAssignColumn } from "@/lib/column-assign-core";
 import { defaultRecurrenceDay, RECURRENCES, type RecurrenceRule } from "@/lib/recurrence-date";
@@ -381,6 +382,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   };
   // Sin borrador en el navegador (la de al lado, la de un documento, la compartida), recargar o cerrar la pestaña avisa.
   useUnsavedChangesGuard(!autosave, isDirty, requestClose);
+  useTypedText(() => (isDirty() ? [title, description, subtasks.join("\n"), subtaskDraft] : []));
   useLostColumn({ form, loading, columnId, setColumnId, initialColumnId });
   useDropGone(loading ? [] : [
     { what: t("Tipo"), gone: !!kindId && form.kinds.length > 0 && !form.kinds.some((k) => k.id === kindId), drop: () => setKindId(initialKindId(board.currentUserId, form.project.id, form.kinds)) },

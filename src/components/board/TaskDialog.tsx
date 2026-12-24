@@ -78,7 +78,7 @@ import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
 import { subtasksDidNotFit } from "./count-texts";
-import { copyTypedAction, toastTypedNotSaved } from "./typedText";
+import { copyTypedAction, toastTypedNotSaved, useTypedText } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
@@ -489,19 +489,23 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     };
   }, [task.id]);
 
+  /** Título y descripción escritos y sin guardar. */
+  const typedTexts = (): string[] => {
+    const typed = textState.current.title.trim();
+    const desc = descLive.current;
+    return [
+      typed && typed !== task.title ? mentionsToPlain(typed) : "",
+      desc !== null && desc !== (textState.current.detail?.description ?? "") && (descDirtyCheck.current?.() ?? true) ? desc : "",
+    ];
+  };
+  useTypedText(typedTexts);
+
   // La tarea ha desaparecido (otra persona la borró o archivó): antes el detalle se esfumaba sin aviso, con lo escrito, y
   // si luego se deshacía volvía a abrirse solo. Ahora se avisa (quién, si se sabe), se ofrece copiar lo que no estaba
   // guardado (título, descripción y comentario a medio escribir) y se cierra del todo.
   useEffect(() => {
     if (!gone) return;
-    const typed = textState.current.title.trim();
-    const desc = descLive.current;
-    const parts = [
-      typed && typed !== task.title ? mentionsToPlain(typed) : "",
-      desc !== null && desc !== (textState.current.detail?.description ?? "") && (descDirtyCheck.current?.() ?? true) ? desc : "",
-      mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? ""),
-    ].filter((x) => x.trim());
-    const text = parts.join("\n\n");
+    const text = [...typedTexts(), mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? "")].filter((x) => x.trim()).join("\n\n");
     toast(gone, "error", text ? copyTypedAction(text, toast, t) : undefined);
     onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando desaparece
@@ -2423,13 +2427,16 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
       flushRef.current = null;
     };
   }, [flushRef]);
+  /** El título que se está escribiendo en una subtarea, si ha cambiado. */
+  const renaming = (): string => {
+    const typed = renameDraft.current?.title.trim() ?? "";
+    const target = list.find((x) => x.id === renameDraft.current?.id);
+    return target && typed !== target.title ? typed : "";
+  };
+  useTypedText(() => [renaming(), newTitle]);
   const pendingLatest = useRef<() => boolean>(() => false);
   useEffect(() => {
-    pendingLatest.current = () => {
-      const pending = renameDraft.current;
-      const target = pending ? list.find((x) => x.id === pending.id) : undefined;
-      return !!newTitle.trim() || (!!pending && !!target && !!pending.title.trim() && pending.title.trim() !== target.title);
-    };
+    pendingLatest.current = () => !!newTitle.trim() || !!renaming();
   });
   useEffect(() => {
     if (!draftRef) return;

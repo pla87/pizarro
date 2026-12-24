@@ -35,6 +35,7 @@ import { useMediaQuery } from "../ui/useMediaQuery";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
+import { useLostAccess } from "./useLostAccess";
 import { cn } from "../ui/cn";
 import { BoardContext, boardClients, useSelectionSize, type BoardApi } from "./context";
 import { createBoardStores, createStore, mergeTasks, tasksById, useStableValue } from "./stores";
@@ -884,6 +885,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const visible = usePageVisible();
   /** Ya se ha dicho que hay demasiados tableros abiertos (hasta que el canal vuelva a abrirse). */
   const busyToldRef = useRef(false);
+  const checkAccess = useLostAccess(data.project.id, refresh);
   // Raíz del tablero: lleva data-live="open" mientras el canal en vivo está abierto (las pruebas en navegador lo esperan
   // en vez de una pausa fija). Se pone a mano, sin estado, para no volver a pintar el tablero en cada reconexión.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -961,8 +963,12 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       retry ??= setTimeout(() => setSseEpoch((n) => n + 1), ms);
     };
     source.addEventListener("error", () => {
+      const wasOpen = live.open;
+      const rejected = source.readyState === EventSource.CLOSED;
       lost();
-      if (source.readyState === EventSource.CLOSED) reopenIn(5000);
+      if (rejected) reopenIn(5000);
+      // El servidor corta el canal al momento a quien pierde el acceso, y luego lo rechaza (404): puede ser eso.
+      if (wasOpen || rejected) checkAccess();
     });
     // La persona ya tiene el máximo de tableros en vivo (10, contando todos sus dispositivos): se dice una vez y se vuelve
     // a probar cada minuto, por si cierra alguno.
@@ -1051,7 +1057,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       // Lo que llegue mientras está cerrado no se ve: al reabrir decide el saludo del servidor (o, sin él, el respaldo).
       live.gap = true;
     };
-  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible, toast, t]);
+  }, [data.project.id, data.currentUserId, drainIncoming, refresh, checkAccess, sseEpoch, visible, toast, t]);
 
   // Refresco ligero de respaldo (por si el canal de avisos no llega) y al volver a la ventana. Con el canal sano (su `ping`
   // llegó hace menos de un minuto) la recarga periódica es cada 15 minutos; sin él, cada 2; sano y al día (la posición del
