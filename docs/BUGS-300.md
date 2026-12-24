@@ -90,12 +90,12 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 8 | Que un almacenamiento S3 que no contesta no retrase la copia local | Quien instala | M | Hecha (ronda 86) |
 | 9 | Reintentar la captura pegada sin red | Todos | M | Hecha (ronda 86) |
 | 10 | Asistente de instalación en el idioma del navegador desde el primer paso | Clientes en inglés | S | Hecha (ronda 86) |
-| 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Sí |
-| 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Sí |
-| 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Sí |
-| 14 | Decir el formato esperado cuando el coste o la zona horaria no valen | Todos | S | Sí |
-| 15 | Importar tareas por CSV: coste y horas, o avisar de que no se leen | Quien migra | M | Cuando se pida |
-| 16 | Pegar de Word las viñetas como lista | Todos | M | Cuando se pida |
+| 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Hecha (ronda 93) |
+| 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Hecha (ronda 93) |
+| 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Hecha (ronda 93) |
+| 14 | Decir el formato esperado cuando el coste o la zona horaria no valen | Todos | S | Hecha (ronda 93) |
+| 15 | Importar tareas por CSV: leer el coste y las horas | Quien migra | M | Hecha (ronda 93) |
+| 16 | Pegar de Word las viñetas como lista | Todos | M | Hecha (ronda 93) |
 | 17 | Avisar al recargar o cerrar con subidas en cola, y poder reintentar un documento que falló por la red (los adjuntos ya lo hacen) | Todos | M | Hecha (ronda 90) |
 | 18 | Importar un CSV: leer también los nombres de campo del JSON («dueDate»…) y decir qué columnas no se han leído | Quien migra | S | Hecha (ronda 90) |
 | 19 | Documentación: si otra persona restaura o borra lo que tienes delante, decirlo y poner la lista al día, en vez de «No encontrado o sin acceso» | Equipos | S | Hecha (ronda 90) |
@@ -141,11 +141,11 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 59 | Importar un proyecto: que los enlaces a su documentación dentro de las releases lleven al proyecto nuevo | Quien migra | M | Cuando se pida |
 | 60 | Calendario: deshacer más de un cambio seguido | Todos | M | Cuando se pida |
 | 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Hecha (ronda 93) |
-| 62 | Copias: que «Última copia» enseñe el fallo también cuando no se puede escribir en su carpeta (hoy solo sale en Tareas de mantenimiento) | Quien instala | S | Sí |
-| 63 | Copias: disco lleno en el destino externo, dicho en español y con qué hacer | Quien instala | S | Sí |
-| 64 | CSV: decir también que se pierden la descripción, el responsable, las etiquetas y la prioridad de una fila que pasa a subtarea | Quien migra | S | Sí |
-| 65 | Quitar el acceso a un proyecto: decirlo al momento también en Calendario, Releases, Documentación y Ajustes (hoy, solo en el tablero) | Equipos | M | Cuando se pida |
-| 66 | «Rutinas» y «Tipo por defecto» de una columna: no cerrar el diálogo hasta que se haya guardado, como «Asignación a persona» | Equipos | S | Cuando se pida |
+| 62 | Copias: que «Última copia» enseñe el fallo también cuando no se puede escribir en su carpeta (hoy solo sale en Tareas de mantenimiento) | Quien instala | S | Hecha (ronda 93) |
+| 63 | Copias: disco lleno en el destino externo, dicho en español y con qué hacer | Quien instala | S | Hecha (ronda 93) |
+| 64 | CSV: decir también que se pierden la descripción, el responsable, las etiquetas y la prioridad de una fila que pasa a subtarea | Quien migra | S | Hecha (ronda 93) |
+| 65 | Quitar el acceso a un proyecto: decirlo al momento también en Calendario, Releases, Documentación y Ajustes (hoy, solo en el tablero) | Equipos | M | Hecha (ronda 93) |
+| 66 | «Rutinas» y «Tipo por defecto» de una columna: no cerrar el diálogo hasta que se haya guardado, como «Asignación a persona» | Equipos | S | Hecha (ronda 93) |
 
 ## Vueltas
 
@@ -424,7 +424,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 271 | Tarjetas | Miembro · descripción, editor con barra | Pegar texto Markdown con '<input type=text>' y un comentario HTML | fallo | s3: '- el campo  falla / - y  también' | media | arreglado |
 | 272 | Tarjetas | Miembro · descripción, editor con barra | Pegar '# Acta de reunión' como texto plano | fallo | s3: se guarda 'Acta de reunión' sin título | baja | arreglado |
 | 273 | Tarjetas | Miembro · descripción, editor con barra | Pegar texto plano sin Markdown con '<input>' y '<b>' | bien | s3: conservado como &lt;input, &lt;b> | — | — |
-| 274 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Word (h1, negrita, lista MsoListParagraph) | mejora | s3: la viñeta de Word queda como párrafo '·  viñeta word' | baja | pendiente |
+| 274 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Word (h1, negrita, lista MsoListParagraph) | mejora | s3: la viñeta de Word queda como párrafo '·  viñeta word' | baja | arreglado (ronda 93) |
 | 275 | Tarjetas | Miembro · descripción, editor con barra | Pegar celdas de Excel con '\|' dentro | bien | s3: tabla '\| 1 \| 2 \\| 3 \|' | — | — |
 | 276 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Google Docs con lista y enlace con paréntesis | bien | s3: '**fuerte**' y [enlace](…/x_(1)) | — | — |
 | 277 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML hostil (javascript:, onerror) | bien | s3: guardado solo 'pulsa' | — | — |

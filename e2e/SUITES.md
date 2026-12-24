@@ -90,7 +90,8 @@ llega la respuesta del primero (antes esa respuesta le ponía la posición de la
 dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). También (R75) el panel de fijas:
 con el foco de teclado en la parte que abre la tarea, el anillo rodea la fila entera (chips incluidos) y no solo el
 título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Con un
-filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Misma base y servidor:
+filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Al archivar desde el detalle, el foco va a la
+tarjeta de al lado (ronda 93). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas · QA_CPU_THROTTLE=4
@@ -188,7 +189,8 @@ Desde la ronda 93, `subtareas`: con la misma tarea abierta por dos personas, lo 
 otra al momento (y al volver de tener la pestaña oculta), sin tocar la que está escribiendo o renombrando ni el foco, y
 «Cerrar sin guardar» no pregunta por lo ajeno.
 Y `acceso`: a quien le quitan el acceso con el tablero abierto (o le borran el proyecto) se le dice, deja de ver el tablero,
-puede copiar lo escrito y no se sondea más; un 502, un 404 ajeno, un corte o un «no» sin confirmar no lo provocan.
+puede copiar lo escrito y no se sondea más; un 502, un 404 ajeno, un corte o un «no» sin confirmar no lo provocan. Lo mismo en
+Releases, Ajustes, Documentación y Calendario, y sin aviso para quien sale por su cuenta.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
@@ -234,7 +236,8 @@ En un proyecto privado propio con tres personas (lo crea y lo borra la suite, co
 - `en`: cabecera, menú, diálogo, nota de «New task» y PDF en inglés.
 
 Misma base y servidor (necesita `pdftotext`):
-Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`).
+Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`). Ronda 93: ese diálogo y «Tipo por defecto»
+no se cierran hasta que se guarda.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,fallo,plan,tipo,rutinas,quitar,movil,en
@@ -360,7 +363,7 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node copias-imagen-sin-
 ### Pegar
 
 Imágenes pegadas en *Nueva tarea*, en el detalle y en el tablero (una sola vez, sin avisos, con el foco en cualquier
-sitio), y tablas pegadas desde Word, Google Docs, una web o una hoja de cálculo. Misma base y servidor que el tablero:
+sitio), tablas pegadas desde Word, Google Docs, una web o una hoja de cálculo, y listas de Word (ronda 93). Misma base y servidor que el tablero:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node pegar-e2e.mjs

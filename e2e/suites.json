@@ -65,6 +65,7 @@
     ],
     "pegar-e2e": [
       "src/components/ui/pasteFiles.ts",
+      "src/lib/paste-word-list.ts",
       "src/components/ui/RichTextEditor.tsx",
       "src/components/ui/DescriptionField.tsx",
       "src/components/board/NewTaskDialog.tsx",
@@ -113,6 +114,7 @@
       "src/components/board/cardActions.ts",
       "src/components/board/drag-a11y.ts",
       "src/components/board/moveTurns.ts",
+      "src/components/board/shortcuts.ts",
       "src/components/board/useBoardShortcuts.ts",
       "src/actions/tasks.ts",
       "src/lib/task-positions.ts"
@@ -676,6 +678,8 @@
       "src/app/api/projects/[projectId]/events/route.ts",
       "src/app/api/projects/[projectId]/board-tasks/route.ts",
       "src/app/api/projects/[projectId]/access/route.ts",
+      "src/app/api/access-events/route.ts",
+      "src/components/project/AccessWatch.tsx",
       "src/components/board/livePatch.ts",
       "src/components/board/liveSubtasks.ts",
       "src/components/board/subtask-merge.ts",

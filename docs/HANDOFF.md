@@ -289,10 +289,10 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - **Ronda 92 (v1.86.1):** 615 comprobaciones más (`docs/BUGS-300.md`, 1296 a 1910) y sus fallos arreglados: editor visual,
   deshacer cuando otra persona ha cambiado lo mismo, móvil con el teclado abierto, foco, instalación con variables mal escritas y
   seguridad (en privado). Sin migraciones. 4270 e2e. Prueba en real: `docs/PRUEBAS.md` §41.
-- **Ronda 93 (sin publicar todavía):** 24 mejoras del registro, elegidas por el propietario (30 a 42, 48 a 57 y 61): el aviso de una
+- **Ronda 93 (sin publicar todavía):** 35 mejoras del registro, elegidas por el propietario (11 a 16, 30 a 42, 48 a 57 y 61 a 66): el aviso de una
   asignación sale a los 20 s y se retira al deshacerla, subtareas al momento entre dos personas, borradores de subtareas y comentarios,
-  quien pierde el acceso lo sabe al momento, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y Excel, botón «atrás» del
-  móvil y zonas de toque. Dos migraciones que solo añaden. 4499 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
+  quien pierde el acceso lo sabe al momento en cualquier página, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y
+  Excel (con coste y horas), pegar listas de Word, avisos de copias más claros, botón «atrás» del móvil y zonas de toque. Dos migraciones que solo añaden. 4528 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -306,7 +306,7 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27, 29, 43 a 47, 58 a 60 y 62 a 66) y en `docs/FUTURO.md`; ninguna se empieza sin que el
+`docs/BUGS-300.md`, «Mejoras pendientes» (26, 27, 29, 43 a 47 y 58 a 60) y en `docs/FUTURO.md`; ninguna se empieza sin que el
 propietario la elija.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en

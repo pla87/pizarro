@@ -1296,7 +1296,8 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 2. **Subtareas a la vez:** los dos con la misma tarea abierta. Lo que uno añade, marca, ordena o borra le sale al otro al momento, y
    lo que el otro está escribiendo no se pierde.
 3. **Quitar el acceso:** con la otra persona escribiendo un comentario en el tablero, quítala del proyecto. A ella le sale «Ya no tienes
-   acceso a este proyecto.» con «Copiar tu texto». Al quitarla, *Ajustes → Miembros* pregunta antes.
+   acceso a este proyecto.» con «Copiar tu texto». Al quitarla, *Ajustes → Miembros* pregunta antes. Repítelo con ella en
+   *Releases*, *Documentación* (escribiendo una nota) y *Calendario* (ahí el aviso dice el nombre del proyecto).
 4. **Deshacer una tarea nueva** en la que la otra persona ha añadido subtareas y comentarios: la pregunta dice cuántos se pierden.
 5. **Ajustes → General, a la vez:** cambiad los dos la descripción del proyecto. Al segundo le sale lo que guardó el primero y elige:
    «Quedarme con la mía» o «Usar la otra».
@@ -1309,5 +1310,11 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 10. **Importar:** pega o sube un CSV guardado con Excel que empiece por `sep=;`, y uno de Asana o Linear con tareas terminadas: entran
     solo las pendientes y dice cuántas ha dejado fuera.
 11. **Exportar un proyecto** con pocos adjuntos: el archivo pesa mucho menos que antes, y se importa igual.
-12. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
+12. **Importar costes y horas:** un CSV con las columnas `título;coste;horas estimadas` y cifras como `1.234,56 €` y `2h 30m`, como
+    proyecto nuevo: las tareas las traen. Con una columna `tarea principal`, el aviso dice qué datos pierden las subtareas.
+13. **Pegar de Word:** una lista con viñetas y otra numerada, con un segundo nivel, en la descripción de una tarea: entran como listas.
+14. **Teclado:** abre una tarea con Intro y archívala con Alt+A: el foco queda en la tarjeta de al lado.
+15. **Adjunto citado:** inserta una imagen en la descripción, guarda y borra ese adjunto: el aviso dice que ahí queda un hueco.
+16. **Copias:** en una instalación recién hecha no sale «Copia atrasada»; *Copias de seguridad* dice que la primera se hace sola.
+17. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
     descripción dice su texto.

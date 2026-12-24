@@ -265,6 +265,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   servidor la compara con la fila bloqueada y no guarda nada si no coincide, y la pantalla enseña `VersionChoiceNotice` (quedarse con
   la propia, usar la otra o copiar). `useTextDraft` guarda esa base. Así van *Ajustes → General* y la edición de un comentario.
 - (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña.
+- (Ronda 93) Una página que enseña un proyecto y no es el tablero lleva `<AccessWatch projects={…} />` (canal `api/access-events`, uno por
+  pestaña a la vista, aparte de los del tablero: ni cuenta como presencia ni ocupa sus huecos). Una acción con la que la propia persona deja
+  de ver el proyecto (borrarlo, salir) va dentro de `whileLeaving`, para que no le salga el aviso.
 - (Ronda 93) Quitar a alguien de un proyecto pregunta siempre con `confirmRemoveMember`, la misma pregunta en Ajustes y en Administración.
 
 ## Logs
@@ -489,6 +492,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 
 ## i18n
 
+- (Ronda 93) CSV: importes y horas se leen con `foreign-import/numbers.ts` (el signo de los decimales se decide una vez por columna,
+  `decimalMark`). Un dato nuevo de una fila que una subtarea no guarde se añade a `SUBTASK_LOSES`, para que se diga.
 - `npm run i18n:unused` (solo informa): traducciones sin uso, repetidas o que solo usan las pruebas. Antes de
   borrar una, comprueba que no puede venir del historial de las tareas (un año), del deshacer (7 días) ni de los
   errores de exportar/importar, que se traducen al leerlos. Las que se conservan por eso van bajo el comentario
@@ -731,6 +736,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 
 ## Plantillas y tipos
 
+- (Ronda 93) El resultado de una copia, una subida o una prueba se anota con `recordRun` (si no se puede escribir `status.json`, queda en
+  memoria y `readStatus` lo enseña). Un destino externo lleno pasa por `destinationFullText`. Recién arrancado (`BACKUP_FIRST_COPY_MS`), que
+  no haya copia no es un aviso.
 - Plantillas de serie retiradas (`RETIRED_BUILTINS`, `retireBuiltinTemplates` en `template-store.ts`, llamada desde
   `scripts/boot.ts`): sin modificar se borran, modificadas pasan a propias; sus filas de `BuiltinTemplateSeeded` se quedan
   como lápida (si no, una versión anterior las volvería a sembrar). Las claves retiradas no se reutilizan nunca.
