@@ -127,6 +127,24 @@ if (only.includes("foco")) {
   await L.checkEventually("cerrado", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
   await L.sleep(300);
   L.check("el foco que puso el usuario en otra tarjeta se respeta", await onCard("Foco A"));
+  // Archivar o borrar desde el detalle (ronda 93): la tarjeta se va y el foco pasa a la de al lado; sin más, a su columna.
+  await L.seedTasks(COL.doing, ["Vecina 1", "Vecina 2", "Vecina 3"]);
+  await L.reload(p);
+  const openWithEnter = async (name) => {
+    await L.cardLoc(p, name).focus();
+    await p.keyboard.press("Enter");
+    await U.dialog(p).getByLabel("Título").first().waitFor();
+  };
+  await openWithEnter("Vecina 2");
+  await p.keyboard.press("Alt+a");
+  await L.checkEventually("archivar con Alt+A desde el detalle: el foco va a la de debajo", () => onCard("Vecina 3"));
+  await openWithEnter("Vecina 3");
+  await p.keyboard.press("Alt+a");
+  await L.checkEventually("la última de la columna: a la de encima", () => onCard("Vecina 1"));
+  await openWithEnter("Vecina 1");
+  await p.keyboard.press("Alt+a");
+  await L.checkEventually("la única de la columna: a la cabecera de su columna", () => p.evaluate((name) => { const el = document.activeElement; return !!el?.hasAttribute("data-column-handle") && !!el.closest("[data-column-id]").textContent.includes(name); }, COL.doing));
+  await L.q(`DELETE FROM "Task" WHERE title LIKE 'Vecina %'`);
   // Archivadas (ronda 90): al restaurar con el teclado, el foco pasa al «Restaurar» de la siguiente; en la última, al buscador.
   await L.q(`UPDATE "Task" SET "archivedAt"=NOW() - (CASE title WHEN 'Foco A' THEN 0 ELSE 60 END) * INTERVAL '1 second' WHERE title LIKE 'Foco %'`);
   await L.reload(p);

@@ -24,23 +24,39 @@ export function focusCard(taskId: string): void {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       if (awaitingFocus === taskId) awaitingFocus = null;
-      document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(taskId)}"]`)?.focus({ preventScroll: false });
+      cardOf(taskId)?.focus({ preventScroll: false });
     }),
   );
 }
 
+const cardOf = (taskId: string) => document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(taskId)}"]`);
+
+/** Adónde va el foco si la tarjeta desaparece: la de debajo, la de encima o, si era la única, la cabecera de su columna. */
+function besideCard(taskId: string): () => HTMLElement | null {
+  const card = cardOf(taskId);
+  const list = card?.closest("[data-card-list], [data-list-view]");
+  if (!card || !list) return () => null;
+  const ids = [...list.querySelectorAll<HTMLElement>("[data-task-card]")].map((el) => el.dataset.taskCard!);
+  const at = ids.indexOf(taskId);
+  const near = [...ids.slice(at + 1), ...ids.slice(0, at).reverse()];
+  const column = card.closest<HTMLElement>("[data-column-id]");
+  return () => near.map(cardOf).find((el) => el !== null) ?? column?.querySelector<HTMLElement>("[data-column-handle]") ?? null;
+}
+
 /**
- * Tras cerrar el detalle de una tarea: devuelve el foco a su tarjeta si sigue en el tablero y a la vista, pero solo si el
+ * Tras cerrar el detalle de una tarea: devuelve el foco a su tarjeta si sigue en el tablero y a la vista (si se acaba de
+ * archivar o borrar desde el detalle, a la de al lado: `besideCard`, que se mira antes de que se vaya), pero solo si el
  * foco se ha quedado «suelto» (cuerpo de la página o el contenido principal). Si el usuario ya lo ha puesto en otro sitio,
  * o `skip()` dice que se ha abierto otra tarea (p. ej. «Bloqueada por»), no se toca.
  */
 export function restoreCardFocus(taskId: string, skip?: () => boolean): void {
+  const beside = besideCard(taskId);
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       if (skip?.() || dialogOpen()) return;
       const a = document.activeElement;
       if (a && a !== document.body && a.id !== "contenido") return;
-      const card = document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(taskId)}"]`);
+      const card = cardOf(taskId) ?? beside();
       if (!card || card.closest("[inert]") || card.getClientRects().length === 0) return;
       card.focus({ preventScroll: false });
     }),
