@@ -317,6 +317,9 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
 
   const needle = normalizeSearch(query.trim());
   const hasNotes = documents.some((d) => d.note);
+  // Cambia cuando cambia el texto de alguna nota: lo buscado se vuelve a mirar (si no, la nota a la que se le quitaba la
+  // palabra seguía en los resultados al cerrarla).
+  const notesVersion = documents.filter((d) => d.note).map((d) => `${d.id}${d.changedAt}${d.size}`).join();
   // También en el texto de las notas: lo busca el servidor, con una pequeña espera mientras se escribe.
   useEffect(() => {
     const q = query.trim();
@@ -332,7 +335,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       current = false;
       clearTimeout(timer);
     };
-  }, [query, projectId, hasNotes]);
+  }, [query, projectId, hasNotes, notesVersion]);
   const textSearch = noteHits && noteHits.q === query.trim() ? noteHits : null;
   const textHits = textSearch?.ids ?? null;
   const searchingNotes = hasNotes && query.trim().length >= NOTE_SEARCH_MIN_CHARS && !textSearch;

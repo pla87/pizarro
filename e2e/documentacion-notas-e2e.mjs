@@ -352,6 +352,23 @@ if (only.includes("buscar") && noteId) {
   await search.fill("otra");
   await L.checkEventually("BUSCAR: por el nombre, como siempre", async () => (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 1);
   // Los de la búsqueda cortada a propósito.
+  // Ronda 94: la nota abierta desde los resultados deja de tener la palabra: al cerrarla, tampoco sale.
+  const original = (await noteById(noteId)).noteContent;
+  const rewrite = async (text) => {
+    await page.locator(`[data-doc-open="${noteId}"]`).first().click();
+    await U.dialog(page).getByTestId("note-edit").click();
+    await editorBox(page).fill(text);
+    await L.checkEventually("BUSCAR: la nota se guarda", async () => (await noteById(noteId)).noteContent === text, { timeout: 10000 });
+    await closeViewer(page);
+  };
+  await search.fill("cancion");
+  await L.checkEventually("BUSCAR: la palabra está en la nota", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1);
+  await rewrite(original.replace(/canción/gi, "Tonadilla"));
+  await L.checkEventually("BUSCAR: quitada la palabra de la nota, deja de salir", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 0 && (await page.getByText("Ningún documento coincide").count()) === 1);
+  L.eq("BUSCAR: lo buscado sigue escrito", await search.inputValue(), "cancion");
+  await search.fill("tonadilla");
+  await L.checkEventually("BUSCAR: y sale por la palabra nueva", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1);
+  await rewrite(original);
   s.errors.splice(0, s.errors.length, ...s.errors.filter((e) => !/Failed to fetch|ERR_CONNECTION_RESET|net::/i.test(e)));
   L.assertNoErrors("BUSCAR", [s]);
 }
