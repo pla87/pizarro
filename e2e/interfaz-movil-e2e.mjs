@@ -10,7 +10,8 @@
 // sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla; y los textos
 // de la barra de selección, de Novedades y de «Proyectos existentes» caben en pantallas estrechas.
 // Ronda 94: en la imagen ampliada, deslizar el dedo pasa de una a otra; y Ajustes → Tablero cabe a 320 px con nombres largos
-// sin espacios.
+// sin espacios; y con el teclado abierto en Android los avisos no tapan el título de «Nueva tarea», ni el margen del sistema
+// (muesca) corta la cabecera.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,visor,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
@@ -412,6 +413,22 @@ if (only.includes("teclado")) {
   L.eq("iOS: sin teclado, la medida se retira", await p.evaluate(() => document.documentElement.style.getPropertyValue("--keyboard-inset")), "");
   await s.ctx.close();
 
+  // Android: encoge la página. En «Nueva tarea», los avisos salen entre el título y los botones, sin tapar ninguno.
+  const f = await L.session({ viewport: PHONE, mobile: true });
+  await f.page.locator("[data-board-fab]").last().tap();
+  await U.dialog(f.page).waitFor();
+  await f.page.setViewportSize({ width: 390, height: 350 }); await sleep(300);
+  await f.page.keyboard.type("Sin red");
+  await f.ctx.setOffline(true);
+  const create = U.dialog(f.page).getByRole("button", { name: /^Crear/ }).filter({ visible: true }).last();
+  await create.tap();
+  await f.page.locator("[data-toasts] > div").last().waitFor(); await f.page.locator("[data-connection=offline]").waitFor(); await sleep(300);
+  const [titleBox, createBox, noticeBox, toastBox] = await Promise.all([U.dialog(f.page).getByLabel("Título").first(), create, f.page.locator("[data-connection]"), f.page.locator("[data-toasts] > div").last()].map((x) => x.boundingBox()));
+  const apart = (a, b) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+  L.check("Android: los avisos no tapan el título ni los botones de «Nueva tarea»", [noticeBox, toastBox].every((x) => apart(x, titleBox) && apart(x, createBox)) && apart(noticeBox, toastBox), JSON.stringify({ titleBox, createBox, noticeBox, toastBox }));
+  await f.ctx.setOffline(false);
+  await f.ctx.close();
+
   // Android: encoge la página. El pie de la nota se queda en los botones y se ve lo que se escribe.
   const a = await L.session({ viewport: { width: 320, height: 568 }, mobile: true });
   const n = a.page;
@@ -432,6 +449,29 @@ if (only.includes("teclado")) {
   const small = await U.dialog(h.page).evaluate((d) => [...d.querySelectorAll("input:not([type=checkbox],[type=radio],[type=color],[type=file]),select,textarea,[contenteditable=true]")].filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.outerHTML.slice(0, 60)));
   L.eq("en horizontal: ningún campo por debajo de 16 px", small, []);
   await h.ctx.close();
+}
+
+// --- Cabecera con margen del sistema arriba (muesca, barra de estado) ---------------------------------------------------
+if (only.includes("cabecera")) {
+  L.scenario("cabecera: con 47 px del sistema arriba, los botones se ven enteros");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  const boxes = async () => {
+    const [header, menu] = [await p.locator("header").first().boundingBox(), await p.getByRole("button", { name: "Abrir menú" }).boundingBox()];
+    return { height: header.height, above: Math.round(menu.y), below: Math.round(header.y + header.height - menu.y - menu.height) };
+  };
+  const plain = await boxes();
+  L.eq("sin margen, la cabecera mide lo de siempre", plain.height, 56);
+  const cdp = await s.ctx.newCDPSession(p);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, topMax: 47 } }); await sleep(300);
+  const inset = await boxes();
+  L.check("con margen, crece lo mismo y los botones bajan enteros", inset.height === 103 && inset.above >= 47 && inset.below >= plain.below - 1, JSON.stringify(inset));
+  await p.getByRole("button", { name: "Abrir menú" }).tap();
+  const close = await p.getByRole("button", { name: "Cerrar menú" }).last().boundingBox();
+  L.check("el menú abierto también: «Cerrar menú» queda por debajo del margen", close.y >= 47, JSON.stringify(close));
+  await s.ctx.close();
 }
 
 // --- Letra grande -----------------------------------------------------------------------------------------------------

@@ -50,7 +50,7 @@ export function ConnectionNotice() {
   // ocupa lo publica SelectionBar en `--selection-bar-space`.
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1rem+max(var(--selection-bar-space,0px),var(--keyboard-inset,0px)))] z-[80] flex justify-center px-4 max-md:bottom-[calc(env(safe-area-inset-bottom)+max(9rem,1rem+var(--selection-bar-space,0px),1rem+var(--keyboard-inset,0px)))]"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1rem+max(var(--selection-bar-space,0px),var(--keyboard-inset,0px)))] z-[80] flex justify-center px-4 max-md:bottom-[calc(env(safe-area-inset-bottom)+max(var(--notice-base,9rem),1rem+var(--selection-bar-space,0px),1rem+var(--keyboard-inset,0px)))]"
       role="status"
       aria-live="polite"
     >
