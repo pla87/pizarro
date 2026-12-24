@@ -2564,6 +2564,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
   const t = useT();
   // Rol que lee el lector de pantalla en el asa (dnd-kit dice «sortable»).
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: s.id, attributes: { roleDescription: t("ordenable") } });
+  const boxId = useId();
   const [draft, setDraft] = useState(s.title);
   // Evita guardar dos veces (Enter y el blur posterior) o guardar tras Escape.
   const settled = useRef(false);
@@ -2592,7 +2593,8 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         setNodeRef(el);
       }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
+      // En pantallas táctiles, filas de 40 px con el asa y la casilla de arriba abajo: sus zonas se tocan, pero no se pisan.
+      className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 pointer-coarse:min-h-10 pointer-coarse:py-0 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
     >
       <button
         type="button"
@@ -2600,12 +2602,16 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         {...attributes}
         {...listeners}
         style={{ touchAction: "none" }}
-        className="-ml-0.5 shrink-0 cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-300"
+        className="-ml-0.5 shrink-0 cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing pointer-coarse:-ml-3 pointer-coarse:self-stretch pointer-coarse:pl-2.5 dark:hover:text-slate-300"
         aria-label={t("Arrastrar para reordenar")}
       >
         <GripVertical size={16} />
       </button>
-      <input type="checkbox" checked={s.done} onChange={onToggle} className="h-4 w-4 accent-progress" aria-label={s.title} />
+      <span className="relative flex shrink-0 items-center pointer-coarse:-mx-2 pointer-coarse:self-stretch pointer-coarse:px-2">
+        <input id={boxId} type="checkbox" checked={s.done} onChange={onToggle} className="h-4 w-4 accent-progress" aria-label={s.title} />
+        {/* Encima de la casilla y no alrededor: con el <label> por fuera, Chrome daba al vecino los toques cerca del borde. */}
+        <label htmlFor={boxId} className="absolute inset-0 hidden pointer-coarse:block" />
+      </span>
       {editing ? (
         <input
           className="input min-w-0 flex-1 py-0.5 text-sm"

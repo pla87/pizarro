@@ -6,7 +6,8 @@
 // versión nueva se puede quitar; tras un acceso fallido el foco va a la contraseña, y «Recuperar contraseña» anuncia el
 // resultado; y en alto contraste (forced-colors) lo elegido y los colores se distinguen.
 // Ronda 93: «atrás» cierra el desplegable abierto y no sale de la página, sin dejar entradas de más en el historial ni
-// anular la navegación que lanza una opción.
+// anular la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px
+// de alto sin pisarse.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
@@ -72,6 +73,60 @@ if (only.includes("toque")) {
   const actions = await stolen(["Archivar", "Duplicar", "Borrar"]);
   L.check("toque: Archivar, Duplicar y Borrar en el detalle", actions.n >= 3 && !actions.bad.length, JSON.stringify(actions));
   await s.ctx.close();
+
+  // Subtareas y comentarios: 40 px de alto por botón, medidos en lo que de verdad responde, y sin quitarse sitio unos a otros.
+  const [task] = await L.q(`SELECT id FROM "Task" WHERE title='Una'`);
+  const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  for (const [i, title] of ["Primera", "Segunda, con un texto bastante más largo que ocupa dos o tres líneas en un móvil estrecho", "Tercera"].entries())
+    await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ($1,$2,$3,$4)`, [`mv_s${i}`, task.id, title, (i + 1) * 1024]);
+  await L.q(`INSERT INTO "TaskComment"(id,"taskId","authorId",body,"parentId") VALUES ('mv_t1',$1,$2,'Uno',NULL),('mv_t2',$1,$2,'Respuesta','mv_t1'),('mv_t3',$1,$2,'Dos',NULL)`, [task.id, me.id]);
+  try {
+    for (const [width, locale] of [[390, "ES"], [320, "EN"]]) {
+      await L.q(`UPDATE "User" SET locale=$1::"Locale" WHERE email=$2`, [locale, L.ADMIN]);
+      const n = await L.session({ viewport: { width, height: 844 }, mobile: true });
+      await L.goto(n.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+      await n.page.locator("[data-comment-id=mv_t3]").waitFor();
+      await sleep(600);
+      const zones = await U.dialog(n.page).evaluate((d) => {
+        const HOT = "button, a, label, textarea, [contenteditable=true], input:not([type=checkbox])";
+        const all = [...d.querySelectorAll("li button[aria-roledescription], li label[for], [data-comment-id] button"), ...d.querySelectorAll("section > button[aria-expanded]")];
+        return all.map((e) => {
+          e.scrollIntoView({ block: "center" });
+          const b = e.getBoundingClientRect();
+          const [cx, cy] = [b.left + b.width / 2, b.top + b.height / 2];
+          const mine = (x, y) => document.elementFromPoint(x, y)?.closest(HOT) === e;
+          const reach = (dx, dy) => { let i = 0; while (i < 60 && mine(cx + dx * i, cy + dy * i)) i++; return i; };
+          let stolen = 0;
+          for (let i = 0; i < 81; i++) if (!mine(b.left + 1 + ((b.width - 2) * (i % 9)) / 8, b.top + 1 + ((b.height - 2) * Math.floor(i / 9)) / 8)) stolen++;
+          return { name: (e.getAttribute("aria-label") || e.textContent || e.control.getAttribute("aria-label")).trim().slice(0, 20), w: reach(-1, 0) + reach(1, 0) - 1, h: reach(0, -1) + reach(0, 1) - 1, stolen };
+        });
+      });
+      const at = `toque a ${width} px (${locale}):`;
+      L.eq(`${at} asa y casilla de 3 subtareas, 9 botones de comentario y el historial`, zones.length, 16);
+      L.eq(`${at} todas responden en unos 40 px de alto y 24 de ancho o más`, zones.filter((z) => z.h < 38 || z.w < 24).map((z) => JSON.stringify(z)), []);
+      L.eq(`${at} ninguna se queda con parte de otra`, zones.filter((z) => z.stolen).map((z) => JSON.stringify(z)), []);
+      // La zona de alrededor de la casilla la marca de verdad.
+      if (width === 390) {
+        const near = n.page.locator("li label[for]").first();
+        await near.scrollIntoViewIfNeeded();
+        const box = await near.boundingBox();
+        for (const [k, [x, y]] of [[box.width - 3, 3], [3, box.height - 3]].entries()) {
+          await n.page.touchscreen.tap(box.x + x, box.y + y);
+          await L.eqEventually(`${at} tocar junto a la casilla ${k ? "la desmarca" : "la marca"}`, async () => (await L.q(`SELECT done FROM "Subtask" WHERE id='mv_s0'`))[0].done, !k);
+        }
+      }
+      await n.ctx.close();
+    }
+  } finally {
+    await L.q(`UPDATE "User" SET locale='ES' WHERE email=$1`, [L.ADMIN]);
+  }
+  // Con ratón, las filas siguen como estaban.
+  const m = await L.session({ viewport: { width: 1500, height: 900 } });
+  await L.goto(m.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+  const row = U.dialog(m.page).locator("li", { hasText: "Primera" }).first();
+  await row.waitFor();
+  L.eq("toque: con ratón, la fila de una subtarea no crece", await row.evaluate((e) => [e.offsetHeight, e.querySelector("input").getBoundingClientRect().left - e.getBoundingClientRect().left]), [32, 26]);
+  await m.ctx.close();
 }
 
 // --- «Atrás» con un desplegable abierto --------------------------------------------------------------------------------

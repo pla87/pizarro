@@ -286,7 +286,9 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setEditing(null);
   };
 
-  const iconBtn = "text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100";
+  // En pantallas táctiles responden en 40 px de alto (touch-target); la separación con lo de arriba y lo de abajo crece lo justo
+  // para que esa zona no caiga sobre el texto que se edita ni sobre otro botón.
+  const iconBtn = "touch-target text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100";
 
   const renderComment = (c: CommentInfo) =>
     c.deleted ? (
@@ -301,7 +303,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <div key={c.id} className="group flex gap-2" data-comment-id={c.id}>
       {c.authorId ? <Avatar id={c.authorId} name={c.authorName ?? "?"} /> : <span className="h-6 w-6" />}
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+        <div className="flex flex-wrap items-baseline gap-x-2 text-xs pointer-coarse:pb-2.5">
           <span className="font-semibold">{c.authorName ?? t("Usuario eliminado")}</span>
           <time className="text-slate-500 dark:text-slate-400">{formatDate(c.createdAt, "dateTime", locale)}</time>
           {c.editedAt && (
@@ -309,7 +311,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
               {t("(editado)")}
             </span>
           )}
-          <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-3 pointer-coarse:gap-y-6">
             {c.authorId === me && editing?.id !== c.id && (
               // Con texto, como «Responder» y «Borrar»: solo con el lápiz pasaba desapercibido (sobre todo en el móvil).
               <button
@@ -365,7 +367,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <section>
       <h3 className="mb-2 text-sm font-semibold">{t("Comentarios")} {(detail?.commentCount ?? 0) > 0 && <span className="font-normal text-slate-500">{detail?.commentCount}</span>}</h3>
       {older > 0 && (
-        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs" onClick={loadOlder} disabled={loadingOlder}>
+        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={loadOlder} disabled={loadingOlder}>
           {loadingOlder ? <Loader2 size={13} className="animate-spin" /> : <ChevronUp size={13} />} {t("Ver anteriores")} ({older})
         </button>
       )}
@@ -399,7 +401,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
             <li key={c.id}>
               {renderComment(c)}
               {replies.length > 0 && (
-                <ul className="mt-2 ml-3 space-y-2 border-l-2 border-slate-200 pl-4 max-sm:ml-1 max-sm:pl-2 dark:border-slate-700">
+                <ul className="mt-2 ml-3 space-y-2 border-l-2 border-slate-200 pl-4 max-sm:ml-1 max-sm:pl-2 pointer-coarse:mt-3 pointer-coarse:space-y-3 dark:border-slate-700">
                   {replies.map((r) => <li key={r.id}>{renderComment(r)}</li>)}
                 </ul>
               )}
