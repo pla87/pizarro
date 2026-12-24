@@ -306,7 +306,7 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27, 29, 43 a 47 y 58 a 60) y en `docs/FUTURO.md`; ninguna se empieza sin que el
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27, 29, 43 a 47, 58 a 60 y 62 a 66) y en `docs/FUTURO.md`; ninguna se empieza sin que el
 propietario la elija.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en

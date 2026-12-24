@@ -141,6 +141,11 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 59 | Importar un proyecto: que los enlaces a su documentación dentro de las releases lleven al proyecto nuevo | Quien migra | M | Cuando se pida |
 | 60 | Calendario: deshacer más de un cambio seguido | Todos | M | Cuando se pida |
 | 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Hecha (ronda 93) |
+| 62 | Copias: que «Última copia» enseñe el fallo también cuando no se puede escribir en su carpeta (hoy solo sale en Tareas de mantenimiento) | Quien instala | S | Sí |
+| 63 | Copias: disco lleno en el destino externo, dicho en español y con qué hacer | Quien instala | S | Sí |
+| 64 | CSV: decir también que se pierden la descripción, el responsable, las etiquetas y la prioridad de una fila que pasa a subtarea | Quien migra | S | Sí |
+| 65 | Quitar el acceso a un proyecto: decirlo al momento también en Calendario, Releases, Documentación y Ajustes (hoy, solo en el tablero) | Equipos | M | Cuando se pida |
+| 66 | «Rutinas» y «Tipo por defecto» de una columna: no cerrar el diálogo hasta que se haya guardado, como «Asignación a persona» | Equipos | S | Cuando se pida |
 
 ## Vueltas
 
