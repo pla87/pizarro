@@ -186,8 +186,8 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           {/* Borde derecho y velo más oscuro en modo oscuro: sin ellos el menú se fundía con la página de detrás (R72M1).
               Cualquier enlace del menú lo cierra: el cierre por cambio de ruta no basta para los que se quedan en la
               misma («Archivadas» es `/p/<id>?archivadas=1`, el tablero que ya se ve). */}
-          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-[calc(18rem+env(safe-area-inset-left))] max-w-[85vw] flex-col pl-[env(safe-area-inset-left)] border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) setDrawerOpen(false); }}>
-            <button ref={drawerCloseRef} className="btn-icon absolute top-3 right-3" onClick={() => setDrawerOpen(false)} aria-label={t("Cerrar menú")}>
+          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-[calc(18rem+env(safe-area-inset-left))] max-w-[85vw] flex-col pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) setDrawerOpen(false); }}>
+            <button ref={drawerCloseRef} className="btn-icon absolute top-[calc(env(safe-area-inset-top)+0.75rem)] right-3" onClick={() => setDrawerOpen(false)} aria-label={t("Cerrar menú")}>
               <X size={18} />
             </button>
             {sidebar}
@@ -196,7 +196,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:hidden dark:border-slate-800 dark:bg-slate-900">
+        <header className="flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:hidden dark:border-slate-800 dark:bg-slate-900">
           <button ref={drawerOpenerRef} className="btn-icon" onClick={() => setDrawerOpen(true)} aria-label={t("Abrir menú")} aria-expanded={drawerOpen} aria-haspopup="dialog" aria-controls={drawerOpen ? "app-drawer" : undefined}>
             <Menu size={20} />
           </button>

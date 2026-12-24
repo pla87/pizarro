@@ -13,11 +13,11 @@
 // sin espacios; y con el teclado abierto en Android los avisos no tapan el título de «Nueva tarea», ni el margen del sistema
 // (muesca) corta la cabecera.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,visor,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,visor,toque,atras,teclado,cabecera,letra,girar,estrecho,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,visor,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,visor,toque,atras,teclado,cabecera,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
