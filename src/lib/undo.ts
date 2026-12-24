@@ -1670,11 +1670,12 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
 }
 
 /**
- * Huella del estado actual de todo lo que `ops` va a tocar (tareas con sus etiquetas, subtareas,
- * comentarios, adjuntos y enlaces; columnas; releases; lo que no existe cuenta como «ausente»).
+ * Huella del estado actual de lo que `ops` va a tocar (lo que no existe cuenta como «ausente»): de una tarea que se va a
+ * quitar o a crear, todo (campos, etiquetas, subtareas, comentarios, adjuntos y enlaces, que se irían con ella); si solo se
+ * le devuelven campos, sus campos y etiquetas; si son subtareas, las subtareas; de un comentario, un adjunto o un enlace, ese.
+ * Así un comentario ajeno, que no se pierde, no cuenta como cambio (ver findUndoConflicts, que mira lo mismo la primera vez).
  * Se calcula al crear la entrada contraria y se compara antes de aplicarla: si difiere, otra persona
- * ha cambiado esas filas entretanto (las acciones propias vacían la pila de rehacer). Task.updatedAt
- * no cambia con subtareas, comentarios o etiquetas, por eso se incluyen sus filas en la huella.
+ * ha cambiado esas filas entretanto (las acciones propias vacían la pila de rehacer).
  *
  * Todas llevan el prefijo de su formato (FP_CURRENT). Una huella guardada con otro formato no se puede comparar con el
  * estado actual: la entrada se rechaza sin aplicar nada (isObsoleteFingerprint).
@@ -1683,16 +1684,12 @@ export async function fingerprintOps(projectId: string, ops: UndoOp[]): Promise<
   return (await fingerprintsOf(projectId, [{ ops }]))[0]!;
 }
 
-/**
- * Prefijo de las huellas actuales: formato 2 (la descripción cuenta por su hash, sha256 en SQL, no por su texto) que
- * también cubre el bloqueo de cada tarea (`blockedById`, la «b:»).
- */
-const FP_CURRENT = "v2:b:";
+/** Prefijo de las huellas actuales: formato 3 (de cada tarea, solo lo que la entrada puede pisar). */
+const FP_CURRENT = "v3:";
 
 /**
- * ¿Es una huella de un formato que ya no se calcula? Las de antes de la versión 2 no llevaban prefijo (y cubrían la
- * descripción entera) y las v2 sin «b:» no cubrían el bloqueo; su compatibilidad se quitó cuando ya habían caducado (las
- * entradas duran 7 días). Si aún aparece alguna (una copia de seguridad antigua restaurada, una instalación que salta
+ * ¿Es una huella de un formato que ya no se calcula? Las de antes de la versión 2 no llevaban prefijo y las v2
+ * cubrían siempre la tarea entera; no se guarda compatibilidad (las entradas duran 7 días). Si aún aparece alguna (una copia de seguridad antigua restaurada, una instalación que salta
  * varias versiones), no hay forma de saber si lo que toca ha cambiado: la entrada se descarta con un «ya no se puede
  * deshacer», nunca se aplica (ni confirmando).
  */
@@ -1702,9 +1699,13 @@ const FP_CHUNK = 1000;
 
 type FpModel = "subtask" | "taskComment" | "taskAttachment" | "taskLink";
 
+/** Lo que cubre la huella de una tarea: todo, sus campos y etiquetas, sus subtareas o solo que siga existiendo. */
+type FpFacet = "all" | "fields" | "subtasks" | "exists";
+
 /** Lo que cubre la huella de una lista de operaciones (las filas hijas, por su id: su tarea se busca después). */
 function fingerprintSubjects(ops: UndoOp[]) {
-  const taskIds = new Set<string>();
+  const tasks = new Map<string, Set<FpFacet>>();
+  const cover = (id: string, facet: FpFacet) => void (tasks.get(id) ?? tasks.set(id, new Set()).get(id)!).add(facet);
   const columnIds = new Set<string>();
   const releaseIds = new Set<string>();
   const labelIds = new Set<string>();
@@ -1713,11 +1714,13 @@ function fingerprintSubjects(ops: UndoOp[]) {
     switch (op.t) {
       // El origen que vuelve a una siguiente aparición no pisa nada (solo escribe si sigue vacío): esa tarea no entra en la
       // huella (es la viva de la serie y se toca a menudo). El bloqueo que vuelve sí, para avisar si ya no vuelve.
-      case "task.set": if (!(op.relink && op.data.recurrenceFromId)) taskIds.add(op.id); break;
-      case "task.remove": taskIds.add(op.id); break;
-      case "task.restore": taskIds.add(op.snap.task.id); break;
-      case "subtask.restore": taskIds.add(op.row.taskId); break;
-      case "comment.restore": case "attachment.restore": case "link.restore": taskIds.add(op.row.taskId); break;
+      case "task.set": if (!(op.relink && op.data.recurrenceFromId)) cover(op.id, "fields"); break;
+      case "task.remove": cover(op.id, "all"); break;
+      case "task.restore": cover(op.snap.task.id, "all"); break;
+      case "subtask.restore": cover(op.row.taskId, "subtasks"); break;
+      case "comment.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskComment", id: op.row.id }); break;
+      case "attachment.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskAttachment", id: op.row.id }); break;
+      case "link.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskLink", id: op.row.id }); break;
       case "subtask.set": case "subtask.remove": lookups.push({ model: "subtask", id: op.id }); break;
       case "comment.remove": case "comment.undelete": case "comment.softdelete": case "comment.set": lookups.push({ model: "taskComment", id: op.id }); break;
       case "attachment.remove": lookups.push({ model: "taskAttachment", id: op.id }); break;
@@ -1730,7 +1733,7 @@ function fingerprintSubjects(ops: UndoOp[]) {
       case "label.restore": labelIds.add(op.row.id); break;
     }
   }
-  return { taskIds, columnIds, releaseIds, labelIds, lookups };
+  return { tasks, cover, columnIds, releaseIds, labelIds, lookups };
 }
 
 /** Lo que se lee de cada tarea, menos la descripción (va aparte, por su hash). Contenido, no la hora de escritura. */
@@ -1744,6 +1747,14 @@ const FP_TASK_SELECT = {
   attachments: { select: { id: true }, orderBy: { id: "asc" } },
   links: { select: { id: true, title: true, url: true }, orderBy: { id: "asc" } },
 } as const satisfies Prisma.TaskSelect;
+
+/** De cada fila hija suelta, lo que su operación pisa: el texto de un comentario por cuándo se editó o se borró. */
+const FP_ROW_SELECT = {
+  subtask: { id: true, taskId: true },
+  taskComment: { id: true, taskId: true, editedAt: true, deletedAt: true },
+  taskAttachment: { id: true, taskId: true },
+  taskLink: { id: true, taskId: true, title: true, url: true },
+} as const satisfies Record<FpModel, Record<string, true>>;
 
 function chunks<T>(items: T[]): T[][] {
   const out: T[][] = [];
@@ -1759,38 +1770,44 @@ function chunks<T>(items: T[]): T[][] {
  */
 export async function fingerprintsOf(projectId: string, items: { ops: UndoOp[] }[]): Promise<string[]> {
   const subjects = items.map((it) => fingerprintSubjects(it.ops));
-  // Filas hijas: su tarea entra en la huella; las que ya no existen se anotan como ausentes.
+  // Filas hijas: entran ellas y que su tarea siga ahí (de una subtarea, todas las de su tarea); las que ya no existen, como ausentes.
   const byModel = new Map<FpModel, Set<string>>();
   for (const s of subjects) for (const l of s.lookups) (byModel.get(l.model) ?? byModel.set(l.model, new Set()).get(l.model)!).add(l.id);
-  const owner = new Map<string, string>();
+  const children = new Map<string, { taskId: string; state: string }>();
   for (const [model, ids] of byModel) {
     for (const part of chunks([...ids])) {
       const rows = await (db[model] as unknown as { findMany: (a: unknown) => Promise<{ id: string; taskId: string }[]> }).findMany({
-        where: { id: { in: part } }, select: { id: true, taskId: true },
+        where: { id: { in: part } }, select: FP_ROW_SELECT[model],
       });
-      for (const r of rows) owner.set(`${model}:${r.id}`, r.taskId);
+      for (const r of rows) children.set(`${model}:${r.id}`, { taskId: r.taskId, state: JSON.stringify(r) });
     }
   }
   const lines = subjects.map((s) => {
     const out: string[] = [];
     for (const l of s.lookups) {
-      const taskId = owner.get(`${l.model}:${l.id}`);
-      if (taskId) s.taskIds.add(taskId); else out.push(`${l.model}:${l.id}:absent`);
+      const key = `${l.model}:${l.id}`;
+      const child = children.get(key);
+      out.push(`${key}:${child?.state ?? "absent"}`);
+      if (child) s.cover(child.taskId, l.model === "subtask" ? "subtasks" : "exists");
     }
     return out;
   });
 
   const current = new Set<string>();
-  for (const s of subjects) for (const id of s.taskIds) current.add(id);
-  const tasks = new Map<string, string>();
+  for (const s of subjects) for (const id of s.tasks.keys()) current.add(id);
+  const tasks = new Map<string, Record<FpFacet, string>>();
   for (const part of chunks([...current])) {
     const rows = await db.task.findMany({ where: { id: { in: part }, projectId }, select: FP_TASK_SELECT });
     const hashes = await db.$queryRaw<{ id: string; d: string }[]>`
       SELECT "id", encode(sha256(convert_to("description", 'UTF8')), 'hex') AS "d" FROM "Task" WHERE "id" = ANY(${part}::text[]) AND "projectId" = ${projectId}`;
     const hashById = new Map(hashes.map((h) => [h.id, h.d]));
     for (const r of rows) {
-      const description = hashById.get(r.id) ?? null;
-      tasks.set(r.id, JSON.stringify({ ...r, description }));
+      const { subtasks, comments, attachments, links, ...row } = r;
+      const fields = { ...row, description: hashById.get(r.id) ?? null };
+      tasks.set(r.id, {
+        all: JSON.stringify({ ...fields, subtasks, comments, attachments, links }), fields: JSON.stringify(fields),
+        subtasks: JSON.stringify(subtasks), exists: "present",
+      });
     }
   }
   const columnIds = [...new Set(subjects.flatMap((s) => [...s.columnIds]))];
@@ -1805,7 +1822,7 @@ export async function fingerprintsOf(projectId: string, items: { ops: UndoOp[] }
 
   return subjects.map((s, i) => {
     const out = lines[i]!;
-    for (const id of s.taskIds) out.push(`task:${id}:${tasks.get(id) ?? '"absent"'}`);
+    for (const [id, facets] of s.tasks) for (const f of facets) out.push(`task:${id}:${f}:${tasks.get(id)?.[f] ?? "absent"}`);
     for (const id of s.columnIds) out.push(`column:${id}:${cols.get(id) ?? '"absent"'}`);
     for (const id of s.releaseIds) out.push(`release:${id}:${rels.has(id) ? "present" : "absent"}`);
     for (const id of s.labelIds) out.push(`label:${id}:${labels.get(id) ?? '"absent"'}`);

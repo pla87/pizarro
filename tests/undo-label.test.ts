@@ -59,10 +59,10 @@ test("quotedList: títulos entre comillas, con «y» y resumidos si son muchos",
 
 test("undoneLabel: las tarjetas que ya no existen no se cuentan entre las que vuelven", () => {
   const moved = { k: "Movió {count} a «{col}»", p: { count: tasksN(5), col: "Hecho" } };
-  assert.equal(renderLabel(undoneLabel(moved, false, 2)!, es), "Deshecho: 3 tareas vuelven a su columna");
-  assert.equal(renderLabel(undoneLabel(moved, false, 4)!, es), "Deshecho: 1 tarea vuelve a su columna");
-  assert.equal(renderLabel(undoneLabel(moved, true, 2)!, en), "Redone: 3 tasks moved to “Hecho”");
-  assert.equal(undoneLabel(moved, false, 5), null);
+  assert.equal(renderLabel(undoneLabel(moved, false, 3)!, es), "Deshecho: 3 tareas vuelven a su columna");
+  assert.equal(renderLabel(undoneLabel(moved, false, 1)!, es), "Deshecho: 1 tarea vuelve a su columna");
+  assert.equal(renderLabel(undoneLabel(moved, true, 3)!, en), "Redone: 3 tasks moved to “Hecho”");
+  assert.equal(undoneLabel(moved, false, 0), null);
 });
 
 test("undoneLabel: texto natural tras deshacer un cambio de tipo o una modificación; null en las demás", () => {

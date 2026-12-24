@@ -574,16 +574,20 @@ describe("rehacer", () => {
     assert.equal(await redoStack(user.id, f.project.id, "REDO"), 1, "sin confirmar, la entrada sigue en la pila");
   });
 
-  test("un comentario ajeno tras deshacer también hace preguntar antes de rehacer (no toca Task.updatedAt)", async () => {
+  test("una descripción cambiada sin historial tras deshacer también hace preguntar antes de rehacer; un comentario ajeno, no", async () => {
     const { user, f } = await setup();
     const task = await makeTask(f, { title: "A" });
     expectOk(await updateTask(task.id, { title: "B" }));
     expectOk(await undoLast(f.project.id));
     await db.taskComment.create({ data: { taskId: task.id, authorId: null, body: "ajeno" } });
+    await db.task.update({ where: { id: task.id }, data: { description: "ajena" } });
     // Sin autor ni historial: lo delata la huella de la entrada.
     assert.match(expectOk(await redoChecked(f.project.id)).conflict?.message ?? "", ASKS_GENERIC);
     assert.equal(await title(task.id), "A");
     assert.equal(await redoStack(user.id, f.project.id, "REDO"), 1);
+    await db.task.update({ where: { id: task.id }, data: { description: "" } });
+    expectApplied(await redoChecked(f.project.id));
+    assert.equal(await title(task.id), "B");
   });
 
   test("sin interferencias rehacer funciona; cambios en otra tarea no molestan", async () => {

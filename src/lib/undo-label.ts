@@ -133,9 +133,9 @@ export function quotedList(items: readonly string[], max = 3): Param {
 /**
  * Texto del aviso tras deshacer o rehacer una acción, si su plantilla tiene uno más natural que «Deshecho: {etiqueta}»
  * («Deshecho el cambio de tipo de «X»» en vez de «Deshecho: Cambió el tipo de «X» a «Y»»). null si no lo tiene.
- * `gone`: de las tarjetas movidas, cuántas ya no existen: no se cuentan entre las que vuelven.
+ * `moved`: cuántas tarjetas se han movido de verdad (las que otra persona borró entretanto no cuentan).
  */
-export function undoneLabel(label: Label, redo: boolean, gone = 0): Label | null {
+export function undoneLabel(label: Label, redo: boolean, moved = Infinity): Label | null {
   const p = label.p ?? {};
   if (label.k === "Cambió el tipo de «{title}» a «{kind}»" && p.title !== undefined) {
     return { k: redo ? "Rehecho el cambio de tipo de «{title}»" : "Deshecho el cambio de tipo de «{title}»", p: { title: p.title } };
@@ -145,7 +145,7 @@ export function undoneLabel(label: Label, redo: boolean, gone = 0): Label | null
   }
   // Mover tarjetas (ronda 68): «Deshecho: Movió 2 tareas a «Hecho»» sonaba a registro; ahora dice adónde vuelven.
   if (label.k === "Movió {count} a «{col}»" && isLabel(p.count) && p.col !== undefined) {
-    const left = (p.count.k === "1 tarea" ? 1 : Number(p.count.p?.n)) - gone;
+    const left = Math.min(p.count.k === "1 tarea" ? 1 : Number(p.count.p?.n), moved);
     if (left < 1) return null;
     const count = tasksN(left);
     const one = left === 1;

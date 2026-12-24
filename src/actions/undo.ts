@@ -89,11 +89,15 @@ function addedItems(a: UndoConflicts["added"], t: T): string {
   return parts.join(", ");
 }
 
+/** Un título larguísimo no llena la pregunta. */
+const short = (text: string, max = 160): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+
 /** El texto del diálogo de confirmación, en el idioma de quien deshace. */
 function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string; message: string; confirmLabel: string; danger: boolean } {
   const question = redo ? t("¿Rehacer igualmente?") : t("¿Deshacer igualmente?");
   const several = c.affected > 1;
   const names = c.names.length > 3 ? `${c.names.slice(0, 3).join(", ")}…` : c.names.join(", ");
+  const last = c.last ? ` ${t("Lo último: {change}.", { change: short(renderStoredLabel(c.last, t)) })}` : "";
   const missing = !c.missing ? "" : ` ${c.missing === 1 ? t("1 de ellas ya no existe y no volverá.") : t("{n} de ellas ya no existen y no volverán.", { n: c.missing })}`;
   const what = c.generic
     ? t("Esto ha cambiado después.")
@@ -106,7 +110,7 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
   const role = c.roleFrom ? ` ${t("La columna «{name}» dejará de ser «{role}».", { name: c.roleFrom.column, role: t(COLUMN_ROLE_LABEL[c.roleFrom.role]) })}` : "";
   const cost = c.costTasks ? ` ${c.costTasks === 1 ? t("El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa.") : t("El campo Coste se apagará en todo el proyecto, y {n} tareas ya lo usan.", { n: c.costTasks })}` : "";
-  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${missing}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${last}${missing}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
 }
 
 /** Por qué no ha vuelto todo, en el idioma de quien deshace; null si no hay un motivo propio («parte ya no existía»). */
@@ -270,8 +274,8 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const t = await getT();
   const decoded = decodeLabel(entry.label);
   // Las que ya no existen (las borró otra persona) no han vuelto a ninguna parte: «3 tareas vuelven a su columna (2 ya no existían)».
-  const goneMoved = new Set(ops.flatMap((op) => (op.t === "task.set" && op.data.columnId !== undefined && report.gone.has(op.id) ? [op.id] : []))).size;
-  const natural = decoded ? undoneLabel(decoded, !undo, goneMoved) : null;
+  const moved = new Set(ops.flatMap((op) => (op.t === "task.set" && op.data.columnId !== undefined && !report.gone.has(op.id) ? [op.id] : []))).size;
+  const natural = decoded ? undoneLabel(decoded, !undo, moved) : null;
   const gone = skipped === report.gone.size ? report.gone.size : 0;
   return { label: renderStoredLabel(entry.label, t), ...(natural ? { done: renderLabel(natural, t) } : {}), ...(note && skipped ? { note } : {}), ...(gone ? { gone } : {}), remaining, skipped, redoable };
 }

@@ -16,6 +16,8 @@ const CHILD_CODES = ["comment", "subtask"];
 export interface UndoConflicts {
   /** Quiénes (nombre en el momento del cambio), por orden de aparición. Vacío con `generic`. */
   names: string[];
+  /** El último de esos cambios, como lo cuenta el historial («Modificó «X»: fecha límite»); null con `generic`. */
+  last: string | null;
   /** En cuántas de las tareas afectadas hubo cambios ajenos. */
   tasks: number;
   /** Cuántas tareas toca la entrada (para decir «esta tarea» o «N de estas tareas»). */
@@ -156,11 +158,15 @@ export async function findUndoConflicts(
     hit.add(taskId);
     if (name && !names.includes(name)) names.push(name);
   };
+  let last: string | null = null;
   for (const e of events) {
     // (userId null: la web de «Compartir fuera», siempre otra persona; su userName es «<columna> (fuera)».)
     // Lo que cuenta en cada tarea: quitarla entera, cualquier cambio; devolver sus campos, los de la tarjeta; sus subtareas, las subtareas.
     const relevant = removedTasks.has(e.taskId) || (fieldTasks.has(e.taskId) && !CHILD_CODES.includes(e.code)) || (subtaskTasks.has(e.taskId) && e.code === "subtask");
-    if (relevant) note(e.taskId, e.userName);
+    if (!relevant) continue;
+    note(e.taskId, e.userName);
+    // Lo añadido a una tarea que se va a quitar ya se dice aparte («También se borrará lo que añadieron»).
+    if (e.label && (!CHILD_CODES.includes(e.code) || !removedTasks.has(e.taskId))) last = e.label;
   }
   for (const c of comments) note(c.taskId, c.author?.name ?? c.authorName);
   for (const a of attachments) note(a.taskId, a.createdBy?.name);
@@ -176,9 +182,9 @@ export async function findUndoConflicts(
   const costTasks = await costConflicts(ops, projectId, since);
   const missing = affected > 1 && fieldTasks.size ? fieldTasks.size - (await db.task.count({ where: { id: { in: [...fieldTasks] }, projectId } })) : 0;
   const found = { affected, missing, added, shareLink, roleFrom, costTasks };
-  if (hit.size) return { ...found, names, tasks: hit.size, generic: false };
+  if (hit.size) return { ...found, names, last, tasks: hit.size, generic: false };
   if (changed || shareLink || roleFrom || costTasks || (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint)) {
-    return { ...found, names: [], tasks: 0, generic: true };
+    return { ...found, names: [], last: null, tasks: 0, generic: true };
   }
   return null;
 }
