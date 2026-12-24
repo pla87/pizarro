@@ -223,6 +223,11 @@ describe("CSV: lectura RFC 4180", () => {
     assert.equal(decodeText(new Uint8Array([0xff, 0xfe, 0x61, 0x00, 0xf1, 0x00])), "añ");
   });
 
+  test("un CSV en UTF-8 con un byte dañado no rompe las tildes de todo lo demás", () => {
+    const csv = Buffer.concat([Buffer.from("Título,Descripción\nCamión,"), Buffer.from([0xf1]), Buffer.from("\n")]);
+    assert.equal(decodeText(csv, true), "Título,Descripción\nCamión,\ufffd\n");
+  });
+
   test("cabecera cortada a mitad de un carácter: solo se deja fuera ese carácter, no pasa todo a Windows-1252", () => {
     const enc = new TextEncoder();
     // «é», una letra y el primer byte de «ñ» al final: quitar 3 bytes cortaba también la «é».

@@ -1,6 +1,7 @@
 // Utilidades de texto y fechas comunes a los lectores de otros Kanban. Sin dependencias de Node.
 import type { Locale, T } from "@/i18n/shared";
 import { MAX_DESCRIPTION, MAX_TITLE } from "../constants";
+import { damagedUtf8 } from "../document-kind";
 import { fenceTracker } from "../form-sections";
 import { cleanName as storedName } from "../name-spaces";
 
@@ -366,7 +367,7 @@ export function parseInstant(raw: unknown): Date | null {
 }
 
 /**
- * Bytes → texto: UTF-8 (con o sin BOM), UTF-16 con BOM (Excel) y, si no es UTF-8 válido, Windows-1252. `whole`: son todos
+ * Bytes → texto: UTF-8 (con o sin BOM), UTF-16 con BOM (Excel) y, si no es UTF-8 (tampoco con algún byte dañado), Windows-1252. `whole`: son todos
  * los bytes del archivo (no solo la cabecera que se mira para detectar el formato), así que no puede haber un carácter
  * cortado al final: sin él, un Windows-1252 cuyos únicos bytes no ASCII están en los 3 últimos los perdía («Peñ\n»).
  * Sin `whole`, un carácter cortado al final de la cabecera se deja fuera (`stream`) en vez de tomarlo por Windows-1252:
@@ -378,6 +379,6 @@ export function decodeText(buf: Uint8Array, whole = false): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(buf, { stream: !whole });
   } catch {
-    return new TextDecoder("windows-1252").decode(buf);
+    return new TextDecoder(damagedUtf8(buf) ? "utf-8" : "windows-1252").decode(buf);
   }
 }
