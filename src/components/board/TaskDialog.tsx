@@ -51,6 +51,7 @@ import { subtaskDragA11y } from "./drag-a11y";
 import { isTypingTarget, useShortcut } from "./shortcuts";
 import { RecurrencePicker } from "./RecurrencePicker";
 import { TaskViewers } from "./TaskViewers";
+import { useLiveSubtasks } from "./liveSubtasks";
 import { Comments } from "./TaskComments";
 import { FollowToggle } from "./FollowToggle";
 import { CopyTaskLink } from "./CopyTaskLink";
@@ -1406,7 +1407,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
               if (saved) toast(t("Descripción borrada"), "undo", undoId ? { label: t("Deshacer"), onClick: () => void undoLastChange(undoId) } : undefined);
             }}
           />
-          <Subtasks taskId={task.id} detail={detail} setDetail={setDetail} flushRef={flushSubtasks} draftRef={subtaskDraftPending} blurHeld={blurHeld} onUndo={(id) => void undoLastChange(id)} />
+          <Subtasks taskId={task.id} detail={detail} setDetail={setDetail} initialDetail={initialDetail} flushRef={flushSubtasks} draftRef={subtaskDraftPending} blurHeld={blurHeld} onUndo={(id) => void undoLastChange(id)} />
           <section>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-sm font-semibold">
@@ -2299,10 +2300,11 @@ function scrollParentOf(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onUndo }: {
+function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef, blurHeld, onUndo }: {
   taskId: string;
   detail: TaskDetail | null;
   setDetail: React.Dispatch<React.SetStateAction<TaskDetail | null>>;
+  initialDetail: React.RefObject<TaskDetail | null>;
   flushRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   /** ¿Hay una subtarea a medio escribir o un renombrado sin confirmar? (para avisar antes de cerrar). */
   draftRef?: React.MutableRefObject<(() => boolean) | null>;
@@ -2312,10 +2314,11 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   onUndo?: (entryId?: string) => void;
 }) {
   const t = useT();
-  const board = useBoard();
   const toast = useToast();
   const [newTitle, setNewTitle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const board = useLiveSubtasks({ taskId, detail, setDetail, initialDetail, editingId, dragging });
   const subtasks = detail?.subtasks;
   const list = subtasks ?? [];
   const done = list.filter((s) => s.done).length;
@@ -2451,7 +2454,6 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   );
 
   // Escape suelta la subtarea cogida donde estaba (lo hace dnd-kit) sin cerrar además el detalle: se marca antes de que lo vea.
-  const [dragging, setDragging] = useState(false);
   useEffect(() => {
     if (!dragging) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();

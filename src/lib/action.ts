@@ -59,7 +59,7 @@ interface ActionMeta {
  * pendientes al sacar una tarjeta): solo dejaban «OK».
  */
 const UNLOGGED_READS: ReadonlySet<string> = new Set([
-  "tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "tasks.getProjectFormData",
+  "tasks.getTaskDetail", "tasks.getTaskHistory", "tasks.getOlderComments", "tasks.getRecentComments", "tasks.getSubtasks", "tasks.getProjectFormData",
   "columnViews.getColumnChecklist", "columnViews.getPendingSubtasks", "releases.getReleaseContent", "changelog.getOlderVersions",
   "documents.getNote", "documents.searchNotes", "documents.saveNote", "projects.getPersonDuties",
 ]);

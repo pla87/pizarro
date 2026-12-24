@@ -30,6 +30,21 @@ export function touchesComments(change: RemoteChange, taskId: string): boolean {
   return !change.taskId && /^undo\./.test(change.action);
 }
 
+/** Acción con la que se avisa a la página de que se perdió algún aviso del canal (no se sabe cuál). */
+const MISSED_ACTION = "live.missed";
+
+/** El canal ha dicho que se perdieron avisos (pestaña oculta, corte): lo abierto en la página también se pone al día. */
+export const announceMissedChanges = (): void => announceRemoteChange({ action: MISSED_ACTION });
+
+/**
+ * ¿El cambio puede haber tocado las subtareas de esta tarea? Las suyas, cambiar el tipo (trae las de su plantilla), «Cerrar
+ * sin guardar» y pegar en JSON; y deshacer, rehacer o un aviso perdido, que no dicen qué tarea tocan.
+ */
+export function touchesSubtasks(change: RemoteChange, taskId: string): boolean {
+  if (change.taskId === taskId) return /subtask|changeTaskKind|restoreTaskSnapshot|pasteTaskJson/i.test(change.action);
+  return !change.taskId && (/^undo\./.test(change.action) || change.action === MISSED_ACTION);
+}
+
 /** Aviso del canal a la espera de decidir si refresca el tablero (`announced`: ya se reenvió a la página al llegar). */
 export interface IncomingChange {
   cid: string | null;

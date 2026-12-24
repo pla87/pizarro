@@ -2,7 +2,7 @@
 
 import { useMidnightRefresh } from "@/components/useMidnightRefresh";
 import { prefetchTaskDetail } from "./taskDetailPrefetch";
-import { advanceCursor, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
+import { advanceCursor, announceMissedChanges, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { lazyDialog } from "../lazyDialog";
 import { isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
@@ -921,7 +921,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       const missed = missedByPing(liveCursor, (e as MessageEvent<string>).data);
       if (missed === null) return;
       live.checkedAt = missed ? 0 : performance.now();
-      if (missed) refresh();
+      if (missed) {
+        refresh();
+        announceMissedChanges();
+      }
     });
     // Quién está en el tablero y quién tiene abierta cada tarea: estado completo al conectar y después cada cambio.
     source.addEventListener("presence", (e) => {
@@ -987,8 +990,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       live.paused = false;
       const undrained = undrainedFor.current;
       undrainedFor.current = null;
-      if (missed) refresh();
-      else live.gap = false;
+      if (missed) {
+        refresh();
+        announceMissedChanges();
+      } else live.gap = false;
       live.checkedAt = !missed && liveCursor.current ? performance.now() : 0;
       if (undrained !== null && undrained !== data.project.id) incoming.current = [];
       else if (undrained !== null && !missed) drainIncoming();

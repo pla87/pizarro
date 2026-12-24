@@ -1655,6 +1655,15 @@ export async function deleteSubtask(subtaskId: string) {
   });
 }
 
+/** Refresco en vivo de las subtareas del detalle (otra persona añadió, marcó, renombró, reordenó o borró alguna). Solo lectura. */
+export async function getSubtasks(taskId: string) {
+  return runAction({ name: "tasks.getSubtasks", args: [taskId] }, async (): Promise<SubtaskInfo[]> => {
+    const user = await requireUser();
+    await assertTaskAccess(user, v.id.parse(taskId));
+    return db.subtask.findMany({ where: { taskId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, title: true, done: true, position: true } });
+  });
+}
+
 // --- Adjuntos ----------------------------------------------------------------
 
 export async function deleteAttachment(attachmentId: string) {

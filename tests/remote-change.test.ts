@@ -2,7 +2,8 @@
 // llegar y cuáles esperan a que termine la acción propia (src/components/board/remoteChange.ts).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { advanceCursor, announceOnArrival, missedByPing, missedWhileClosed, removalOf, settleIncoming, type IncomingChange, type LiveCursor } from "../src/components/board/remoteChange";
+import { advanceCursor, announceOnArrival, missedByPing, missedWhileClosed, removalOf, settleIncoming, touchesSubtasks, type IncomingChange, type LiveCursor } from "../src/components/board/remoteChange";
+import { mergeSubtasks, rebaseSubtasks, sameSubtasks } from "../src/components/board/subtask-merge";
 
 describe("canal en vivo con acciones propias en vuelo (una subida larga)", () => {
   test("lo de otras personas (o del sistema) se reenvía al llegar; lo propio espera", () => {
@@ -105,5 +106,44 @@ describe("tarea abierta que otra persona borra o archiva", () => {
     assert.equal(removalOf({ action: "tasks.deleteTaskLink", taskId: "t1", userId: "bea" }), null);
     assert.equal(removalOf({ action: "tasks.updateTask", taskId: "t1", userId: "bea" }), null);
     assert.equal(removalOf(null), null);
+  });
+});
+
+describe("subtareas del detalle abierto al día con las demás personas", () => {
+  const sub = (id: string, position: number, extra: { title?: string; done?: boolean } = {}) => ({ id, title: id, done: false, position, ...extra });
+  const ids = (list: { id: string }[]) => list.map((s) => s.id).join();
+
+  test("qué avisos las tocan: los suyos en esta tarea, y deshacer o un aviso perdido (no dicen en cuál)", () => {
+    const on = (action: string, taskId: string | null = "t1") => touchesSubtasks({ action, taskId, userId: "bea" }, "t1");
+    for (const a of ["addSubtask", "addSubtasks", "updateSubtask", "reorderSubtask", "deleteSubtask", "changeTaskKind", "restoreTaskSnapshot", "pasteTaskJson"]) assert.equal(on(`tasks.${a}`), true, a);
+    assert.equal(on("tasks.addSubtask", "t2"), false, "de otra tarea");
+    assert.equal(on("tasks.addComment"), false);
+    assert.equal(on("tasks.moveTask"), false);
+    assert.equal(on("undo.undoLast", null), true);
+    assert.equal(on("live.missed", null), true);
+    assert.equal(on("tasks.archiveTasks", null), false);
+  });
+
+  test("manda la lista del servidor; la que se está renombrando conserva su título y, si la han borrado, su sitio", () => {
+    const shown = [sub("a", 1), sub("b", 2), sub("c", 3)];
+    const fresh = [sub("c", 0.5), sub("b", 2, { title: "otro", done: true }), sub("d", 4)];
+    assert.deepEqual(mergeSubtasks(shown, fresh, null), fresh);
+    assert.deepEqual(mergeSubtasks(shown, fresh, "b"), [sub("c", 0.5), sub("b", 2, { done: true }), sub("d", 4)]);
+    assert.equal(ids(mergeSubtasks(shown, fresh, "a")), "c,a,b,d", "borrada por otra persona a medio renombrar: sigue en su sitio");
+    assert.equal(ids(mergeSubtasks(shown, [], "b")), "b");
+    assert.equal(sameSubtasks(shown, mergeSubtasks(shown, shown.map((s) => ({ ...s })), null)), true);
+    assert.equal(sameSubtasks(shown, fresh), false);
+  });
+
+  test("«Cerrar sin guardar»: lo que cambian otras personas entra en cómo estaba al abrir; lo hecho aquí, no", () => {
+    const base = [sub("a", 1), sub("b", 2), sub("borrada-aqui", 3)];
+    // Aquí: marcó «a», creó «mia» y borró una. Otra persona: renombró «b», borró nada y añadió «suya».
+    const shown = [sub("a", 1, { done: true }), sub("b", 2), sub("mia", 4)];
+    const next = [sub("a", 1, { done: true }), sub("b", 2, { title: "B" }), sub("mia", 4), sub("suya", 5)];
+    assert.deepEqual(rebaseSubtasks(base, shown, next), [sub("a", 1), sub("b", 2, { title: "B" }), sub("suya", 5), sub("borrada-aqui", 3)]);
+    // Sin nada hecho aquí, queda igual que lo que se ve: cerrar no pregunta.
+    const untouched = [sub("a", 1), sub("b", 2)];
+    const theirs = [sub("b", 0.5, { done: true }), sub("nueva", 3)];
+    assert.equal(sameSubtasks(rebaseSubtasks(untouched, untouched, theirs), theirs), true);
   });
 });

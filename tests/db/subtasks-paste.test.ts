@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addSubtask, addSubtasks, deleteSubtask, reorderSubtask, updateSubtask } from "../../src/actions/tasks";
+import { addSubtask, addSubtasks, deleteSubtask, getSubtasks, getTaskDetail, reorderSubtask, updateSubtask } from "../../src/actions/tasks";
 import { undoEntry, undoLast } from "../../src/actions/undo";
+import { flushLogs } from "../../src/lib/log";
 
 const titles = (taskId: string) => db.subtask.findMany({ where: { taskId }, orderBy: { position: "asc" } }).then((l) => l.map((s) => s.title));
 
@@ -91,5 +92,24 @@ describe("reorderSubtask a la vez", () => {
     assert.equal(order[0], "s1");
     assert.equal(order[3], "s2");
     assert.deepEqual(order.slice(1, 3).sort(), ["s3", "s4"]);
+  });
+});
+
+describe("getSubtasks (el detalle abierto, al día con las demás personas)", () => {
+  test("la misma lista que el detalle, en su orden, sin dejar rastro en los registros; sin acceso, nada", async () => {
+    const [ana, eva] = [await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [ana] });
+    const task = await makeTask(f, { title: "En vivo", subtasks: ["uno", "dos", "tres"] });
+    await loginAs(ana);
+    const [one, , three] = await db.subtask.findMany({ where: { taskId: task.id }, orderBy: { position: "asc" } });
+    expectOk(await updateSubtask(one!.id, { done: true }));
+    expectOk(await reorderSubtask(three!.id, null, one!.id));
+    const list = expectOk(await getSubtasks(task.id));
+    assert.deepEqual(list.map((s) => [s.title, s.done]), [["tres", false], ["uno", true], ["dos", false]]);
+    assert.deepEqual(list, expectOk(await getTaskDetail(task.id)).subtasks);
+    await flushLogs();
+    assert.equal(await db.appLog.count({ where: { action: "tasks.getSubtasks" } }), 0);
+    await loginAs(eva);
+    expectFail(await getSubtasks(task.id), /sin acceso/);
   });
 });
