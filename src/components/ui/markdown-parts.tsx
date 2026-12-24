@@ -37,7 +37,7 @@ export function markdownComponents(t: T): Components {
   };
 }
 
-/** Un texto demasiado anidado para pintarlo (tooDeepMarkdown): tal cual, sin formato. */
+/** Un texto demasiado anidado o cargado de signos para pintarlo (tooDeepMarkdown, markdown-budget): tal cual, sin formato. */
 export const DeepText = ({ text }: { text: string }) => <div className="prose-md whitespace-pre-wrap">{mentionsToPlain(text)}</div>;
 
 /** Texto que recibe react-markdown: el subrayado y las menciones guardados, convertidos a enlaces especiales. */

@@ -1,6 +1,6 @@
-import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { T } from "@/i18n/core";
+import { renderMarkdown } from "@/lib/markdown-budget";
 import { tooDeepMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { rehypeTaskLabels } from "@/lib/task-line-labels";
@@ -14,12 +14,8 @@ import { rehypeEmailSafe } from "./EmailSafe";
  */
 export function StaticMarkdown({ children, t }: { children: string; t: T }) {
   const source = markdownSource(children);
-  if (tooDeepMarkdown(source)) return <DeepText text={children} />;
-  return (
-    <div className="prose-md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeTaskLabels, rehypeEmailSafe]} urlTransform={safeMarkdownUrl} components={markdownComponents(t)}>
-        {source}
-      </ReactMarkdown>
-    </div>
-  );
+  const content = tooDeepMarkdown(source)
+    ? null
+    : renderMarkdown({ children: source, remarkPlugins: [remarkGfm], rehypePlugins: [rehypeTaskLabels, rehypeEmailSafe], urlTransform: safeMarkdownUrl, components: markdownComponents(t) });
+  return content ? <div className="prose-md">{content}</div> : <DeepText text={children} />;
 }

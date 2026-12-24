@@ -1,11 +1,11 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "@/i18n/client";
 import { rehypeHeadingIds } from "@/lib/heading-ids";
 import { remarkKeepBreaks } from "@/lib/markdown-breaks";
+import { renderMarkdown } from "@/lib/markdown-budget";
 import { tooDeepMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { rehypeSearchHighlight } from "@/lib/search-highlight";
@@ -38,16 +38,13 @@ export const Markdown = memo(function Markdown({ children, headingIds = false, h
     return highlight ? [() => rehypeSearchHighlight(highlight), ...base] : base;
   }, [headingIds, highlight]);
   const components = useMemo(() => markdownComponents(t), [t]);
-  const source = useMemo(() => markdownSource(children), [children]);
-  if (useMemo(() => tooDeepMarkdown(source), [source])) return <DeepText text={children} />;
-  return (
-    <div className="prose-md">
-      <ReactMarkdown
-        remarkPlugins={keepBreaks ? REMARK_BREAKS : REMARK} rehypePlugins={plugins} components={components}
-        urlTransform={resolveUrl ? (url, key) => (key === "href" || key === "src" ? safeMarkdownUrl(resolveUrl(url, key)) : safeMarkdownUrl(url)) : safeMarkdownUrl}
-      >
-        {source}
-      </ReactMarkdown>
-    </div>
-  );
+  const content = useMemo(() => {
+    const source = markdownSource(children);
+    if (tooDeepMarkdown(source)) return null;
+    return renderMarkdown({
+      children: source, remarkPlugins: keepBreaks ? REMARK_BREAKS : REMARK, rehypePlugins: plugins, components,
+      urlTransform: resolveUrl ? (url, key) => (key === "href" || key === "src" ? safeMarkdownUrl(resolveUrl(url, key)) : safeMarkdownUrl(url)) : safeMarkdownUrl,
+    });
+  }, [children, keepBreaks, plugins, components, resolveUrl]);
+  return content ? <div className="prose-md">{content}</div> : <DeepText text={children} />;
 });
