@@ -30,7 +30,7 @@ import { resolveMarkdownUrl } from "@/lib/html-doc-links";
 import { refreshWhenOnline, reportOffline } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
 import { newRetryKey } from "@/lib/retry-key";
-import { normalizeSearch } from "@/lib/search-accents";
+import { normalizeSearch, searchWords } from "@/lib/search-accents";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { actionThrowResult } from "@/lib/stale-action";
 import { afterModalHistory } from "@/components/ui/useBackToClose";
@@ -340,7 +340,8 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   const textHits = textSearch?.ids ?? null;
   const searchingNotes = hasNotes && query.trim().length >= NOTE_SEARCH_MIN_CHARS && !textSearch;
   const notesNotSearched = hasNotes && textSearch !== null && textSearch.ids === null;
-  const shown = needle ? documents.filter((d) => normalizeSearch(d.name).includes(needle) || (d.note && !!textHits?.has(d.id))) : documents;
+  const words = searchWords(needle);
+  const shown = needle ? documents.filter((d) => words.every((w) => normalizeSearch(d.name).includes(w)) || (d.note && !!textHits?.has(d.id))) : documents;
   // Fijados arriba («Notas generales»), en el orden en que se fijaron; el resto, como siempre.
   const pinned = shown.filter((d) => d.pinnedAt).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!));
   const unpinned = shown.filter((d) => !d.pinnedAt);

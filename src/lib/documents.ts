@@ -12,7 +12,7 @@ import type { QuotaExceeded } from "./quota";
 import { noteProject } from "./action-context";
 import { logEvent } from "./log";
 import { newFileId, removeDocumentFiles, saveDocumentFile } from "./uploads";
-import { foldedContains } from "./search-accents";
+import { foldedContains, searchWords } from "./search-accents";
 import { quotaError } from "./quota-message";
 import { isDefaultNoteName, noteAutoTitle } from "./note-title";
 import { notifyNoteMentions } from "./notify";
@@ -487,7 +487,7 @@ export async function setDocumentPinnedRow(user: CurrentUser, documentId: string
 }
 
 /**
- * Ids de las notas vivas del proyecto cuyo texto contiene `q` (sin distinguir mayúsculas ni tildes, con la misma
+ * Ids de las notas vivas del proyecto cuyo texto contiene las palabras de `q` (sin distinguir mayúsculas ni tildes, con la misma
  * función `search_fold` que las releases, que solo conoce las letras con tilde compuestas: por eso `normalize`; un texto
  * pegado desde un Mac puede traerlas descompuestas). Sin índice: como mucho 200 documentos por proyecto. Quien llama comprueba el acceso.
  */
@@ -497,7 +497,7 @@ export async function searchNoteIds(projectId: string, q: string): Promise<strin
   if (needle.length < NOTE_SEARCH_MIN_CHARS) return [];
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT "id" FROM "ProjectDocument" WHERE "projectId" = ${projectId} AND "deletedAt" IS NULL AND "noteContent" IS NOT NULL
-      AND search_fold(normalize("noteContent", NFC)) LIKE ${foldedContains(needle.normalize("NFC"))}
+      AND ${Prisma.join(searchWords(needle.normalize("NFC")).map((w) => Prisma.sql`search_fold(normalize("noteContent", NFC)) LIKE ${foldedContains(w)}`), " AND ")}
     LIMIT ${DOCUMENTS_MAX_PER_PROJECT + 50}`);
   return rows.map((r) => r.id);
 }

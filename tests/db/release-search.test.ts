@@ -30,6 +30,10 @@ describe("búsqueda de releases", () => {
     // Con menos de 3 letras solo el título (sin trigramas el índice no sirve): «50» está en el texto de r2, «ot» en su título.
     assert.deepEqual(await find("50"), []);
     assert.deepEqual(await find("ot"), [r2.id]);
+    // Las palabras, en cualquier orden, entre el título y el texto; tienen que estar todas.
+    assert.deepEqual(await find("nandu desplegable"), [r2.id]);
+    assert.deepEqual(await find("listo_ya otra"), [r2.id]);
+    assert.deepEqual(await find("menu nandu"), []);
   });
 
   test("con miles de releases (2.000 en el proyecto) el plan usa los índices trigram (no recorre el texto de todas)", async () => {

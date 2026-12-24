@@ -6,7 +6,7 @@ import { getOlderVersions } from "@/actions/changelog";
 import { CHANGE_CATEGORIES, versionAnchor, versionFromHash, type ChangelogVersion, type Changes } from "@/lib/changelog-core";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { formatDate } from "@/lib/format";
-import { normalizeSearch } from "@/lib/search-accents";
+import { normalizeSearch, searchWords } from "@/lib/search-accents";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { EmailSafe } from "@/components/ui/EmailSafe";
 import { Highlight } from "@/components/ui/Highlight";
@@ -30,7 +30,8 @@ export function ChangelogList({ initial, total: initialTotal, currentVersion }: 
   const complete = versions.length >= total;
   const [query, setQuery] = useState("");
   const q = normalizeSearch(query.trim());
-  const has = (s: string) => normalizeSearch(s).includes(q);
+  const words = searchWords(q);
+  const has = (s: string) => words.every((w) => normalizeSearch(s).includes(w));
 
   /** Trae las que faltan; con `focusFirst` («Ver más»), el foco pasa a la primera de las nuevas. */
   const loadRest = useCallback(async (focusFirst = false) => {

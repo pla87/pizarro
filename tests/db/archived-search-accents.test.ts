@@ -27,6 +27,10 @@ describe("búsqueda de archivadas", () => {
     assert.deepEqual(await titles("50%"), [pinguino.id]);
     assert.deepEqual(await titles("ping_ino"), []);
     assert.deepEqual(await titles("listo_ya"), [pinguino.id]);
+    // Las palabras, en cualquier orden y sin ir seguidas, como en el tablero; tienen que estar todas.
+    assert.deepEqual(await titles("reparto  camion"), [camion.id]);
+    assert.deepEqual(await titles("otoño edicion"), [viaRelease.id]);
+    assert.deepEqual(await titles("reparto pinguino"), []);
   });
 
   test("con búsqueda pagina igual por claves", async () => {

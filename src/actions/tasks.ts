@@ -37,7 +37,7 @@ import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
-import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
+import { ACCENTED, foldAccents, foldedContains, searchWords, UNACCENTED } from "@/lib/search-accents";
 import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
@@ -1242,14 +1242,16 @@ const ARCHIVED_SCAN_WINDOW = 500;
  *    las ordenaba, 2 → 394 ms); con el paso 1, unos 8 ms.
  */
 async function archivedMatchIds(projectId: string, q: string, releaseNumber: number | null, cursor: { archivedAt: Date; id: string } | null): Promise<string[]> {
-  const needle = foldedContains(q);
+  const words = searchWords(q);
   // ACCENTED y UNACCENTED son constantes del código sin comillas: van como literales para que la expresión sea la del índice.
   const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${Prisma.raw(`'${ACCENTED}'`)}, ${Prisma.raw(`'${UNACCENTED}'`)})`;
+  /** Con todas las palabras de lo buscado, en cualquier orden. */
+  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} LIKE ${foldedContains(w)}`), " AND ");
   const after = cursor ? Prisma.sql`AND (t."archivedAt" < ${cursor.archivedAt} OR (t."archivedAt" = ${cursor.archivedAt} AND t."id" < ${cursor.id}))` : Prisma.empty;
   const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
-    WHERE rt."taskId" = ${taskId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1}))`;
+    WHERE rt."taskId" = ${taskId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1}))`;
 
-  const plain = (column: Prisma.Sql) => Prisma.sql`(${fold(column)} LIKE ${needle} AND ${fold(column)} NOT LIKE '%](user:%')`;
+  const plain = (column: Prisma.Sql) => Prisma.sql`(${matches(column)} AND ${fold(column)} NOT LIKE '%](user:%')`;
 
   const recent = await db.$queryRaw<{ id: string; hit: boolean; title: string | null }[]>`
     SELECT w."id", CASE WHEN w."title" LIKE '%](user:%' THEN w."title" END AS "title", (${plain(Prisma.sql`w."title"`)} OR ${inRelease(Prisma.sql`w."id"`)}) AS "hit"
@@ -1273,7 +1275,7 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
       SELECT t."id", t."archivedAt" FROM "Release" r
       JOIN "ReleaseTask" rt ON rt."releaseId" = r."id"
       JOIN "Task" t ON t."id" = rt."taskId"
-      WHERE r."projectId" = ${projectId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1})
+      WHERE r."projectId" = ${projectId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1})
         AND t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
     ) m
     ORDER BY m."archivedAt" DESC, m."id" DESC
@@ -1291,9 +1293,9 @@ async function mentionTitleMatches(q: string, rows: readonly { id: string; title
   if (!withTitle.length) return new Set();
   const people = await db.user.findMany({ where: { id: { in: [...new Set(withTitle.flatMap((r) => extractMentionIds(r.title)))] } }, select: { id: true, name: true } });
   const names = new Map(people.map((u) => [u.id, u.name]));
-  const needle = foldAccents(q);
+  const words = searchWords(foldAccents(q));
   const current = (title: string) => splitMentions(title).map((p) => (typeof p === "string" ? p : `@${names.get(p.id) ?? p.name}`)).join("");
-  return new Set(withTitle.filter((r) => [mentionsToPlain(r.title), current(r.title)].some((text) => foldAccents(text).includes(needle))).map((r) => r.id));
+  return new Set(withTitle.filter((r) => [mentionsToPlain(r.title), current(r.title)].some((text) => words.every((w) => foldAccents(text).includes(w)))).map((r) => r.id));
 }
 
 /**
