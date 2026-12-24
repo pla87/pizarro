@@ -405,8 +405,9 @@ cabe, la barra de selección tiene «Exportar»; en «Nueva tarea», zona de toq
 subtareas y las muestras de color, y la flecha propia de los desplegables a 6 px del borde. En inglés y en modo oscuro. De otros Kanban (`PART=otros`): un tablero de
 Trello por «Desde un fichero» («Formato detectado: Trello (tablero)», avisos de la archivada y del comentario, lista →
 columna por nombre o la primera, checklist → subtareas, etiqueta nueva, responsable por nombre), un CSV de Jira guardado
-en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción) y una tarjeta de Trello
-pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
+en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción), un CSV de Asana con la
+línea «sep=;» de Excel (la tarea completada no se importa y la fecha de una subtarea se pierde: las dos cosas se avisan
+en la vista previa) y una tarjeta de Trello pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
 reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
 recargar).
 Ronda 91: «Varias tareas» en otro proyecto, con fallo de carga y con la columna borrada (`PART=varias`), y el progreso
@@ -534,12 +535,15 @@ veces…») y no cambia nada. La sesión de administrador se abre como miembro y
 Caza de bugs 50a (partes `paso2`, `en`, `archivada`): en el paso 2 de «Cambiar a esta plantilla», un tipo general sin
 tareas que la plantilla oculta dice «Ocultar (la plantilla no lo usa)» y uno oculto con tareas, «Conservar (volverá a
 verse)», igual que el resumen del paso 3 (en español y en inglés, a 390 px y en modo oscuro); y una tarea archivada de
-una columna que el cambio une a otra sale en «Archivadas» como de esa columna y vuelve a ella al recuperarla. Misma base
-y servidor:
+una columna que el cambio une a otra sale en «Archivadas» como de esa columna y vuelve a ella al recuperarla.
+
+Ronda 93 (parte `guardar`): en *Administración → Plantillas*, guardar una plantilla creada desde un proyecto con 32 tipos
+dice «Sobran 2 tipos propios: hay 32 y caben 30.»; con un tipo o una etiqueta repetidos dice cuál, con el foco en su
+nombre; corregida, se guarda. Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-aplicar-e2e.mjs
-# PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada
+# PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada,guardar
 ```
 
 Límite de «Aplicar plantilla» (en la memoria del servidor): 5 cambios (aplicar o deshacer) por proyecto cada 10 minutos

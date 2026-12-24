@@ -348,7 +348,8 @@
       "src/lib/builtin-templates*.ts",
       "src/components/board/ArchivedDialog.tsx",
       "src/app/(app)/p/[projectId]/settings/**",
-      "src/app/(app)/settings/**"
+      "src/app/(app)/settings/**",
+      "src/app/(app)/admin/templates/**"
     ],
     "plantillas-curso-e2e": [
       "src/components/board/ProgramDialog.tsx",
