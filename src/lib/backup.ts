@@ -1,6 +1,6 @@
 import "server-only";
 import { isPastTime } from "./backup-alert-core";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,6 +36,13 @@ const RESTORE_TEST_EVERY_MS = 30 * DAY_MS;
 const STATUS_FILE = "status.json";
 const INDEX_FILE = "files-index.json";
 const RESTORE_TEST_DB_PREFIX = "pizarro_restoretest_";
+/**
+ * Prefijo de las bases temporales de ESTA instalación: lleva la huella del nombre de su base, que es único en cada
+ * servidor PostgreSQL. Así dos instalaciones del mismo servidor no se borran la suya a mitad de la prueba.
+ */
+export function restoreTestDbPrefix(ownDatabase: string): string {
+  return `${RESTORE_TEST_DB_PREFIX}${createHash("sha256").update(ownDatabase).digest("hex").slice(0, 8)}_`;
+}
 
 export interface BackupRun {
   at: string;
@@ -694,10 +701,15 @@ async function dropDatabase(name: string): Promise<void> {
 async function restoreIntoTemporaryDatabase(dumpFile: string, key: Buffer, migrationsDir: string): Promise<BackupManifest> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL no está definida.");
-  // Restos de una prueba anterior interrumpida (solo las bases con nuestro prefijo).
-  const stale = await db.$queryRawUnsafe<{ n: string }[]>(`SELECT datname AS n FROM pg_database WHERE datname LIKE '${RESTORE_TEST_DB_PREFIX}%'`);
-  for (const { n } of stale) if (/^pizarro_restoretest_[0-9a-f]+$/.test(n)) await dropDatabase(n).catch(() => {});
-  const name = `${RESTORE_TEST_DB_PREFIX}${randomBytes(6).toString("hex")}`;
+  // Restos de una prueba anterior interrumpida. Los nuestros, a la fuerza; los de versiones anteriores (sin huella) pueden
+  // ser de otra instalación del mismo servidor: sin FORCE, PostgreSQL no borra una base en uso.
+  const all = await db.$queryRawUnsafe<{ n: string; own: string }[]>(`SELECT datname AS n, current_database() AS own FROM pg_database WHERE starts_with(datname, '${RESTORE_TEST_DB_PREFIX}') OR datname = current_database()`);
+  const prefix = restoreTestDbPrefix(all[0]!.own);
+  for (const { n } of all) {
+    if (n.startsWith(prefix) && /^[0-9a-f]+$/.test(n.slice(prefix.length))) await dropDatabase(n).catch(() => {});
+    else if (/^pizarro_restoretest_[0-9a-f]+$/.test(n)) await db.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${n}"`).catch(() => {});
+  }
+  const name = `${prefix}${randomBytes(6).toString("hex")}`;
   await db.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
   try {
     const r = await restoreDatabaseFromDump({ databaseUrl: withDatabase(url, name), dumpFile, key, migrationsDir });

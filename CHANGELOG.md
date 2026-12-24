@@ -37,6 +37,7 @@ Guardar con Ctrl+Intro ya no borra texto, deshacer respeta lo que cambió otra p
 - Pedir acceso dos veces seguidas ya no repite los avisos.
 - Un comentario de solo caracteres invisibles ya no se publica vacío.
 - En inglés, varios textos que salían en español.
+- Copias de seguridad: con dos instalaciones de Pizarro en el mismo PostgreSQL, la prueba mensual de una ya no interrumpe la de la otra.
 - Refuerzos de seguridad importantes en el acceso y los permisos. Se recomienda actualizar cuanto antes.
 
 ### Cambios técnicos / DB

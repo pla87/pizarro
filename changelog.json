@@ -36,6 +36,7 @@
           "Pedir acceso dos veces seguidas ya no repite los avisos.",
           "Un comentario de solo caracteres invisibles ya no se publica vacío.",
           "En inglés, varios textos que salían en español.",
+          "Copias de seguridad: con dos instalaciones de Pizarro en el mismo PostgreSQL, la prueba mensual de una ya no interrumpe la de la otra.",
           "Refuerzos de seguridad importantes en el acceso y los permisos. Se recomienda actualizar cuanto antes."
         ],
         "tecnicos": [
@@ -77,6 +78,7 @@
             "Requesting access twice in a row no longer repeats the notifications.",
             "A comment made only of invisible characters is no longer published empty.",
             "In English, several texts that appeared in Spanish.",
+            "Backups: with two Pizarro installations on the same PostgreSQL server, one's monthly restore test no longer interrupts the other's.",
             "Important security improvements in sign-in and permissions. Updating as soon as possible is recommended."
           ],
           "tecnicos": [

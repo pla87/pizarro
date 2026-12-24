@@ -6,7 +6,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { afterDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, nowAfter } from "./helpers";
 import { saveReportSchedule } from "../../src/actions/report-schedule";
 import { flushLogs } from "../../src/lib/log";
 import { retargetReportSchedules } from "../../src/lib/report-recipient";
@@ -122,7 +122,7 @@ describe("baja en un clic", () => {
     await db.user.update({ where: { id: u.id }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: null } });
     // Solo el de esta persona (el resto de pruebas pudo dejar a otras con el resumen activado).
     await db.user.updateMany({ where: { id: { not: u.id }, dailyDigest: true }, data: { dailyDigest: false } });
-    await withHttps(() => sendDueDigests(new Date()));
+    await withHttps(async () => sendDueDigests(await nowAfter()));
     const mine = (await mails()).filter((m) => m.subject.includes("resumen diario"));
     assert.equal(mine.length, 1);
     const header = /<https:\/\/pizarro\.example\.com\/api\/unsubscribe\/([^>]+)>/.exec(mine[0]!.headers["List-Unsubscribe"] ?? "");
