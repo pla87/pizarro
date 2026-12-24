@@ -169,6 +169,7 @@ function noticeText(n: ShareNotice, t: T, opts: { startDate: string | null; loca
       ? { text: t("La fecha no puede ser anterior al {date}.", { date: day(opts.startDate, opts.locale) }), error: true }
       : { text: t("No se ha podido guardar: revisa los datos."), error: true };
     case "same": return { text: t("La fecha no ha cambiado."), error: false };
+    case "moved": return { text: t("El equipo ha cambiado la fecha mientras tanto: es la que ves ahora. Si no te sirve, cámbiala otra vez."), error: true };
     case "done": return { text: t("Tarea marcada como hecha."), error: false };
     case "due": return { text: t("Fecha cambiada."), error: false };
     case "comment": return { text: t("Comentario publicado."), error: false };
@@ -195,8 +196,11 @@ export function sharePageHtml(d: SharePageData, t: T): string {
   const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin });
   const when = (iso: string) => formatDate(iso, "dateTime", d.locale);
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;
-  const noticeStart = d.tasks.find((x) => x.id === d.noticeTaskId)?.startDate ?? null;
-  const notice = d.notice ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
+  const noticeTask = d.tasks.find((x) => x.id === d.noticeTaskId);
+  const noticeStart = noticeTask?.startDate ?? null;
+  // «Hecha» sigue en la dirección (`?m=done`): al recargar, si el equipo la ha devuelto a su columna, ya no es verdad.
+  const undone = d.notice === "done" && noticeTask && !noticeTask.done;
+  const notice = d.notice && !undone ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
   const tasks = d.tasks.map((task) => {
     const ids = new Set(task.attachments.map((a) => a.id));
     const title = escapeHtml(mentionsToPlain(task.title));
@@ -229,7 +233,7 @@ export function sharePageHtml(d: SharePageData, t: T): string {
     if (d.canMarkDone && !task.done) {
       forms.push(`<form method="post" action="${action(task.id)}"><input type="hidden" name="op" value="done"><button type="submit"${of}>${escapeHtml(t("Marcar como hecha"))}</button></form>`);
     }
-    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
+    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><input type="hidden" name="was" value="${escapeHtml(task.dueDate ?? "")}"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
     parts.push(forms.join(""));
     parts.push(`<h3>${escapeHtml(t("Comentarios"))}</h3>`);
     if (!task.comments.length) parts.push(`<p class="muted">${escapeHtml(t("Aún no hay comentarios."))}</p>`);

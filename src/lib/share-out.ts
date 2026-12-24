@@ -341,6 +341,8 @@ export async function shareAttachment(share: ActiveShare, attachmentId: string):
 interface ShareChangeInput {
   op: string;
   due?: string;
+  /** La fecha que enseñaba la página al abrirla (el formulario la lleva escondida). */
+  was?: string;
   body?: string;
 }
 
@@ -430,6 +432,9 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
         const before = dateToIso(task.dueDate);
         // Sin cambio no hay historial, ni deshacer, ni aviso: la página dice que la fecha no ha cambiado.
         if (due === before) return { notice: "same", label: { k: "" } };
+        // El equipo la ha cambiado desde que se abrió la página: pulsar «Cambiar fecha» con la de antes la devolvía sin avisar.
+        const was = input.was === undefined ? undefined : parseShareDate(input.was);
+        if (was !== undefined && was !== before) return { notice: "moved", label: { k: "" } };
         const startIso = dateToIso(task.startDate);
         if (due && startIso && due < startIso) return { notice: "early", label: { k: "" } };
         // Solo si sigue en el proyecto y sin archivar (pudo cambiar desde que se leyó).

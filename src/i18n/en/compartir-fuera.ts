@@ -136,6 +136,7 @@ export const compartirFuera: Record<string, string> = {
   // Ronda 71: aviso de enlace revocado (v1.75 lo escribirá) y mejoras de la web pública
   "La fecha no puede ser anterior al {date}.": "The date can't be earlier than {date}.",
   "La fecha no ha cambiado.": "The date hasn't changed.",
+  "El equipo ha cambiado la fecha mientras tanto: es la que ves ahora. Si no te sirve, cámbiala otra vez.": "The team has changed the date in the meantime: it's the one you see now. If it doesn't suit you, change it again.",
   "Tu comentario no se ha enviado": "Your comment hasn't been sent",
   "Cópialo antes de salir:": "Copy it before you leave:",
   "Volver a la lista": "Back to the list",

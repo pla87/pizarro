@@ -350,6 +350,11 @@ describe("compartir fuera: lo que se hace desde fuera", () => {
     const [events, notices] = [await db.taskEvent.count({ where: { taskId: t1.id } }), await db.notification.count({ where: { taskId: t1.id } })];
     assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-12-03" })), "same");
     assert.deepEqual([await db.taskEvent.count({ where: { taskId: t1.id } }), await db.notification.count({ where: { taskId: t1.id } })], [events, notices]);
+    // Con la página abierta de antes: el equipo la cambió y pulsar «Cambiar fecha» no la devuelve a la de antes.
+    assert.ok((await (await page(token)).text()).includes('name="was" value="2026-12-03"'));
+    assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-10-01", was: "2026-10-01" })), "moved");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-10-05", was: "" })), "moved");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t1.id } })).dueDate?.toISOString().slice(0, 10), "2026-12-03");
     // Antes de la fecha de inicio: aviso propio y nada cambia.
     await db.task.update({ where: { id: t1.id }, data: { startDate: new Date("2026-12-01T00:00:00Z") } });
     assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-11-20" })), "early");

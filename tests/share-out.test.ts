@@ -374,8 +374,13 @@ test("página: quién la comparte, imágenes como bloque, miniaturas de los adju
   assert.ok(sharePageHtml(pageData({ notice: "early", noticeTaskId: "t1", tasks: [dated] }), t).includes("La fecha no puede ser anterior al 1 de diciembre de 2026."));
   assert.ok(sharePageHtml(pageData({ notice: "same", noticeTaskId: "t1" }), t).includes("La fecha no ha cambiado."));
   assert.ok(sharePageHtml(pageData({ notice: "invalid", noticeTaskId: "t1" }), t).includes("No se ha podido guardar: revisa los datos."));
+  // Recargada con la tarea de vuelta en su columna: ya no dice que está hecha. Y la fecha que se veía va en el formulario.
+  assert.ok(!sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1" }), t).includes("Tarea marcada como hecha."));
+  assert.ok(sharePageHtml(pageData({ notice: "moved", noticeTaskId: "t1" }), t).includes("El equipo ha cambiado la fecha mientras tanto"));
+  assert.ok(sharePageHtml(pageData(), t).includes('<input type="hidden" name="was" value="2026-12-03">'));
   // El aviso, en la tarjeta de su tarea; sin tarea, arriba del todo.
-  const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1" }), t);
+  const doneTask = { ...pageData().tasks[0]!, done: true };
+  const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1", tasks: [doneTask] }), t);
   const card = here.slice(here.indexOf('<section class="card" id="t-t1">'));
   assert.ok(card.startsWith('<section class="card" id="t-t1"><p class="notice"') && card.includes("Tarea marcada como hecha."));
   assert.equal(here.split("Tarea marcada como hecha.").length - 1, 1, "una sola vez");

@@ -92,7 +92,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   const op = field("op") ?? "";
   let notice: ShareNotice;
   try {
-    notice = await applyShareChange(resolved.share, taskId, { op, due: field("due"), body: field("body") }, ip);
+    notice = await applyShareChange(resolved.share, taskId, { op, due: field("due"), was: field("was"), body: field("body") }, ip);
   } catch (err) {
     // Una sola fila por fallo (applyShareChange no registra los suyos); la acción, solo si es una de las conocidas.
     const action = op === "done" || op === "due" || op === "comment" ? `shareOut.${op}Failed` : "shareOut.failed";
