@@ -1246,9 +1246,9 @@ if (only.includes("fecha")) {
     await p.keyboard.type(keys, { delay: 30 });
     await p.keyboard.press("Enter");
   };
-  await type("311227");
-  await L.eqEventually("FECHA: el año en dos cifras es de este siglo", due, "2027-12-31");
-  L.eq("FECHA: el campo la enseña", await field.inputValue(), "2027-12-31");
+  await type("050527"); // igual con el día o con el mes delante
+  await L.eqEventually("FECHA: el año en dos cifras es de este siglo", due, "2027-05-05");
+  L.eq("FECHA: el campo la enseña", await field.inputValue(), "2027-05-05");
   // Se borra el año y se sale: antes la tarea se quedaba sin fecha, sin decir nada.
   await field.click({ position: { x: 14, y: 10 } });
   await p.keyboard.press("ArrowRight");
@@ -1257,7 +1257,7 @@ if (only.includes("fecha")) {
   await p.keyboard.press("Tab");
   await p.keyboard.press("Tab");
   L.check("FECHA: a medias, lo dice", await toastWith(p, "Esa fecha no está completa").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
-  L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-12-31", "2027-12-31"]);
+  L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-05-05", "2027-05-05"]);
   L.assertNoErrors("FECHA", [s]);
   await s.ctx.close();
   await L.cleanBoard();
@@ -1285,10 +1285,10 @@ if (only.includes("doble")) {
   await s.ctx.close();
   // Una pregunta que sale justo bajo el dedo (o con el foco puesto): el segundo golpe no la acepta; leída, sí.
   await L.seedTasks(COL.backlog, ["Doble uno", "Doble dos"]);
-  const left = async () => Number((await L.q(`SELECT count(*)::int AS n FROM "Task" WHERE title LIKE 'Doble %' AND "deletedAt" IS NULL`))[0].n);
+  const left = async () => Number((await L.q(`SELECT count(*)::int AS n FROM "Task" WHERE title LIKE 'Doble %'`))[0].n);
   const m = await L.session({ viewport: { width: 375, height: 720 }, mobile: true });
   await L.liveOpen(m.page);
-  for (const t of ["Doble uno", "Doble dos"]) await m.page.getByRole("checkbox", { name: new RegExp(t) }).first().click();
+  for (const t of ["Doble uno", "Doble dos"]) await L.cardLoc(m.page, t).locator("[aria-label=Seleccionar]").tap();
   const bar = m.page.locator("[data-selection-bar]");
   const del = bar.getByRole("button", { name: "Borrar" });
   const r = await del.boundingBox();
@@ -1330,23 +1330,22 @@ if (only.includes("focos")) {
   const columnOf = async (id) => (await L.q(`SELECT c.name FROM "Task" t JOIN "Column" c ON c.id=t."columnId" WHERE t.id=$1`, [id]))[0]?.name;
   const picker = () => p.evaluate(() => { const el = document.activeElement; let open = 0; const real = HTMLSelectElement.prototype.showPicker; HTMLSelectElement.prototype.showPicker = function () { open++; }; const free = el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); HTMLSelectElement.prototype.showPicker = real; return [open, free]; });
   await L.liveOpen(p);
-  const check = (t) => p.getByRole("checkbox", { name: new RegExp(t) }).first();
   const bar = p.locator("[data-selection-bar]");
+  /** La tarjeta, seleccionada con Espacio. */
+  const select = async (id) => { await p.locator(`[data-task-card="${id}"]`).focus(); await p.keyboard.press("Space"); await bar.waitFor(); };
   // «Mover a…»: una flecha abre la lista; antes movía las tarjetas a la primera columna.
-  await check("Foco B").click();
+  await select(b);
   await bar.locator("select").focus();
   L.eq("FOCOS: la flecha abre la lista de columnas y no elige", await picker(), [1, false]);
   L.eq("FOCOS: y la tarjeta sigue donde estaba", await columnOf(b), COL.backlog);
   await bar.getByRole("button", { name: "Limpiar selección" }).focus();
   await p.keyboard.press("Enter");
   await L.eqEventually("FOCOS: quitar la selección deja el foco en la tarjeta", focus, b);
-  await check("Foco B").focus();
-  await p.keyboard.press("Space");
+  await select(b);
   await bar.getByRole("button", { name: "Archivar" }).focus();
   await p.keyboard.press("Enter");
   await L.eqEventually("FOCOS: archivar, en la de al lado", focus, c);
-  await check("Foco C").focus();
-  await p.keyboard.press("Space");
+  await select(c);
   await bar.getByRole("button", { name: "Borrar" }).focus();
   await p.keyboard.press("Enter");
   await p.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).focus();

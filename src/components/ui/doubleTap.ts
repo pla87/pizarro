@@ -23,6 +23,7 @@ export class DoubleTapRule {
   press(at: number, x: number, y: number): boolean {
     const { last } = this;
     this.last = { at, x, y };
+    this.key = null;
     return !!last && Math.hypot(x - last.x, y - last.y) <= NEAR_PX && this.repeats(last.at, at);
   }
 
@@ -30,6 +31,7 @@ export class DoubleTapRule {
   keyPress(at: number, name: string): boolean {
     const last = this.key;
     this.key = { at, name };
+    this.last = null; // entre los dos toques no hay teclas (cerrar con Escape y volver a pulsar sí cuenta)
     return !!last && last.name === name && this.repeats(last.at, at);
   }
 
@@ -68,8 +70,8 @@ export function installDoubleTapGuard(): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     dropping = false;
     droppedKey = null;
-    if ((e.key !== "Enter" && e.key !== " ") || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!rule.keyPress(performance.now(), e.key)) return;
+    if (e.repeat) return;
+    if (!rule.keyPress(performance.now(), e.key) || (e.key !== "Enter" && e.key !== " ") || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     droppedKey = e.key;
     drop(e);
   };

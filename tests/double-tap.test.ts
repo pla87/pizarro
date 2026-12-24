@@ -21,6 +21,9 @@ test("doble toque: cuenta si no se ha abierto nada, si es en otro sitio o pasado
   assert.equal(r.press(1300, 200, 50), false, "en otro sitio");
   r.opened(1350);
   assert.equal(r.press(1801, 200, 50), false, "medio segundo después");
+  r.opened(1850);
+  r.keyPress(1900, "Escape");
+  assert.equal(r.press(2000, 200, 50), false, "cerrado con Escape y vuelto a pulsar");
 });
 
 test("dos Intros seguidos: el segundo no acepta la pregunta que ha abierto el primero", () => {
