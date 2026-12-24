@@ -135,6 +135,30 @@ describe("deshacer con cambios ajenos posteriores", () => {
     assert.equal(expectOk(await undoChecked(f.project.id)).conflict?.message, "Ana Pruebas cambió 1 de estas tareas después. ¿Deshacer igualmente?");
   });
 
+  test("deshacer (y rehacer) el movimiento de una tarea que otra persona archivó: al restaurarla vuelve a la columna que dice el aviso", async () => {
+    const { me, ana, f } = await team();
+    const one = await makeTask(f, { title: "M1", position: 1000 });
+    const two = await makeTask(f, { title: "M2", position: 2000 });
+    const restored = async (id: string) => (await db.column.findUniqueOrThrow({ where: { id: (await db.task.findUniqueOrThrow({ where: { id } })).columnId } })).id;
+    await loginAs(me);
+    expectOk(await moveTasks([one.id, two.id], f.columns.doing));
+    await loginAs(ana);
+    expectOk(await archiveTasks([one.id, two.id]));
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id)).conflict!;
+    expectOk(await undoChecked(f.project.id, null, ask.entryId));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: one.id } })).archivedFromColumnId, f.columns.todo);
+    await loginAs(ana);
+    expectOk(await restoreTask(one.id));
+    assert.equal(await restored(one.id), f.columns.todo);
+    // La que sigue archivada, al rehacer, vuelve a salir de «En curso».
+    await loginAs(me);
+    const again = expectOk(await redoChecked(f.project.id));
+    if (again.conflict) expectOk(await redoChecked(f.project.id, null, again.conflict.entryId));
+    expectOk(await restoreTask(two.id));
+    assert.equal(await restored(two.id), f.columns.doing);
+  });
+
   test("un comentario ajeno no cuenta como conflicto al devolver campos (no se pisa nada)", async () => {
     const { me, ana, f } = await team();
     const task = await makeTask(f, { title: "Campos" });

@@ -866,6 +866,25 @@ async function clearStrayEvergreen(projectId: string): Promise<void> {
   });
 }
 
+/**
+ * Una tarea que otra persona archivó y a la que se le deshace (o rehace) un movimiento: al restaurarla va a la columna de la
+ * que se archivó (archivedFromColumnId), así que esa pasa a ser la que dice el aviso.
+ */
+async function rehomeArchived(projectId: string, ops: UndoOp[]): Promise<void> {
+  const sets = ops.flatMap((op) => (op.t === "task.set" ? [op] : []));
+  const archiving = new Set(sets.flatMap((op) => (op.data.archivedAt !== undefined || op.data.archivedFromColumnId !== undefined ? [op.id] : [])));
+  const moved = [...new Set(sets.flatMap((op) => (op.data.columnId !== undefined && !archiving.has(op.id) ? [op.id] : [])))];
+  if (!moved.length) return;
+  const archived = await db.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Task" WHERE "id" = ANY(${moved}::text[]) AND "projectId" = ${projectId} AND "archivedAt" IS NOT NULL AND "archivedFromColumnId" IS DISTINCT FROM "columnId"`;
+  if (!archived.length) return;
+  const ids = archived.map((t) => t.id);
+  await db.$transaction(async (tx) => {
+    await lockTaskRows(tx, ids);
+    await tx.$executeRaw`UPDATE "Task" SET "archivedFromColumnId" = "columnId" WHERE "id" = ANY(${ids}::text[]) AND "archivedAt" IS NOT NULL`;
+  });
+}
+
 /** Campos que taskUpdateData acepta: las entradas antiguas pueden traer otros (p. ej. externalUrl) y se ignoran. */
 const TASK_DATA_KEYS: ReadonlySet<string> = new Set<keyof TaskData>([
   "title", "description", "kindId", "color", "linkUrl", "position", "columnId", "assigneeId", "dueDate", "deliverableId",
@@ -1636,6 +1655,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       }
     }
   }
+  await rehomeArchived(projectId, ops);
   await clearStrayEvergreen(projectId);
   await resolvePositionTies(placed);
   await resolveColumnPositionTies(projectId, placedColumns);
