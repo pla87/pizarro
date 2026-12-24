@@ -5,6 +5,7 @@ import type { DraggableSyntheticListeners } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { AlignLeft, Loader2, CalendarClock, Check, CheckSquare, ExternalLink, FileText, GripVertical, Hourglass, Image as ImageIcon, Lock, MessageSquare, Paperclip, Repeat } from "lucide-react";
 import { blockerIsDone } from "@/lib/blocked";
+import { COLUMN_DROPPABLE_PREFIX } from "@/lib/collision";
 import { mentionsToPlain } from "@/lib/mentions";
 import { nextOccurrenceDue } from "@/lib/recurrence-date";
 import { DEFAULT_WAITING_DAYS, isWhite, MAX_TITLE, onColor } from "@/lib/constants";
@@ -108,7 +109,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({ id, eager = fal
       </div>
       {/* Detrás del nodo y no dentro: React fija los refs de un elemento después de los efectos de sus hijos, así que dentro,
           al montarse los dos a la vez (la tarjeta que se arrastra al pasar a otra columna), el nodo aún no estaría. */}
-      {near && <SortableBinding id={id} nodeRef={node} handleRef={handle} listenersRef={listeners} withHandle={dragHandle} />}
+      {near && <SortableBinding id={id} columnId={task?.columnId} nodeRef={node} handleRef={handle} listenersRef={listeners} withHandle={dragHandle} />}
     </>
   );
 });
@@ -119,14 +120,17 @@ export const SortableTaskCard = memo(function SortableTaskCard({ id, eager = fal
  * Desplazamiento en 2D y solo si lo hay: `translate3d` en todas las tarjetas de la columna (también con 0, 0) creaba una
  * capa de composición por tarjeta y repartirlas costaba más que el propio arrastre.
  */
-function SortableBinding({ id, nodeRef, handleRef, listenersRef, withHandle }: {
+function SortableBinding({ id, columnId, nodeRef, handleRef, listenersRef, withHandle }: {
   id: string;
+  columnId: string | undefined;
   nodeRef: RefObject<HTMLDivElement | null>;
   handleRef: RefObject<HTMLSpanElement | null>;
   listenersRef: RefObject<Listeners | null>;
   withHandle: boolean;
 }) {
-  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  // La columna en la que está guardada: durante el arrastre la tarjeta pasa por otras listas (ver lib/collision.ts).
+  const data = useMemo(() => ({ home: columnId && COLUMN_DROPPABLE_PREFIX + columnId }), [columnId]);
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, data });
   // Lo último que se puso en el nodo (al montar, nada: así lo deja también el desmontaje).
   const appliedRef = useRef({ move: "", transition: "", dragging: false });
   useLayoutEffect(() => {

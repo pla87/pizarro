@@ -61,6 +61,12 @@ export async function run() {
   await U.undoKey(p, "Control+z");
   await L.eqEventually("deshacer soltar sobre el título", () => L.dbOrder(COL.backlog), ["A", "B", "C", "D"]);
 
+  // --- soltar sobre el título de otra columna: al final ---
+  await U.drag(p, "A", { title: COL.doing });
+  await L.eqEventually("soltar sobre el título de otra columna: al final (BD)", () => L.dbOrder(COL.doing), ["X", "Y", "A"]);
+  await U.undoKey(p, "Control+z");
+  await L.eqEventually("deshacer soltar sobre el título de otra", () => L.dbOrder(COL.backlog), ["A", "B", "C", "D"]);
+
   // --- entre columnas ---
   await U.drag(p, "B", { card: "Y", where: "top" });
   await L.eqEventually("cruzar columnas: BD destino (entre X e Y)", () => L.dbOrder(COL.doing), ["X", "B", "Y"]);

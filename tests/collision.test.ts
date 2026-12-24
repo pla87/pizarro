@@ -116,9 +116,9 @@ test("en el hueco entre dos tarjetas manda la más cercana (no la columna); por 
 test("la tarjeta de la propia columna, soltada sobre el título: manda la primera (y se pone la primera); la de otra columna va al final", () => {
   const rects = { "col:a": rect(0, 0, 100, 600), t1: rect(5, 100, 90, 60), t2: rect(5, 170, 90, 60), t3: rect(5, 240, 90, 60) };
   const card = (id: string) => ({ id, key: id, data: { current: id.startsWith("t") ? { sortable: { containerId: "col:a", index: 0 } } : undefined }, disabled: false, node: { current: null }, rect: { current: null } });
-  const over = (containerId: string, y: number) =>
+  const over = (containerId: string, y: number, home = containerId) =>
     boardCollisionDetection({
-      active: { id: "t3", data: { current: { sortable: { containerId } } }, rect: { current: { initial: null, translated: null } } },
+      active: { id: "t3", data: { current: { sortable: { containerId }, home } }, rect: { current: { initial: null, translated: null } } },
       collisionRect: rect(5, y, 90, 60),
       droppableRects: new Map(Object.entries(rects)),
       droppableContainers: Object.keys(rects).map(card),
@@ -128,6 +128,9 @@ test("la tarjeta de la propia columna, soltada sobre el título: manda la primer
   assert.equal(over("col:a", 400), "t3", "bajo la última, la última");
   assert.equal(over("col:b", 20), "col:a");
   assert.equal(over("col:b", 400), "col:a");
+  // Ya pintada en la columna de destino (al pasar por encima), sigue siendo de otra.
+  assert.equal(over("col:a", 20, "col:b"), "col:a", "sobre el título de otra, al final");
+  assert.equal(over("col:a", 400, "col:b"), "t3");
 });
 
 test("cada medida se lee una vez por detección y solo las de la columna bajo el puntero", () => {
