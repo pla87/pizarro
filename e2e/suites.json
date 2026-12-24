@@ -410,6 +410,7 @@
       "src/app/api/projects/[projectId]/documents/**"
     ],
     "documentacion-notas-e2e": [
+      "src/components/FocusRefresh.tsx",
       "src/components/docs/**",
       "src/components/ui/DescriptionField.tsx",
       "src/components/ui/LazyMarkdown.tsx",

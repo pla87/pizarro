@@ -696,12 +696,23 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const [name, setName] = useState(doc.name);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(doc.name);
+  /** El nombre al empezar a cambiarlo: guardar sin tocarlo no deshace el cambio que haya hecho otra persona mientras tanto. */
+  const [draftFrom, setDraftFrom] = useState(doc.name);
   const renameForm = useRef<HTMLFormElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   // El tamaño de una nota cambia al escribir (el de la lista llega con el refresco al cerrar).
   const [size, setSize] = useState(doc.size);
   const [changedAt, setChangedAt] = useState(doc.changedAt);
+  // La lista nueva trae otro nombre, tamaño o fecha (lo ha cambiado otra persona, u otra pestaña): el visor también. Campo a
+  // campo, porque una lista pedida antes de un cambio de aquí todavía trae lo de antes.
+  const [listed, setListed] = useState(doc);
+  if (listed !== doc) {
+    setListed(doc);
+    if (doc.name !== listed.name) setName(doc.name);
+    if (doc.size !== listed.size) setSize(doc.size);
+    if (doc.changedAt !== listed.changedAt) setChangedAt(doc.changedAt);
+  }
   // Cerrado el visor, el guardado de lo último escrito puede llegar después: entonces refresca la lista (tamaño).
   const closed = useRef(false);
   const src = `/api/documents/${doc.id}`;
@@ -739,7 +750,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
 
   async function rename() {
     const next = draft.trim();
-    if (!next || next === name) return stopRenaming();
+    if (!next || next === name || next === draftFrom) return stopRenaming();
     setBusy(true);
     const res = await renameDocument(doc.id, next).catch((e: unknown) => actionThrowResult(e, t));
     setBusy(false);
@@ -780,7 +791,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <span dir="auto" className="truncate">{name}</span>
-            <button ref={renameButton} type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setEditing(true); }}>
+            <button ref={renameButton} type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setDraftFrom(name); setEditing(true); }}>
               <Pencil size={14} />
             </button>
           </span>
