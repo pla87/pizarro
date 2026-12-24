@@ -508,8 +508,19 @@ if (only.includes("estrecho")) {
     const name = p.locator("#existing-project-mv_largo");
     await name.waitFor();
     L.eq("«Existing projects» a 320 px: el nombre se lee entero", await name.evaluate((e) => [e.innerText, e.scrollWidth > e.clientWidth]), [long, false]);
+    // Ronda 94: Ajustes → Tablero con nombres largos sin un solo espacio.
+    const word = "X".repeat(60);
+    await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ('mv_label',$1,$2,'#2563eb')`, [project.id, word]);
+    await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,description,position) VALUES ('mv_del',$1,$2,$2,999)`, [project.id, word]);
+    await L.goto(p, `${L.BASE}/p/${project.id}/settings?tab=tablero`);
+    const remove = p.getByRole("button", { name: `Delete ${word}`, exact: true });
+    await remove.first().waitFor();
+    L.eq("Ajustes → Tablero a 320 px no se desplaza a lo ancho", await p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollWidth - e.clientWidth))), 0);
+    L.eq("Ajustes → Tablero a 320 px: «Delete» de la etiqueta y del entregable quedan dentro", await remove.evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 28; })), [true, true]);
     await n.ctx.close();
   } finally {
+    await L.q(`DELETE FROM "Label" WHERE id='mv_label'`);
+    await L.q(`DELETE FROM "Deliverable" WHERE id='mv_del'`);
     await L.q(`UPDATE "User" SET locale='ES', role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await L.q(`UPDATE "Column" SET name=$1 WHERE name='Next release' AND "projectId"=$2`, [COL.next, project.id]);
     await L.q(`DELETE FROM "Project" WHERE id='mv_largo'`);

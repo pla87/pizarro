@@ -871,10 +871,10 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
   if (!editing) {
     return (
       <li className="flex items-center gap-2">
-        <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
-        <button ref={pencil} className="btn-icon ml-auto h-7 w-7" onClick={() => { opened.current = { name: label.name, color: label.color }; setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
+        <span className="min-w-0 rounded px-2 py-0.5 text-xs font-medium break-words" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
+        <button ref={pencil} className="btn-icon ml-auto h-7 w-7 shrink-0" onClick={() => { opened.current = { name: label.name, color: label.color }; setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
         <button
-          className="btn-icon h-7 w-7 hover:text-red-600"
+          className="btn-icon h-7 w-7 shrink-0 hover:text-red-600"
           aria-label={t("Borrar {name}", { name: label.name })}
           onClick={async (e) => {
             const button = e.currentTarget;
@@ -1035,12 +1035,12 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         {rows.map((d) => (
           <li key={d.id} className="flex items-start gap-3 py-2">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">{d.name}</div>
+              <div className="text-sm font-medium break-words">{d.name}</div>
               <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1"><CalendarClock size={12} /> {d.dueDate ? formatDay(d.dueDate, undefined, locale) : t("Sin fecha")}</span>
                 <span>{d.taskCount === 1 ? t("1 tarjeta") : t("{n} tarjetas", { n: d.taskCount })}</span>
               </div>
-              {d.description && <p className="mt-0.5 text-xs text-slate-500">{d.description}</p>}
+              {d.description && <p className="mt-0.5 text-xs break-words text-slate-500">{d.description}</p>}
             </div>
             <button className="btn-icon h-7 w-7" aria-label={t("Editar {name}", { name: d.name })} onClick={() => open(d)}>
               <Pencil size={14} />
