@@ -11,6 +11,7 @@ import { DictationButton, insertIntoField } from "./DictationButton";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
 import { MentionTextarea, type MentionCommand } from "./MentionTextarea";
 import { applyTextareaEdit } from "./textarea-edit";
+import { tooDeepMarkdown } from "@/lib/markdown-depth";
 import { tablesOnlyMarkdown } from "@/lib/paste-table";
 import { wordListMarkdown } from "@/lib/paste-word-list";
 import type { EditAnchor } from "@/lib/edit-anchor";
@@ -99,9 +100,12 @@ function imageMarkdown(img: InlineImage): string {
  * conserva su función de mover el foco, así que el teclado nunca queda atrapado. Los botones de la barra están fuera del orden
  * de Tab; se entra con Alt+F10 (flechas para moverse; Tab o Escape vuelven al texto).
  */
-export function DescriptionField({ id, mode, value, onValueChange, users, placeholder, autoFocus, onCommand, onSubmit, onCancel, textareaRef, textareaClassName, startAt, onFiles, onUploadsChange }: Props) {
+export function DescriptionField({ id, mode: chosen, value, onValueChange, users, placeholder, autoFocus, onCommand, onSubmit, onCancel, textareaRef, textareaClassName, startAt, onFiles, onUploadsChange }: Props) {
   const t = useT();
   const toast = useToast();
+  // Un texto demasiado anidado (tooDeepMarkdown) colgaría el editor con barra: se edita como texto.
+  const [deep] = useState(() => chosen === "WYSIWYG" && tooDeepMarkdown(value));
+  const mode = deep ? "MARKDOWN" : chosen;
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useImperativeHandle(textareaRef, () => inner.current!);

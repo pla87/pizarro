@@ -3,6 +3,7 @@ import { escapeHtml } from "./html-escape";
 import { formatDate } from "./format";
 import { formatSize } from "./format-size";
 import { withoutEmptyFormSections } from "./form-sections";
+import { tooDeepMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
 import { MAX_SHARE_COMMENT, type ShareNotice } from "./share-out-core";
@@ -130,7 +131,15 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       },
     },
   });
-  return marked.parse(mentionsToPlain(underlineToLink(markdown)), { async: false });
+  const source = mentionsToPlain(underlineToLink(markdown));
+  // Demasiado anidado (o algo que marked no sabe leer): el texto tal cual. Uno solo no puede dejar sin página a los demás.
+  const plain = () => `<p class="plain">${escapeHtml(mentionsToPlain(markdown))}</p>`;
+  if (tooDeepMarkdown(source)) return plain();
+  try {
+    return marked.parse(source, { async: false });
+  } catch {
+    return plain();
+  }
 }
 
 const CSS = `
@@ -141,7 +150,7 @@ main{max-width:760px;margin:0 auto;padding:16px}h1{font-size:1.35rem;margin:8px 
 .muted{color:var(--muted);font-size:.85rem}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
 .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}.badge{font-size:.75rem;font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid currentColor}
 .done{color:var(--ok)}.notice{border-left:4px solid var(--brand);padding:8px 12px;background:var(--card);border-radius:8px;margin:12px 0}.notice.err{border-color:var(--warn)}
-.desc img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:6px}.desc{overflow-wrap:anywhere}.card{overflow-wrap:anywhere}.desc pre{overflow-x:auto;white-space:pre}.desc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:10px 0}.desc th,.desc td{border:1px solid var(--cell);padding:4px 8px;vertical-align:top;overflow-wrap:break-word;min-width:6em}.desc th:not([align]),.desc td:not([align]){text-align:left}.desc th{background:var(--bg);font-weight:600}ul.sub{list-style:none;padding:0;margin:6px 0}ul.sub li{margin:2px 0}
+.desc img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:6px}.desc{overflow-wrap:anywhere}.plain{white-space:pre-wrap}.card{overflow-wrap:anywhere}.desc pre{overflow-x:auto;white-space:pre}.desc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:10px 0}.desc th,.desc td{border:1px solid var(--cell);padding:4px 8px;vertical-align:top;overflow-wrap:break-word;min-width:6em}.desc th:not([align]),.desc td:not([align]){text-align:left}.desc th{background:var(--bg);font-weight:600}ul.sub{list-style:none;padding:0;margin:6px 0}ul.sub li{margin:2px 0}
 ul.files{padding-left:18px;margin:6px 0}ul.files li.img{list-style:none;margin-left:-18px;margin-bottom:8px}ul.files li.img img{display:block;max-width:200px;max-height:140px;width:auto;height:auto;border:1px solid var(--line);border-radius:6px;margin-bottom:2px}.by{margin:0}a{color:var(--brand)}form{margin:8px 0 0}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input,textarea,button{font:inherit;color:inherit}input,textarea{font-size:16px}input[type=date],textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 textarea{width:100%;min-height:70px}button{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}

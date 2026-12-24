@@ -10,6 +10,7 @@ import {
   hashShareToken, inShareGrace, isShareNotice, isShareTokenShape, MAX_SHARE_PAGE_COMMENTS, newShareToken, parseShareDate,
   SHARE_LIMITS, SHARE_PAGE_CSP, SHARE_TOKEN_LENGTH, shareFormAllowed, shareIpKey, shareKeyOf, shareNotifyBucket, shareResponseHeaders, shareUrl,
 } from "../src/lib/share-out-core";
+import { escapeHtml } from "../src/lib/html-escape";
 import { shareAttachmentPath, shareExpiryDay, shareMarkdownHtml, shareMessageHtml, sharePageHtml, shareUnsentHtml, type SharePageData } from "../src/lib/share-out-page";
 import { excerpt } from "../src/lib/mentions";
 import { rateLimit } from "../src/lib/rate-limit";
@@ -125,6 +126,15 @@ test("ronda 72: pulsar una imagen de la descripción la abre en otra pestaña (?
     assert.equal(out.match(/<a /g)?.length, 1, out);
     assert.ok(out.includes(img), out);
   }
+});
+
+test("un texto demasiado anidado no deja la página sin abrir: sale tal cual, escapado", () => {
+  const opts = { token: "tok", attachments: new Set<string>(), appOrigin: null };
+  for (const body of [">".repeat(2000), "- ".repeat(990) + "<b>fin</b>", "1. ".repeat(600) + "fin", ">- ".repeat(600), "*a ".repeat(330) + " a*".repeat(330)]) {
+    assert.equal(shareMarkdownHtml(body, opts), `<p class="plain">${escapeHtml(body)}</p>`);
+  }
+  // Lo que alguien escribe de verdad conserva su formato.
+  assert.match(shareMarkdownHtml("> > cita\n\n- a\n  - b\n    - **c**", opts), /<blockquote>[\s\S]*<ul>[\s\S]*<strong>c<\/strong>/);
 });
 
 test("ronda 93: cada casilla «- [ ]» se llama como el texto de su línea, sin abrir la puerta a HTML de la persona", () => {

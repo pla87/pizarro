@@ -1,9 +1,10 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { T } from "@/i18n/core";
+import { tooDeepMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { rehypeTaskLabels } from "@/lib/task-line-labels";
-import { markdownComponents, markdownSource } from "./markdown-parts";
+import { DeepText, markdownComponents, markdownSource } from "./markdown-parts";
 import { rehypeEmailSafe } from "./EmailSafe";
 
 /**
@@ -12,10 +13,12 @@ import { rehypeEmailSafe } from "./EmailSafe";
  * política de privacidad, condiciones y licencia (páginas públicas que se abren sin sesión, a menudo desde el móvil).
  */
 export function StaticMarkdown({ children, t }: { children: string; t: T }) {
+  const source = markdownSource(children);
+  if (tooDeepMarkdown(source)) return <DeepText text={children} />;
   return (
     <div className="prose-md">
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeTaskLabels, rehypeEmailSafe]} urlTransform={safeMarkdownUrl} components={markdownComponents(t)}>
-        {markdownSource(children)}
+        {source}
       </ReactMarkdown>
     </div>
   );

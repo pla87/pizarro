@@ -3,7 +3,8 @@ import { COPY_MARKER } from "./markdown-copy";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
 import { escapeHtml } from "./html-escape";
 import { isAttachmentSrc } from "./attachment-refs";
-import { mentionsToMarkdown } from "./mentions";
+import { tooDeepMarkdown } from "./markdown-depth";
+import { mentionsToMarkdown, mentionsToPlain } from "./mentions";
 
 /**
  * HTML de un Markdown de descripción para el portapapeles (Docs, Gmail…): negrita, listas, títulos, enlaces.
@@ -24,6 +25,7 @@ export function markdownToHtml(markdown: string, origin = ""): string {
       image: ({ href, text }) => (isAttachmentSrc(href) ? `<img alt="${escapeHtml(text)}" src="${escapeHtml(origin + href)}">` : escapeHtml(text)),
     },
   });
-  const body = marked.parse(mentionsToMarkdown(underlineToLink(markdown)), { async: false });
+  const source = mentionsToMarkdown(underlineToLink(markdown));
+  const body = tooDeepMarkdown(source) ? `<p>${escapeHtml(mentionsToPlain(markdown)).replace(/\r\n|\r|\n/g, "<br>")}</p>` : marked.parse(source, { async: false });
   return `<div ${COPY_MARKER}="1">${body}</div>`;
 }

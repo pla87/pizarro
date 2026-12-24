@@ -5,10 +5,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "@/i18n/client";
 import { rehypeHeadingIds } from "@/lib/heading-ids";
+import { tooDeepMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { rehypeSearchHighlight } from "@/lib/search-highlight";
 import { rehypeTaskLabels } from "@/lib/task-line-labels";
-import { markdownComponents, markdownSource } from "./markdown-parts";
+import { DeepText, markdownComponents, markdownSource } from "./markdown-parts";
 import { rehypeEmailSafe } from "./EmailSafe";
 
 /**
@@ -34,13 +35,15 @@ export const Markdown = memo(function Markdown({ children, headingIds = false, h
     return highlight ? [() => rehypeSearchHighlight(highlight), ...base] : base;
   }, [headingIds, highlight]);
   const components = useMemo(() => markdownComponents(t), [t]);
+  const source = useMemo(() => markdownSource(children), [children]);
+  if (useMemo(() => tooDeepMarkdown(source), [source])) return <DeepText text={children} />;
   return (
     <div className="prose-md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]} rehypePlugins={plugins} components={components}
         urlTransform={resolveUrl ? (url, key) => (key === "href" || key === "src" ? safeMarkdownUrl(resolveUrl(url, key)) : safeMarkdownUrl(url)) : safeMarkdownUrl}
       >
-        {markdownSource(children)}
+        {source}
       </ReactMarkdown>
     </div>
   );

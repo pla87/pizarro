@@ -6,6 +6,7 @@
 import { Marked, type Token, type Tokens } from "marked";
 import { decodeEntities } from "./markdown-entities";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
+import { tooDeepMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 
 /** Trozo de texto con su formato. `href` solo para enlaces http(s) o mailto. */
@@ -134,6 +135,7 @@ export function markdownToPdfBlocks(markdown: string): PdfBlock[] {
   if (!source.trim()) return [];
   const lexer = new Marked({ gfm: true, breaks: false });
   try {
+    if (tooDeepMarkdown(source)) throw new RangeError("Demasiado anidado");
     return blocks(lexer.lexer(source), 0);
   } catch {
     // Entrada patológica (miles de citas anidadas, «> > > …») que agota la pila de marked: esta descripción va como
