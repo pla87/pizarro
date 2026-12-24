@@ -41,7 +41,9 @@ if (only.includes("hdr")) {
         const vw = document.documentElement.clientWidth;
         const shown = (el) => el.getClientRects().length > 0;
         const bad = [];
-        for (const row of [document.querySelector("h1")?.parentElement, document.querySelector("header")].filter((x) => x && shown(x))) {
+        // El h1 que se ve: en el móvil y la tableta hay otro, solo para el lector de pantalla.
+        const h1 = [...document.querySelectorAll("main h1")].find((x) => shown(x) && !x.classList.contains("sr-only"));
+        for (const row of [h1?.parentElement, document.querySelector("header")].filter((x) => x && shown(x))) {
           for (const el of row.querySelectorAll("button, a, input")) {
             if (!shown(el)) continue;
             const b = el.getBoundingClientRect();
@@ -55,11 +57,10 @@ if (only.includes("hdr")) {
         const boxes = tools && shown(tools) ? [...tools.querySelectorAll("button")].filter(shown).map((b) => b.getBoundingClientRect()) : [];
         const gaps = boxes.slice(1).map((b, i) => Math.round(b.left - boxes[i].right));
         const labels = document.querySelector("[data-labels]")?.getAttribute("data-labels") ?? null;
-        const h1 = document.querySelector("main h1");
         return {
           bad, truncated: text ? text.scrollWidth > text.clientWidth + 1 : false, title: text?.closest("[title]")?.getAttribute("title") ?? "",
           gaps, labels, minSize: boxes.length ? Math.min(...boxes.map((b) => Math.min(b.width, b.height))) : null,
-          headerSelector: h1 && shown(h1) ? h1.querySelectorAll("[aria-haspopup]").length : null,
+          headerSelector: h1 ? h1.querySelectorAll("[aria-haspopup]").length : null,
           sidebarSelector: [...document.querySelectorAll("aside button[aria-haspopup=menu]")].filter(shown).length,
           topSelector: [...document.querySelectorAll("header [data-project-name]")].filter((el) => shown(el) && el.closest("button[aria-haspopup=menu]")).length,
           headerReport: [...document.querySelectorAll("main button")].filter((b) => shown(b) && (b.getAttribute("aria-label") === "Informe PDF" || b.textContent.trim() === "Informe PDF")).length,

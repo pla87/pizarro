@@ -292,7 +292,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - **Ronda 93 (sin publicar todavía):** 24 mejoras del registro, elegidas por el propietario (30 a 42, 48 a 57 y 61): el aviso de una
   asignación sale a los 20 s y se retira al deshacerla, subtareas al momento entre dos personas, borradores de subtareas y comentarios,
   quien pierde el acceso lo sabe al momento, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y Excel, botón «atrás» del
-  móvil y zonas de toque. Dos migraciones que solo añaden. NNNN e2e. Prueba en real: `docs/PRUEBAS.md` §42.
+  móvil y zonas de toque. Dos migraciones que solo añaden. 4499 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
