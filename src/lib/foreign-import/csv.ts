@@ -11,6 +11,8 @@
 //   fecha límite due date, due, deadline, date due, fecha límite, vencimiento…           (Asana/Wekan «Due Date», Kanboard «Date Due»)
 //   responsable assignee, assignees, assigned to, owner, members, responsable…, y su email («Assignee Email» de Asana)
 //   prioridad   priority, prioridad                                                      (Urgent/High/Medium/Low, P0-P4, Kanboard 0-3)
+//   coste       coste, cost, importe, precio, price, presupuesto, budget; en euros («1.234,56 €», «$1,200»: numbers.ts)
+//   horas       horas estimadas, estimated hours… y horas reales, actual hours… («7,5», «2h 30m», «1:30»). «Horas» a secas, no: no dice cuáles
 //   archivada   archived, archivada, archivado
 //   referencia  task id, card id, id, reference, referencia…                             (Asana «Task ID», Kanboard «Task Id»): va a la descripción
 //   tarea madre parent task, tarea padre, tarea principal, subtarea de                   (Asana «Parent task»): si coincide por título con otra fila, la fila pasa a ser su subtarea
@@ -20,6 +22,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import { labelKey } from "../name-spaces";
+import { decimalMark, isBlankNumber, parseAmount, parseHours } from "./numbers";
 import { priorityByName, type TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay } from "./text";
@@ -139,7 +142,7 @@ export function parseCsv(input: string, delimiter?: string, maxRows = Infinity, 
   return rows;
 }
 
-type Field = "title" | "description" | "column" | "labels" | "due" | "assignee" | "assigneeEmail" | "priority" | "archived" | "key" | "parent" | "completed";
+type Field = "title" | "description" | "column" | "labels" | "due" | "assignee" | "assigneeEmail" | "priority" | "archived" | "key" | "parent" | "completed" | "cost" | "estimatedHours" | "actualHours";
 
 /** Cabeceras (ya sin acentos ni mayúsculas) de cada campo, en orden de preferencia. */
 const HEADERS: Record<Field, string[]> = {
@@ -156,6 +159,9 @@ const HEADERS: Record<Field, string[]> = {
   archived: ["archivada", "archivado", "archivadas", "archived"],
   key: ["task id", "card id", "id", "clave", "referencia", "reference", "task number", "card number"],
   parent: ["parent task", "tarea principal", "tarea padre", "subtarea de"],
+  cost: ["coste", "costo", "cost", "importe", "precio", "price", "presupuesto", "budget", "coste estimado", "estimated cost"],
+  estimatedHours: ["horas estimadas", "estimated hours", "horas previstas", "planned hours"],
+  actualHours: ["horas reales", "actual hours", "horas trabajadas", "horas dedicadas", "hours spent", "spent hours", "hours worked"],
   completed: ["completed at", "completed", "completada", "completado", "fecha de finalizacion", "resolved", "resolucion", "resolution date"],
 };
 /** Campos que juntan las columnas de todos los nombres de su lista que aparezcan (el resto se queda con la primera). */
@@ -168,6 +174,9 @@ interface CsvMapping {
   unread: number[];
 }
 
+/** Unidad al final de una cabecera (ya con fold). */
+const UNIT = /\s*(?:\((?:€|eur|euros?|h|hs|hrs?|horas?|hours?)\)|(?<=\s)(?:€|eur|euros?))$/;
+
 /** Qué columna del archivo es cada campo (por la cabecera). Una cabecera repetida solo cuenta la primera vez. */
 export function mapHeaders(header: string[]): CsvMapping {
   const first = new Map<string, number>();
@@ -176,6 +185,8 @@ export function mapHeaders(header: string[]): CsvMapping {
   // Los nombres de campo del JSON de Pizarro y de muchas API van pegados («dueDate», «assignedTo»): también como dos
   // palabras. Después de todas las cabeceras tal cual, que tienen preferencia.
   named.forEach((h, i) => { const name = fold(h.replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")); if (!first.has(name)) first.set(name, i); });
+  // Y sin la unidad que lleven detrás: «Coste (€)», «Cost EUR», «Horas estimadas (h)».
+  named.forEach((h, i) => { const name = fold(h).replace(UNIT, ""); if (!first.has(name)) first.set(name, i); });
   const columns: Partial<Record<Field, number[]>> = {};
   const used = new Set<number>();
   for (const field of Object.keys(HEADERS) as Field[]) {
@@ -212,6 +223,9 @@ const PRIORITY_CODES = new Map<string, TaskPriorityValue>([
 export function foreignPriority(raw: string): TaskPriorityValue | null {
   return priorityByName(raw) ?? PRIORITY_CODES.get(fold(raw)) ?? null;
 }
+
+/** Lo que tiene una fila y no cabe en una subtarea (solo título y si está hecha). */
+const SUBTASK_LOSES: Field[] = ["due", "description", "assignee", "assigneeEmail", "labels", "priority", "cost", "estimatedHours", "actualHours"];
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
 /** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
@@ -294,7 +308,12 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const warnings: string[] = [];
   const clipped = { n: 0 };
   let badDates = 0;
-  let subDates = 0;
+  let badCosts = 0;
+  let badHours = 0;
+  let foreignCosts = 0;
+  /** Subtareas con datos que una subtarea no guarda, y cuáles son. */
+  let subLosses = 0;
+  const lostFields = new Set<Field>();
   let completed = 0;
   let badPriorities = 0;
   let noTitle = 0;
@@ -350,6 +369,21 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   // Un solo orden día/mes para toda la columna de fechas (decideDayOrder): no «03/04» de una manera y «03/21» de otra.
   const dates = decideDayOrder(columns.due ? data.filter((_, i) => !subOf.has(i)).map((r) => cell(r.row, "due")) : [], opts.locale);
 
+  // Lo mismo con los decimales de cada columna de cifras («1.234» y «12,5»).
+  const marks = Object.fromEntries((["cost", "estimatedHours", "actualHours"] as const).map((f) => [f, columns[f] ? decimalMark(data.map((r) => cell(r.row, f))) : null]));
+  const numberCell = (row: string[], f: "cost" | "estimatedHours" | "actualHours"): string | null => {
+    const raw = cell(row, f);
+    if (isBlankNumber(raw)) return null;
+    if (f !== "cost") {
+      const hours = parseHours(raw, marks[f]!);
+      if (!hours) badHours++;
+      return hours;
+    }
+    const { value, foreign } = parseAmount(raw, marks[f]!);
+    if (!value) badCosts++; else if (foreign) foreignCosts++;
+    return value;
+  };
+
   const tasks: ForeignTask[] = [];
   const taskAt = new Map<number, ForeignTask>();
   const subtasks = new Map<number, { title: string; done: boolean }[]>();
@@ -360,7 +394,9 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
       // Sin valor en la columna de completada, lo dice el estado de la fila.
       list.push({ title: r.title, done: isDoneCell(cell(row, "completed"), cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
-      if (cell(row, "due")) subDates++;
+      const lost = SUBTASK_LOSES.filter((f) => cell(row, f).trim() && !(f in marks && isBlankNumber(cell(row, f))));
+      if (lost.length) subLosses++;
+      lost.forEach((f) => lostFields.add(f));
       return;
     }
     const extra: string[] = [];
@@ -389,6 +425,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const task: ForeignTask = {
       title: r.title, description, column: columnFor(row), archived: columns.archived ? TRUE_RE.test(cell(row, "archived").trim()) : false,
       due, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
+      cost: numberCell(row, "cost"), estimatedHours: numberCell(row, "estimatedHours"), actualHours: numberCell(row, "actualHours"),
     };
     if (opts.warnCompleted && !task.archived && isDoneCell(cell(row, "completed"), "") && !isDoneName(cell(row, "column"))) completed++;
     taskAt.set(i, task);
@@ -408,9 +445,19 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const dateWarning = dates.mixed ? mixedDayOrderWarning(t, dates.order) : undefined;
   if (dateWarning) warnings.push(dateWarning);
   if (badDates) warnings.push(badDates === 1 ? t("1 fecha límite no se pudo interpretar y se ha ignorado.") : t("{n} fechas límite no se pudieron interpretar y se han ignorado.", { n: badDates }));
-  if (subDates) warnings.push(subDates === 1 ? t("1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).") : t("{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).", { n: subDates }));
+  if (subLosses) {
+    const names: Partial<Record<Field, string>> = {
+      due: t("fecha límite"), description: t("descripción"), assignee: t("responsable"), assigneeEmail: t("responsable"), labels: t("etiquetas"), priority: t("prioridad"),
+      cost: t("coste"), estimatedHours: t("horas estimadas"), actualHours: t("horas reales"),
+    };
+    const fields = [...new Set(SUBTASK_LOSES.filter((f) => lostFields.has(f)).map((f) => names[f]!))].join(", ");
+    warnings.push(subLosses === 1 ? t("1 subtarea traía datos que las subtareas no guardan y no se han importado: {fields}.", { fields }) : t("{n} subtareas traían datos que las subtareas no guardan y no se han importado: {fields}.", { n: subLosses, fields }));
+  }
   if (completed) warnings.push(completed === 1 ? t("1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala.") : t("{n} tareas ya estaban completadas y han entrado en una columna de pendientes. Revísalas.", { n: completed }));
   if (badPriorities) warnings.push(badPriorities === 1 ? t("1 prioridad no se reconoció y se ha ignorado.") : t("{n} prioridades no se reconocieron y se han ignorado.", { n: badPriorities }));
+  if (badCosts) warnings.push(badCosts === 1 ? t("1 coste no se pudo interpretar y se ha ignorado.") : t("{n} costes no se pudieron interpretar y se han ignorado.", { n: badCosts }));
+  if (badHours) warnings.push(badHours === 1 ? t("1 cifra de horas no se pudo interpretar y se ha ignorado.") : t("{n} cifras de horas no se pudieron interpretar y se han ignorado.", { n: badHours }));
+  if (foreignCosts) warnings.push(foreignCosts === 1 ? t("1 coste venía en otra moneda y ha entrado con la misma cifra, en euros. Revísalo.") : t("{n} costes venían en otra moneda y han entrado con la misma cifra, en euros. Revísalos.", { n: foreignCosts }));
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
   if (extraSubtasks) warnings.push(extraSubtasks === 1 ? t("1 subtarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.subtasksPerTask }) : t("{n} subtareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraSubtasks, max: FOREIGN_LIMITS.subtasksPerTask }));
   if (!tasks.length) throw new AppError("El CSV no tiene ninguna fila con título.");

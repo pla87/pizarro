@@ -29,6 +29,10 @@ export interface ForeignTask {
   /** Comentarios con el autor original ya citado en el texto; la fecha original se conserva si se conoce. */
   comments: { body: string; createdAt: Date | null }[];
   priority: TaskPriorityValue | null;
+  /** Coste y horas como se guardan («1234.50»); sin la columna, faltan. */
+  cost?: string | null;
+  estimatedHours?: string | null;
+  actualHours?: string | null;
   /** Responsables del origen; solo se asignan los que coincidan con un usuario que ya existe. */
   assignees: ForeignPerson[];
 }

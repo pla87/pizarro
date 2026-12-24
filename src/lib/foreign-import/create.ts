@@ -152,7 +152,8 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
 
     taskRows.push({
       id, projectId, columnId: columnIds[col]!, title: task.title, description, kindId, position: pos, assigneeId, createdById: user.id,
-      dueDate: task.due ? isoToDate(task.due) : null, priority: task.priority, archivedAt: task.archived ? now : null, archivedFromColumnId: task.archived ? columnIds[col]! : null,
+      dueDate: task.due ? isoToDate(task.due) : null, priority: task.priority, cost: task.cost ?? null, estimatedHours: task.estimatedHours ?? null, actualHours: task.actualHours ?? null,
+      archivedAt: task.archived ? now : null, archivedFromColumnId: task.archived ? columnIds[col]! : null,
     });
     // Una tarea con más etiquetas de las que admite el editor (updateTask: 20) no se podría volver a guardar.
     const taskLabels = new Set<string>();
@@ -167,7 +168,11 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     for (const c of task.comments) commentRows.push({ id: newId(), taskId: id, authorId: user.id, body: c.body, createdAt: c.createdAt && c.createdAt.getTime() <= now.getTime() ? c.createdAt : now });
   });
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
-  const fields = normalizeTaskFields(board.tasks.some((x) => x.priority) ? ["priority"] : []);
+  const fields = normalizeTaskFields([
+    ...(board.tasks.some((x) => x.priority) ? ["priority"] : []),
+    ...(board.tasks.some((x) => x.cost) ? ["cost"] : []),
+    ...(board.tasks.some((x) => x.estimatedHours || x.actualHours) ? ["hours"] : []),
+  ]);
   const projectName = await freeProjectName(user, board.name, t("(importado)"));
   const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
 

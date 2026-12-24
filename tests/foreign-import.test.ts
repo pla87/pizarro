@@ -385,9 +385,40 @@ describe("CSV: tablero", () => {
     const own = (w: string[]) => w.filter((x) => x.includes("subtarea"));
     const b = csv("título,fecha límite,tarea principal\nA,10/02/2027,\nB,15/02/2027,A\nC,,A\nSuelta,16/02/2027,No está\n");
     assert.deepEqual(b.tasks.map((x) => [x.title, x.due, x.subtasks.length]), [["A", "2027-02-10", 2], ["Suelta", "2027-02-16", 0]]);
-    assert.deepEqual(own(b.warnings), ["1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha)."]);
-    assert.deepEqual(own(csv("título,fecha límite,tarea principal\nA,,\nB,15/02/2027,A\nC,16/02/2027,A\n").warnings), ["2 fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha)."]);
+    assert.deepEqual(own(b.warnings), ["1 subtarea traía datos que las subtareas no guardan y no se han importado: fecha límite."]);
+    assert.deepEqual(own(csv("título,fecha límite,tarea principal\nA,,\nB,15/02/2027,A\nC,16/02/2027,A\n").warnings), ["2 subtareas traían datos que las subtareas no guardan y no se han importado: fecha límite."]);
     assert.deepEqual(csv("título,fecha límite,tarea principal\nA,10/02/2027,\nB,,A\n").warnings, []);
+  });
+
+  test("lo demás que pierde una fila que pasa a subtarea también se dice: descripción, responsable, etiquetas, prioridad, coste y horas", () => {
+    const b = csv("título,descripción,responsable,email,etiquetas,prioridad,coste,horas estimadas,tarea principal\nA,De A,Ana,,web,alta,10,2,\nB,De B,Luis,luis@example.com,,alta,,,A\nC,,,,web,,12,1,A\nD,,,,,,-,,A\n");
+    assert.deepEqual(b.tasks.map((x) => [x.title, x.subtasks.map((s) => s.title)]), [["A", ["B", "C", "D"]]]);
+    assert.deepEqual(b.warnings, ["2 subtareas traían datos que las subtareas no guardan y no se han importado: descripción, responsable, etiquetas, prioridad, coste, horas estimadas."]);
+  });
+
+  test("coste y horas: con moneda, miles, unidades o en horas y minutos, y con la cabecera en español o en inglés", () => {
+    const cost = (text: string) => { const b = csv(text); return [b.tasks.map((x) => x.cost), b.warnings]; };
+    const b = csv("Título;Coste (€);Horas estimadas (h);Horas reales\nA;1.234,56 €;7,5;2h 30m\nB;12;8 h;1:30\nC;-;;90 min\n");
+    assert.deepEqual(b.tasks.map((x) => [x.cost, x.estimatedHours, x.actualHours]), [["1234.56", "7.50", "2.50"], ["12.00", "8.00", "1.50"], [null, null, "1.50"]]);
+    assert.deepEqual(b.warnings, []);
+    const en = csv('title,budget,Estimated Hours,hours spent\nA,"1,234.56",3,0.25\n').tasks[0]!;
+    assert.deepEqual([en.cost, en.estimatedHours, en.actualHours], ["1234.56", "3.00", "0.25"]);
+    // «1.234»: mil doscientos treinta y cuatro, salvo que otra celda de la columna diga que el punto separa los decimales.
+    assert.deepEqual(cost("título;coste\nA;1.234\nB;12,5\n")[0], ["1234.00", "12.50"]);
+    assert.deepEqual(cost("título;coste\nA;1.234\nB;12.5\n")[0], ["1.23", "12.50"]);
+    assert.deepEqual(cost("título;coste\nA;1.234\n")[0], ["1234.00"]);
+    // «Horas» a secas no dice si son las estimadas o las reales: no se lee, y se avisa como cualquier otra columna.
+    const plain = csv("título,horas\nA,3\n");
+    assert.equal(plain.tasks[0]!.estimatedHours ?? null, null);
+    assert.match(plain.warnings.join(), /«horas»/);
+  });
+
+  test("coste u horas que no se entienden: vacíos y con aviso; en otra moneda, entran y se dice", () => {
+    const b = csv("título;coste;horas reales\nA;-3;3d\nB;gratis;1:75\nC;99999999999;4\n");
+    assert.deepEqual(b.tasks.map((x) => [x.cost, x.actualHours]), [[null, null], [null, null], [null, "4.00"]]);
+    assert.deepEqual(b.warnings, ["3 costes no se pudieron interpretar y se han ignorado.", "2 cifras de horas no se pudieron interpretar y se han ignorado."]);
+    const usd = csv('título,coste\nA,"$1,200"\nB,5 €\n');
+    assert.deepEqual([usd.tasks.map((x) => x.cost), usd.warnings], [["1200.00", "5.00"], ["1 coste venía en otra moneda y ha entrado con la misma cifra, en euros. Revísalo."]]);
   });
 
   test("tareas que ya venían completadas: entran, y se dice cuántas quedan en una columna de pendientes", () => {

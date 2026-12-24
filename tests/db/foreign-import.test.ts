@@ -148,6 +148,16 @@ describe("CSV", () => {
     assert.deepEqual(p.members.map((m) => m.userId).sort(), [admin.id, dev.id].sort());
   });
 
+  test("coste y horas: se guardan y activan sus campos; sin esas columnas, no", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const text = "Título;Estado;Coste;Horas estimadas;Horas reales\nMaquetar;En curso;1.234,50 €;7,5;2h 15m\nRevisar;En curso;;;\n";
+    const s = await importForeignFile(await file("costes.csv", text), "csv", asImporter(admin), { isPrivate: false, t, fileName: "costes" });
+    const p = await load(s.projectId);
+    assert.deepEqual([...p.taskFields].sort(), ["cost", "hours"]);
+    const of = (title: string) => { const x = p.tasks.find((y) => y.title === title)!; return [x.cost, x.estimatedHours, x.actualHours].map((d) => (d === null ? null : Number(d))); };
+    assert.deepEqual([of("Maquetar"), of("Revisar")], [[1234.5, 7.5, 2.25], [null, null, null]]);
+  });
+
   test("una columna terminada que aparece primero («Hecho») queda al final, marcada como terminada, con sus tareas", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const text = "título,estado\nPublicar,Hecho\nRedactar,Por hacer\nRevisar,En curso\nMaquetar,Por hacer\nCerrar contrato,Cerrado\n";

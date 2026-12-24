@@ -105,6 +105,9 @@ function fromBoard(board: ForeignBoard, t: T, opts: { skipArchived: boolean }): 
       labels: x.labels.map((l) => l.name),
       dueDate: x.due ?? undefined,
       priority: x.priority ?? undefined,
+      cost: x.cost ?? undefined,
+      estimatedHours: x.estimatedHours ?? undefined,
+      actualHours: x.actualHours ?? undefined,
       subtasks: x.subtasks.map((s) => ({ text: s.title, done: s.done })),
       assignee: who ? { ...(who.name ? { name: who.name } : {}), ...(who.email ? { email: who.email } : {}) } : undefined,
     }));
@@ -431,7 +434,15 @@ const CSV_RENAMES: [from: string, to: string][] = [
   ["issue key", "reference"], ["clave de incidencia", "reference"], ["parent summary", "parent task"], ["card description", "description"], ["list name", "list"],
   ["bucket name", "section"], ["subject", "title"], ["ref", "reference"], ["task content", "description"],
   ["due date text", "due date"],
+  // ClickUp, en texto («1h 30m»); al lado va la misma cifra en milisegundos (`millis`, más abajo).
+  ["time estimated text", "estimated hours"], ["time spent text", "actual hours"],
 ];
+/** Tiempos de Jira, en segundos («Original Estimate», «Time Spent» y las mismas en español) → horas. */
+const JIRA_TIMES: [from: string, to: string][] = [
+  ["original estimate", "estimated hours"], ["estimacion original", "estimated hours"], ["time spent", "actual hours"], ["tiempo trabajado", "actual hours"], ["tiempo empleado", "actual hours"],
+];
+/** Los de Kanboard, ya en horas. */
+const KANBOARD_TIMES: [from: string, to: string][] = [["time estimated", "estimated hours"], ["time spent", "actual hours"]];
 /** Columnas de etiquetas: si se repiten (Jira pone una «Labels» por etiqueta), se juntan en la primera. */
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
 const PEOPLE_HEADERS = new Set(["assignee", "assignees", "assigned to", "owner", "members", "responsable", "asignado", "asignados"]);
@@ -451,11 +462,18 @@ function normalizeCsv(input: string[][], t: T, isDoneColumn?: ReadOptions["isDon
   const out = rows.map((r) => [...r]);
   const head = out[0]!;
   const present = new Set(header);
-  for (const [from, to] of CSV_RENAMES) {
+  const jira = JIRA_CSV_HEADERS.some((h) => header.includes(h));
+  /** Columnas en segundos (Jira). */
+  const seconds: number[] = [];
+  for (const [from, to] of [...CSV_RENAMES, ...(jira ? JIRA_TIMES : header.includes("swimlane") ? KANBOARD_TIMES : [])]) {
     const i = header.indexOf(from);
     if (i >= 0 && !present.has(to)) {
       head[i] = to;
       present.add(to);
+      if (jira && JIRA_TIMES.some(([name]) => name === from)) seconds.push(i);
+      // La misma cifra en milisegundos: ya leída.
+      const millis = from.startsWith("time ") && from.endsWith(" text") ? header.indexOf(from.slice(0, -5)) : -1;
+      if (millis >= 0) head[millis] = "";
     }
   }
   const folded = head.map(fold);
@@ -479,6 +497,7 @@ function normalizeCsv(input: string[][], t: T, isDoneColumn?: ReadOptions["isDon
       const extra = row[from]?.trim();
       if (extra) row[into] = row[into]?.trim() ? `${row[into]}, ${extra}` : extra;
     }
+    for (const i of seconds) if (/^\d{1,12}$/.test(row[i]?.trim() ?? "")) row[i] = `${Math.round(Number(row[i]) / 60)} min`;
     for (const i of bracketed) {
       const v = row[i]?.trim();
       if (v && v.startsWith("[") && v.endsWith("]")) row[i] = v.slice(1, -1);

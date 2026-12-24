@@ -69,6 +69,20 @@ describe("importTasks desde otros Kanban", () => {
     assert.ok(res.notices.some((n) => n.title === "Arreglar el login" && n.text.includes("campo no activado")));
   });
 
+  test("CSV con coste y horas: entran si el proyecto tiene esos campos; si no, se avisa en la tarea que los traía", async () => {
+    const user = await makeUser();
+    const csv = "título;coste;horas estimadas\nMaquetar;1.234,50 €;7,5\n";
+    const on = await makeProject({ members: [user] });
+    await db.project.update({ where: { id: on.project.id }, data: { taskFields: ["cost", "hours"] } });
+    await loginAs(user);
+    assert.deepEqual(expectOk(await importTasks(on.project.id, csv)).notices, []);
+    const saved = await db.task.findFirstOrThrow({ where: { projectId: on.project.id, title: "Maquetar" } });
+    assert.deepEqual([Number(saved.cost), Number(saved.estimatedHours)], [1234.5, 7.5]);
+    const off = await makeProject({ members: [user] });
+    const notices = expectOk(await importTasks(off.project.id, csv)).notices.map((n) => n.text);
+    assert.deepEqual(notices, ["coste (campo no activado)", "horas estimadas (campo no activado)"]);
+  });
+
   test("CSV de Asana y de Linear: las ya completadas no entran como pendientes; las de una columna terminada de este proyecto, sí", async () => {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });

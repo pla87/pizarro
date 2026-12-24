@@ -120,13 +120,20 @@ describe("CSV", () => {
   });
 
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
-    const r = read("title,dueDate,type,cost,vacía\nMaquetar,2027-01-15,Mejora,120,\n");
-    assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15" }]);
-    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cost»."]);
+    const r = read("title,dueDate,type,cost,estimatedHours,cliente,vacía\nMaquetar,2027-01-15,Mejora,120,3,Acme,\n");
+    assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);
+    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cliente»."]);
     // Con muchas, ocho nombres y cuántas más. La cabecera tal cual manda sobre la pegada.
     const many = Array.from({ length: 11 }, (_, i) => `raro${i}`);
     assert.match(read(`title,${many.join(",")}\nA,${many.join(",")}\n`).warnings[0]!, /^11 columnas .*«raro7»… \+3\.$/);
     assert.equal(read("title,dueDate,due date\nA,2027-01-15,2027-02-16\n").tasks[0]!.task.dueDate, "2027-02-16");
+  });
+
+  test("horas de Jira (en segundos), ClickUp (en texto, con los milisegundos al lado) y Kanboard", () => {
+    const hours = (text: string) => { const r = read(text); return [r.tasks.map((x) => [x.task.estimatedHours, x.task.actualHours]), r.warnings]; };
+    assert.deepEqual(hours("Summary,Issue key,Original Estimate,Time Spent\nA,W-1,5400,900\nB,W-2,,\n"), [[["1.50", "0.25"], [undefined, undefined]], []]);
+    assert.deepEqual(hours("Task ID,Task Name,Date Created,Time Estimated,Time Estimated Text,Time Spent,Time Spent Text\n1,A,,5400000,1h 30m,7200000,2h\n").at(0), [["1.50", "2.00"]]);
+    assert.deepEqual(hours("Reference,Title,Swimlane,Time estimated,Time spent\n1,A,,3,1.5\n").at(0), [["3.00", "1.50"]]);
   });
 
   test("Jira: «Labels» repetidas se juntan, «Issue key» va como referencia, «Parent summary» hace subtareas y «No priority» no avisa", () => {

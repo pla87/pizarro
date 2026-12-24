@@ -769,7 +769,7 @@ if (only.includes("otros")) {
   await fromFile("asana.csv", "text/csv", Buffer.from(asana));
   await L.checkEventually("ASANA: «Formato detectado: CSV de Asana» y 1 tarea, con «sep=;» en la primera línea", async () => { const t = await importDialog(page).innerText(); return [t.includes("Formato detectado: CSV de Asana") && t.includes("1 tarea detectada"), t]; });
   const asanaWarn = await importDialog(page).locator("[data-import-warnings]").innerText();
-  L.check("ASANA: avisa de la completada que no se trae y de la fecha de la subtarea", asanaWarn.includes("1 tarea completada no se importa.") && asanaWarn.includes("1 fecha límite era de una subtarea y no se ha importado"), asanaWarn);
+  L.check("ASANA: avisa de la completada que no se trae y de la fecha de la subtarea", asanaWarn.includes("1 tarea completada no se importa.") && asanaWarn.includes("1 subtarea traía datos que las subtareas no guardan y no se han importado: fecha límite."), asanaWarn);
   await page.screenshot({ path: `${SHOTS}/r93-csv-asana.png` });
   await importDialog(page).locator("[data-import-submit]").click();
   await L.eqEventually("ASANA: solo entra la pendiente", boardTitles, ["Mudanza"]);

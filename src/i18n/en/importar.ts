@@ -116,9 +116,16 @@ export const importar: Record<string, string> = {
   // Aviso de la importación: el informe semanal pasa a quien importa
   "El informe semanal te llegará a ti: el archivo no guarda a quién iba. Si era para otra persona, cámbialo en Ajustes del proyecto → Informes.":
     "The weekly report will come to you: the file doesn't say who it went to. If it was meant for someone else, change it in Project settings → Reports.",
-  // CSV: la fecha de una fila que pasa a subtarea
-  "1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).": "1 due date belonged to a subtask and has not been imported (subtasks have no date).",
-  "{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).": "{n} due dates belonged to subtasks and have not been imported (subtasks have no date).",
+  // CSV: lo que pierde una fila que pasa a subtarea
+  "1 subtarea traía datos que las subtareas no guardan y no se han importado: {fields}.": "1 subtask had data that subtasks don't store, and it has not been imported: {fields}.",
+  "{n} subtareas traían datos que las subtareas no guardan y no se han importado: {fields}.": "{n} subtasks had data that subtasks don't store, and it has not been imported: {fields}.",
+  // CSV: coste y horas
+  "1 coste no se pudo interpretar y se ha ignorado.": "1 cost couldn't be read and has been ignored.",
+  "{n} costes no se pudieron interpretar y se han ignorado.": "{n} costs couldn't be read and have been ignored.",
+  "1 cifra de horas no se pudo interpretar y se ha ignorado.": "1 hours figure couldn't be read and has been ignored.",
+  "{n} cifras de horas no se pudieron interpretar y se han ignorado.": "{n} hours figures couldn't be read and have been ignored.",
+  "1 coste venía en otra moneda y ha entrado con la misma cifra, en euros. Revísalo.": "1 cost was in another currency and has been imported with the same figure, in euros. Please check it.",
+  "{n} costes venían en otra moneda y han entrado con la misma cifra, en euros. Revísalos.": "{n} costs were in another currency and have been imported with the same figure, in euros. Please check them.",
   // CSV: tareas que ya venían completadas al crear un proyecto
   "1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala.": "1 task was already completed and has gone into a column of pending tasks. Please check it.",
   "{n} tareas ya estaban completadas y han entrado en una columna de pendientes. Revísalas.": "{n} tasks were already completed and have gone into a column of pending tasks. Please check them.",
