@@ -27,6 +27,21 @@ export function isPlainWrapperHtml(html: string): boolean {
   return true;
 }
 
+/** Un texto alternativo que es solo emojis (con sus tonos, banderas y teclas numéricas). */
+const ONLY_EMOJI = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])(?:\p{Extended_Pictographic}|\p{Emoji_Component}|[\ufe0e\ufe0f\u200d\u20e3])+$/u;
+
+/**
+ * Los emojis que llegan como imágenes (Gmail, WhatsApp Web), como texto: su texto alternativo es el propio emoji. Las
+ * demás imágenes no se tocan.
+ */
+export function emojiImages(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, (img) => {
+    const alt = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(img);
+    const text = (alt?.[1] ?? alt?.[2] ?? "").trim();
+    return ONLY_EMOJI.test(text) ? text : img;
+  });
+}
+
 /** Señas de que una línea sangrada es de un programa (traza, configuración, código) y no de una carta, una firma o un poema. */
 const CODE_LINE = new RegExp(
   [

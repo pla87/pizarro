@@ -1258,6 +1258,20 @@ if (only.includes("fecha")) {
   await p.keyboard.press("Tab");
   L.check("FECHA: a medias, lo dice", await toastWith(p, "Esa fecha no está completa").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
   L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-05-05", "2027-05-05"]);
+  // Una fecha no válida dentro de «Campos extra», plegado: se despliega y se ve (antes, el botón no hacía nada).
+  await L.liveOpen(p);
+  await p.getByRole("button", { name: "Varias tareas", exact: true }).first().click();
+  await L.sleep(600);
+  const bulk = p.getByRole("dialog");
+  await bulk.locator("textarea").first().fill("Una de varias");
+  const extra = bulk.locator("summary", { hasText: "Campos extra" });
+  await extra.click();
+  await bulk.locator("#bt-due").evaluate((el) => { el.min = "2027-01-01"; });
+  await bulk.locator("#bt-due").fill("2026-01-01");
+  await extra.click();
+  L.eq("FECHA: «Campos extra», plegado", await bulk.locator("#bt-due").isVisible(), false);
+  await bulk.getByRole("button", { name: "Crear 1 tarea", exact: true }).click();
+  await L.checkEventually("FECHA: el campo no válido se despliega y tiene el foco", () => p.evaluate(() => document.activeElement?.id === "bt-due" && !!document.activeElement.closest("details").open));
   L.assertNoErrors("FECHA", [s]);
   await s.ctx.close();
   await L.cleanBoard();

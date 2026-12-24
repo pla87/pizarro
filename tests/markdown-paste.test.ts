@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isPlainWrapperHtml, looksLikeMarkdown, looksPreformatted, markdownFromPaste } from "../src/lib/markdown-paste";
+import { emojiImages, isPlainWrapperHtml, looksLikeMarkdown, looksPreformatted, markdownFromPaste } from "../src/lib/markdown-paste";
 import { assertFast } from "./timing";
 
 const MD = "## Título\n\n- uno\n- **dos**";
@@ -123,4 +123,10 @@ test("miles de líneas vacías o seguidas no congelan la página", () => {
   for (const s of [`a${"\n   ".repeat(5_000)}\n- b`, `a${"\n".repeat(50_000)}x`, `${"b\n".repeat(50_000)}- a`, `- a\n${"b\n".repeat(50_000)}`]) {
     assertFast(500, () => markdownFromPaste(s, ""), JSON.stringify(s.slice(0, 12)));
   }
+});
+
+test("los emojis que llegan como imágenes (Gmail, WhatsApp Web) se quedan como texto; las demás imágenes, no", () => {
+  assert.equal(emojiImages(`<span>Listo <img src="data:," alt="🙂" draggable="false"> nos vemos <IMG alt='🎉🎉' src=x></span>`), "<span>Listo 🙂 nos vemos 🎉🎉</span>");
+  for (const e of ["👨‍👩‍👧", "👍🏽", "🇪🇸", "1️⃣", "❤️"]) assert.equal(emojiImages(`<img alt="${e}">`), e);
+  for (const img of ['<img src="foto.png" alt="Pie de foto 🙂">', '<img src="1.png" alt="12">', '<img alt="">', '<img src="x">', '<img alt="#">']) assert.equal(emojiImages(img), img);
 });

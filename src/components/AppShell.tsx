@@ -29,6 +29,7 @@ import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
 import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
+import { installInvalidReveal } from "./ui/revealInvalid";
 import { installSelectKeys } from "./ui/selectKeys";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
@@ -156,6 +157,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   // Mover/copiar texto arrastrado entre campos (incluido el editor TipTap).
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
+  useEffect(() => installInvalidReveal(), []);
   useEffect(() => installDoubleTapGuard(), []);
   useEffect(() => installSelectKeys(), []);
   useEffect(() => installKeyboardInset(), []);

@@ -21,7 +21,7 @@ import { MentionChip } from "@/lib/editor-mention";
 import { mentionSuffix } from "@/lib/mention-edit";
 import { normalizeEditorMarkdown } from "@/lib/markdown-entities";
 import { COPY_MARKER } from "@/lib/markdown-copy";
-import { markdownFromPaste } from "@/lib/markdown-paste";
+import { emojiImages, markdownFromPaste } from "@/lib/markdown-paste";
 import { htmlHasText } from "@/lib/clipboard-files";
 import { replaceHtmlTables } from "@/lib/paste-table";
 import { replaceWordLists } from "@/lib/paste-word-list";
@@ -265,11 +265,11 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         ...(fieldName(id) ?? placeholder ? { "aria-label": fieldName(id) ?? placeholder } : {}),
       },
       // Tablas pegadas (Word, Google Docs, Excel, una web): cada una entra como tabla Markdown. Las listas de Word, que llegan
-      // como párrafos con la viñeta escrita, como listas. El resto del HTML, igual que siempre.
+      // como párrafos con la viñeta escrita, como listas, y los emojis que son imágenes, como texto. El resto del HTML, igual que siempre.
       // Si la conversión falla (un HTML que no se esperaba), se pega el original: un error aquí perdería el pegado.
       transformPastedHTML: (html) => {
         try {
-          return replaceWordLists(replaceHtmlTables(html));
+          return replaceWordLists(replaceHtmlTables(emojiImages(html)));
         } catch (err) {
           console.error("[paste] tablas y listas", err);
           return html;
