@@ -33,12 +33,14 @@ test("comentarios condicionales (<!--[if…]-->), un nivel que empieza dentro y 
 test("Outlook en la web quita las marcas de Word: la viñeta se reconoce por el texto y el nivel por la sangría", () => {
   const web = (text: string, marker: string, margin: string) => `<p class="MsoListParagraph" style="margin-left:${margin};text-indent:-18pt"><span style="font-family:Symbol"><span>${marker}<span style="font:7pt &quot;Times New Roman&quot;">&nbsp;&nbsp;&nbsp; </span></span></span>${text}</p>`;
   assert.equal(convert(web("Uno &amp; medio", "·", "36pt") + web("Dentro", "o", "1in")), "<ul><li><p>Uno &amp; medio</p><ul><li><p>Dentro</p></li></ul></li></ul>");
+  assert.equal(convert(web("Uno", "1.", "36pt") + web("Dos", "2.", "36pt")), "<ol><li><p>Uno</p></li><li><p>Dos</p></li></ol>");
 });
 
 test("lo que no es una lista no se toca: párrafo de lista sin viñeta, títulos numerados, «mso-list:none» y HTML de otros", () => {
   for (const html of [
     `<p class=MsoListParagraph>Sin viñeta</p>`,
     `<p class=MsoListParagraph>o sea, un párrafo normal</p>`,
+    `<p class=MsoListParagraph>A. García dijo que sí</p>`,
     `<p class=MsoNormal style='mso-list:none'>Texto</p>`,
     `<h1 style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>1.</span>Título</h1>`,
     `<ul><li>uno</li></ul><p>· dos</p>`,

@@ -16,8 +16,11 @@ const MAX_LEVEL = 9;
 const HAS_LIST = /mso-list\s*:|MsoListParagraph/i;
 /** «1.», «2)», «1.3.», «a)», «iv.»: numerada. «o» y «§» sin punto son viñetas de Word. */
 const NUMBERED = /^\(?(?:(?:\d{1,4}\.)*(\d{1,4})|[a-z]|[ivxlcdm]{1,7})(?:[.)]|(?<=\.\d{1,4}))$/i;
-/** Viñeta o número al principio del texto, cuando quien copia ha quitado la marca de Word («mso-list:Ignore»). */
-const LEADING = /^\s*([·•▪◦‣§\uf0a7\uf0b7]|o(?=[\s\u00a0]{2})|\(?(?:\d{1,4}|[a-z]|[ivxlcdm]{1,7})[.)])[\s\u00a0]+/i;
+/**
+ * Viñeta o número al principio del texto, cuando quien copia ha quitado la marca de Word («mso-list:Ignore»). La «o» y los
+ * números, solo con varios espacios detrás (los pone Word): «A. García dijo…» es texto.
+ */
+const LEADING = /^\s*([·•▪◦‣§\uf0a7\uf0b7]|(?:o|\(?(?:\d{1,4}|[a-z]|[ivxlcdm]{1,7})[.)])(?=[\s\u00a0]{2}))[\s\u00a0]+/i;
 
 /** Nivel por la sangría (Word pone media pulgada por nivel), si no lo dice «mso-list». */
 function levelByIndent(style: string): number {
