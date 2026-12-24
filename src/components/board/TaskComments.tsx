@@ -236,6 +236,19 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     requestRefresh.current(0);
   };
 
+  /** «Editar»: con otro comentario a medio editar (también uno aún sin cargar), pregunta antes de descartarlo. */
+  const openEdit = async (c: CommentInfo) => {
+    if ((editDirtyLatest.current() || editedLost === "older") && !(await confirm({
+      title: t("Cambios sin guardar"),
+      message: t("Estás editando otro comentario y tiene cambios sin guardar. ¿Descartarlos y editar este?"),
+      confirmLabel: t("Descartar cambios"),
+      cancelLabel: t("Seguir editando"),
+      danger: true,
+    }))) return;
+    setOpenedHere(true);
+    setEditing({ id: c.id, createdAt: c.createdAt, text: c.body, base: textHash(c.body) });
+  };
+
   const remove = async (c: CommentInfo) => {
     if (!(await confirm({ title: t("Borrar comentario"), message: t("¿Borrar este comentario?"), confirmLabel: t("Borrar"), danger: true }))) return;
     const res = await local(board.track(deleteComment(c.id)));
@@ -302,10 +315,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
               <button
                 type="button"
                 className={`${iconBtn} inline-flex items-center gap-0.5 hover:text-brand-600`}
-                onClick={() => {
-                  setOpenedHere(true);
-                  setEditing({ id: c.id, createdAt: c.createdAt, text: c.body, base: textHash(c.body) });
-                }}
+                onClick={() => void openEdit(c)}
                 aria-label={t("Editar comentario")}
                 title={t("Editar comentario")}
               >

@@ -176,6 +176,20 @@ if (only.includes("borrador")) {
   await editor.fill("Escape lo cancela");
   await editor.press("Escape");
   L.eq("BORRADOR: cancelar la edición también lo borra", await keys(), 0);
+  // «Editar» en otro comentario con uno a medias: pregunta antes de tirarlo.
+  await seedComment("r93otro", "El segundo");
+  await reopen();
+  await startEdit(page);
+  await editor.fill("El primero, a medias");
+  await startEdit(page, "r93otro");
+  const ask = page.getByRole("dialog", { name: "Cambios sin guardar" });
+  await ask.getByRole("button", { name: "Seguir editando" }).click();
+  await ask.waitFor({ state: "detached", timeout: 5000 });
+  L.eq("BORRADOR: «Editar» en otro comentario pregunta, y seguir editando conserva lo escrito", [await comment(page).locator("textarea").inputValue(), await editor.count(), await keys()], ["El primero, a medias", 1, 1]);
+  await startEdit(page, "r93otro");
+  await ask.getByRole("button", { name: "Descartar cambios" }).click();
+  await L.eqEventually("BORRADOR: al descartar se abre el otro, con el foco dentro", async () => [await comment(page, "r93otro").locator("textarea").inputValue({ timeout: 500 }).catch(() => "(cerrado)"), await editor.count(), await onEditButton()], ["El segundo", 1, "Editar comentario"]);
+  await editor.press("Escape");
 
   // El comentario cambia en otro dispositivo mientras el borrador espera: se enseñan los dos y se elige.
   await startEdit(page);
