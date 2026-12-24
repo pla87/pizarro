@@ -4,7 +4,7 @@
 // previa de espacio en el disco.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import fsp, { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import fsp, { copyFile, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -340,7 +340,19 @@ describe("no se puede escribir en la carpeta de las copias", () => {
       assert.equal(row?.message, `Falló la copia de seguridad: ${run.error}`);
       assert.match((row?.details as { error?: string }).error ?? "", /^EEXIST: .*mkdir/);
       await assert.rejects(dailyBackupJob(), { message: run.error });
+      // El estado se guarda en esa misma carpeta: aunque no se pueda escribir, «Última copia» enseña el fallo.
+      const { readStatus } = await import("../../src/lib/backup");
+      const shown = (await readStatus()).lastBackup;
+      assert.deepEqual([shown?.ok, shown?.error], [false, run.error]);
+      // Y al arreglarla, la copia siguiente ya se guarda.
+      await rm(dir);
+      const fixed = await createBackup();
+      assert.equal(fixed.ok, true, fixed.error);
+      assert.equal((await readStatus()).lastBackup?.file, fixed.file);
+      assert.equal(JSON.parse(await readFile(path.join(dir, "status.json"), "utf8")).lastBackup.file, fixed.file);
     });
+    // Lo que no se pudo guardar de una carpeta no se enseña en otra.
+    await withBackupEnv({}, async () => assert.equal((await (await import("../../src/lib/backup")).readStatus()).lastBackup, undefined));
     // Lo mismo en el destino externo, con su carpeta.
     const external = await mkdtemp(path.join(tmpdir(), "pz-ext-"));
     try {
