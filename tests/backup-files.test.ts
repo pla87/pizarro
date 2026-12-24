@@ -537,6 +537,41 @@ test("BACKUP_EXTERNAL_DIR que no existe: no se crea sola y el error lo dice", as
   assert.equal((await listStems(local)).length, 1);
 });
 
+test("no se puede escribir en la carpeta de las copias: el motivo en claro, con la carpeta, en español y en inglés", async () => {
+  const { folderErrorText } = await import("../src/lib/backup-dest");
+  const { storedText } = await import("../src/lib/log-legacy");
+  const { makeT } = await import("../src/i18n/core");
+  const en = makeT("en");
+  const dir = "/datos/uploads/backups";
+  const fail = (code: string, syscall: string, at: string) => Object.assign(new Error(`${code}: system text, ${syscall} '${at}'`), { code, syscall, path: at });
+  const cases: [Error, RegExp, RegExp][] = [
+    [fail("EROFS", "open", `${dir}/x.tmp`), /El disco es de solo lectura/, /The disk is read-only/],
+    [fail("EACCES", "mkdir", dir), /no tiene permiso/, /doesn't have permission/],
+    [fail("EACCES", "mkdir", "/datos/uploads"), /no tiene permiso/, /doesn't have permission/],
+    // Disco de solo lectura sin la carpeta: Node dice ENOENT al crearla.
+    [fail("ENOENT", "mkdir", dir), /No se puede crear la carpeta .*solo lectura/, /Can't create the backups folder.*read-only/],
+  ];
+  for (const [err, es, english] of cases) {
+    const text = folderErrorText(err, dir)!;
+    assert.match(text, es);
+    assert.ok(text.includes(`: ${dir}. `), text);
+    assert.match(storedText(text, en), english);
+    assert.ok(storedText(text, en).includes(`: ${dir}. `));
+  }
+  // De verdad: hay un fichero donde iría la carpeta, o la de arriba es un fichero.
+  const root = await tmp();
+  await writeFile(path.join(root, "backups"), "x");
+  for (const at of [path.join(root, "backups"), path.join(root, "backups", "backups")]) {
+    const err = await mkdir(at, { recursive: true }).then(() => null, (e: unknown) => e);
+    assert.match(folderErrorText(err, at) ?? "", /No se puede crear la carpeta/);
+  }
+  // Un fallo de otra carpeta o de otra clase se queda como estaba.
+  assert.equal(folderErrorText(fail("EACCES", "open", "/datos/uploads/foto.webp"), dir), null);
+  assert.equal(folderErrorText(fail("EROFS", "open", "/datos/uploads/backups-2/x"), dir), null);
+  assert.equal(folderErrorText(fail("ENOENT", "open", `${dir}/x.pzbak`), dir), null);
+  assert.equal(folderErrorText(new Error("sin conexión"), dir), null);
+});
+
 test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo retenido, lo cuenta y la copia vale", async () => {
   const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", pageSize: 5 });
   try {

@@ -321,6 +321,43 @@ describe("nombres de las copias", () => {
   });
 });
 
+describe("no se puede escribir en la carpeta de las copias", () => {
+  test("la copia, la tarea programada y el registro lo dicen en claro, con la carpeta; el texto del sistema, en los detalles", async () => {
+    const { createBackup, dailyBackupJob, syncExternal } = await import("../../src/lib/backup");
+    const { flushLogs } = await import("../../src/lib/log");
+    const lastLog = async (action: string) => {
+      await flushLogs();
+      return db.appLog.findFirst({ where: { action }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { message: true, details: true } });
+    };
+    // Un fichero donde va la carpeta (como administrador del sistema, los permisos no cuentan).
+    await withBackupEnv({}, async (uploads) => {
+      const dir = path.join(uploads, "backups");
+      await writeFile(dir, "x");
+      const run = await createBackup();
+      assert.equal(run.ok, false);
+      assert.ok(run.error?.startsWith(`No se puede crear la carpeta de las copias: ${dir}. Revisa `), run.error);
+      const row = await lastLog("backup.failed");
+      assert.equal(row?.message, `Falló la copia de seguridad: ${run.error}`);
+      assert.match((row?.details as { error?: string }).error ?? "", /^EEXIST: .*mkdir/);
+      await assert.rejects(dailyBackupJob(), { message: run.error });
+    });
+    // Lo mismo en el destino externo, con su carpeta.
+    const external = await mkdtemp(path.join(tmpdir(), "pz-ext-"));
+    try {
+      await withBackupEnv({ BACKUP_EXTERNAL_DIR: external }, async (uploads) => {
+        await writeFile(path.join(uploads, "f.bin"), "x");
+        await writeFile(path.join(external, "files"), "x");
+        assert.equal((await createBackup()).ok, true);
+        const [run] = await syncExternal();
+        assert.ok(run?.error?.startsWith(`No se puede crear la carpeta de las copias: ${external}. Revisa `), run?.error);
+        assert.match(((await lastLog("backup.externalFailed"))?.details as { error?: string }).error ?? "", /^E(EXIST|NOTDIR): .*mkdir/);
+      });
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("copia diaria con el disco lleno", () => {
   test("con una copia anterior, si no cabe su volcado × 1,2 falla con «disco lleno» sin escribir nada; con sitio, vuelve a copiar", async () => {
     const { createBackup, dailyBackupJob, listBackups } = await import("../../src/lib/backup");

@@ -867,4 +867,7 @@ export const admin: Record<string, string> = {
   "La columna «{name}» está repetida: cambia el nombre de una o quítala.": "The column “{name}” is repeated: rename one of them or remove it.",
   "El tipo «{name}» está repetido: cambia el nombre de uno o quítalo.": "The type “{name}” is repeated: rename one of them or remove it.",
   "La etiqueta «{name}» está repetida: cambia el nombre de una o quítala.": "The label “{name}” is repeated: rename one of them or remove it.",
+  "No se puede escribir en la carpeta de las copias: {path}. El disco es de solo lectura: revisa que esté bien montado y que no tenga errores.": "Can't write to the backups folder: {path}. The disk is read-only: check that it's mounted correctly and has no errors.",
+  "Pizarro no tiene permiso en la carpeta de las copias: {path}. Revisa de qué usuario es esa carpeta y sus permisos.": "Pizarro doesn't have permission on the backups folder: {path}. Check which user owns that folder and its permissions.",
+  "No se puede crear la carpeta de las copias: {path}. Revisa que el disco esté montado y no sea de solo lectura, y que en esa ruta no haya un fichero en lugar de una carpeta.": "Can't create the backups folder: {path}. Check that the disk is mounted and isn't read-only, and that there isn't a file instead of a folder at that path.",
 };
