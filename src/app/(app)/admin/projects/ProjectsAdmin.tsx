@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { addProjectMember, removeProjectMember, setAdminProjectPick } from "@/actions/projects";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -96,12 +97,15 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
               className="btn-icon h-6 w-6 shrink-0 hover:text-red-600"
               disabled={pending}
               aria-label={t("Quitar a {name}", { name: u.name })}
-              onClick={async () => {
+              onClick={async (e) => {
+                const button = e.currentTarget;
                 if (asking.current) return;
                 asking.current = true;
                 const ok = await confirmRemoveMember(t, confirm, { id: u.id, name: u.name, admin: u.role === "ADMIN" }, project);
                 asking.current = false;
                 if (!ok) return;
+                // La persona sale de la lista y el foco caía en <body>: pasa a la de al lado.
+                keepFocusNear(button);
                 run(() => removeProjectMember(project.id, u.id), t("Miembro quitado"));
               }}
             >

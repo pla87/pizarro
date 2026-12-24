@@ -107,6 +107,11 @@ if (only.includes("admin")) {
   await chip.waitFor({ timeout: 15000 });
   L.check("ADMIN: sale como miembro, con la marca «admin»", /admin/.test(await chip.innerText()), await chip.innerText());
   L.eq("ADMIN: ya no sale como botón «elegido / no elegido»", await card.getByRole("button", { name: new RegExp(`^${second.name}`) }).count(), 0);
+  await chip.getByRole("button", { name: `Quitar a ${second.name}` }).click();
+  await page.getByRole("dialog", { name: "Quitar del proyecto" }).getByRole("button", { name: "Quitar", exact: true }).click();
+  await chip.waitFor({ state: "detached", timeout: 15000 });
+  L.eq("ADMIN: al quitarla deja de ser miembro", await isMember(TEAM, second.id), false);
+  await L.checkEventually("ADMIN: el foco se queda en la tarjeta del proyecto, no al principio de la página", () => card.evaluate((el) => [el.contains(document.activeElement), document.activeElement?.outerHTML.slice(0, 120)]));
   L.assertNoErrors("ADMIN", [s]);
   await s.ctx.close();
   await L.q(`DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2`, [TEAM, second.id]);
