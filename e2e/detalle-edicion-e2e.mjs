@@ -791,6 +791,35 @@ if (only.includes("borrador")) {
   await saveDesc(d).click();
   await L.eqEventually("BORRADOR: y se puede guardar", async () => (await row(a)).description, "texto que no quiero perder");
 
+  // La misma tarea en dos pestañas del navegador: la que no se toca borraba el borrador de la otra cada 5 s.
+  const [two] = await L.seedTasks(COL.backlog, ["Borrador en dos pestañas"]);
+  const other = await s.ctx.newPage();
+  await other.goto(link(two));
+  await U.dialog(other).waitFor();
+  await s.page.goto(link(two));
+  await openDesc(U.dialog(s.page));
+  await editor(U.dialog(s.page)).click();
+  await s.page.keyboard.type("escrito en la primera");
+  await L.eqEventually("BORRADOR: dos pestañas: se guarda", async () => (await stored()).includes("escrito en la primera"), true, { timeout: 12000 });
+  // Otra se abre con el borrador (el tablero reabre la tarea) y se sigue escribiendo en la primera.
+  const third = await s.ctx.newPage();
+  await third.goto(link(two));
+  await editor(U.dialog(third)).waitFor({ timeout: 10000 }).catch(() => {});
+  await s.page.bringToFront();
+  await s.page.keyboard.type(" y algo más");
+  await L.eqEventually("BORRADOR: dos pestañas: se guarda lo último", async () => (await stored()).includes("y algo más"), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await other.bringToFront();
+  await other.waitForTimeout(6000);
+  const kept = await other.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("pz-draft-edit")).map(([, v]) => v).join(""));
+  L.check("BORRADOR: dos pestañas: las otras ni lo borran ni lo pisan", kept.includes("escrito en la primera y algo más"), kept.slice(0, 200));
+  await third.close();
+  await other.close();
+  await s.page.goto(link(two));
+  await editor(U.dialog(s.page)).waitFor({ timeout: 10000 }).catch(() => {});
+  await saveDesc(U.dialog(s.page)).click();
+  await L.eqEventually("BORRADOR: dos pestañas: se recupera entero", async () => (await row(two)).description, "escrito en la primera y algo más");
+
   // Otra persona escribe mientras hay un borrador, y una de las visitas es sin que cargue el detalle: el borrador no puede
   // olvidar de qué versión partía (al guardarlo se pisaba lo ajeno sin avisar).
   const [c] = await L.seedTasks(COL.backlog, ["Borrador C"]);

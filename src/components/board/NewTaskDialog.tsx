@@ -334,7 +334,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Borrador cada 5 s; cancelar o crear lo borra (los archivos no se guardan en el borrador).
-  const discardDraft = useDraftAutosave(newDraftKey(board.currentUserId, board.project.id), () =>
+  const discardDraft = useDraftAutosave(newDraftKey(board.currentUserId, board.project.id), d, () =>
     !autosave
       ? undefined
       : templateOnly() || (!title.trim() && !description.trim() && !subtasks.length && !subtaskDraft.trim() && !labelIds.length && !color && !linkUrl.trim())

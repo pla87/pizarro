@@ -137,6 +137,63 @@ describe("borradores de comentarios", () => {
     assert.equal(store.has(commentDraftKey("u1", "t1")), false);
   });
 
+  test("dos pestañas en lo mismo: ninguna borra ni pisa lo que se escribe en la otra", async () => {
+    const { draftSlot, readDraft, writeDraft } = await import("../src/components/board/draft-storage");
+    const K = "pz-draft-edit:u:p:t";
+    const text = () => readDraft<{ description: string }>(K)?.description ?? null;
+    const now = Date.now;
+    let at = now();
+    Date.now = () => at++; // cada escritura, su hora
+    try {
+      // B tiene la tarea abierta sin tocar nada; A escribe.
+      const a = draftSlot(K, null, null);
+      const b = draftSlot(K, null, null);
+      a.save({ description: "uno", base: "v1" });
+      b.save(null);
+      b.save(null, true);
+      assert.equal(text(), "uno", "la que no se toca no borra el de la otra");
+      // C se abre con ese borrador; A sigue escribiendo.
+      const c = draftSlot(K, readDraft(K), { description: "uno" });
+      a.save({ description: "uno y dos", base: "v1" });
+      c.save({ description: "uno", base: "v2" });
+      c.save({ description: "uno", base: "v2" }, true);
+      assert.equal(text(), "uno y dos", "ni le pone encima el texto de antes");
+      c.clear();
+      assert.equal(text(), "uno y dos", "descartar lo viejo no se lleva lo que no se ha visto");
+      // A guarda: el suyo se va, y C no lo resucita.
+      a.clear();
+      c.save({ description: "uno" });
+      c.save({ description: "uno" }, true);
+      assert.equal(text(), null, "guardado: no vuelve");
+
+      // Escribir en las dos: queda lo último; si la otra lo quita, lo que sigue a medias se repone.
+      const d = draftSlot(K, null, null);
+      const e = draftSlot(K, null, null);
+      d.save({ description: "de D" });
+      e.save({ description: "de E" });
+      d.save({ description: "de D" });
+      assert.equal(text(), "de E", "sin cambios no se turnan");
+      e.clear();
+      d.save({ description: "de D" });
+      assert.equal(text(), "de D");
+      e.save({ description: "de E, más" });
+      d.save({ description: "de D" }, true);
+      assert.equal(text(), "de D", "al cerrarse esta, lo suyo se guarda");
+      d.save(null);
+      assert.equal(text(), null, "y vaciarlo lo borra");
+
+      // Recuperado y sin tocar, se conserva; al descartarlo aquí, se va.
+      writeDraft(K, { description: "viejo" });
+      const f = draftSlot(K, readDraft(K), { description: "viejo" });
+      f.save({ description: "viejo" }, true);
+      assert.equal(text(), "viejo");
+      f.clear();
+      assert.equal(text(), null);
+    } finally {
+      Date.now = now;
+    }
+  });
+
   test("el comentario en edición y la subtarea nueva: por persona y tarea, y sin texto se borran", async () => {
     const { commentEditDraftKey, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, subtaskDraftKey, writeDraft } = await import("../src/components/board/draft-storage");
     const edit = { id: "c1", createdAt: "2027-01-01T00:00:00.000Z", text: `Hola ${juan}`, base: "abc" };

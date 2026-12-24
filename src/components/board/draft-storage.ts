@@ -64,6 +64,63 @@ export function clearDraft(key: string): void {
   writeDraft(key, null);
 }
 
+// --- El mismo borrador con dos pestañas abiertas --------------------------------------------------------------
+// Título y descripción de una tarea y «Nueva tarea» se guardan cada pocos segundos: con la misma tarea abierta en dos
+// pestañas, la que no se toca borraba el borrador de la otra (o le ponía encima el texto de antes).
+
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+/** Lo escrito, para saber si ha cambiado (la versión de partida, `base`, no es algo que se escriba). */
+const typed = (value: unknown): string | null => (value == null ? null : JSON.stringify({ ...(value as object), base: undefined }));
+
+export interface DraftSlot {
+  /** Guarda lo escrito en esta pestaña (null: nada pendiente). `leaving`: la página se oculta o el diálogo se cierra. */
+  save: (value: unknown, leaving?: boolean) => void;
+  /** Quita el borrador (guardado o descartado) si es el de esta pestaña. */
+  clear: () => void;
+}
+
+/**
+ * El borrador `key` visto desde una pestaña. Solo escribe lo que se ha cambiado en ella (o lo repone si ya no está y aquí sigue
+ * a medias) y solo borra el que ha escrito o recuperado ella. `restored`: el borrador con el que se ha abierto, si lo hay, y
+ * `now` lo que se ve al abrir.
+ */
+export function draftSlot(key: string, restored: unknown, now: unknown): DraftSlot {
+  let mine: string | null = null;
+  let last: string | null = null;
+  if (restored) {
+    last = typed(now);
+    const raw = stored(key);
+    if (raw !== null && JSON.stringify(readDraft(key)) === JSON.stringify(restored)) mine = raw;
+  }
+  let touched = false;
+  const clear = () => {
+    if (mine !== null && stored(key) === mine) clearDraft(key);
+    mine = null;
+  };
+  return {
+    clear,
+    save: (value, leaving = false) => {
+      const text = typed(value);
+      const changed = text !== last;
+      last = text;
+      if (text === null) return clear();
+      touched ||= changed;
+      if (!touched) return;
+      const there = stored(key);
+      if (!changed && (leaving ? there === mine : there) && there !== null) return;
+      writeDraft(key, value);
+      mine = stored(key);
+    },
+  };
+}
+
 // --- Borradores de tareas en edición ---------------------------------------------------
 // Uno por tarea: con dos pestañas abiertas, o al pasar a otra tarea con la primera sin guardar, el de una ya no pisa el
 // de la otra (hasta la v1.84 había uno solo por proyecto).
