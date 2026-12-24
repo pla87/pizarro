@@ -121,6 +121,13 @@ if (only.includes("toque")) {
   } finally {
     await L.q(`UPDATE "User" SET locale='ES' WHERE email=$1`, [L.ADMIN]);
   }
+  // En una tableta no hay ratón que pasar por encima: editar y borrar una subtarea se ven siempre.
+  const tab = await L.session({ viewport: { width: 1024, height: 768 }, mobile: true });
+  await L.goto(tab.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+  const own = U.dialog(tab.page).locator("li", { hasText: "Primera" }).first();
+  await own.waitFor();
+  L.eq("toque: en una tableta se ven «Editar» y «Borrar» de la subtarea", await own.locator("button.btn-icon").evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity)), ["1", "1"]);
+  await tab.ctx.close();
   // Con ratón, las filas siguen como estaban.
   const m = await L.session({ viewport: { width: 1500, height: 900 } });
   await L.goto(m.page, `${L.BASE}/p/${project.id}?task=${task.id}`);

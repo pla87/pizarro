@@ -1453,7 +1453,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   </button>
                   <button
                     type="button"
-                    className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+                    className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t("Borrar adjunto")}
                     onClick={() => removeAttachment(a.id)}
                   >
@@ -2670,7 +2670,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
           <Pencil size={13} />
         </button>
       )}
-      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
+      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
         <X size={14} />
       </button>
     </li>
@@ -2729,7 +2729,7 @@ function GoogleLinks({ detail, setDetail, onCreate, taskId, canCreate }: {
                 </span>
               )}
               <button
-                className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+                className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                 aria-label={t("Quitar enlace")}
                 title={t("Quitar el enlace (el archivo sigue en Google Drive)")}
                 onClick={async () => {

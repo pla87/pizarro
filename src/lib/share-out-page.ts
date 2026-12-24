@@ -102,7 +102,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       html: ({ text }) => escapeHtml(text),
       checkbox(token) {
         // Ya escapado (también las comillas): se quitan las etiquetas y queda texto que vale dentro de un atributo.
-        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(/\s+/g, " ").trim();
         return `<input ${token.checked ? 'checked="" ' : ""}disabled="" type="checkbox"${label ? ` aria-label="${label}"` : ""}> `;
       },
       link({ href, tokens }) {
