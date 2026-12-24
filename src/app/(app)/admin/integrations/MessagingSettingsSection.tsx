@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { removeTelegramBot, saveTelegramBot, saveWhatsappSettings, setTelegramActive, setWhatsappActive, testTelegram, testWhatsapp } from "@/actions/messaging";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
+import { isEditConflict } from "@/lib/edit-conflict-core";
 import type { MessagingAdminView } from "@/lib/messaging";
 import { actionThrowResult } from "@/lib/stale-action";
 import { codeTemplateAdminText } from "@/lib/whatsapp-code-text";
@@ -199,6 +201,9 @@ function WhatsappAdmin({ view }: { view: MessagingAdminView["whatsapp"] }) {
   };
   const [form, setForm] = useState(initial);
   const [saved, setSaved] = useState(initial);
+  const [since, setSince] = useState(view.version);
+  // Otro administrador guardó la configuración con esta página abierta.
+  const [conflict, setConflict] = useState(false);
   const [token, setToken] = useState("");
   const [replacing, setReplacing] = useState(!view.hasSavedToken);
   const [clearToken, setClearToken] = useState(false);
@@ -215,9 +220,12 @@ function WhatsappAdmin({ view }: { view: MessagingAdminView["whatsapp"] }) {
     });
   const save = () =>
     run(async () => {
-      const res = await saveWhatsappSettings({ ...form, token, clearToken }).catch((e) => actionThrowResult(e, t));
+      const res = await saveWhatsappSettings({ ...form, token, clearToken, since }).catch((e) => actionThrowResult(e, t));
+      if (isEditConflict(res)) return setConflict(true);
       if (!res.ok) return setError(res.error);
       setSaved(Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()])) as typeof form);
+      setSince(res.data.version);
+      setConflict(false);
       setToken("");
       setClearToken(false);
       setReplacing(false);
@@ -367,6 +375,7 @@ function WhatsappAdmin({ view }: { view: MessagingAdminView["whatsapp"] }) {
         <InfoTip topic={t("Idioma en inglés")}>{t("Los idiomas en inglés se usan con quien tiene Pizarro en inglés (añade esa traducción a la plantilla en Meta). Vacíos, todos reciben el idioma principal.")}</InfoTip>
       </p>
 
+      {conflict && <EditConflictNotice />}
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn-primary py-1.5" onClick={save} disabled={pending || !dirty}>
           {pending && <Loader2 size={15} className="animate-spin" />} {t("Guardar")}

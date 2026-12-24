@@ -10,6 +10,7 @@ const { saveMyWhatsapp, saveWhatsappSettings, setWhatsappActive, testMyChannel }
 const { invalidateAppSettings, COMMENT_LIMIT_KEY } = await import("../../src/lib/app-settings");
 const { loadMessagingConfig, reloadMessagingConfig, saveTelegramToken, setTelegramEnabled } = await import("../../src/lib/messaging-config");
 const { deliver } = await import("../../src/lib/notify");
+const { getMessagingAdminView } = await import("../../src/lib/messaging");
 
 const request = (globalThis as unknown as { __pzTestRequest: { headers?: Record<string, string> } }).__pzTestRequest;
 const WA_TOKEN = "EAAGwhatsappTokenDePrueba1234567890";
@@ -47,7 +48,7 @@ describe("WhatsApp: activar", () => {
   test("guardar la primera vez no lo activa; «Activar» sí", async () => {
     await loginAs(await makeUser({ role: "ADMIN" }));
     const res = expectOk(await saveWhatsappSettings({ phoneNumberId: "1234567890", templateName: "aviso_pizarro", templateLang: "es", templateLangEn: "", token: WA_TOKEN }));
-    assert.deepEqual(res, { complete: true, active: false });
+    assert.deepEqual([res.complete, res.active], [true, false]);
     assert.equal((await db.appState.findUnique({ where: { key: "whatsapp.enabled" } }))?.value, "false");
     expectOk(await setWhatsappActive(true));
     // Guardar otra vez no lo toca.
@@ -64,6 +65,27 @@ describe("WhatsApp: activar", () => {
     const res = expectOk(await saveWhatsappSettings({ phoneNumberId: "", templateName: "aviso_pizarro", templateLang: "", templateLangEn: "" }));
     assert.equal(res.active, true);
     assert.equal((await db.appState.findUnique({ where: { key: "whatsapp.enabled" } }))?.value, "true");
+  });
+});
+
+describe("WhatsApp: dos administradores con los ajustes abiertos", () => {
+  test("guardar un formulario abierto antes no pisa lo que cambió la otra persona; al recargar, sí se guarda", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const form = { phoneNumberId: "1234567890", templateName: "aviso_pizarro", templateLang: "es", templateLangEn: "", dailyLimit: "500" };
+    expectOk(await saveWhatsappSettings({ ...form, token: WA_TOKEN }));
+    const opened = (await getMessagingAdminView()).whatsapp.version;
+    // Una persona baja el tope (y sigue guardando, con la versión que le devuelve cada guardado).
+    const first = expectOk(await saveWhatsappSettings({ ...form, dailyLimit: "50", since: opened }));
+    const second = expectOk(await saveWhatsappSettings({ ...form, dailyLimit: "20", since: first.version }));
+    // La otra, con la página de antes, cambia solo el idioma: el tope de 500 de su formulario no vuelve.
+    const res = await saveWhatsappSettings({ ...form, templateLangEn: "en", since: opened });
+    expectFail(res, /Otra persona ha cambiado esto/);
+    assert.equal(!res.ok && res.code, "edit_conflict");
+    let view = (await getMessagingAdminView()).whatsapp;
+    assert.deepEqual([view.dailyLimit, view.templateLangEn, view.version], ["20", "", second.version]);
+    expectOk(await saveWhatsappSettings({ ...form, dailyLimit: view.dailyLimit, templateLangEn: "en", since: view.version }));
+    view = (await getMessagingAdminView()).whatsapp;
+    assert.deepEqual([view.dailyLimit, view.templateLangEn], ["20", "en"]);
   });
 });
 
