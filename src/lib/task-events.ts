@@ -4,6 +4,7 @@ import { db } from "./db";
 import type { SavedEvent } from "./undo";
 import { encodeLabel, decodeLabel, renderLabel, type Label } from "./undo-label";
 import { formatDay } from "./dates";
+import { TASK_HISTORY_LIMIT } from "./constants";
 import type { T } from "../i18n/core";
 
 // Historial de cambios de cada tarea (tabla TaskEvent). A diferencia de los logs (7 días por defecto),
@@ -11,8 +12,6 @@ import type { T } from "../i18n/core";
 // acción fija con recordTaskEvent, o bien, si no hay, la propia etiqueta de describeAction.
 
 const TASK_EVENT_RETENTION_DAYS = 365;
-/** Máximo de eventos que se devuelven al abrir el historial. */
-const TASK_HISTORY_LIMIT = 200;
 /** Líneas de historial que guarda una acción como mucho (importar 500 tareas deja una en cada una). */
 const EVENTS_PER_ACTION = 500;
 

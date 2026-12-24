@@ -176,3 +176,6 @@ export const MAX_SELECTION_ACTION = 500;
 export const TASK_CREATE_PER_MINUTE = 300;
 export const LABEL_CREATE_PER_MINUTE = 30;
 export const DELIVERABLE_CREATE_PER_MINUTE = 30;
+
+/** Cambios que se enseñan al abrir el historial de una tarea (los más recientes). */
+export const TASK_HISTORY_LIMIT = 200;

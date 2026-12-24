@@ -16,6 +16,7 @@ export const colaboracion: Record<string, string> = {
   "Historial": "History",
   "Cargando…": "Loading…",
   "Aún no hay cambios registrados.": "No changes recorded yet.",
+  "Solo se enseñan los {n} cambios más recientes.": "Only the {n} most recent changes are shown.",
   "Responder": "Reply",
   "Respondiendo a {name}": "Replying to {name}",
   "Cancelar respuesta": "Cancel reply",

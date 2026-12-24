@@ -30,7 +30,8 @@ import { sameText } from "./same-text";
 // apagado ya en marcha no se reserva nada más (lo que quede sale en la primera pasada del proceso nuevo).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_ROWS = 300;
+/** Filas de cada apartado que se leen: el total que dice el resumen se cuenta con ellas (300 se quedaba corto). */
+const MAX_ROWS = 5000;
 
 const taskSelect = { id: true, title: true, project: { select: { id: true, name: true } } } as const;
 type TaskRow = { id: string; title: string; project: { id: string; name: string } };

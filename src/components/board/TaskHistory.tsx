@@ -6,6 +6,7 @@ import { getTaskHistory } from "@/actions/tasks";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { formatDate } from "@/lib/format";
 import { loadWhenOnline } from "@/lib/connection";
+import { TASK_HISTORY_LIMIT } from "@/lib/constants";
 import { actionThrowMessage } from "@/lib/stale-action";
 import type { TaskHistoryItem } from "@/lib/task-events";
 import { cn } from "../ui/cn";
@@ -53,6 +54,7 @@ export function TaskHistory({ taskId }: { taskId: string }) {
                   <time className="ml-1.5 text-slate-400">{formatDate(e.createdAt, "dateTime", locale)}</time>
                 </li>
               ))}
+              {items.length >= TASK_HISTORY_LIMIT && <li className="text-slate-500">{t("Solo se enseñan los {n} cambios más recientes.", { n: TASK_HISTORY_LIMIT })}</li>}
             </ul>
           )}
         </div>
