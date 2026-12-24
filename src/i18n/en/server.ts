@@ -366,6 +366,7 @@ export const server: Record<string, string> = {
   // Ronda 68: «Deshacer» de un aviso que ya no es lo último. El texto anterior queda en Logs (avisos de acciones fallidas,
   // se traduce al leerlo): textos guardados por versiones anteriores.
   "Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.": "Only the last change can be undone: use the ↶ arrow at the top.",
+  "Esa acción es de hace más de 7 días: ya no se puede deshacer.": "That action is more than 7 days old: it can no longer be undone.",
   "Esa acción ya no se puede deshacer desde aquí: usa Deshacer.": "That action can no longer be undone from here: use Undo.",
   // Ronda 70: etiquetas desde el detalle (cambio en lugar de lista entera).
   "Etiquetas: o la lista entera o los cambios, no las dos cosas.": "Labels: send either the whole list or the changes, not both.",

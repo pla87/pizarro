@@ -30,7 +30,9 @@ import { removeAttachmentFiles, removeReleaseAttachmentFiles } from "./uploads";
 // de lo hecho desde fuera con «Compartir fuera», que no cuenta: ver externalUndoWhere).
 
 const UNDO_LIMIT = 10;
-export const UNDO_MAX_AGE_DAYS = 7;
+const UNDO_MAX_AGE_DAYS = 7;
+/** Desde cuándo vale una entrada: la limpieza que borra las caducadas es diaria, así que se mira también al usarlas. */
+export const undoSince = (now = Date.now()): Date => new Date(now - UNDO_MAX_AGE_DAYS * 86_400_000);
 
 /** Campos de una tarea que se pueden restaurar (fechas en ISO). */
 interface TaskData {

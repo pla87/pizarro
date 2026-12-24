@@ -18,7 +18,7 @@ import type { T } from "@/i18n/core";
 import { actionContext } from "@/lib/action-context";
 import { findUndoConflicts, type UndoConflicts } from "@/lib/undo-conflicts";
 import { COLUMN_ROLE_LABEL } from "@/lib/constants";
-import { applyUndo, discardEntries, fingerprintsOf, isObsoleteFingerprint, mirrorOps, saveUndo, type SavedEvent, type UndoKind, type UndoMiss, type UndoOp, type UndoReport } from "@/lib/undo";
+import { applyUndo, discardEntries, fingerprintsOf, isObsoleteFingerprint, mirrorOps, saveUndo, undoSince, type SavedEvent, type UndoKind, type UndoMiss, type UndoOp, type UndoReport } from "@/lib/undo";
 import * as v from "@/lib/validation";
 
 /**
@@ -37,7 +37,7 @@ type CheckedResult =
  */
 async function assertNoLaterBulk(userId: string, projectId: string, kind: UndoKind, taskId: string, since: Date | null, undo: boolean): Promise<void> {
   const bulk = await db.undoEntry.findMany({
-    where: { userId, projectId, kind, taskId: null, ...(since ? { createdAt: { gt: since } } : {}) },
+    where: { userId, projectId, kind, taskId: null, createdAt: { gt: since ?? undoSince() } },
     orderBy: { createdAt: "desc" }, select: { label: true, ops: true },
   });
   const hit = bulk.find((e) => (e.ops as unknown as UndoOp[]).some((op) =>
@@ -59,7 +59,7 @@ async function lastEntry(kind: UndoKind, projectId: string, taskId?: string | nu
   const pid = v.id.parse(projectId);
   await assertProjectAccess(user, pid);
   const tid = taskId ? v.id.parse(taskId) : null;
-  const entry = await db.undoEntry.findFirst({ where: { userId: user.id, projectId: pid, kind, ...(tid ? { taskId: tid } : {}) }, orderBy: { createdAt: "desc" } });
+  const entry = await db.undoEntry.findFirst({ where: { userId: user.id, projectId: pid, kind, createdAt: { gt: undoSince() }, ...(tid ? { taskId: tid } : {}) }, orderBy: { createdAt: "desc" } });
   if (tid) await assertNoLaterBulk(user.id, pid, kind, tid, entry?.createdAt ?? null, undo);
   if (!entry) {
     throw new AppError(
@@ -252,8 +252,8 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
     await db.$executeRaw`UPDATE "UndoEntry" AS u SET "fingerprint" = v."fp" FROM (VALUES ${Prisma.join(changed)}) AS v("id", "fp") WHERE u."id" = v."id"`;
   }
   const [remaining, redoable] = await Promise.all([
-    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "UNDO" } }),
-    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "REDO" } }),
+    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "UNDO", createdAt: { gt: undoSince() } } }),
+    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "REDO", createdAt: { gt: undoSince() } } }),
   ]);
   // Plantilla anidada (la etiqueta guardada; las de versiones antiguas son texto plano): Logs la pinta en el idioma de quien lee.
   describeAction(
@@ -306,6 +306,7 @@ export async function undoEntry(entryId: string, confirmed = false) {
     const user = await requireUser();
     const entry = await db.undoEntry.findFirst({ where: { id: v.id.parse(entryId), userId: user.id, kind: "UNDO" } });
     if (!entry) throw new AppError("Esa acción ya se ha deshecho.");
+    if (entry.createdAt <= undoSince()) throw new AppError("Esa acción es de hace más de 7 días: ya no se puede deshacer.");
     await assertProjectAccess(user, entry.projectId);
     // Fuera de orden solo se deshace un borrado de adjuntos (lo que ofrece el aviso): otras entradas antiguas podrían
     // pisar cambios posteriores del mismo usuario. Si es la última, vale cualquiera (igual que undoLast).
