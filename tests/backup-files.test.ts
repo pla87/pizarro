@@ -9,7 +9,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { promisify } from "node:util";
 import { backupStem, decryptChunks, encryptChunks, writeBackupFile, type TableBatch } from "../src/lib/backup-core";
-import { backupShrink, checkShrink, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
+import { backupShrink, checkShrink, copySummary, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
 import {
   buildManifest,
   decodeManifest,
@@ -296,10 +296,19 @@ test("copia mucho menor que la del destino: se detecta con mínimos (filas y fic
   const bad = await makeBackup(empty, path.join(empty, "backups"), new Date("2026-11-02T11:01:00Z"));
   assert.equal(bad.manifest.fileCount, 0);
   assert.deepEqual((await checkShrink(dest, bad.manifest, key)).problem, { what: "files", local: 0, remote: 24, stem: good.manifest.stem });
-  // Manifiesto del destino ilegible (otra clave): no bloquea, pero lo dice.
-  const other = await checkShrink(dest, bad.manifest, randomBytes(32));
+  // Manifiesto del destino ilegible (se ha cambiado BACKUP_KEY): vale lo que se sabía de esa copia.
+  const newKey = randomBytes(32);
+  const { stem, ...known } = copySummary(good.manifest);
+  assert.deepEqual(await checkShrink(dest, bad.manifest, newKey, { [stem]: known }), { problem: { what: "files", local: 0, remote: 24, stem } });
+  // Si no se sabía nada (otra máquina), un volcado pequeño no se compara y se dice…
+  const other = await checkShrink(dest, bad.manifest, newKey);
   assert.equal(other.problem, null);
   assert.match(other.unreadable ?? "", new RegExp(good.manifest.stem));
+  // …y uno que ocupaba más del doble bloquea.
+  await writeFile(path.join(dest.root, `${stem}.pzbak`), randomBytes(300_000));
+  const smaller = await checkShrink(dest, bad.manifest, newKey);
+  assert.deepEqual(smaller.problem, { what: "size", local: bad.manifest.db.bytes, remote: 300_000, stem });
+  assert.equal((await checkShrink(dest, { ...bad.manifest, db: { ...bad.manifest.db, bytes: 150_000 } }, newKey)).problem, null, "la mitad justa no bloquea");
 });
 
 test("última copia buena: una copia mucho menor que la última buena no la sustituye; aceptar la reducción vuelve a empezar", () => {
@@ -491,6 +500,11 @@ test("última copia buena con una de fecha futura: la pérdida de datos se sigue
   const r = lastGoodCopy([future, good, lost], null, now);
   assert.deepEqual([r.good, r.shrink?.stem, r.shrink?.goodStem], [good.stem, lost.stem, good.stem]);
   assert.deepEqual(lastGoodCopy([future, good, lost, next], lost.stem, now), { good: next.stem, shrink: null });
+  // Reducción confirmada en una copia hecha con el reloj adelantado: al corregirlo, la buena de antes no vuelve a contar.
+  const [big, ahead, today] = [c("20261220", 1000), c("20270320", 10), c("20261223", 11)];
+  assert.equal(lastGoodCopy([big, ahead, today], ahead.stem, now).shrink?.goodStem, big.stem, "sin saber con cuál se comparó");
+  assert.deepEqual(lastGoodCopy([big, ahead, today], ahead.stem, now, big.stem), { good: today.stem, shrink: null });
+  assert.equal(lastGoodCopy([big, c("20270320", 1000), today], c("20270320", 0).stem, now, big.stem).shrink?.local, 11, "y una pérdida de después se sigue avisando");
   // Confirmada sobre la futura: las normales, que son posteriores, se comparan con ella.
   assert.deepEqual(lastGoodCopy([future, good], future.stem, now), { good: good.stem, shrink: null });
 });
@@ -500,11 +514,6 @@ test("fichero de la copia cortado (apagón): la prueba mensual lo ve siempre y l
   for (let i = 0; i < 40; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(100 + i));
   const dest = new DirDestination("dir", await tmp(), true);
   const sync = async (at: string) => {
-  // Reducción confirmada en una copia hecha con el reloj adelantado: al corregirlo, la buena de antes no vuelve a contar.
-  const [big, ahead, today] = [c("20261220", 1000), c("20270320", 10), c("20261223", 11)];
-  assert.equal(lastGoodCopy([big, ahead, today], ahead.stem, now).shrink?.goodStem, big.stem, "sin saber con cuál se comparó");
-  assert.deepEqual(lastGoodCopy([big, ahead, today], ahead.stem, now, big.stem), { good: today.stem, shrink: null });
-  assert.equal(lastGoodCopy([big, c("20270320", 1000), today], c("20270320", 0).stem, now, big.stem).shrink?.local, 11, "y una pérdida de después se sigue avisando");
     const b = await makeBackup(root, path.join(root, "backups"), new Date(at));
     return { b, r: await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root }) };
   };
@@ -599,20 +608,6 @@ test("destino externo lleno (disco o almacenamiento S3): se dice en claro, con e
   assert.equal(destinationFullText(Object.assign(new Error("x"), { code: "EACCES" }), "/mnt/nas"), null);
 });
 
-test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo retenido, lo cuenta y la copia vale", async () => {
-  const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", pageSize: 5 });
-  try {
-    const root = await tmp();
-    const backups = path.join(root, "backups");
-    await writeFile(path.join(root, "a1.webp"), randomBytes(2000));
-    await writeFile(path.join(root, "a2.webp"), randomBytes(2000));
-    const client = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "pizarro/" });
-    const s3dest = new S3Destination(client);
-    const upload = async (at: string) => {
-      const b = await makeBackup(root, backups, new Date(at));
-      await syncBackup(s3dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
-      return b;
-    };
 test("almacenamiento en la nube que no deja pasar (claves, permiso, bucket, región, reloj): dice qué revisar, sin el código del proveedor", async () => {
   const { destinationAccessText } = await import("../src/lib/backup-dest");
   const { storedText } = await import("../src/lib/log-legacy");
@@ -649,6 +644,20 @@ test("almacenamiento en la nube que no deja pasar (claves, permiso, bucket, regi
   assert.equal(destinationAccessText(new Error("sin conexión"), "nube/copias"), null);
 });
 
+test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo retenido, lo cuenta y la copia vale", async () => {
+  const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", pageSize: 5 });
+  try {
+    const root = await tmp();
+    const backups = path.join(root, "backups");
+    await writeFile(path.join(root, "a1.webp"), randomBytes(2000));
+    await writeFile(path.join(root, "a2.webp"), randomBytes(2000));
+    const client = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "pizarro/" });
+    const s3dest = new S3Destination(client);
+    const upload = async (at: string) => {
+      const b = await makeBackup(root, backups, new Date(at));
+      await syncBackup(s3dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
+      return b;
+    };
     const b1 = await upload("2026-10-01T03:00:00Z");
     // a1 solo lo nombra la primera copia: al podarla, su objeto es basura.
     await rm(path.join(root, "a1.webp"));

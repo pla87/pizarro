@@ -442,23 +442,40 @@ export function backupShrink(local: ShrinkSide, remote: ShrinkSide): ShrinkProbl
   return null;
 }
 
+/** Volcados más pequeños que esto no se comparan por tamaño (una instalación recién hecha ocupa unas decenas de KB). */
+const SHRINK_MIN_DUMP_BYTES = 200_000;
+
+/** Como ShrinkProblem, contra un destino. "size": bytes del volcado, si de la otra copia no se sabe nada más. */
+export interface DestShrink {
+  what: ShrinkProblem["what"] | "size";
+  local: number;
+  remote: number;
+  stem: string;
+}
+
 /**
  * Compara `manifest` con la copia más reciente del destino (si es otra): el problema si es mucho menor, o null. Si el
- * manifiesto del destino no se puede leer, `unreadable` lo explica y no se bloquea (la retención ya protege sus objetos).
+ * manifiesto del destino no se puede leer (al cambiar BACKUP_KEY, el de la clave anterior), vale lo que se sabía de esa
+ * copia (`known`, de status.json) y, si no se sabía nada, lo que ocupa su volcado; `unreadable` lo explica.
  */
-export async function checkShrink(dest: BackupDestination, manifest: FullManifest, key: Buffer): Promise<{ problem: (ShrinkProblem & { stem: string }) | null; unreadable?: string }> {
+export async function checkShrink(
+  dest: BackupDestination, manifest: FullManifest, key: Buffer, known: Readonly<Record<string, Omit<CopySummary, "stem">>> = {},
+): Promise<{ problem: DestShrink | null; unreadable?: string }> {
   const latest = (await listStems(dest)).find((s) => s.hasManifest);
   if (!latest || latest.stem === manifest.stem) return { problem: null };
-  let remote: FullManifest;
+  let remote: Omit<CopySummary, "stem">;
   try {
-    remote = await readManifest(dest, latest.stem, key);
+    remote = copySummary(await readManifest(dest, latest.stem, key));
   } catch (err) {
-    return { problem: null, unreadable: `${latest.stem}: ${err instanceof Error ? err.message : err}` };
+    const before = known[latest.stem];
+    if (!before) {
+      const [local, bytes] = [manifest.db.bytes, latest.dumpBytes];
+      const smaller = bytes >= SHRINK_MIN_DUMP_BYTES && local < bytes / 2;
+      return { problem: smaller ? { what: "size", local, remote: bytes, stem: latest.stem } : null, unreadable: `${latest.stem}: ${err instanceof Error ? err.message : err}` };
+    }
+    remote = before;
   }
-  const problem = backupShrink(
-    { rows: manifest.db.rows, fileCount: manifest.fileCount, core: coreRows(manifest.db) },
-    { rows: remote.db.rows, fileCount: remote.fileCount, core: coreRows(remote.db) },
-  );
+  const problem = backupShrink(copySummary(manifest), remote);
   return { problem: problem && { ...problem, stem: latest.stem } };
 }
 

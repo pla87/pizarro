@@ -8,7 +8,7 @@ import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
-  checkShrink, copySummary, destinationAccessText, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
+  checkShrink, copySummary, destinationAccessText, destinationFullText, DirDestination, type DestShrink, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
   syncBackup, type BackupDestination, type CopyShrink, type CopySummary, type DestinationId, type ExternalConfig, type StemInfo,
 } from "./backup-dest";
 import { buildManifest, decodeManifest, encodeManifest, fileNameKey, hashFiles, loadHashIndex, saveHashIndex, scanFiles, type FullManifest } from "./backup-files";
@@ -21,7 +21,7 @@ import { withAdvisoryLock, type JobSkip } from "./jobs";
 import { logEvent, logText } from "./log";
 import { invalidateMemo, memo } from "./memo";
 import { backupsDir, uploadDir } from "./upload-dir";
-import { logSize } from "./format-size";
+import { formatSize, logSize } from "./format-size";
 import { esText } from "./es-text";
 
 // Copias de seguridad automáticas: cada día, la base de datos (volcado cifrado) y los ficheros de UPLOAD_DIR
@@ -559,7 +559,10 @@ async function latestLocalManifest(key: Buffer): Promise<{ manifest: FullManifes
 }
 
 /** Mensaje del bloqueo por copia mucho menor que la del destino (ver checkShrink). */
-function shrinkMessage(p: { what: "core" | "rows" | "files"; local: number; remote: number; stem: string }, stem: string): string {
+function shrinkMessage(p: DestShrink, stem: string): string {
+  if (p.what === "size") {
+    return esText("No se sube la copia {stem}: su base de datos ocupa {local} y la de la última del destino ({good}), {remote}; esa se hizo con otra BACKUP_KEY y no se puede abrir para compararlas mejor. ¿Se ha perdido la base de datos? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena con su BACKUP_KEY (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».", { stem, local: formatSize(p.local), good: p.stem, remote: formatSize(p.remote) });
+  }
   const what = shrinkWhat(p.what);
   return esText("No se sube la copia {stem}: tiene {local} {what} y la última del destino ({good}) tiene {remote}. ¿Se ha perdido la base de datos o el volumen? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».", { stem, local: p.local, what, good: p.stem, remote: p.remote });
 }
@@ -632,7 +635,7 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
         const warnings: string[] = [];
         // Antes de subir y podar: una copia casi vacía (base de datos o volumen perdidos) no sustituye a la buena.
         if (!opts.force) {
-          const shrink = await checkShrink(dest, manifest, key);
+          const shrink = await checkShrink(dest, manifest, key, status.copies);
           if (shrink.problem) throw new Error(shrinkMessage(shrink.problem, manifest.stem));
           if (shrink.unreadable) warnings.push(esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable }));
         }
