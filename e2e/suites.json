@@ -630,6 +630,8 @@
       "src/components/board/drafts.ts"
     ],
     "install-e2e": [
+      "src/lib/clock-watch*.ts",
+      "src/app/(app)/admin/ClockNotice.tsx",
       "src/app/setup/**",
       "src/app/reset/**",
       "src/app/login/**",
@@ -698,11 +700,11 @@
       "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
     ],
     "interfaz-movil-e2e": [
+      "src/components/ui/Lightbox.tsx",
+      "src/app/(app)/p/[projectId]/settings/ProjectSettings.tsx",
       "src/components/AppShell.tsx",
       "src/components/ConnectionNotice.tsx",
       "src/components/VersionWatcher.tsx",
-      "src/components/ui/Lightbox.tsx",
-      "src/app/(app)/p/[projectId]/settings/ProjectSettings.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/ListView.tsx",
       "src/components/board/NewTaskDialog.tsx",
