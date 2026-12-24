@@ -18,9 +18,11 @@
 // recordada; la «Lista consolidada» abierta por dos personas se pone al día y el contador de la tarjeta no se pasa; borrar la
 // columna elegida en «Varias tareas» no bloquea el diálogo; y si la red cae justo tras el aviso de un cambio ajeno,
 // la página se queda como está (con lo escrito) en vez de acabar en la de error del navegador.
+// Ronda 93: asignar una tarea avisa a la otra persona a los 20 s, en su contador y sin recargar su tablero; deshacer lo
+// quita. Si se deshace antes, no se entera.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs
-//   # PART=ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte
+//   # PART=ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -28,7 +30,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
-const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte").split(",");
+const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado").split(",");
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const MOBILE = { viewport: { width: 390, height: 844 }, mobile: true };
 
@@ -315,6 +317,41 @@ if (only.includes("parche")) {
   L.assertNoErrors("parche", [s, other]);
   await other.ctx.close();
   await s.ctx.close();
+}
+
+// --- El aviso de una asignación espera 20 s: el contador de la otra persona ----------------------------------------------
+if (only.includes("avisado")) {
+  L.scenario("avisado: la asignación se avisa a los 20 s, sin recargar; deshacer la retira");
+  await L.cleanBoard();
+  const [idA, idB] = await L.seedTasks(COL.backlog, ["Aviso A", "Aviso B"]);
+  await L.q(`DELETE FROM "Notification" WHERE "userId"='qa_user_2'`);
+  const [me, other] = [await L.session(), await L.session({ email: L.USER2 })];
+  await Promise.all([L.liveOpen(me.page), L.liveOpen(other.page)]);
+  const badge = async () => (await other.page.locator("a[href='/notifications']:visible .bg-red-600").allTextContents()).join();
+  const assign = async (title, id) => {
+    await U.openTask(me.page, title);
+    await U.dialog(me.page).getByLabel("Responsable", { exact: true }).selectOption({ label: "Segunda Persona" });
+    await L.eqEventually(`AVISADO: «${title}» queda asignada`, async () => (await L.q(`SELECT "assigneeId" FROM "Task" WHERE id=$1`, [id]))[0]?.assigneeId, "qa_user_2");
+    await U.closeDialog(me.page);
+  };
+  await assign("Aviso A", idA);
+  await me.page.keyboard.press("Control+z");
+  await L.eqEventually("AVISADO: deshecha enseguida", async () => (await L.q(`SELECT "assigneeId" FROM "Task" WHERE id=$1`, [idA]))[0]?.assigneeId, null);
+  await assign("Aviso B", idB);
+  const t0 = Date.now();
+  const full = [];
+  other.page.on("request", (r) => { const h = r.headers(); if (h.rsc === "1" && !h["next-router-prefetch"]) full.push(r.url()); });
+  await sleep(12_000);
+  L.eq("AVISADO: a los 12 s aún no hay aviso", await badge(), "");
+  full.length = 0; // la recarga por el deshacer de antes, que llega con su retardo
+  await L.eqEventually("AVISADO: después llega, y solo el de la que sigue asignada", badge, "1", { timeout: 20_000 });
+  L.check("AVISADO: a los 20 s, no a los 60", Date.now() - t0 < 30_000, `${Date.now() - t0} ms`);
+  L.eq("AVISADO: sin recargar el tablero de la otra persona", full.length, 0);
+  await me.page.keyboard.press("Control+z");
+  await L.eqEventually("AVISADO: al deshacerla ahora, el aviso se retira del contador", badge, "", { timeout: 8000 });
+  L.assertNoErrors("avisado", [me, other]);
+  await other.ctx.close();
+  await me.ctx.close();
 }
 
 // --- Móvil: columna nueva a la vista, última columna recordada, pestañas con degradado ----------------------------------
