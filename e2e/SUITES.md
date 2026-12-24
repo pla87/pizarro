@@ -698,7 +698,8 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-borrar-res
 
 *Ajustes del proyecto → General*: «Añadir miembro…» ofrece a otro administrador; al añadirlo sale en la lista con la marca
 «admin», queda como miembro y con el proyecto elegido, y el recuadro del enlace muestra el del tablero (`APP_URL/p/<id>`), que
-«Copiar enlace» deja en el portapapeles; quitarlo de los miembros le conserva la elección. *Administración → Proyectos*:
+«Copiar enlace» deja en el portapapeles; quitarlo de los miembros pregunta antes (al cancelar, el foco vuelve al botón;
+ronda 93) y le conserva la elección. *Administración → Proyectos*:
 «Añadir miembro…» también ofrece administradores, que salen como miembros (con la marca) y no como botón «elegido / no
 elegido». «Invitar por email» (servidor sin email): crea la cuenta como invitación ya dentro del proyecto, con el nombre
 sacado del email, y el recuadro da el enlace de invitación para pasarlo a mano; la persona lo abre en otro navegador,

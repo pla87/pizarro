@@ -24,7 +24,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | [**Generales**](SUITES.md#generales) | | **449** | |
 | QA (9 escenarios) | `e2e/qa/run-all.mjs` | 394 | ~5 min |
 | Instalación desde cero con `npm start` | `e2e/install-e2e.mjs` | 55 | ~1 min |
-| [**Tablero**](SUITES.md#tablero) | | **1162** | |
+| [**Tablero**](SUITES.md#tablero) | | **1170** | |
 | Tablero (rv8: Alt+D con la misma fecha no anota nada) | `e2e/tablero-e2e.mjs` | 407 | ~4 min |
 | Cabecera y atajos (caza de bugs 48a; ronda 57: un selector de proyecto, botones agrupados, último tipo con su automatización; R83: el editor de plantillas pregunta «Cambios sin guardar» y dice qué nombre falta; rv7: plazo no válido de «Asignación a persona» y Atrás repetido en el editor de tipos; rv8: recargar con cambios en el editor de plantillas avisa) | `e2e/tablero-cabecera-e2e.mjs` | 170 | ~1,5 min |
 | Mover con el teclado varias veces seguidas (caza de bugs 51b), foco que vuelve a la tarjeta al cerrar el detalle y foco de las filas de fijas (R75) | `e2e/tablero-teclado-e2e.mjs` | 67 | ~20 s |
@@ -32,10 +32,10 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Panel de tareas fijas: sin scroll de más al abrirlo, copia con Ctrl que nace fija en el panel (release y plan), arrastres con Ctrl entre la lista llena y el panel sin «Algo ha fallado», foco con el teclado, copia provisional con la red lenta (ronda 55) y fija arrastrada del panel de un plan al de otro (caza de bugs 51a) | `e2e/tablero-fijas-e2e.mjs` | 84 | ~1,5 min |
 | Canal en vivo con `ping` y presencia sin sondeos (dos personas), panel de filtros estable, «Ninguna tarjeta coincide» y release con filtro, lupa, columnas y pestañas en el móvil, botones flotantes y diálogos (ronda 65: copia del botón de informar y «Nueva tarea» entera con la pareja), CLS, Alt+P y rueda sobre el detalle (ronda 56) | `e2e/tablero-vivo-e2e.mjs` | 156 (algunas menos con build oficial) | ~1,5 min |
 | «Compartir → Pizarro»: share_target del manifiesto, POST del navegador con texto, enlace y archivos → «Nueva tarea» en el último proyecto, formulario de otra web rechazado, sin sesión, otro proyecto elegido en el selector (ronda 57), último proyecto y columna usados en otro dispositivo y botones «Archivo» y «Cámara» en el móvil (ronda 87) | `e2e/tablero-compartir-e2e.mjs` | 36 | ~30 s |
-| Columna «Asignación a persona»: rol y persona con plazo, lo que entra (crear, detalle, «Mover a…», Alt+→, Ctrl+Z), cambiar plazo o persona, «Descargar plan (PDF)» (PDF descargado con su aviso, ocupado, 429 y contenido), tipo por defecto, «Sin rol», 390 px e inglés (ronda 64) | `e2e/tablero-asignacion-e2e.mjs` | 87 | ~1 min |
+| Columna «Asignación a persona»: rol y persona con plazo, lo que entra (crear, detalle, «Mover a…», Alt+→, Ctrl+Z), cambiar plazo o persona, «Descargar plan (PDF)» (PDF descargado con su aviso, ocupado, 429 y contenido), tipo por defecto, «Sin rol», 390 px e inglés (ronda 64); diálogo abierto si falla el guardado (ronda 93) | `e2e/tablero-asignacion-e2e.mjs` | 95 | ~1 min |
 | Columna «Compartir fuera»: activarla en Ajustes (administradores), rol, pie con «Generar web» y caducidad, diálogo con la dirección y mailto:, la misma dirección al actualizar y para otra persona, la página sin cuenta (cabeceras, sin scripts), marcar como hecha (tablero en vivo y Ctrl+Z), fecha, comentario, adjunto, enlace nuevo con confirmación, revocar y apagar (ronda 68); tablas de la descripción con bordes y desplazables a 375 px (R83) | `e2e/tablero-fuera-e2e.mjs` | 53 | ~1 min |
-| [**Detalle de la tarea**](SUITES.md#detalle-de-la-tarea) | | **259** | |
-| Comentarios a la vez, editar el propio comentario y red lenta (caza de bugs 48c, ronda 57) | `e2e/detalle-comentarios-e2e.mjs` | 56 | ~1 min |
+| [**Detalle de la tarea**](SUITES.md#detalle-de-la-tarea) | | **284** | |
+| Comentarios a la vez, editar el propio comentario y red lenta (caza de bugs 48c, ronda 57); borrador de la subtarea y del comentario en edición (ronda 93) | `e2e/detalle-comentarios-e2e.mjs` | 81 | ~1 min |
 | Editar en el detalle: cambio de tipo sin guardar, foco tras «Guardar descripción», volver a la pestaña, conflicto con la descripción a medias, aviso y deshacer del cambio de tipo, imagen pegada o soltada en la descripción, arrastrar archivos sin línea de soltar en el texto, clic a la derecha del final de una línea, subida lenta con el editor cerrado o desde el «Guardar» del pie y «Cerrar sin guardar», captura pegada sin conexión (reintento sin duplicar, detalle cerrado y descarte), borradores recuperados, HTML y títulos escritos como texto, tablas y código pegados, y textos anchos en móvil (rondas 67, 68, 83 y 85) | `e2e/detalle-edicion-e2e.mjs` | 203 | ~2 min |
 | [**Copias de tareas**](SUITES.md#copias-de-tareas) | | **120** | |
 | Copias con adjuntos y release con barra de formato | `e2e/copias-adjuntos-e2e.mjs` | 93 | ~2 min |
@@ -61,10 +61,10 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Formatos del material: cerrar la release, párrafos vacíos, Google Slides y HTML aislado (ronda 50) | `e2e/documentacion-formatos-e2e.mjs` | 109 | ~1 min |
 | Enlaces dentro de los HTML de Documentación: entre documentos (ida, vuelta, #apartado, inexistente, otro proyecto), al propio documento y con nombres arreglados, e índice (#apartado, también en SVG, sin `ping`); HTML/texto/Markdown en Latin-1, Windows-1252 y UTF-16, UTF-8 con un `<meta>` de 8 bits mal puesto y binarios con BOM de UTF-16 (ronda 52, cazas de bugs 50b y 52); y tareas creadas junto al visor, en la última columna usada (ronda 88) | `e2e/documentacion-enlaces-e2e.mjs` | 114 | ~1,5 min |
 | Notas de Documentación (v1.76): «Nueva nota», guardado automático (también al cerrar), título (y título automático, v1.77), aviso de mención en la campana, «Notas generales», buscar en el texto, cambio simultáneo en dos pestañas, editor con barra, papelera y el `?doc=` del enlace que se quita al cerrar (R83) y que Adelante vuelve a abrir (rv8) | `e2e/documentacion-notas-e2e.mjs` | 75 | ~1 min |
-| [**Cuentas**](SUITES.md#cuentas) | | **281** | |
+| [**Cuentas**](SUITES.md#cuentas) | | **286** | |
 | Borrar mi cuenta (escritorio, móvil, Google y Administración) | `e2e/cuentas-borrar-e2e.mjs` | 61 | ~1 min |
 | Lo que queda al borrar una cuenta: Google pide la contraseña, aviso a los administradores y proyecto fuera de la lista (ronda 51), y baja con Google en un servidor sin email (caza de bugs 50b) | `e2e/cuentas-borrar-restos-e2e.mjs` | 99 | ~1 min |
-| Miembros de un proyecto: asignar administradores, «Invitar por email» y «Copiar enlace» (ronda 59) | `e2e/cuentas-invitar-e2e.mjs` | 38 | ~40 s |
+| Miembros de un proyecto: asignar administradores, «Invitar por email» y «Copiar enlace» (ronda 59); «Quitar» pregunta antes (ronda 93) | `e2e/cuentas-invitar-e2e.mjs` | 43 | ~40 s |
 | Una URL por tarea (la dirección lleva `#task=<id>` al abrir: Atrás la quita, Adelante y recargar la reabren, un cambio en vivo de otra persona no cierra el detalle ni pierde lo escrito, «Bloqueada por», «Copiar enlace», el login y «Pedir acceso» con el fragmento, Ctrl+clic) y pedir acceso a un proyecto (pantalla sin acceso, bocadillo en «Avisos», aprobar y rechazar) y crear con la respuesta perdida (ronda 77); rechazar con una tercera persona y volver a pedir sin repetir avisos, y `#task=` cambiado a mano en la misma página (ronda 80) | `e2e/cuentas-acceso-e2e.mjs` | 83 | ~1 min |
 | [**Interfaz y textos**](SUITES.md#interfaz-y-textos) | | **382** | |
 | Carga de proyecto y «Adjuntos y límites» (ronda 49) | `e2e/interfaz-carga-e2e.mjs` | 38 | ~1 min |
@@ -76,10 +76,10 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | [**Accesibilidad**](SUITES.md#accesibilidad) | | **113** | |
 | Reintentar el ZIP del plan, aviso de `?doc=` a un documento que ya no está, botones de columna con aria-disabled y opciones de correo accesibles (caza de bugs 52, segunda tanda) | `e2e/accesibilidad-columnas-e2e.mjs` | 39 | ~40 s |
 | Descripción debajo de su punto en el histórico de releases, `<h2>` con el botón dentro y error al copiar, «Archivadas» del menú móvil, nombre accesible de los filtros del calendario y foco al cerrar «+N más», rol en «Aplicar plantilla», `otro.md#apartado` (caza de bugs 54) y borrar en un menú «⋯» (releases y Documentación) | `e2e/accesibilidad-releases-e2e.mjs` | 74 | ~30 s |
-| [**Red, sin conexión y formularios**](SUITES.md#red-sin-conexión-y-formularios) | | **211** | |
-| Formularios sin red, IP del cliente y páginas legales (ronda 49), altas sin repetir al perder la respuesta y cambios sin guardar (ronda 90) | `e2e/red-formularios-e2e.mjs` | 58 | ~1 min |
+| [**Red, sin conexión y formularios**](SUITES.md#red-sin-conexión-y-formularios) | | **236** | |
+| Formularios sin red, IP del cliente y páginas legales (ronda 49), altas sin repetir al perder la respuesta y cambios sin guardar (ronda 90); «Nuevo usuario» y dos administradores con la misma descripción del proyecto (ronda 93) | `e2e/red-formularios-e2e.mjs` | 83 | ~1 min |
 | Sin conexión y pestañas (caza de bugs 48b) y borrador al archivar o borrar sin red (caza de bugs 52) y subidas en cola (ronda 90) | `e2e/red-sin-conexion-e2e.mjs` | 153 | ~3 min |
-| **Total** | | **4270** | |
+| **Total** | | **4333** | |
 
 Las cifras son las de la última pasada completa; si añades comprobaciones, actualízalas aquí (es el único sitio donde
 se apuntan). Todas, menos la QA y la de instalación, usan la base que deja preparada la QA y un servidor ya arrancado; se pueden lanzar en
