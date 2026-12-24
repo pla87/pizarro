@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { importSummaryItems } from "@/lib/import-summary";
-import { personLine } from "@/lib/person-line";
 import { announceQueued } from "./transfer/client";
+import { ImportIssues } from "./transfer/ImportIssues";
 import { TransferJobs } from "./transfer/TransferJobs";
 import { TransferProgress, TransferTroubleNote } from "./transfer/TransferProgress";
 import { useTransferJob } from "./transfer/useTransferJob";
@@ -124,27 +124,7 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
         {summary.addedMembers > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">{summary.addedMembers === 1
           ? foreign ? t("1 usuario se ha añadido como miembro del proyecto por ser responsable de alguna tarea.") : t("1 usuario se ha añadido como miembro del proyecto por figurar en el archivo.")
           : foreign ? t("{n} usuarios se han añadido como miembros del proyecto por ser responsables de alguna tarea.", { n: summary.addedMembers }) : t("{n} usuarios se han añadido como miembros del proyecto por figurar en el archivo.", { n: summary.addedMembers })}</p>}
-        {summary.unmappedUsers.length > 0 && (
-          <div className="text-sm">
-            <p className="font-medium">{foreign ? t("Responsables sin emparejar ({n})", { n: summary.unmappedUsers.length }) : t("Personas sin emparejar ({n})", { n: summary.unmappedUsers.length })}</p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {foreign
-                ? t("No hay un usuario activo con ese email o nombre (o el proyecto es privado), así que sus tareas quedan sin asignar y el nombre figura en la descripción.")
-                : t("No hay un usuario activo con el mismo email (o el proyecto es privado), así que sus tarjetas quedan sin asignar y sus comentarios conservan el nombre original.")}
-            </p>
-            <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-5 text-xs">
-              {summary.unmappedUsers.map((u, i) => <li key={`${i}|${u.name}|${u.email}`}>{personLine(u)}</li>)}
-            </ul>
-          </div>
-        )}
-        {summary.warnings.length > 0 && (
-          <div className="text-sm">
-            <p className="font-medium">{foreign ? t("Cosas que no se pudieron importar") : t("Advertencias")}</p>
-            <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-5 text-xs">
-              {summary.warnings.map((w, i) => <li key={i}>{w}</li>)}
-            </ul>
-          </div>
-        )}
+        <ImportIssues summary={summary} />
         <div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={onClose}>{t("Cerrar")}</button>
           <button type="button" className="btn-primary" onClick={() => { router.push(`/p/${summary.projectId}`); onClose(); }}>{t("Abrir proyecto")}</button>

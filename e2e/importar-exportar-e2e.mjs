@@ -10,13 +10,13 @@
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
 // «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
 // «progreso»: la exportación del proyecto cuando no se puede consultar cómo va (sin conexión y con la sesión caducada).
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso,avisos
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso").split(",");
+const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso,avisos").split(",");
 
 await L.prepareUsers();
 const p0 = await L.project();
@@ -862,6 +862,47 @@ if (only.includes("progreso")) {
   L.eq("PROGRESO: … y el aviso trae «Iniciar sesión»", await page.getByRole("button", { name: "Iniciar sesión" }).count(), 1);
   await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
   L.assertNoErrors("PROGRESO", [{ errors: s.errors.filter((e) => !/ERR_CONNECTION_RESET|Failed to load resource|Failed to fetch/i.test(e)) }]);
+  await s.ctx.close();
+}
+
+// --- Lo que no entra se puede leer con calma ------------------------------------------------------------------------------------
+if (only.includes("avisos")) {
+  L.scenario("avisos: la vista previa dice ya lo que no va a entrar; con muchos, el diálogo los enseña al terminar");
+  await L.cleanBoard();
+  const s = await L.session();
+  const { page } = s;
+  await L.goto(page, `${L.BASE}/p/${p0.id}`);
+  await page.getByRole("button", { name: "Importar", exact: true }).click();
+  const dlg = importDialog(page);
+  const csv = ["Title;Assignee;Client;Status", ...Array.from({ length: 6 }, (_, i) => `Aviso ${i};Persona Inventada ${i};Acme;`), "Llamar a @[Ana](user:abc123);;;"].join("\n");
+  await dlg.locator("textarea").fill(csv);
+  await L.checkEventually("AVISOS: la vista previa dice la persona que no está y el campo no activado", async () => { const x = await dlg.locator("[data-import-preview] li").first().innerText(); return [x.includes("responsable «Persona Inventada 0» (sin acceso al proyecto)") && x.includes("cliente (campo no activado)"), x]; });
+  await L.checkEventually("AVISOS: una mención en el título se ve como nombre", async () => { const x = await dlg.locator("[data-import-preview]").innerText(); return [x.includes("Llamar a @Ana") && !x.includes("user:abc123"), x]; });
+  await dlg.locator("[data-import-submit]").click();
+  const left = dlg.locator("[data-import-left] li");
+  await left.first().waitFor();
+  const lines = await left.allInnerTexts();
+  L.check("AVISOS: al terminar, la lista entera en el diálogo (lo repetido, junto)", lines.includes("cliente (campo no activado) en 6 tareas") && lines.filter((x) => x.includes("sin acceso al proyecto")).length === 6, lines.join(" / "));
+  L.eq("AVISOS: las tareas ya están", (await boardTitles()).length, 7);
+  await dlg.locator(".btn-primary").click();
+  await importDialog(page).waitFor({ state: "detached" });
+  L.eq("AVISOS: se cierra sin preguntar", await page.getByRole("dialog", { name: "Descartar la importación" }).count(), 0);
+
+  L.scenario("avisos: una importación de proyecto terminada con el diálogo cerrado dice qué no ha entrado");
+  const done = {
+    id: "e2eavisos", kind: "IMPORT", status: "DONE", projectId: p0.id, progress: {}, error: null, ahead: 0, notified: false, createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), expiresAt: null,
+    result: { projectId: p0.id, name: "Traído", source: "csv", counts: { columns: 1, tasks: 3, archivedTasks: 0, comments: 0, taskAttachments: 0, releases: 0, releaseAttachments: 0, documents: 0 }, unmappedUsers: [{ name: "Persona Inventada", email: "" }], mappedUsers: 0, addedMembers: 0, warnings: ["2 tarjetas no tenían título y no se han importado."] },
+  };
+  await page.route("**/api/transfer-jobs**", (route) => route.fulfill({ json: { jobs: [done] } }));
+  await page.route("**/api/transfer-jobs/e2eavisos**", (route) => route.fulfill({ json: { ok: true } }));
+  await page.reload();
+  await L.checkEventually("AVISOS: el aviso dice que algo no ha entrado y dónde está", async () => { const a = await alerts(page); return [a.includes("Proyecto «Traído» importado, pero algo no ha entrado") && a.includes("Importaciones recientes"), a]; });
+  await page.getByRole("button", { name: "Nuevo proyecto" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Importar desde un archivo…" }).click();
+  const row = page.getByTestId("transfer-row");
+  await row.getByText("2 avisos: qué no se ha importado").click();
+  await L.checkEventually("AVISOS: se despliegan la persona sin emparejar y el aviso", async () => { const x = await row.innerText(); return [x.includes("Persona Inventada") && x.includes("2 tarjetas no tenían título"), x]; });
+  L.assertNoErrors("AVISOS", [s]);
   await s.ctx.close();
 }
 
