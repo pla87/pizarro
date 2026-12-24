@@ -21,7 +21,7 @@ import { eraseUser } from "../../src/lib/user-delete";
 import { externalNotice, shareRevokedExcerpt } from "../../src/lib/notification-text";
 import { buildProjectExport } from "../../src/lib/project-export/export";
 import { importProjectFile } from "../../src/lib/project-export/import";
-import { rateLimit, releaseRateLimit } from "../../src/lib/rate-limit";
+import { rateLimit, rateLimitCount, releaseRateLimit } from "../../src/lib/rate-limit";
 import { shareReportStatus } from "../../src/lib/report-build";
 import { boardShareOf, SHARE_BOARD_SELECT } from "../../src/lib/share-out-board";
 import { countActiveShares, purgeEndedShares, revokeProjectShares, shareIpAllowed } from "../../src/lib/share-out";
@@ -718,6 +718,25 @@ describe("compartir fuera: segunda vuelta de la revisión", () => {
     assert.equal((await file(token, img.id, "?inline=1")).status, 200, "cabe justo: pasa");
     for (const q of ["?inline=1", "?inline=thumb", "?inline=open", ""]) assert.equal((await file(token, img.id, q)).status, 429, q || "descarga");
     assert.equal((await fileHead(token, img.id)).status, 200, "HEAD no cuenta");
+  });
+
+  test("una descarga cortada solo gasta del tope de bytes lo que se envió; una entera, su tamaño", async () => {
+    const { f, t1 } = await setup();
+    const size = 20 * 1024 * 1024;
+    const att = await db.taskAttachment.create({ data: { taskId: t1.id, originalName: "a.pdf", size, isImage: false, mimeType: "application/pdf" } });
+    await writeFile(attachmentPath(att.id, "file"), Buffer.alloc(size));
+    const token = tokenOf((await generate(f.columns.todo)).url);
+    const spent = () => rateLimitCount(`share-out:bytes:${shareKeyOf(token)}`);
+    const cut = (await file(token, att.id)).body!.getReader();
+    await cut.read();
+    assert.equal(spent(), size, "mientras dura, cuenta entera: varias a la vez no se saltan el tope");
+    await cut.cancel();
+    for (let i = 0; i < 100 && spent() === size; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(spent() > 0 && spent() < 2 * 1024 * 1024, `gastado: ${spent()}`);
+    const before = spent();
+    assert.equal((await (await file(token, att.id)).arrayBuffer()).byteLength, size);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(spent(), before + size);
   });
 
   test("comentario que llega a un tope o no vale: la respuesta devuelve el texto escrito, solo a quien lo envía desde la página", async () => {

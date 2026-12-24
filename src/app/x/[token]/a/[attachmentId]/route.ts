@@ -8,7 +8,7 @@ import { clientIp } from "@/lib/request";
 import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
 import { isRowId } from "@/lib/row-id";
 import { SHARE_FILE_CSP, shareResponseHeaders } from "@/lib/share-out-core";
-import { releaseShareDownload, resolveShareToken, shareAttachment, shareAuthorName, shareBytesAllowed, shareDownloadAllowed, shareIpAllowed } from "@/lib/share-out";
+import { releaseShareDownload, reserveShareBytes, resolveShareToken, shareAttachment, shareAuthorName, shareDownloadAllowed, shareIpAllowed } from "@/lib/share-out";
 import { attachmentPath, safeDownloadMime } from "@/lib/uploads";
 
 export const runtime = "nodejs";
@@ -88,7 +88,8 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
     }
   }
   // Los bytes cuentan en todas las variantes (HEAD no sirve nada).
-  if (!head && !shareBytesAllowed(share, size)) return notServed(429, "Too many requests");
+  const unsent = head ? null : reserveShareBytes(share, size);
+  if (!head && !unsent) return notServed(429, "Too many requests");
   // El nombre con el que se sirve (una imagen se guarda como WebP): el mismo que enseña la lista y el que anota Logs.
   const name = attachmentDownloadName(meta);
   if (counted) {
@@ -105,6 +106,9 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
     "Content-Security-Policy": SHARE_FILE_CSP,
   };
   if (head) return new Response(null, { headers });
-  const stream = Readable.toWeb(createReadStream(attachmentPath(meta.id, variant))) as ReadableStream;
-  return new Response(stream, { headers });
+  const source = createReadStream(attachmentPath(meta.id, variant));
+  // Una descarga cortada solo gasta lo leído del fichero (lo enviado y, como mucho, unos cientos de KB más que esperaban).
+  const reserved = size;
+  source.once("close", () => unsent?.(reserved - source.bytesRead));
+  return new Response(Readable.toWeb(source) as ReadableStream, { headers });
 }

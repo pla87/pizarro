@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { loginRateKeys, rateIp, rateLimit, rateLimitReached, rateLimitRetryAfterSec, resetRateLimit } from "../src/lib/rate-limit";
+import { loginRateKeys, rateIp, rateLimit, rateLimitReached, rateLimitCount, rateLimitRetryAfterSec, reserveRateLimit, resetRateLimit } from "../src/lib/rate-limit";
 
 test("rateLimit: el coste suma al contador (creaciones múltiples)", () => {
   const key = "test:cost";
@@ -14,6 +14,35 @@ test("rateLimit: el coste suma al contador (creaciones múltiples)", () => {
   // Un solo golpe mayor que el límite se rechaza ya en la primera llamada.
   assert.equal(rateLimit(key, 10, 60_000, 11), false);
   resetRateLimit(key);
+});
+
+test("reserveRateLimit: reserva entera, devuelve lo no gastado y solo a su ventana", () => {
+  const key = "test:reserve";
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    resetRateLimit(key);
+    const first = reserveRateLimit(key, 10, 1000, 6)!;
+    // Dos a la vez no pasan juntas del tope, y la que no cabe no cuenta.
+    assert.equal(reserveRateLimit(key, 10, 1000, 6), null);
+    assert.equal(rateLimitCount(key), 6);
+    first(5);
+    assert.equal(rateLimitCount(key), 1);
+    const old = reserveRateLimit(key, 10, 1000, 9)!;
+    // Nunca devuelve más de lo reservado, ni resta si se gastó de más.
+    reserveRateLimit(key, 100, 1000, 1)!(50);
+    reserveRateLimit(key, 100, 1000, 1)!(-5);
+    assert.equal(rateLimitCount(key), 11);
+    // Reservada en la ventana anterior: no da sitio en la nueva.
+    now += 2000;
+    assert.ok(reserveRateLimit(key, 10, 1000, 10));
+    old(9);
+    assert.equal(rateLimitCount(key), 10);
+  } finally {
+    Date.now = realNow;
+    resetRateLimit(key);
+  }
 });
 
 test("rateLimitRetryAfterSec: segundos hasta el reinicio de la ventana", () => {

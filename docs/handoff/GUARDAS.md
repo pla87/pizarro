@@ -93,8 +93,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   completa (`refreshAt` en `Board.tsx`, `performance.now()`); sin eso, Ctrl+Z recargaba dos veces (su aviso `undo.*` llega
   sin `cid`, como uno ajeno). Cada aviso lleva `at` al llegar; sin `at` cuenta como no cubierto.
 - (Ronda 71) Topes por enlace: además de 300 descargas o vistas por hora, 2 GB servidos por hora (`SHARE_LIMITS.bytes`,
-  `shareBytesAllowed`, clave `share-out:bytes:`), contando todas las variantes (descarga, `?inline=1`, `thumb` y `open`)
-  con el tamaño real servido; HEAD no cuenta y lo que no cabe se devuelve al contador. `?inline=open` (la miniatura que
+  `reserveShareBytes`, clave `share-out:bytes:`: reserva el fichero entero y, si la descarga se corta, devuelve lo no leído),
+  contando todas las variantes (descarga, `?inline=1`, `thumb` y `open`) con el tamaño real servido; HEAD no cuenta y lo que no cabe se devuelve al contador. `?inline=open` (la miniatura que
   abre la imagen) cuenta como una descarga y va a Logs como `shareOut.view`. «Cambiar fecha» sin cambio devuelve `same`
   (sin historial, deshacer ni aviso); antes del inicio, `early`.
 - (Ronda 71) «Releases» del menú y «Release con selección»: solo con una columna NEXT_RELEASE o alguna release
