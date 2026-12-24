@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import {
-  fetchErrorMessage, importWhenOnline, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
+  fetchErrorMessage, importWhenOnline, installPageRetry, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
   reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, subscribeConnection,
 } from "../src/lib/connection";
 import { pollJob, type TransferPollState } from "../src/components/transfer/pollJob";
@@ -35,6 +35,77 @@ function installBrowser() {
 }
 const fire = (type: string) => listeners.get(type)?.forEach((fn) => fn());
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe("la red cae con la página ya pedida (installPageRetry)", () => {
+  const RSC = { headers: { rsc: "1", "next-router-state-tree": "x" } };
+  let asked = 0;
+  /** Lo que hace la petición de la página cada vez que se pide. */
+  let answer: (n: number) => Response | Error = () => new Response("ok");
+  let remove = () => {};
+  const page = (init: RequestInit = RSC) => (globalThis as { fetch: typeof fetch }).fetch("/p/1?_rsc=a", init);
+  beforeEach(() => {
+    installBrowser();
+    resetConnectionForTests();
+    health = "ok";
+    online = true;
+    asked = 0;
+    const probe = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/health") return probe(url, init);
+      const out = answer(++asked);
+      if (out instanceof Error) throw out;
+      return out;
+    }) as typeof fetch;
+    remove = installPageRetry(globalThis);
+  });
+  afterEach(() => {
+    remove();
+    resetConnectionForTests();
+  });
+
+  test("espera a que vuelva el servidor y la pide otra vez, con el aviso puesto mientras", async () => {
+    for (const lost of [new TypeError("Failed to fetch"), new Response("Bad gateway", { status: 502 })]) {
+      asked = 0;
+      health = "down";
+      answer = (n) => (n === 1 ? lost : new Response("la página"));
+      const got = page();
+      await tick();
+      await tick();
+      assert.deepEqual([asked, isOffline()], [1, true]);
+      health = "ok";
+      fire("online");
+      assert.equal(await (await got).text(), "la página");
+      assert.deepEqual([asked, isOffline()], [2, false]);
+    }
+  });
+
+  test("con el servidor respondiendo se repite dos veces y luego falla, como antes", async () => {
+    answer = () => new TypeError("Failed to fetch");
+    await assert.rejects(page(), /Failed to fetch/);
+    assert.equal(asked, 3);
+    asked = 0;
+    answer = () => new Response("", { status: 503 });
+    assert.equal((await page()).status, 503);
+    assert.equal(asked, 3);
+  });
+
+  test("lo demás no se repite: precargas, acciones, otros errores y lo cancelado", async () => {
+    answer = () => new TypeError("Failed to fetch");
+    await assert.rejects(page({ headers: { rsc: "1", "next-router-prefetch": "1" } }));
+    await assert.rejects(page({ method: "POST", headers: { "next-action": "x" } }));
+    await assert.rejects(page({}));
+    assert.equal(asked, 3);
+    const stop = new AbortController();
+    stop.abort();
+    await assert.rejects(page({ ...RSC, signal: stop.signal }));
+    answer = () => new Error("otra cosa");
+    await assert.rejects(page(), /otra cosa/);
+    assert.equal(asked, 5);
+    answer = () => new Response("no está", { status: 404 });
+    assert.equal((await page()).status, 404);
+    assert.equal(asked, 6);
+  });
+});
 
 describe("refresco seguro (safeRefresh)", () => {
   beforeEach(() => {

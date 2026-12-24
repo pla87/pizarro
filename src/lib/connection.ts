@@ -158,6 +158,55 @@ export async function safeRefresh(refresh: () => void, key: unknown = refresh): 
   return true;
 }
 
+/** Peticiones de página del router de Next (abrir un enlace, `router.refresh()`): llevan `RSC` y no son precargas. */
+function isPageRequest(init: RequestInit | undefined): boolean {
+  const h = init?.headers as Record<string, string> | undefined;
+  return !!h && h["rsc"] === "1" && !Object.keys(h).some((k) => k.startsWith("next-router-prefetch") || k.startsWith("next-router-segment-prefetch"));
+}
+
+/** Respuestas del proxy de delante mientras el servidor no está (no las da la aplicación a una petición de página). */
+const GATEWAY_ERRORS = new Set([502, 503, 504]);
+
+/**
+ * La red puede caer con la página ya pedida: el sondeo de `safeRefresh` no lo evita, y Next cambiaba la página por la de error
+ * del navegador (con lo escrito dentro). Una petición de página que no llega espera a que el servidor responda y se repite;
+ * mientras, se sigue viendo la página, con el aviso «Sin conexión». Si el servidor responde y aun así falla tres veces, sigue
+ * como antes. Devuelve la función que lo quita.
+ */
+export function installPageRetry(target: { fetch: typeof fetch } = window): () => void {
+  install();
+  const original = target.fetch;
+  const retrying: typeof fetch = async (input, init) => {
+    if (!isPageRequest(init)) return original.call(target, input, init);
+    for (let left = 2; ; ) {
+      let res: Response | null = null;
+      let failure: unknown;
+      try {
+        res = await original.call(target, input, init);
+        if (!GATEWAY_ERRORS.has(res.status)) return res;
+      } catch (err) {
+        if (init?.signal?.aborted || !isNetworkError(err)) throw err;
+        failure = err;
+      }
+      lastOkAt = -Infinity; // el último sondeo ya no vale: se pregunta otra vez
+      if (await probeServer()) {
+        if (left-- > 0) continue;
+        if (res) return res;
+        throw failure;
+      }
+      left = 2;
+      await new Promise<void>((resolve) => {
+        refreshWhenOnline(resolve, {});
+        goOffline();
+      });
+    }
+  };
+  target.fetch = retrying;
+  return () => {
+    if (target.fetch === retrying) target.fetch = original;
+  };
+}
+
 /** Deja un refresco pendiente para cuando vuelva la conexión (sin intentarlo ahora). */
 export function refreshWhenOnline(refresh: () => void, key: unknown = refresh): void {
   install();
