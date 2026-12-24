@@ -11,6 +11,7 @@ import { localizeGeneralKind } from "@/lib/kinds-localize";
 import { projectOccurrences } from "@/lib/recurrence-series";
 import type { Prisma } from "@/generated/prisma/client";
 import { FocusRefresh } from "@/components/FocusRefresh";
+import { AccessWatch } from "@/components/project/AccessWatch";
 import { CalendarView, type CalendarDeliverable, type CalendarRepeat, type CalendarTask } from "@/components/calendar/CalendarView";
 
 export async function generateMetadata() {
@@ -217,6 +218,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <FocusRefresh />
+      <AccessWatch projects={options} />
       <CalendarView
         month={month}
         today={today}

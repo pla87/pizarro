@@ -32,6 +32,7 @@ import { setBoardModalOpen, setBoardRefresh } from "../undo-context";
 import { PlusStack } from "../ui/PlusStack";
 import { useFloatingRect } from "../ui/useFloatingRect";
 import { useMediaQuery } from "../ui/useMediaQuery";
+import { usePageVisible } from "../ui/usePageVisible";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
@@ -118,22 +119,6 @@ const boardCollisionDetection: CollisionDetection = (args) => {
   }
   return baseCollisionDetection(args);
 };
-
-/**
- * ¿La pestaña está a la vista? Oculta (otra pestaña delante, ventana minimizada) no mantiene abierto el canal en vivo:
- * por HTTP/1.1 (red local sin TLS) el navegador solo abre 6 conexiones por servidor, y con 6 pestañas abiertas cada canal
- * ocupaba una y la séptima ya no cargaba ni guardaba nada.
- */
-function usePageVisible(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      document.addEventListener("visibilitychange", cb);
-      return () => document.removeEventListener("visibilitychange", cb);
-    },
-    () => document.visibilityState !== "hidden",
-    () => true,
-  );
-}
 
 /**
  * Marca `data-more-left` / `data-more-right` en el envoltorio de una fila con scroll lateral (su primer `[data-mobile-tabs]`)

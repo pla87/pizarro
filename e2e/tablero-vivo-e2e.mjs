@@ -937,6 +937,74 @@ if (only.includes("acceso")) {
   await L.prepareUsers();
   await asAdmin();
 
+  // Las demás páginas del proyecto y el calendario, que no tienen el canal del tablero (R93): también al momento.
+  const access = (pg) => pg.waitForResponse((r) => r.url().endsWith("/api/access-events") && r.status() === 200, { timeout: 15000 }).catch(() => null);
+  const noAccess = async () => [await b.page.getByRole("heading", { name: "No tienes acceso a este proyecto" }).count(), await b.page.getByText(NOTICE).count()];
+  const away = async (where, path, before = async () => {}, kick = kickOut) => {
+    const opened = access(b.page);
+    await L.goto(b.page, `${L.BASE}${path}`);
+    L.check(`ACCESO: ${where} abre su canal`, !!(await opened));
+    await before();
+    await kick();
+    const from = Date.now();
+    const said = where === "Calendario" ? `Ya no tienes acceso al proyecto «${pName}».` : NOTICE;
+    L.check(`ACCESO: ${where} lo dice al momento`, await b.page.getByText(said).waitFor({ timeout: 6000 }).then(() => true, () => false), `${Date.now() - from} ms`);
+  };
+  const restore = async () => {
+    await L.prepareUsers();
+    await asAdmin();
+  };
+  await away("Releases", `/p/${p.id}/releases`);
+  await L.eqEventually("ACCESO: Releases deja de verse", noAccess, [1, 1]);
+  await restore();
+  // En Ajustes, un proyecto privado: ahí un miembro sí puede cambiar la descripción (y quitar a otro).
+  const setPrivate = (v) => L.q(`UPDATE "Project" SET "isPrivate"=$2 WHERE id=$1`, [p.id, v]);
+  await setPrivate(true);
+  await away("Ajustes", `/p/${p.id}/settings`, async () => {
+    await b.page.locator("#p-desc").fill("descripción a medias r93");
+  }, async () => {
+    await L.goto(a.page, `${L.BASE}/p/${p.id}/settings`);
+    await a.page.locator("li").filter({ hasText: "Segunda Persona" }).getByRole("button", { name: /^Quitar/ }).click();
+    await a.page.getByRole("dialog").getByRole("button", { name: "Quitar", exact: true }).click();
+  });
+  await L.eqEventually("ACCESO: Ajustes deja de verse", noAccess, [1, 1]);
+  await b.page.getByRole("button", { name: "Copiar tu texto" }).click();
+  await L.checkEventually("ACCESO: y deja copiar la descripción que no se había guardado", () => b.page.evaluate(() => navigator.clipboard.readText()).then((x) => x.includes("descripción a medias r93")));
+  await setPrivate(false);
+  await restore();
+  await away("Documentación", `/p/${p.id}/docs`, async () => {
+    // Sin guardado automático: el servidor no contesta mientras se escribe la nota.
+    await b.page.getByRole("button", { name: "Nueva nota" }).first().click();
+    const note = U.dialog(b.page).locator("[contenteditable=true], textarea").first();
+    await note.waitFor();
+    await b.page.route("**/docs*", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+    await note.click();
+    await b.page.keyboard.type("nota a medias r93");
+  });
+  await L.eqEventually("ACCESO: Documentación deja de verse", noAccess, [1, 1]);
+  await b.page.getByRole("button", { name: "Copiar tu texto" }).click();
+  await L.checkEventually("ACCESO: y deja copiar la nota", () => b.page.evaluate(() => navigator.clipboard.readText()).then((x) => x.includes("nota a medias r93")));
+  await b.page.screenshot({ path: `${SHOTS}/r93-sin-acceso-docs.png` });
+  await b.page.unroute("**/docs*");
+  await restore();
+  await L.q(`UPDATE "Task" SET "dueDate"=CURRENT_DATE WHERE title='Secreta r93'`);
+  await away("Calendario", "/calendar", async () => {
+    await b.page.getByText("Secreta r93").first().waitFor({ timeout: 8000 }).catch(() => {});
+  });
+  await L.eqEventually("ACCESO: el calendario se queda sin sus tareas", () => b.page.getByText("Secreta r93").count(), 0);
+  L.eq("ACCESO: y sigue siendo el calendario", new URL(b.page.url()).pathname, "/calendar");
+  await restore();
+  // Quien sale por su cuenta ya lo sabe: sin aviso.
+  await setPrivate(true);
+  await L.goto(b.page, `${L.BASE}/p/${p.id}/settings`);
+  await b.page.getByRole("button", { name: "Salir del proyecto" }).click();
+  await b.page.getByRole("button", { name: "Salir", exact: true }).click();
+  await b.page.waitForURL((u) => !u.pathname.includes("/settings"), { timeout: 15000 }).catch(() => {});
+  await sleep(1500);
+  L.eq("ACCESO: al salir por su cuenta no sale el aviso", [await b.page.getByText(NOTICE).count(), new URL(b.page.url()).pathname.includes("/settings")], [0, false]);
+  await setPrivate(false);
+  await restore();
+
   // Borran el proyecto que tiene abierto.
   const other = "qa_proj_r93";
   await L.q(`DELETE FROM "Project" WHERE id=$1`, [other]);

@@ -5,6 +5,7 @@ import { listProjectDocumentsOf, listTrashedDocumentsOf } from "@/lib/documents"
 import { projectUsers } from "@/lib/board";
 import { requireUserPage } from "@/lib/session";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
+import { AccessWatch } from "@/components/project/AccessWatch";
 import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
@@ -33,19 +34,22 @@ export default async function ProjectDocsPage({ params, searchParams }: { params
   ]);
 
   return (
-    <DocsManager
-      projectId={project.id}
-      projectName={project.name}
-      documents={documents}
-      trashed={trashed}
-      fileMaxMb={effectiveFileMaxMb(project.fileMaxMb)}
-      maxCount={DOCUMENTS_MAX_PER_PROJECT}
-      currentUserId={user.id}
-      editorMode={me.editorMode}
-      users={users}
-      initialOpenId={typeof doc === "string" && documents.some((d) => d.id === doc) ? doc : null}
-      // Solo se mira en los documentos de ESTE proyecto: un id de otro proyecto es «ya no está», sin más pistas.
-      linkNotice={typeof doc === "string" && doc && !documents.some((d) => d.id === doc) ? (trashed.some((d) => d.id === doc) ? "trashed" : "gone") : null}
-    />
+    <>
+      <AccessWatch projects={[{ id: project.id }]} />
+      <DocsManager
+        projectId={project.id}
+        projectName={project.name}
+        documents={documents}
+        trashed={trashed}
+        fileMaxMb={effectiveFileMaxMb(project.fileMaxMb)}
+        maxCount={DOCUMENTS_MAX_PER_PROJECT}
+        currentUserId={user.id}
+        editorMode={me.editorMode}
+        users={users}
+        initialOpenId={typeof doc === "string" && documents.some((d) => d.id === doc) ? doc : null}
+        // Solo se mira en los documentos de ESTE proyecto: un id de otro proyecto es «ya no está», sin más pistas.
+        linkNotice={typeof doc === "string" && doc && !documents.some((d) => d.id === doc) ? (trashed.some((d) => d.id === doc) ? "trashed" : "gone") : null}
+      />
+    </>
   );
 }

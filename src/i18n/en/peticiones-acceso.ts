@@ -34,4 +34,6 @@ export const peticionesAcceso: Record<string, string> = {
   "Aviso a quien pidió acceso: ya lo tiene": "Notice to the person who asked for access: they now have it",
   "Aviso a quien pidió acceso: ya lo tiene (con envío push)": "Notice to the person who asked for access: they now have it (with push delivery)",
   "Ya no tienes acceso a este proyecto.": "You no longer have access to this project.",
+  "Ya no tienes acceso al proyecto «{name}».": "You no longer have access to the project “{name}”.",
+  "Ya no tienes acceso a {n} proyectos.": "You no longer have access to {n} projects.",
 };

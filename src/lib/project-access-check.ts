@@ -1,3 +1,5 @@
+// Lo usan el tablero (components/board/useLostAccess.ts) y las demás páginas del proyecto (components/project/AccessWatch.tsx).
+
 /** Espera entre las dos preguntas. */
 const CONFIRM_MS = 1000;
 

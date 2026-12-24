@@ -42,6 +42,8 @@ import type { ProjectSettingsTab } from "./project-settings-tabs";
 import { KindsManager, type KindRow } from "@/components/kinds/KindsManager";
 import { setGeneralKindEnabled } from "@/actions/project-kinds";
 import { useActionTransition } from "@/components/useActionTransition";
+import { useTypedText } from "@/components/board/typedText";
+import { whileLeaving } from "@/components/project/AccessWatch";
 import { confirmRemoveMember, personDutiesWarning } from "@/components/personDutiesWarning";
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
 import { copyText } from "@/components/ui/clipboard";
@@ -138,6 +140,8 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
     () => name.changed || description.changed || fileMb.changed || taskMb.changed || zipMb.changed,
     () => confirm({ title: t("Cambios sin guardar"), message: t("Has cambiado los ajustes del proyecto y no los has guardado. ¿Salir y descartar los cambios?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }),
   );
+  // Si pierde el acceso con esto a medias, el aviso lo da para copiarlo (AccessWatch).
+  useTypedText(() => [name.changed && name.value, description.changed && description.value]);
   // Los miembros de un proyecto privado lo gestionan aunque no sean administradores.
   const isPrivateProject = project.visibility === "PRIVATE";
   // Al pasar a privado siguen con acceso los asignados (quien lo creó, entre ellos) y quien lo cambia: lo dice la confirmación.
@@ -335,7 +339,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             <button
               className="btn-danger"
               disabled={pending || !sameName(confirmName, project.name)}
-              onClick={() => run(() => deleteProject(project.id, confirmName), t("Proyecto borrado"), () => { router.push("/"); router.refresh(); })}
+              onClick={() => run(() => whileLeaving(project.id, () => deleteProject(project.id, confirmName)), t("Proyecto borrado"), () => { router.push("/"); router.refresh(); })}
             >
               <Trash2 size={15} /> {t("Borrar proyecto")}
             </button>
@@ -690,7 +694,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
                   if (!ok) return;
                   if (!isMe) keepFocusNear(button);
                   run(
-                    () => removeProjectMember(projectId, m.id),
+                    () => (isMe ? whileLeaving(projectId, () => removeProjectMember(projectId, m.id)) : removeProjectMember(projectId, m.id)),
                     isMe ? t("Has salido del proyecto") : t("Miembro quitado"),
                     isMe
                       ? () => router.push("/")

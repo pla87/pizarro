@@ -112,11 +112,37 @@ export function registerStream(stream: OpenStream): (() => void) | null {
   return () => void streams.delete(stream);
 }
 
-function closeWhere(match: (s: OpenStream) => boolean): number {
+/**
+ * Canal de las páginas que no son el tablero (api/access-events): no es de un proyecto, solo avisa cuando la persona pierde
+ * el acceso a alguno. Aparte de los del tablero: ni ocupa uno de sus huecos ni cuenta como tenerlo abierto.
+ */
+interface AccessStream {
+  userId: string;
+  sessionId: string;
+  close: () => void;
+  /** Ha cambiado quién ve ese proyecto (o se ha borrado). */
+  changed: (projectId: string) => void;
+}
+
+const accessStreams = (globalThis as unknown as { __pzAccessStreams?: Set<AccessStream> }).__pzAccessStreams ??= new Set();
+
+/** Registra un canal de acceso. Devuelve null si la persona ya tiene el máximo (MAX_STREAMS_PER_USER, contados aparte). */
+export function registerAccessStream(stream: AccessStream): (() => void) | null {
+  if (accessStreamCount(stream.userId) >= MAX_STREAMS_PER_USER) return null;
+  accessStreams.add(stream);
+  return () => void accessStreams.delete(stream);
+}
+
+/** Número de canales de acceso abiertos de una persona. */
+export function accessStreamCount(userId: string): number {
+  return [...accessStreams].filter((s) => s.userId === userId).length;
+}
+
+function closeWhere<S extends { close: () => void }>(match: (s: S) => boolean, from: Set<S>): number {
   let closed = 0;
-  for (const s of [...streams]) {
+  for (const s of [...from]) {
     if (!match(s)) continue;
-    streams.delete(s);
+    from.delete(s);
     try {
       s.close();
     } catch {
@@ -129,22 +155,26 @@ function closeWhere(match: (s: OpenStream) => boolean): number {
 
 /** Cierra todos los canales de un usuario (desactivado, rol cambiado, contraseña restablecida, borrado). */
 export function revokeUserStreams(userId: string): number {
-  return closeWhere((s) => s.userId === userId);
+  closeWhere((s) => s.userId === userId, accessStreams);
+  return closeWhere((s) => s.userId === userId, streams);
 }
 
 /** Cierra los canales de una sesión concreta (cierre de sesión en un dispositivo). */
 export function revokeSessionStreams(sessionId: string): number {
-  return closeWhere((s) => s.sessionId === sessionId);
+  closeWhere((s) => s.sessionId === sessionId, accessStreams);
+  return closeWhere((s) => s.sessionId === sessionId, streams);
 }
 
 /** Cierra todos los canales de un proyecto: quien siga teniendo acceso reconecta solo, el resto recibe 404. */
 export function revokeProjectStreams(projectId: string): number {
-  return closeWhere((s) => s.projectId === projectId);
+  for (const s of accessStreams) s.changed(projectId);
+  return closeWhere((s) => s.projectId === projectId, streams);
 }
 
 /** Cierra todos los canales (apagado del servidor): los navegadores reconectan solos a la instancia nueva. */
 export function closeAllStreams(): number {
-  return closeWhere(() => true);
+  closeWhere(() => true, accessStreams);
+  return closeWhere(() => true, streams);
 }
 
 /** Número de canales abiertos (para pruebas y diagnóstico). */

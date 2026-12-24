@@ -12,7 +12,10 @@ import { GET as boardTasksRoute } from "../../src/app/api/projects/[projectId]/b
 import { DELETE as viewersDelete, GET as viewersGet } from "../../src/app/api/tasks/[taskId]/viewers/route";
 import { duplicateTask, moveTask, moveTasks, updateTask } from "../../src/actions/tasks";
 import { LIVE_PATCH_MAX } from "../../src/components/board/livePatch";
-import { MAX_STREAMS_PER_USER, openStreamCount, subscribeProject } from "../../src/lib/realtime";
+import { accessStreamCount, MAX_STREAMS_PER_USER, openStreamCount, subscribeProject } from "../../src/lib/realtime";
+import { revokeProject, revokeUser } from "../../src/lib/revoke";
+import { GET as accessEventsRoute } from "../../src/app/api/access-events/route";
+import { removeProjectMember } from "../../src/actions/projects";
 import { activeUsers, presenceSnapshot, taskViewersExcept } from "../../src/lib/presence";
 import { destroySession } from "../../src/lib/session";
 import { runAction } from "../../src/lib/action";
@@ -289,5 +292,67 @@ describe("acción que falla con error inesperado después de escribir", () => {
     } finally {
       stop();
     }
+  });
+});
+
+describe("canal de acceso de las demás páginas (api/access-events)", () => {
+  /** Lee los avisos «projects» que llegan por el canal. */
+  const listen = async () => {
+    const ac = new AbortController();
+    const res = await accessEventsRoute(new Request("http://localhost/api/access-events", { signal: ac.signal }));
+    const reader = res.body!.getReader();
+    let text = "";
+    const lists = () => [...text.matchAll(/event: projects\ndata: (.+)\n\n/g)].map((m) => (JSON.parse(m[1]!) as { ids: string[] }).ids);
+    return {
+      lists,
+      /** Espera a que haya `n` avisos (o a que se cierre el canal: null). */
+      until: async (n: number) => {
+        while (lists().length < n) {
+          const r = await reader.read();
+          if (r.done) return null;
+          text += new TextDecoder().decode(r.value);
+        }
+        return lists()[n - 1]!;
+      },
+      stop: async () => { ac.abort(); await reader.cancel().catch(() => {}); },
+    };
+  };
+
+  test("dice los proyectos visibles al abrirse y otra vez al perder uno; no cuenta como tablero abierto", async () => {
+    const [me, ana] = [await makeUser(), await makeUser()];
+    const of = (members: { id: string }[]) => makeProject({ visibility: "PRIVATE", owner: ana, members });
+    const [a, b, other] = [await of([me, ana]), await of([me, ana]), await of([ana, await makeUser()])];
+    await loginAs(me);
+    const live = await listen();
+    assert.deepEqual((await live.until(1))!.sort(), [a.project.id, b.project.id].sort());
+    assert.deepEqual([openStreamCount(me.id), presenceSnapshot(a.project.id).users], [0, []], "ni ocupa un canal del tablero ni sale en «Quién está»");
+    assert.equal(accessStreamCount(me.id), 1);
+    await loginAs(ana);
+    // Lo que no es suyo no dice nada; al salir del suyo, la lista sin él.
+    expectOk(await removeProjectMember(other.project.id, ana.id));
+    expectOk(await removeProjectMember(b.project.id, me.id));
+    assert.deepEqual(await live.until(2), [a.project.id]);
+    await db.project.delete({ where: { id: a.project.id } });
+    revokeProject(a.project.id);
+    assert.deepEqual(await live.until(3), []);
+    await live.stop();
+    assert.equal(accessStreamCount(me.id), 0);
+  });
+
+  test("al quitarle las sesiones se corta; sin sesión, 401; con demasiados, «busy» y no se registra", async () => {
+    const me = await makeUser();
+    await loginAs(me);
+    const live = await listen();
+    await live.until(1);
+    revokeUser(me.id);
+    assert.equal(await live.until(2), null, "cerrado");
+    assert.equal(accessStreamCount(me.id), 0);
+    const open = await Promise.all(Array.from({ length: MAX_STREAMS_PER_USER }, listen));
+    const extra = await accessEventsRoute(new Request("http://localhost/api/access-events"));
+    assert.match(await extra.text(), /^retry: 60000\nevent: busy/);
+    assert.equal(accessStreamCount(me.id), MAX_STREAMS_PER_USER);
+    await Promise.all(open.map((x) => x.stop()));
+    logout();
+    assert.equal((await accessEventsRoute(new Request("http://localhost/api/access-events"))).status, 401);
   });
 });
