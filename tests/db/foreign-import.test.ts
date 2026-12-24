@@ -99,6 +99,19 @@ describe("Trello JSON", () => {
   });
 });
 
+describe("varias importaciones del mismo archivo a la vez", () => {
+  test("ninguna repite el nombre de otra", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const path = await file("t.json", trello);
+    const all = await Promise.all([1, 2, 3].map(() => importForeignFile(path, "trello", asImporter(admin), { isPrivate: true, t })));
+    const rows = await db.project.findMany({ where: { id: { in: all.map((s) => s.projectId) } }, select: { id: true, name: true } });
+    const names = rows.map((r) => r.name).sort();
+    assert.equal(new Set(names).size, 3, names.join(" · "));
+    assert.ok(names.some((n) => n.endsWith("(importado)")) && names.some((n) => n.endsWith("(importado) 2")), names.join(" · "));
+    assert.deepEqual(all.map((s) => s.name).sort(), names, "y cada resumen dice el nombre con el que se ha quedado");
+  });
+});
+
 describe("Trello: comentarios por encima del tope", () => {
   test("una tarjeta con 230 comentarios guarda los 200 más recientes con su fecha original, y el aviso lo dice", async () => {
     const admin = await makeUser({ role: "ADMIN" });

@@ -220,6 +220,11 @@ describe("exportar e importar un proyecto", () => {
     const { admin, projectId, member } = await richProject();
     const file = await writeExport(await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT));
     const s = await importProjectFile(file, asImporter(admin), { isPrivate: false });
+    // Tres veces a la vez: tres nombres distintos (antes, dos con el mismo).
+    const several = await Promise.all([1, 2, 3].map(() => importProjectFile(file, asImporter(admin), { isPrivate: false })));
+    const names = (await db.project.findMany({ where: { id: { in: several.map((x) => x.projectId) } }, select: { name: true } })).map((p) => p.name);
+    assert.equal(new Set([...names, s.name]).size, 4, names.join(" · "));
+    assert.deepEqual(several.map((x) => x.name).sort(), names.sort());
     const p = await db.project.findUniqueOrThrow({
       where: { id: s.projectId },
       include: { columns: { orderBy: { position: "asc" } }, kinds: true, hiddenKinds: true, labels: true, reportSchedule: true, releaseTemplates: true },

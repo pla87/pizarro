@@ -145,9 +145,9 @@ export async function insertChunks<T>(rows: T[], insert: (chunk: T[]) => Promise
 }
 
 /** Nombre libre entre los proyectos visibles para quien importa: el del archivo y, si ya existe, con «(importado)». */
-export async function freeProjectName(user: ImportUser, wanted: string, suffix: string): Promise<string> {
+export async function freeProjectName(user: ImportUser, wanted: string, suffix: string, client: Prisma.TransactionClient = db, ownId?: string): Promise<string> {
   const base = cutText(cleanName(wanted) || "Proyecto", 80);
-  const taken = async (name: string) => (await db.project.count({ where: { name, ...visibleProjectsWhere(user as never) } })) > 0;
+  const taken = async (name: string) => (await client.project.count({ where: { name, ...(ownId ? { id: { not: ownId } } : {}), ...visibleProjectsWhere(user as never) } })) > 0;
   if (!(await taken(base))) return base;
   for (let n = 1; n < 100; n++) {
     const tail = ` ${suffix}${n > 1 ? ` ${n}` : ""}`;
@@ -155,6 +155,18 @@ export async function freeProjectName(user: ImportUser, wanted: string, suffix: 
     if (!(await taken(name))) return name;
   }
   return `${cutText(base, 60)} ${randomBytes(3).toString("hex")}`;
+}
+
+/**
+ * Último paso de la transacción que crea un proyecto importado: si otra importación a la vez ya se ha quedado con su nombre
+ * (se eligió antes de empezar, y ninguna veía la otra), toma el siguiente libre. El bloqueo dura lo que queda de
+ * transacción, que es nada: las importaciones no se esperan unas a otras.
+ */
+export async function settleProjectName(tx: Prisma.TransactionClient, user: ImportUser, project: { id: string; name: string }, wanted: string, suffix: string): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:import-names'))::text`;
+  const name = await freeProjectName(user, wanted, suffix, tx, project.id);
+  if (name !== project.name) await tx.project.update({ where: { id: project.id }, data: { name } });
+  return name;
 }
 
 /**
@@ -427,7 +439,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     opts.onProgress?.({ phase: "base de datos" });
     // Nombres del archivo: sin controles bidi ni espacios raros; si no queda nada visible, «Sin nombre» (como Trello al importar).
     const nameOrDefault = (raw: string) => cleanName(raw) || t("Sin nombre");
-    const projectName = await freeProjectName(user, data.project.name, t("(importado)"));
+    let projectName = await freeProjectName(user, data.project.name, t("(importado)"));
     const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
     const general = await db.taskKind.findMany({ where: { projectId: null }, select: { id: true, name: true } });
     const generalByName = new Map(general.map((k) => [k.name.toLowerCase(), k.id]));
@@ -737,6 +749,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:attachment-quota'))::text`;
         const quota = await quotaExceededFor(projectId, 0, tx);
         if (quota) throw quotaError(t, quota);
+        projectName = await settleProjectName(tx, user, { id: projectId, name: projectName }, data.project.name, t("(importado)"));
       },
       { timeout: 10 * 60_000, maxWait: 60_000 },
     );

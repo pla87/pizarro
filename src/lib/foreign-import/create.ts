@@ -9,7 +9,7 @@ import { AppError, forbidden } from "../errors";
 import { appTimeZone } from "../format";
 import { isoToDate } from "../dates";
 import { POSITION_STEP } from "../positions";
-import { freeProjectName, insertChunks, newId, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
+import { freeProjectName, insertChunks, newId, settleProjectName, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
 import { normalizeTaskFields } from "../task-fields";
 import { labelKey } from "../name-spaces";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign } from "./parse";
@@ -173,7 +173,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     ...(board.tasks.some((x) => x.cost) ? ["cost"] : []),
     ...(board.tasks.some((x) => x.estimatedHours || x.actualHours) ? ["hours"] : []),
   ]);
-  const projectName = await freeProjectName(user, board.name, t("(importado)"));
+  let projectName = await freeProjectName(user, board.name, t("(importado)"));
   const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
 
   await db.$transaction(
@@ -196,6 +196,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
       await insertChunks(taskLabelRows, (rows) => tx.taskLabel.createMany({ data: rows, skipDuplicates: true }));
       await insertChunks(subtaskRows, (rows) => tx.subtask.createMany({ data: rows }));
       await insertChunks(commentRows, (rows) => tx.taskComment.createMany({ data: rows }));
+      projectName = await settleProjectName(tx, user, { id: projectId, name: projectName }, board.name, t("(importado)"));
     },
     { timeout: 5 * 60_000, maxWait: 60_000 },
   );
