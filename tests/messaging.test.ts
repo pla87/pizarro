@@ -337,6 +337,16 @@ test("API de Telegram (fetch simulado): errores sin el token y con Retry-After",
   globalThis.fetch = (async () => { throw new TypeError(`fetch failed for https://api.telegram.org/bot${token}/getMe`); }) as typeof fetch;
   await assert.rejects(getBot(token), (err: Error) => !err.message.includes(token));
 
+  // Una respuesta que no es de Telegram: se dice, en vez de «Telegram 200: error»; con un 502 se reintenta y con un 200, no.
+  for (const [body, status, failure] of [["{\"ok\":tr", 200, "fail"], ["<html>Portal cautivo</html>", 200, "fail"], ["null", 200, "fail"], ["Bad Gateway", 502, "retry"]] as const) {
+    globalThis.fetch = (async () => new Response(body, { status })) as typeof fetch;
+    await assert.rejects(telegramCall(token, "sendMessage", {}), (err: Error) => {
+      assert.equal(err.message, `Telegram ${status}: la respuesta no se entiende (¿hay un proxy o un cortafuegos por medio?)`);
+      assert.equal(core.classifyFailure("TELEGRAM", err), failure, body);
+      return true;
+    });
+  }
+
   globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, result: { id: 42, is_bot: true, username: "pizarro_bot", first_name: "Pizarro" } }))) as typeof fetch;
   assert.deepEqual(await getBot(token), { id: "42", username: "pizarro_bot", name: "Pizarro" });
 });

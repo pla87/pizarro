@@ -50,7 +50,10 @@ export async function telegramCall<T>(token: string, method: string, body: Recor
     // Los errores de red de fetch pueden llevar la URL (con el token): se limpian.
     throw new Error(scrubSecrets((err as Error)?.message ?? String(err), [token]));
   }
-  const json = (await res.json().catch(() => ({}))) as TelegramResponse<T>;
+  const json = ((await res.json().catch(() => null)) ?? {}) as Partial<TelegramResponse<T>>;
+  // Lo que contesta no es de Telegram (la página de un proxy o de un cortafuegos, una respuesta cortada): sin decirlo salía
+  // «Telegram 200: error». Con un 200 no se reintenta solo, por si el mensaje salió.
+  if (typeof json.ok !== "boolean") throw new MessagingApiError(`Telegram ${res.status}: la respuesta no se entiende (¿hay un proxy o un cortafuegos por medio?)`, res.status);
   if (!res.ok || !json.ok) {
     throw new MessagingApiError(scrubSecrets(`Telegram ${json.error_code ?? res.status}: ${json.description ?? "error"}`, [token]), json.error_code ?? res.status, json.parameters?.retry_after ?? null);
   }
