@@ -8,8 +8,8 @@
 //   - el precio, el enlace de compra (BUY_URL) y las direcciones, de src/lib/product.ts;
 //   - la licencia, de LICENSE.md (español, «---» y traducción al inglés), igual que scripts/license-sync.mjs.
 // Las capturas de la app están en site/static/img/ (WebP, claro y oscuro, español e inglés) y se regeneran con
-// scripts/site-screenshots.mjs; si falta alguna, falla. Sin recursos externos: HTML + una hoja de estilos y un
-// script mínimo en línea (el botón «Copiar» del comando de instalación). Modo claro/oscuro con prefers-color-scheme.
+// scripts/site-screenshots.mjs; si falta alguna, falla. Sin recursos externos: HTML + una hoja de estilos y unos
+// scripts mínimos en línea (el botón «Copiar» del comando de instalación y cerrar el menú del móvil). Modo claro/oscuro con prefers-color-scheme.
 // Plantilla: site/templates/layout.html. Ficheros tal cual: site/static/ (CNAME, robots.txt, style.css, og*.png, img/).
 // Guías de conexión (/guias/, /en/guides/): una página por cada docs/guias/*.md y su docs/guias/en/*.md, con el
 // Markdown convertido por src/lib/site-markdown.ts (sin dependencias; el HTML que traiga el texto se escapa).
@@ -246,7 +246,12 @@ const arrow = '<span class="arr" aria-hidden="true">→</span>';
 const github = '<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
 const ext = (href, html, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${cls}"` : ""} rel="noopener">${html}</a>`;
 const checks = (items) => `<ul class="checks">${items.map((x) => `<li>${check}<span>${esc(x)}</span></li>`).join("")}</ul>`;
-/** El único JavaScript de la web: los botones «Copiar» (ocultos hasta que el script los muestra). */
+/**
+ * Menú del móvil (un <details>, que sin JavaScript también funciona): se cierra al elegir una sección de la propia página, que
+ * si no quedaba tapada por él, al tocar fuera y con Escape (el foco vuelve al botón).
+ */
+const MENU_SCRIPT = `<script>(function(){var m=document.querySelector("details.menu");if(!m)return;m.addEventListener("click",function(e){if(e.target.closest("a"))m.open=false});document.addEventListener("click",function(e){if(!m.contains(e.target))m.open=false});document.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.open){m.open=false;m.querySelector("summary").focus()}})})()</script>`;
+/** Los botones «Copiar» (ocultos hasta que el script los muestra). */
 const COPY_SCRIPT = `<script>document.querySelectorAll("[data-copy]").forEach(function(b){b.hidden=false;b.addEventListener("click",function(){var c=document.getElementById(b.dataset.copy),o=b.textContent;if(!navigator.clipboard)return;navigator.clipboard.writeText(c.textContent).then(function(){b.textContent=b.dataset.done;setTimeout(function(){b.textContent=o},1800)})})})</script>`;
 /**
  * Botón «Generar mis variables» (bloque «```railway-env» de la guía de instalación): sustituye en el bloque el valor de
@@ -274,7 +279,8 @@ ${ext(product.REPO_URL, `${github}<span class="sr">GitHub</span>`, "icon-link hi
 <a class="btn btn-primary btn-sm" href="${onHome ? `#${l.ids.install}` : l.install}">${esc(s.navCta)}</a>
 <details class="menu"><summary aria-label="${esc(s.menu)}">${icon("menu", 22)}</summary><nav class="menu-list" aria-label="${esc(s.menu)}">${links}${ext(product.REPO_URL, "GitHub")}</nav></details>
 </div>
-</div></header>`;
+</div></header>
+${MENU_SCRIPT}`;
 }
 
 function footer(locale, s, { onHome }) {

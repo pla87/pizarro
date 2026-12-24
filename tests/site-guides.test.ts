@@ -255,3 +255,22 @@ test("workflow de la web: se lanza al cambiar cualquier módulo que carga build-
   }
   assert.ok(seen.has("src/lib/html-escape.ts"));
 });
+
+test("menú del móvil: se cierra al elegir una sección, al tocar fuera y con Escape", () => {
+  // El script en línea de la cabecera, sobre un documento de mentira (el <details> del menú y su botón).
+  const code = /const MENU_SCRIPT = `<script>(.*)<\/script>`;/.exec(readFileSync("scripts/build-site.mjs", "utf8"))![1]!;
+  const on: Record<string, (e: unknown) => void> = {}, onMenu: Record<string, (e: unknown) => void> = {};
+  let focused = 0;
+  const inside = { closest: () => null }, link = { closest: () => link }, outside = {};
+  const menu = { open: true, addEventListener: (t: string, f: (e: unknown) => void) => (onMenu[t] = f), contains: (x: unknown) => x === inside || x === link, querySelector: () => ({ focus: () => focused++ }) };
+  new Function("document", code)({ querySelector: () => menu, addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f) });
+  const click = (target: unknown) => { menu.open = true; onMenu.click!({ target: menu.contains(target) ? target : inside }); on.click!({ target }); return menu.open; };
+  assert.equal(click(inside), true);
+  assert.equal(click(link), false);
+  assert.equal(click(outside), false);
+  menu.open = true;
+  on.keydown!({ key: "Tab" });
+  assert.equal(menu.open, true);
+  on.keydown!({ key: "Escape" });
+  assert.deepEqual([menu.open, focused], [false, 1]);
+});
