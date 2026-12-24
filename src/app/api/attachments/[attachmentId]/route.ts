@@ -6,6 +6,7 @@ import { attachmentFileStat, getAttachmentMeta } from "@/lib/attachment-lookup";
 import { attachmentDownloadName } from "@/lib/document-kind";
 import { ifNoneMatchHas } from "@/lib/etag";
 import { contentDisposition } from "@/lib/file-name";
+import { rangedDownload } from "@/lib/http-range";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
@@ -72,11 +73,11 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   let etag = makeEtag(attachment.id, variant, size, mtimeMs);
   // Solo se registran las descargas explícitas (también si el navegador revalida con 304); ver una imagen
   // (en línea, miniatura o visor) no deja rastro.
-  const logDownload = () => {
+  const logDownload = (from = 0) => {
     if (!download || asImage || head) return;
     logEvent({
       category: "api", action: "attachments.download", label: { k: "Descarga de «{name}»", p: { name: attachment.originalName } },
-      userId: user.id, userName: user.name, projectId: attachment.projectId, path: url.pathname, ip: clientIp(req.headers), details: { attachmentId: attachment.id, taskId: attachment.taskId, size },
+      userId: user.id, userName: user.name, projectId: attachment.projectId, path: url.pathname, ip: clientIp(req.headers), details: { attachmentId: attachment.id, taskId: attachment.taskId, size, ...(from ? { from } : {}) },
     });
   };
   const headers: Record<string, string> = {
@@ -102,18 +103,24 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   }
   etag = makeEtag(attachment.id, variant, size, mtimeMs);
   headers.ETag = etag;
-  logDownload();
+  // Una descarga cortada sigue donde se quedó (cada petición queda en Logs, con el byte desde el que sigue).
+  const part = download && !head ? rangedDownload(req.headers, size, etag) : null;
+  if (part?.status === 416) return new Response(null, { status: 416, headers: { ...headers, ...part.headers } });
+  logDownload(part?.read?.start);
+  const length = String(part?.length ?? size);
   const fullHeaders = {
     ...headers,
+    ...(download ? { "Accept-Ranges": "bytes" } : {}),
+    ...part?.headers,
     "Content-Type": attachment.isImage ? "image/webp" : safeDownloadMime(attachment.mimeType),
-    "Content-Length": String(size),
+    "Content-Length": length,
     // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone.
-    [DECLARED_LENGTH_HEADER]: String(size),
+    [DECLARED_LENGTH_HEADER]: length,
     "Content-Disposition": contentDisposition(download ? "attachment" : "inline", attachmentDownloadName(attachment)),
   };
   if (head) return new Response(null, { headers: fullHeaders });
-  const stream = Readable.toWeb(createReadStream(attachmentPath(attachment.id, variant))) as ReadableStream;
-  return new Response(stream, { headers: fullHeaders });
+  const stream = Readable.toWeb(createReadStream(attachmentPath(attachment.id, variant), part?.read)) as ReadableStream;
+  return new Response(stream, { status: part?.status ?? 200, headers: fullHeaders });
 }
 
 /** ETag fuerte a partir de la identidad del fichero guardado (id, variante, tamaño y fecha de modificación), sin leerlo. */

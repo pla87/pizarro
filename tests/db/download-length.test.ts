@@ -101,6 +101,41 @@ describe("tamaño de las descargas", () => {
     assertLength(got, 14);
   });
 
+  test("adjunto y documento: una descarga cortada sigue donde se quedó y queda en Logs; ver un PDF no se trocea", async () => {
+    const member = await makeUser();
+    const f = await makeProject({ members: [member] });
+    const task = await makeTask(f);
+    await loginAs(member);
+    const text = "%PDF-1.4 un archivo grande";
+    const att = await db.taskAttachment.create({ data: { taskId: task.id, originalName: "a.pdf", size: text.length, isImage: false, mimeType: "application/pdf" } });
+    await writeFile(attachmentPath(att.id, "file"), text);
+    const doc = await db.projectDocument.create({ data: { projectId: f.project.id, name: "doc.pdf", mimeType: "application/pdf", size: text.length, kind: "PDF", createdById: member.id } });
+    await saveDocumentFile(doc.id, Buffer.from(text));
+    const cases: { name: string; action: string; route: Handler }[] = [
+      { name: "adjunto", action: "attachments.download", route: (req) => attachmentGet(new Request(`http://localhost/api/attachments/${att.id}`, { headers: req.headers }), { params: Promise.resolve({ attachmentId: att.id }) }) },
+      { name: "documento", action: "documents.download", route: (req) => documentGet(new Request(`http://localhost/api/documents/${doc.id}?download=1`, { headers: req.headers }), { params: Promise.resolve({ documentId: doc.id }) }) },
+    ];
+    for (const c of cases) {
+      const whole = await fetchRaw(c.route);
+      assert.equal(whole.headers["accept-ranges"], "bytes", c.name);
+      const rest = await fetchRaw(c.route, { range: "bytes=9-", "if-range": String(whole.headers.etag) });
+      assert.equal(rest.status, 206, c.name);
+      assert.equal(rest.headers["content-range"], `bytes 9-${text.length - 1}/${text.length}`, c.name);
+      assertLength(rest, text.length - 9);
+      assert.equal(rest.body.toString(), text.slice(9), c.name);
+      const changed = await fetchRaw(c.route, { range: "bytes=9-", "if-range": '"otra"' });
+      assert.equal(changed.status, 200, c.name);
+      assert.equal(changed.body.toString(), text, c.name);
+      assert.equal((await fetchRaw(c.route, { range: "bytes=500-" })).status, 416, c.name);
+      await flushLogs();
+      const logged = await db.appLog.findMany({ where: { userId: member.id, action: c.action }, orderBy: { id: "asc" } });
+      assert.deepEqual(logged.map((l) => (l.details as { from?: number }).from ?? 0).sort(), [0, 0, 9], c.name);
+    }
+    const inline = await fetchRaw((req) => documentGet(new Request(`http://localhost/api/documents/${doc.id}`, { headers: req.headers }), { params: Promise.resolve({ documentId: doc.id }) }), { range: "bytes=9-" });
+    assert.equal(inline.status, 200);
+    assert.equal(inline.headers["accept-ranges"], undefined);
+  });
+
   test("exportación: entera y por rangos (206 con la longitud del rango)", async () => {
     const owner = await makeUser();
     const f = await makeProject({ visibility: "PRIVATE", owner });

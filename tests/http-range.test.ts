@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ifRangeMatches, parseRange, strongEtag } from "../src/lib/http-range";
+import { ifRangeMatches, parseRange, rangedDownload, strongEtag } from "../src/lib/http-range";
 
 test("parseRange: sin cabecera, otra unidad o varios rangos se sirve entero", () => {
   assert.deepEqual(parseRange(null, 100), { kind: "full" });
@@ -36,4 +36,14 @@ test("ETag y If-Range", () => {
   assert.equal(ifRangeMatches(e, e), true);
   assert.equal(ifRangeMatches('"otro"', e), false);
   assert.equal(ifRangeMatches("Wed, 21 Oct 2015 07:28:00 GMT", e), false);
+});
+
+test("rangedDownload: entera, desde donde se quedó o nada, siempre con lo necesario para reanudarla", () => {
+  const ask = (headers: Record<string, string>) => rangedDownload(new Headers(headers), 100, '"v1"');
+  const always = { "Accept-Ranges": "bytes", ETag: '"v1"' };
+  assert.deepEqual(ask({}), { status: 200, length: 100, headers: always });
+  assert.deepEqual(ask({ range: "bytes=40-", "if-range": '"v1"' }), { status: 206, length: 60, headers: { ...always, "Content-Range": "bytes 40-99/100" }, read: { start: 40, end: 99 } });
+  // El archivo ha cambiado desde que se empezó: se manda entero, no un trozo del nuevo detrás del viejo.
+  assert.deepEqual(ask({ range: "bytes=40-", "if-range": '"v0"' }), { status: 200, length: 100, headers: always });
+  assert.deepEqual(ask({ range: "bytes=100-" }), { status: 416, length: 0, headers: { ...always, "Content-Range": "bytes */100" } });
 });

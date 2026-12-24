@@ -5,6 +5,7 @@ import { findDocumentForUser, isNoteDocument, readNoteBody } from "@/lib/documen
 import { documentDownloadName } from "@/lib/document-kind";
 import { ifNoneMatchHas } from "@/lib/etag";
 import { contentDisposition } from "@/lib/file-name";
+import { rangedDownload } from "@/lib/http-range";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
@@ -70,14 +71,18 @@ async function serve(req: Request, ctx: { params: Promise<{ documentId: string }
   const url = new URL(req.url);
   // Solo se vuelve a descargar lo explícito o lo que no tiene vista previa; ver un documento no deja rastro en el log.
   const download = !asImage && (doc.kind === "OTHER" || url.searchParams.has("download"));
-  if (download && !head) {
-    logEvent({
-      category: "api", action: "documents.download", label: { k: "Descarga de «{name}»", p: { name: doc.name } },
-      userId: user.id, userName: user.name, projectId: doc.projectId, path: url.pathname, ip: clientIp(req.headers), details: { documentId: doc.id, size },
-    });
-  }
   // ETag fuerte a partir de la identidad del fichero guardado (o de la versión de la nota), sin leerlo. El 304 solo llega tras la comprobación de acceso.
   const etag = `"${doc.id}-${size.toString(36)}-${stamp}"`;
+  // Una descarga cortada sigue donde se quedó. Las notas, no: son pequeñas y pueden cambiar entretanto.
+  const resumable = download && !isNote;
+  const part = resumable && !head ? rangedDownload(req.headers, size, etag) : null;
+  if (download && !head && part?.status !== 416) {
+    const from = part?.read?.start;
+    logEvent({
+      category: "api", action: "documents.download", label: { k: "Descarga de «{name}»", p: { name: doc.name } },
+      userId: user.id, userName: user.name, projectId: doc.projectId, path: url.pathname, ip: clientIp(req.headers), details: { documentId: doc.id, size, ...(from ? { from } : {}) },
+    });
+  }
   const headers: Record<string, string> = {
     ETag: etag,
     // Siempre se revalida (el ETag evita reenviar el fichero): a quien pierda el acceso no le queda una copia en caché.
@@ -94,18 +99,23 @@ async function serve(req: Request, ctx: { params: Promise<{ documentId: string }
   headers["Content-Security-Policy"] = doc.kind === "PDF" ? "sandbox; frame-ancestors 'self'" : "default-src 'none'; img-src 'self'; sandbox; frame-ancestors 'self'";
   if (!download && ifNoneMatchHas(req.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
 
+  if (part?.status === 416) return new Response(null, { status: 416, headers: { ...headers, ...part.headers } });
+
   const contentType =
     doc.kind === "HTML" ? (download ? "application/octet-stream" : "text/plain; charset=utf-8")
     : doc.kind === "TEXT" || doc.kind === "MARKDOWN" ? "text/plain; charset=utf-8"
     : doc.kind === "PDF" ? "application/pdf"
     : doc.kind === "IMAGE" ? "image/webp"
     : "application/octet-stream"; // OTHER: siempre descarga, sin fiarse del tipo que declaró quien lo subió
+  const length = String(part?.length ?? size);
   const fullHeaders = {
     ...headers,
+    ...(resumable ? { "Accept-Ranges": "bytes" } : {}),
+    ...part?.headers,
     "Content-Type": contentType,
-    "Content-Length": String(size),
+    "Content-Length": length,
     // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone.
-    [DECLARED_LENGTH_HEADER]: String(size),
+    [DECLARED_LENGTH_HEADER]: length,
     "Content-Disposition": contentDisposition(download ? "attachment" : "inline", documentDownloadName(doc.name, doc.kind)),
   };
   if (head) return new Response(null, { headers: fullHeaders });
@@ -123,6 +133,6 @@ async function serve(req: Request, ctx: { params: Promise<{ documentId: string }
       },
     });
   }
-  const stream = Readable.toWeb(createReadStream(file)) as ReadableStream;
-  return new Response(stream, { headers: fullHeaders });
+  const stream = Readable.toWeb(createReadStream(file, part?.read)) as ReadableStream;
+  return new Response(stream, { status: part?.status ?? 200, headers: fullHeaders });
 }

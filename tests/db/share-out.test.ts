@@ -739,6 +739,27 @@ describe("compartir fuera: segunda vuelta de la revisión", () => {
     assert.equal(spent(), before + size);
   });
 
+  test("una descarga cortada sigue donde se quedó: solo gasta del tope lo que faltaba", async () => {
+    const { f, t1 } = await setup();
+    const text = "%PDF-1.4 un archivo grande";
+    const att = await db.taskAttachment.create({ data: { taskId: t1.id, originalName: "a.pdf", size: text.length, isImage: false, mimeType: "application/pdf" } });
+    await writeFile(attachmentPath(att.id, "file"), text);
+    const token = tokenOf((await generate(f.columns.todo)).url);
+    const ask = (headers: Record<string, string>) => fileGet(new Request(`http://localhost:3000/x/${token}/a/${att.id}`, { headers }), { params: Promise.resolve({ token, attachmentId: att.id }) });
+    const whole = await ask({});
+    assert.equal(whole.headers.get("accept-ranges"), "bytes");
+    await whole.arrayBuffer();
+    const spent = () => rateLimitCount(`share-out:bytes:${shareKeyOf(token)}`);
+    const before = spent();
+    const rest = await ask({ range: "bytes=9-", "if-range": whole.headers.get("etag")! });
+    assert.equal(rest.status, 206);
+    assert.equal(await rest.text(), text.slice(9));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(spent(), before + text.length - 9);
+    assert.equal((await ask({ range: "bytes=500-" })).status, 416);
+    assert.equal(spent(), before + text.length - 9);
+  });
+
   test("comentario que llega a un tope o no vale: la respuesta devuelve el texto escrito, solo a quien lo envía desde la página", async () => {
     const { f, t1 } = await setup();
     const token = tokenOf((await generate(f.columns.todo)).url);
