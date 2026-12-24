@@ -137,7 +137,7 @@ the notices' “English language”: if the verification template lacks that tra
 
 ## Step 7. Set it up in Pizarro
 
-1. In Pizarro, go to **Administration → Integrations → 3. Telegram and WhatsApp notices → WhatsApp**.
+1. In Pizarro, go to **Administration → Integrations → 3. Telegram and WhatsApp notifications → WhatsApp**.
 2. Fill in:
    - **Access token**: the permanent token from step 4.
    - **Phone number ID**: the one from step 3.

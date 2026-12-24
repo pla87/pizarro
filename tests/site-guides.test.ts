@@ -141,6 +141,19 @@ describe("Markdown de la web", () => {
 });
 
 describe("guías de docs/guias", () => {
+  test("las tarjetas de Integraciones que nombran existen con ese título, en su idioma", async () => {
+    const { makeT } = await import("../src/i18n/core");
+    const cards = readFileSync("src/app/(app)/admin/integrations/page.tsx", "utf8") + readdirSync("src/app/(app)/admin/integrations").filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(`src/app/(app)/admin/integrations/${f}`, "utf8")).join("");
+    const titles = [...new Set([...cards.matchAll(/"(\d\. [^"]+)"/g)].map((m) => m[1]!))];
+    assert.ok(titles.length >= 3, titles.join(" · "));
+    for (const [dir, locale, path] of [["docs/guias", "es", /Administración → Integraciones → ([^*→]+?)(?:\*| →)/g], ["docs/guias/en", "en", /Administration → Integrations → ([^*→]+?)(?:\*| →)/g]] as const) {
+      const known = titles.map((x) => makeT(locale)(x)).flatMap((x) => [x, x.replace(/^\d\. /, "")]);
+      for (const f of readdirSync(dir).filter((x) => x.endsWith(".md"))) {
+        for (const m of readFileSync(`${dir}/${f}`, "utf8").matchAll(path)) assert.ok(known.includes(m[1]!), `${dir}/${f}: «${m[1]}» no es ninguna de ${known.join(" · ")}`);
+      }
+    }
+  });
+
   const list = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
   test("cada guía tiene su versión en inglés, título y descripción", () => {
     const es = list("docs/guias");

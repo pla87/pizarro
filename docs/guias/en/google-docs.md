@@ -39,7 +39,7 @@ Follow steps 2 to 6 of [Sign in with Google](google-login.md). Under **Authorize
 https://pizarro.example.com/api/google/callback
 ```
 
-If you also use Sign in with Google, put both addresses in the same client. Then paste the **Client ID** and the **Client secret** in **Administration → Integrations → Sign in with Google** (or in the server's `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` variables).
+If you also use Sign in with Google, put both addresses in the same client. Then paste the **Client ID** and the **Client secret** in **Administration → Integrations → Google sign-in** (or in the server's `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` variables).
 
 ## 4. Decide who the files are shared with
 
