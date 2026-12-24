@@ -8,7 +8,7 @@ import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
-  checkShrink, copySummary, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
+  checkShrink, copySummary, destinationAccessText, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
   syncBackup, type BackupDestination, type CopyShrink, type CopySummary, type DestinationId, type ExternalConfig, type StemInfo,
 } from "./backup-dest";
 import { buildManifest, decodeManifest, encodeManifest, fileNameKey, hashFiles, loadHashIndex, saveHashIndex, scanFiles, type FullManifest } from "./backup-files";
@@ -270,7 +270,7 @@ const message = (err: unknown, root?: string | null) => (root && folderErrorText
 const technical = (err: unknown, shown: string | undefined) => (rawMessage(err) === shown ? {} : { error: rawMessage(err) });
 
 /** El motivo de un fallo al escribir en un destino externo. */
-const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
+const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? destinationAccessText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
 
 /** Ficheros de UPLOAD_DIR que entran en la copia (solo recorrido y tamaños, sin leerlos). */
 function scanBackupFiles() {

@@ -139,6 +139,19 @@ export function isDeleteRefused(err: unknown): boolean {
   return err.status === 403 && (err.code === null || err.code === "AccessDenied");
 }
 
+/**
+ * Por qué no deja pasar el almacenamiento, si es algo que se arregla en la configuración: claves que no valen, claves sin
+ * permiso en ese bucket, un bucket que no existe, otra región o la hora del servidor (la firma lleva la fecha).
+ */
+export function accessProblem(err: unknown): "keys" | "permission" | "bucket" | "region" | "clock" | null {
+  if (!(err instanceof S3Error) || /lock|retention|worm|immutable/i.test(err.message)) return null; // un bloqueo de retención no se arregla ahí
+  if (err.code === "RequestTimeTooSkewed") return "clock";
+  if (err.code === "NoSuchBucket") return "bucket";
+  if (err.code === "AuthorizationHeaderMalformed") return "region";
+  if (err.status === 401 || /^(SignatureDoesNotMatch|InvalidAccessKeyId|ExpiredToken|InvalidToken)$/.test(err.code ?? "")) return "keys";
+  return err.status === 403 ? "permission" : null;
+}
+
 /** ¿No cabe más en el almacenamiento? (un MinIO sin disco, la cuota del bucket o el tope de gasto de la cuenta). */
 export function isStorageFull(err: unknown): boolean {
   return err instanceof S3Error && (err.status === 507 || /StorageFull|QuotaExceeded|cap[_ ]?exceeded/i.test(`${err.code ?? ""} ${err.message}`));

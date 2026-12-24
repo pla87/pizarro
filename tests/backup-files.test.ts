@@ -608,6 +608,42 @@ test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo r
       await syncBackup(s3dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root });
       return b;
     };
+test("almacenamiento en la nube que no deja pasar (claves, permiso, bucket, región, reloj): dice qué revisar, sin el código del proveedor", async () => {
+  const { destinationAccessText } = await import("../src/lib/backup-dest");
+  const { storedText } = await import("../src/lib/log-legacy");
+  const { makeT } = await import("../src/i18n/core");
+  const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba" });
+  const failing = async (over: { accessKeyId?: string; secretAccessKey?: string }) => {
+    const c = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "", ...over });
+    return (async () => { for await (const _ of c.list()); return null; })().catch((e: unknown) => e);
+  };
+  try {
+    for (const over of [{ secretAccessKey: "otra" }, { accessKeyId: "AKIDOTRA" }]) {
+      const text = destinationAccessText(await failing(over), "nube/copias")!;
+      assert.equal(text, "El almacenamiento en la nube no acepta las claves (nube/copias). Vuelve a copiar las dos de tu proveedor: BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY.");
+      assert.match(storedText(text, makeT("en")), /^The cloud storage does not accept the keys \(nube\/copias\)\. /);
+    }
+    assert.equal(await failing({}), null, "con las buenas, pasa");
+  } finally {
+    await s3.close();
+  }
+  // Los demás motivos, con la respuesta de un proveedor de verdad.
+  const answers: [number, string, RegExp | null][] = [
+    [403, "AccessDenied", /no tienen permiso/], [404, "NoSuchBucket", /El bucket no existe/], [400, "AuthorizationHeaderMalformed", /otra región/],
+    [403, "RequestTimeTooSkewed", /no está en hora/], [403, "ObjectLockedByBucketPolicy", null], [400, "EntityTooLarge", null],
+  ];
+  for (const [status, code, expected] of answers) {
+    const server = createServer((_req, res) => { res.writeHead(status); res.end(`<Error><Code>${code}</Code><Message>x</Message></Error>`); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const c = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "b", region: "auto", accessKeyId: "a", secretAccessKey: "s", prefix: "" });
+    const text = destinationAccessText(await c.put("x", Buffer.from("x")).catch((e: unknown) => e), "nube/copias");
+    if (expected) assert.match(text ?? "", expected, code);
+    else assert.equal(text, null, code);
+    server.close();
+  }
+  assert.equal(destinationAccessText(new Error("sin conexión"), "nube/copias"), null);
+});
+
     const b1 = await upload("2026-10-01T03:00:00Z");
     // a1 solo lo nombra la primera copia: al podarla, su objeto es basura.
     await rm(path.join(root, "a1.webp"));
