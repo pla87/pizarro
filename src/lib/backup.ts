@@ -8,7 +8,7 @@ import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
-  checkShrink, copySummary, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
+  checkShrink, copySummary, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
   syncBackup, type BackupDestination, type CopyShrink, type CopySummary, type DestinationId, type ExternalConfig, type StemInfo,
 } from "./backup-dest";
 import { buildManifest, decodeManifest, encodeManifest, fileNameKey, hashFiles, loadHashIndex, saveHashIndex, scanFiles, type FullManifest } from "./backup-files";
@@ -255,7 +255,8 @@ const message = (err: unknown, root?: string | null) => (root && folderErrorText
 /** El texto del sistema, para los detalles del Log, cuando el motivo que se enseña es otro. */
 const technical = (err: unknown, shown: string | undefined) => (rawMessage(err) === shown ? {} : { error: rawMessage(err) });
 
-const folderOf = (dest: BackupDestination) => (dest instanceof DirDestination ? dest.root : null);
+/** El motivo de un fallo al escribir en un destino externo. */
+const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
 
 /** Ficheros de UPLOAD_DIR que entran en la copia (solo recorrido y tamaños, sin leerlos). */
 function scanBackupFiles() {
@@ -626,7 +627,7 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
           pruned = await pruneDestination(dest, key);
           if (pruned.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
         } catch (err) {
-          warnings.push(esText("Retención: {error}", { error: message(err, folderOf(dest)) }));
+          warnings.push(esText("Retención: {error}", { error: destMessage(err, dest) }));
         }
         const warning = warnings.join(" · ") || undefined;
         run = { at: at(), ok: true, label: dest.label, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups, removedObjects: pruned?.removedObjects, ...(pruned?.retained ? { retained: pruned.retained } : {}), durationMs: Date.now() - started, warning };
@@ -645,7 +646,7 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
           durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups ?? null, removedObjects: pruned?.removedObjects ?? null, removedTemp: pruned?.removedTemp ?? null, retained: pruned?.retained ?? 0 },
         });
       } catch (err) {
-        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: message(err, folderOf(dest)) };
+        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: destMessage(err, dest) };
         logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a {dest}: {error}", p: { dest: dest.label, error: logText(run.error ?? "") } }, durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, ...technical(err, run.error) } });
       }
       runs.push(run);

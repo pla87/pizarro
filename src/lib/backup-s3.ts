@@ -139,6 +139,11 @@ export function isDeleteRefused(err: unknown): boolean {
   return err.status === 403 && (err.code === null || err.code === "AccessDenied");
 }
 
+/** ¿No cabe más en el almacenamiento? (un MinIO sin disco, la cuota del bucket o el tope de gasto de la cuenta). */
+export function isStorageFull(err: unknown): boolean {
+  return err instanceof S3Error && (err.status === 507 || /StorageFull|QuotaExceeded|cap[_ ]?exceeded/i.test(`${err.code ?? ""} ${err.message}`));
+}
+
 const TIMEOUT_MS = 60_000;
 const RETRIES = 3;
 const MAX_RETRY_AFTER_MS = 30_000;

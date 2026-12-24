@@ -13,6 +13,8 @@ export interface FakeS3 {
   log: { method: string; key: string; status: number }[];
   /** Si devuelve true, la petición falla con 500 (para probar reintentos y cortes). */
   failIf: ((method: string, key: string) => boolean) | null;
+  /** Si es true, no cabe nada más: las subidas responden 507, como un MinIO sin disco. */
+  full?: boolean;
   /**
    * Bloqueo de retención (como las *Bucket Lock Rules* de Cloudflare R2): si devuelve true para una clave existente, no
    * se puede borrar ni sobrescribir (403 con `lockCode`, AccessDenied si no se indica).
@@ -85,6 +87,7 @@ export async function startFakeS3(opts: { accessKeyId: string; secretAccessKey: 
 
     if (parts[0] !== bucket) return error(404, "NoSuchBucket");
     if (state.failIf?.(req.method!, key)) return error(500, "InternalError");
+    if (state.full && req.method === "PUT") return error(507, "XMinioStorageFull");
     if ((req.method === "DELETE" || req.method === "PUT") && key && objects.has(key) && state.locked?.(key)) return error(403, state.lockCode ?? "AccessDenied");
 
     if (!key && req.method === "GET") {

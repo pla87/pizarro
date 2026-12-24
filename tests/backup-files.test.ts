@@ -572,6 +572,28 @@ test("no se puede escribir en la carpeta de las copias: el motivo en claro, con 
   assert.equal(folderErrorText(new Error("sin conexión"), dir), null);
 });
 
+test("destino externo lleno (disco o almacenamiento S3): se dice en claro, con el destino, en español y en inglés", async () => {
+  const { destinationFullText } = await import("../src/lib/backup-dest");
+  const { storedText } = await import("../src/lib/log-legacy");
+  const { makeT } = await import("../src/i18n/core");
+  const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba" });
+  try {
+    s3.full = true;
+    const client = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "" });
+    const refused = await client.put("x", Buffer.from("x")).then(() => null, (e: unknown) => e);
+    for (const err of [refused, ...["ENOSPC", "EDQUOT"].map((code) => Object.assign(new Error(`${code}: no space left on device, write`), { code }))]) {
+      const text = destinationFullText(err, "/mnt/nas")!;
+      assert.equal(text, "El destino externo está lleno: /mnt/nas. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.");
+      assert.match(storedText(text, makeT("en")), /^The external destination is full: \/mnt\/nas\. /);
+    }
+  } finally {
+    await s3.close();
+  }
+  // Otro fallo cualquiera conserva su texto.
+  assert.equal(destinationFullText(new Error("sin conexión"), "/mnt/nas"), null);
+  assert.equal(destinationFullText(Object.assign(new Error("x"), { code: "EACCES" }), "/mnt/nas"), null);
+});
+
 test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo retenido, lo cuenta y la copia vale", async () => {
   const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", pageSize: 5 });
   try {

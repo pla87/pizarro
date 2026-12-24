@@ -793,6 +793,7 @@ export const admin: Record<string, string> = {
   "La copia no se podría restaurar: {rows} valores de {child} ({columns}) apuntan a filas de {parent} que no están en la copia.": "The backup couldn't be restored: {rows} values of {child} ({columns}) point to rows of {parent} that aren't in the backup.",
   "La carpeta del destino externo no existe: {path}. Créala o monta el disco; no se crea sola para no dejar las copias en el disco del sistema.": "The external destination folder doesn't exist: {path}. Create it or mount the disk; it isn't created automatically so backups don't end up on the system disk.",
   "El destino externo no es una carpeta: {path}.": "The external destination is not a folder: {path}.",
+  "El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.": "The external destination is full: {path}. Free up space or make it bigger: the backup is retried on its own every hour.",
   "Escritura incompleta en {key} ({size} de {expected} bytes).": "Incomplete write to {key} ({size} of {expected} bytes).",
   "El manifiesto {stem} dice pertenecer a {other}.": "The manifest {stem} says it belongs to {other}.",
   "No se pudo descifrar el manifiesto (¿BACKUP_KEY distinta o fichero dañado?): {error}": "Couldn't decrypt the manifest (different BACKUP_KEY or damaged file?): {error}",
