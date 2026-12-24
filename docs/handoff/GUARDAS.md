@@ -145,6 +145,13 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 92) Mover, archivar o borrar tarjetas por lotes bloquea primero las columnas (`lockColumns`) y después las tarjetas en
   orden de id; al borrar, `lockTaskRowsForDelete` bloquea también las que dependen de ellas. Quitar a una persona, hacer privado o
   borrar un proyecto sigue el mismo orden: proyecto, columnas, tarjetas, personas.
+- (Ronda 93) Las subtareas del detalle se releen con el canal en vivo (`useLiveSubtasks`): todo cambio de la lista pasa por el `track` que
+  devuelve, que es lo que evita pisar lo que se está haciendo. Una acción nueva que toque subtareas entra en `touchesSubtasks`
+  (`remoteChange.ts`), y una lectura nueva del detalle, en `UNLOGGED_READS` y `READ_ACTIONS`.
+- (Ronda 93) Un diálogo o apartado del tablero con texto sin guardar lo declara con `useTypedText`: es lo que se ofrece copiar a quien
+  pierde el acceso al proyecto con el tablero abierto (`useLostAccess`).
+- (Ronda 93) Borradores de `draft-storage.ts`: el comentario nuevo y el que se edita caducan a las 24 h y se borran siempre al cerrar
+  sesión; la subtarea nueva, como el título. Un borrador recuperado no se lleva el foco.
 
 ## Navegador e interfaz
 
@@ -254,6 +261,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   un emoji es uno.
 - (Ronda 92) Dentro de `overflow-auto`, un texto `sr-only` necesita un antecesor `relative`: si no, alarga la página entera por
   debajo de la lista.
+- (Ronda 93) «Otra persona ha guardado otra cosa en el mismo campo»: el formulario manda la huella (`textHash`) del valor de partida, el
+  servidor la compara con la fila bloqueada y no guarda nada si no coincide, y la pantalla enseña `VersionChoiceNotice` (quedarse con
+  la propia, usar la otra o copiar). `useTextDraft` guarda esa base. Así van *Ajustes → General* y la edición de un comentario.
+- (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña.
+- (Ronda 93) Quitar a alguien de un proyecto pregunta siempre con `confirmRemoveMember`, la misma pregunta en Ajustes y en Administración.
 
 ## Logs
 
@@ -470,6 +482,10 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   escribir otro sondeo.
 - (Ronda 91) La descripción de Jira en formato ADF tiene un tope de 100.000 caracteres por nodo: la sangría de las listas la
   multiplicaba.
+- (Ronda 93) `project.json` y `manifest.json` van comprimidos en el archivo de un proyecto (`deflatedEntry`), salvo que se compriman tanto
+  que `zip-read.ts` los tomaría por una bomba (`ZIP_MAX_RATIO`). En las pruebas se leen con `zipContent`.
+- (Ronda 93) CSV: las filas ya terminadas de Asana y Linear se apartan en `withoutCompleted` y las de Jira en `jiraUnresolved`, con
+  `dropDone`; al crear un proyecto entran todas y se avisa.
 
 ## i18n
 
@@ -710,6 +726,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   antiguas y la limpieza las cuenta aparte.
 - (Ronda 91) Un fichero cortado en un destino se vuelve a guardar en las carpetas, no en S3 (allí una subida cortada no crea el
   objeto y un bloqueo de retención haría fallar cada copia).
+- (Ronda 93) Un fallo al escribir en una carpeta de copias pasa por `folderErrorText` (en español y con la carpeta); el texto del sistema va
+  en los detalles del Log. El error guardado de una tarea programada se traduce al leerlo con `storedJobError`.
 
 ## Plantillas y tipos
 
