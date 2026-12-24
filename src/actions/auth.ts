@@ -223,6 +223,12 @@ export async function resetPassword(token: string, password: string) {
     const row = await findUsableToken(String(token), ["PASSWORD_RESET", "INVITE"]);
     if (!row) throw new AppError(INVALID_LINK);
     await applyNewPassword(row.userId, await hashPassword(pw), { tokenId: row.id }, { notice: row.purpose === "PASSWORD_RESET" });
+    // Abierto en un navegador con la sesión de otra persona: «Iniciar sesión» entraba en la cuenta de esa persona, sin decirlo.
+    const other = await getCurrentUser().catch(() => null);
+    if (other && other.id !== row.userId) {
+      logEvent({ category: "auth", action: "auth.logout", label: { k: "{name} ha cerrado sesión", p: { name: other.name } }, userId: other.id, userName: other.name, ip });
+      await destroySession();
+    }
     // Quien demuestra que controla su email sale del bloqueo por intentos fallidos (si no, seguía sin poder entrar).
     resetRateLimit(loginRateKeys(ip, row.user.email).account);
     describeAction(row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", { name: row.user.name });
@@ -231,6 +237,7 @@ export async function resetPassword(token: string, password: string) {
       label: { k: row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", p: { name: row.user.name } },
       userId: row.userId, userName: row.user.name, ip,
     });
+    return { closed: other && other.id !== row.userId ? other.name : null };
   });
 }
 

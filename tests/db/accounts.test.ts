@@ -531,6 +531,18 @@ describe("accesos a medio completar (segundo paso pendiente) al cambiar la contr
     await cannotFinish(target.id, c);
   });
 
+  test("invitación abierta con la sesión de otra persona: se cierra (y lo dice), para no entrar en la cuenta ajena; la propia no cuenta", async () => {
+    const [owner, invited] = [await makeUser({ name: "Nuria de Antes" }), await makeUser()];
+    await loginAs(owner);
+    assert.deepEqual(expectOk(await resetPassword(await issueAuthToken(invited.id, "INVITE"), "clave-de-la-invitada-1")), { closed: "Nuria de Antes" });
+    assert.equal(await getCurrentUser(), null);
+    assert.equal(await db.session.count({ where: { userId: owner.id } }), 0);
+    logout();
+    await loginAs(invited);
+    assert.deepEqual(expectOk(await resetPassword(await issueAuthToken(invited.id, "INVITE"), "clave-de-la-invitada-2")), { closed: null });
+    logout();
+  });
+
   test("restablecer la contraseña levanta el bloqueo de la cuenta por intentos fallidos", async () => {
     const target = await makeUser();
     const key = loginRateKeys("203.0.113.7", target.email).account;

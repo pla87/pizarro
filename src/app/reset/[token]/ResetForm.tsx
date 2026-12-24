@@ -21,6 +21,8 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // Persona cuya sesión estaba abierta en este navegador: se ha cerrado, para que «Iniciar sesión» no entre en su cuenta.
+  const [closed, setClosed] = useState<string | null>(null);
   // Sin respuesta no se sabe si llegó a guardarse (el enlace sirve una sola vez): se dice, y se ofrece iniciar sesión.
   const [unsure, setUnsure] = useState(false);
   const [pending, start] = useActionTransition((message) => {
@@ -40,6 +42,7 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
               ? t("Contraseña guardada. Ya puedes iniciar sesión con tu email y la contraseña que acabas de elegir.")
               : t("Contraseña guardada. Por seguridad se han cerrado todas las sesiones: inicia sesión con la nueva.")}
         </p>
+        {closed && <p className="break-words">{t("Se ha cerrado la sesión de {name}, que estaba abierta en este navegador.", { name: closed })}</p>}
         {/* Recarga completa (no Link): el layout raíz conserva el idioma de esta página (el del enlace) en la navegación de
             cliente, y el acceso sale en el de la instalación: con Link la pantalla quedaba en dos idiomas. */}
         <a href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="btn-primary w-full">{t("Iniciar sesión")}</a>
@@ -56,8 +59,9 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
         if (password !== repeat) return setError(t("Las contraseñas nuevas no coinciden."));
         start(async () => {
           const res = await resetPassword(token, password);
-          if (res.ok) setDone(true);
-          else setError(res.error);
+          if (!res.ok) return setError(res.error);
+          setClosed(res.data.closed);
+          setDone(true);
         });
       }}
     >

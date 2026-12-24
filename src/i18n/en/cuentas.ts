@@ -407,4 +407,5 @@ export const cuentas: Record<string, string> = {
 
   // «Nuevo usuario»: preguntar al cerrar con datos escritos
   "Has escrito los datos de una persona nueva y aún no la has creado. ¿Cerrar y descartarlos?": "You've filled in a new person's details and haven't created them yet. Close and discard them?",
+  "Se ha cerrado la sesión de {name}, que estaba abierta en este navegador.": "Signed {name} out: their session was open in this browser.",
 };

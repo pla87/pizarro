@@ -171,12 +171,10 @@ if (only.includes("invite")) {
   L.assertNoErrors("INVITE", [s]);
   await s.ctx.close();
 
-  // La persona invitada abre el enlace en su navegador, elige contraseña y entra: llega al tablero.
-  const b = await L.getBrowser();
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: "es-ES" });
-  const guest = await ctx.newPage();
-  const errors = [];
-  guest.on("pageerror", (e) => errors.push("pageerror: " + e.message.slice(0, 300)));
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE id=$1`, [second.id]);
+  // La persona invitada abre el enlace en un navegador donde sigue abierta la sesión de otra (ronda 94), elige contraseña y
+  // entra: en la suya, no en la que estaba abierta, y llega al tablero.
+  const { ctx, page: guest, errors } = await L.session({ email: L.USER2, viewport: { width: 1280, height: 860 } });
   await guest.goto(link);
   await guest.fill("#rs-new", NEW_PASSWORD);
   await guest.fill("#rs-repeat", NEW_PASSWORD);
@@ -184,6 +182,7 @@ if (only.includes("invite")) {
   const go = guest.getByRole("link", { name: "Iniciar sesión" });
   await go.waitFor({ timeout: 15000 });
   L.check("INVITE: «Iniciar sesión» lleva al tablero del proyecto", (await go.getAttribute("href")) === `/login?next=${encodeURIComponent(`/p/${TEAM}`)}`, await go.getAttribute("href"));
+  L.check("INVITE: dice que ha cerrado la sesión que había", (await guest.locator("main, body").last().innerText()).includes(`Se ha cerrado la sesión de ${second.name}`));
   await go.click();
   await guest.fill("#email", INVITED);
   await guest.fill("#password", NEW_PASSWORD);
