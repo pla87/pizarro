@@ -67,7 +67,7 @@ export function destinationAccessText(err: unknown, label: string): string | nul
     case "keys": return esText("El almacenamiento en la nube no acepta las claves ({path}). Vuelve a copiar las dos de tu proveedor: BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY.", { path: label });
     case "permission": return esText("Las claves del almacenamiento en la nube no tienen permiso para eso en {path}. Dales permiso para leer y escribir en ese bucket, o revisa que las dos sean las de ese bucket.", { path: label });
     case "bucket": return esText("El bucket no existe en ese almacenamiento: {path}. Revisa BACKUP_S3_BUCKET y BACKUP_S3_ENDPOINT.", { path: label });
-    case "region": return esText("El bucket está en otra región ({path}). Revisa BACKUP_S3_REGION: tiene que ser la que dice tu proveedor.", { path: label });
+    case "region": return esText("El bucket está en otra región ({path}). Revisa BACKUP_S3_REGION y BACKUP_S3_ENDPOINT: tienen que ser los que dice tu proveedor.", { path: label });
     case "clock": return esText("El almacenamiento en la nube rechaza las copias porque el reloj del servidor no está en hora ({path}). Ponlo en hora: la copia se vuelve a intentar sola cada hora.", { path: label });
     default: return null;
   }

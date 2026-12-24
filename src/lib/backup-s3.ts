@@ -121,10 +121,16 @@ function amzDate(at: Date = new Date()): string {
 export type UploadBody = Buffer | { size: number; stream: () => AsyncIterable<Buffer> };
 
 class S3Error extends Error {
-  constructor(message: string, readonly status: number, readonly code: string | null) {
+  /** `said`: el mensaje del proveedor, sin los nombres del bucket y del objeto (uno puede llamarse «blocks»). */
+  constructor(message: string, readonly status: number, readonly code: string | null, readonly said = "") {
     super(message);
   }
 }
+
+/** Fallos de credenciales, de firma o de dirección: nada que ver con un bloqueo, diga lo que diga el mensaje. */
+const ACCESS_CODES = /^(SignatureDoesNotMatch|InvalidAccessKeyId|RequestTimeTooSkewed|AuthorizationHeaderMalformed|ExpiredToken|InvalidToken|NoSuchBucket|PermanentRedirect|TemporaryRedirect)$/;
+/** ¿Habla de un bloqueo de retención? («blocked» no lo es). */
+const aboutLock = (err: S3Error) => !ACCESS_CODES.test(err.code ?? "") && /(?<![a-z])lock|objectlock|retention|\bworm\b|immutable/i.test(`${err.code ?? ""} ${err.said}`);
 
 /**
  * ¿Ha rechazado S3 un borrado (o la sobrescritura de un objeto que ya existe) porque el objeto está protegido? Un bloqueo de retención del bucket (Cloudflare R2: *Bucket
@@ -134,8 +140,7 @@ class S3Error extends Error {
  */
 export function isDeleteRefused(err: unknown): boolean {
   if (!(err instanceof S3Error)) return false;
-  if (err.code && /^(SignatureDoesNotMatch|InvalidAccessKeyId|RequestTimeTooSkewed|AuthorizationHeaderMalformed|ExpiredToken|InvalidToken)$/.test(err.code)) return false;
-  if (/lock|retention|worm|immutable/i.test(`${err.code ?? ""} ${err.message}`)) return true;
+  if (aboutLock(err)) return true;
   return err.status === 403 && (err.code === null || err.code === "AccessDenied");
 }
 
@@ -144,10 +149,10 @@ export function isDeleteRefused(err: unknown): boolean {
  * permiso en ese bucket, un bucket que no existe, otra región o la hora del servidor (la firma lleva la fecha).
  */
 export function accessProblem(err: unknown): "keys" | "permission" | "bucket" | "region" | "clock" | null {
-  if (!(err instanceof S3Error) || /lock|retention|worm|immutable/i.test(err.message)) return null; // un bloqueo de retención no se arregla ahí
+  if (!(err instanceof S3Error) || aboutLock(err)) return null; // un bloqueo de retención no se arregla ahí
   if (err.code === "RequestTimeTooSkewed") return "clock";
   if (err.code === "NoSuchBucket") return "bucket";
-  if (err.code === "AuthorizationHeaderMalformed") return "region";
+  if (err.code === "AuthorizationHeaderMalformed" || err.status === 301 || err.status === 307) return "region";
   if (err.status === 401 || /^(SignatureDoesNotMatch|InvalidAccessKeyId|ExpiredToken|InvalidToken)$/.test(err.code ?? "")) return "keys";
   return err.status === 403 ? "permission" : null;
 }
@@ -269,7 +274,9 @@ export class S3Client {
       const text = method === "HEAD" ? "" : await readAll(res);
       if (method === "HEAD") res.resume();
       const code = xmlValue(text, "Code");
-      const err = new S3Error(`S3 ${method} ${key ?? "(bucket)"}: HTTP ${status}${code ? ` ${code}` : ""}${xmlValue(text, "Message") ? ` (${xmlValue(text, "Message")})` : ""}`, status, code);
+      const said = xmlValue(text, "Message") ?? "";
+      const nameless = [key && this.config.prefix + key, this.config.bucket].reduce<string>((s, name) => (name && name.length > 2 ? s.replaceAll(name, "") : s), said);
+      const err = new S3Error(`S3 ${method} ${key ?? "(bucket)"}: HTTP ${status}${code ? ` ${code}` : ""}${said ? ` (${said})` : ""}`, status, code, nameless);
       if (status >= 500 || status === 429) {
         // Lo que pide esperar el proveedor, con un tope: insistir antes alarga el bloqueo.
         wait = Math.min(MAX_RETRY_AFTER_MS, Number(res.headers["retry-after"]) * 1000 || 0);

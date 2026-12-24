@@ -628,14 +628,18 @@ test("almacenamiento en la nube que no deja pasar (claves, permiso, bucket, regi
     await s3.close();
   }
   // Los demás motivos, con la respuesta de un proveedor de verdad.
-  const answers: [number, string, RegExp | null][] = [
+  const answers: [number, string, RegExp | null, string?][] = [
     [403, "AccessDenied", /no tienen permiso/], [404, "NoSuchBucket", /El bucket no existe/], [400, "AuthorizationHeaderMalformed", /otra región/],
     [403, "RequestTimeTooSkewed", /no está en hora/], [403, "ObjectLockedByBucketPolicy", null], [400, "EntityTooLarge", null],
+    // Un bucket en otra dirección, y palabras que se parecen a un bloqueo de retención sin serlo.
+    [301, "PermanentRedirect", /otra región/], [403, "RequestTimeTooSkewed", /no está en hora/, "The server's clock is ahead."],
+    [403, "InvalidAccessKeyId", /no acepta las claves/, "The access key is blocked."], [403, "AccessDenied", /no tienen permiso/, "No access to blocks-copias/x"],
+    [403, "AccessDenied", null, "The object is locked until 2027."],
   ];
-  for (const [status, code, expected] of answers) {
-    const server = createServer((_req, res) => { res.writeHead(status); res.end(`<Error><Code>${code}</Code><Message>x</Message></Error>`); });
+  for (const [status, code, expected, message = "x"] of answers) {
+    const server = createServer((_req, res) => { res.writeHead(status); res.end(`<Error><Code>${code}</Code><Message>${message}</Message></Error>`); });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-    const c = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "b", region: "auto", accessKeyId: "a", secretAccessKey: "s", prefix: "" });
+    const c = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "blocks-copias", region: "auto", accessKeyId: "a", secretAccessKey: "s", prefix: "" });
     const text = destinationAccessText(await c.put("x", Buffer.from("x")).catch((e: unknown) => e), "nube/copias");
     if (expected) assert.match(text ?? "", expected, code);
     else assert.equal(text, null, code);
