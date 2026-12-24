@@ -67,9 +67,23 @@ if (only.includes("assign")) {
   await note.getByRole("button", { name: "Copiar enlace" }).click();
   await L.checkEventually("ASSIGN: «Copiar enlace» lo deja en el portapapeles", async () => (await page.evaluate(() => navigator.clipboard.readText())) === `${L.BASE}/p/${TEAM}`);
   await page.screenshot({ path: `${SHOTS}/r59-asignar-admin.png` });
+  // «Quitar» pregunta siempre antes, como en Administración → Proyectos; al cancelar, sigue y el foco vuelve al botón.
+  const removeBtn = row.getByRole("button", { name: `Quitar a ${second.name}` });
+  const ask = page.getByRole("dialog").filter({ hasText: "Quitar del proyecto" });
+  await removeBtn.focus();
+  await page.keyboard.press("Enter");
+  await ask.waitFor({ timeout: 10000 });
+  L.check("ASSIGN: «Quitar» pregunta antes y dice qué pasa", (await ask.innerText()).includes(`¿Quitar a ${second.name} de los miembros de «${TEAM_NAME}»? Como es administrador, lo sigue viendo y conserva sus tarjetas.`), await ask.innerText());
+  await L.eqEventually("ASSIGN: el foco empieza en «Cancelar»", () => page.evaluate(() => document.activeElement?.textContent?.trim()), "Cancelar");
+  await page.keyboard.press("Enter");
+  await ask.waitFor({ state: "detached" });
+  L.check("ASSIGN: al cancelar, el foco vuelve al botón", await removeBtn.evaluate((el) => el === document.activeElement));
+  L.check("ASSIGN: y sigue siendo miembro", await isMember(TEAM, second.id));
   // Quitarlo de los miembros: sigue con el proyecto elegido (es administrador y lo ve igual).
-  await row.getByRole("button", { name: `Quitar a ${second.name}` }).click();
+  await removeBtn.click();
+  await ask.getByRole("button", { name: "Quitar", exact: true }).click();
   await L.checkEventually("ASSIGN: quitado de los miembros", async () => !(await isMember(TEAM, second.id)));
+  await L.checkEventually("ASSIGN: con la fila ya fuera, el foco queda en el apartado de miembros", () => page.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.closest("#members")));
   L.check("ASSIGN: conserva la elección", await isPicked(TEAM, second.id));
   L.assertNoErrors("ASSIGN", [s]);
   await s.ctx.close();

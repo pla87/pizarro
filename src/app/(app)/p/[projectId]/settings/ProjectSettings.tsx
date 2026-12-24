@@ -42,7 +42,7 @@ import type { ProjectSettingsTab } from "./project-settings-tabs";
 import { KindsManager, type KindRow } from "@/components/kinds/KindsManager";
 import { setGeneralKindEnabled } from "@/actions/project-kinds";
 import { useActionTransition } from "@/components/useActionTransition";
-import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { confirmRemoveMember, personDutiesWarning } from "@/components/personDutiesWarning";
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
 import { copyText } from "@/components/ui/clipboard";
 import { actionThrowResult } from "@/lib/stale-action";
@@ -182,7 +182,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
 
       {!isAdmin && isPrivateProject && (
         <Section id="members" title="Visibilidad" description="Privado: solo lo ven sus miembros (tampoco los administradores). Cualquiera de ellos añade o quita miembros.">
-          <MemberManager projectId={project.id} currentUserId={currentUserId} members={project.members} users={users} isPrivate />
+          <MemberManager projectId={project.id} projectName={project.name} currentUserId={currentUserId} members={project.members} users={users} isPrivate />
         </Section>
       )}
 
@@ -212,7 +212,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
                 {t("Miembros")}
                 {!isPrivateProject && <InfoTip topic={t("Miembros")}>{t("Los administradores ven todos los proyectos de equipo. Si añades a uno como miembro, el proyecto le sale en sus selectores y cuenta como miembro, igual que el resto.")}</InfoTip>}
               </div>
-              <MemberManager projectId={project.id} currentUserId={currentUserId} members={project.members} users={users} isPrivate={isPrivateProject} canInvite canResend={emailAvailable} />
+              <MemberManager projectId={project.id} projectName={project.name} currentUserId={currentUserId} members={project.members} users={users} isPrivate={isPrivateProject} canInvite canResend={emailAvailable} />
             </div>
           )}
           {visibility.changed && (
@@ -491,8 +491,9 @@ type MemberRow = {
  * confirmación). Tras añadir, invitar, reenviar o generar el
  * enlace queda a la vista para pasárselo («Copiar enlace»).
  */
-function MemberManager({ projectId, currentUserId, members, users, isPrivate, canInvite = false, canResend = false }: {
+function MemberManager({ projectId, projectName, currentUserId, members, users, isPrivate, canInvite = false, canResend = false }: {
   projectId: string;
+  projectName: string;
   currentUserId: string;
   members: MemberRow[];
   users: { id: string; name: string }[];
@@ -625,12 +626,14 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                   const button = e.currentTarget;
                   if (asking.current) return;
                   asking.current = true;
-                  const warning = await personDutiesWarning(t, m.id, projectId, isMe);
-                  asking.current = false;
+                  let ok: boolean;
                   if (isMe) {
+                    const warning = await personDutiesWarning(t, m.id, projectId, true);
                     const question = t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir.");
-                    if (!(await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true }))) return;
-                  } else if (warning && !(await confirm({ title: t("Quitar a {name}", { name: m.name }), message: warning, confirmLabel: t("Quitar"), danger: true }))) return;
+                    ok = await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true });
+                  } else ok = await confirmRemoveMember(t, confirm, m, { id: projectId, name: projectName });
+                  asking.current = false;
+                  if (!ok) return;
                   if (!isMe) keepFocusNear(button);
                   run(
                     () => removeProjectMember(projectId, m.id),
