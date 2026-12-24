@@ -1265,7 +1265,7 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 11. **Compartir fuera, comentario que no se puede guardar** (demasiados seguidos, por ejemplo): vuelve escrito, para copiarlo, y dice por qué.
 12. **Descripción con el teclado:** guarda con Ctrl+Intro y pulsa *Intro*: se vuelve a abrir sin una línea en blanco de más.
 
-## 41. Novedades de la ronda 92 (sin publicar)
+## 41. Novedades de la v1.86.1 (ronda 92)
 
 1. **Editor con barra, Ctrl+Intro:** en la descripción de una tarea, selecciona una palabra (doble clic) y pulsa Ctrl+Intro: se guarda
    entera. Repite con el cursor en medio de una frase y tras pegar una tabla de Excel: no falta ni sobra nada.
