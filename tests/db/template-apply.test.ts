@@ -9,7 +9,9 @@ import { placeColumn, renameColumn, setColumnRole, setColumnWipLimit } from "../
 import { deleteLabel, setTaskFields } from "../../src/actions/projects";
 import { applyTemplateChange, listApplicableTemplates, previewTemplateChange, undoTemplateChange } from "../../src/actions/template-apply";
 import { subscribeProject } from "../../src/lib/realtime";
-import { undoTemplateChange as undoInLib } from "../../src/lib/template-apply";
+import { EDIT_CONFLICT_CODE } from "../../src/lib/edit-conflict-core";
+import { undoableTemplateChange, undoTemplateChange as undoInLib } from "../../src/lib/template-apply";
+import { shapeVersion } from "../../src/lib/template-apply-core";
 import { planReplace, summarizePlan } from "../../src/lib/template-apply-core";
 import type { TemplateInput } from "../../src/lib/project-templates";
 import { seedBuiltinTemplates } from "../../src/lib/template-store";
@@ -105,6 +107,28 @@ test("añadir lo que falte: crea solo lo que no hay y no toca nada; se puede des
   expectOk(await undoTemplateChange(f.project.id));
   assert.deepEqual(await state(f.project.id), before);
   expectFail(await undoTemplateChange(f.project.id), /No hay ningún cambio de plantilla/);
+});
+
+test("dos administradores: no se aplica un resumen que ya no vale ni se deshace el cambio que ha hecho el otro", async () => {
+  const admin = await makeUser({ role: "ADMIN" });
+  const { f } = await setup();
+  await db.projectMember.create({ data: { projectId: f.project.id, userId: admin.id } });
+  await loginAs(admin);
+  const ref = { source: "template" as const, id: (await makeTemplate()).id };
+  const seen = shapeVersion(expectOk(await previewTemplateChange(f.project.id, ref)).project);
+  await db.task.create({ data: { projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: "Otra", position: 99 } });
+  // Una tarea más no cambia el resumen; otra columna, sí.
+  await db.column.create({ data: { projectId: f.project.id, name: "La que ha puesto Ada", position: 99 } });
+  const res = await applyTemplateChange(f.project.id, ref, "REPLACE", undefined, seen);
+  expectFail(res, /Otra persona ha cambiado las columnas/);
+  assert.equal(res.ok || res.code, EDIT_CONFLICT_CODE);
+  expectOk(await applyTemplateChange(f.project.id, ref, "ADD", undefined, shapeVersion(expectOk(await previewTemplateChange(f.project.id, ref)).project)));
+  const first = (await undoableTemplateChange(f.project.id))!.createdAt.toISOString();
+  expectOk(await applyTemplateChange(f.project.id, ref, "REPLACE"));
+  const now = await state(f.project.id);
+  expectFail(await undoTemplateChange(f.project.id, first), /Los datos han cambiado mientras tanto/);
+  assert.deepEqual(await state(f.project.id), now, "el cambio del otro se queda");
+  expectOk(await undoTemplateChange(f.project.id, (await undoableTemplateChange(f.project.id))!.createdAt.toISOString()));
 });
 
 test("cambiar de plantilla: empareja, mueve las tareas (archivadas incluidas), conserva y quita columnas vacías; y se deshace", async () => {

@@ -14,6 +14,7 @@
 // pueden repetirse, así que una plantilla con un rol nuevo funciona sin tocar este módulo.
 import { hasEvergreenTasks, isUniqueColumnRole, MAX_LABELS_PER_PROJECT, MAX_RELEASE_TEMPLATES_PER_KIND, TEMPLATE_KINDS, type TemplateKindValue } from "./constants";
 import { normalizeTaskFields, type TaskFieldKey } from "./task-fields";
+import { editVersion } from "./edit-conflict-core";
 import { ellipsize } from "./graphemes";
 
 /** Máximo de columnas y de tipos propios de un proyecto (los mismos topes que crear columnas y tipos a mano). */
@@ -50,6 +51,13 @@ export interface ProjectShape {
   /** Tareas fijas («Siempre en la release» / «Siempre en el plan»), archivadas incluidas: solo existen en la columna de release y en las de plan para IA. */
   evergreen?: { id: string; title: string; columnId: string }[];
 }
+
+/**
+ * Versión de las columnas y los tipos sobre los que se calculó el resumen del asistente (sin contar sus tareas, que cambian a
+ * cada momento): si otra persona los cambia antes de «Aplicar», el plan ya no es el que se vio.
+ */
+export const shapeVersion = (p: ProjectShape): string =>
+  editVersion([p.columns.map((c) => [c.id, c.name, c.role, c.isDone, c.wipLimit]), p.kinds.map((k) => [k.id, k.name, k.general, k.hidden]), p.labels.map((l) => [l.id, l.name]), p.taskFields]);
 
 export type ApplyMode = "ADD" | "REPLACE";
 

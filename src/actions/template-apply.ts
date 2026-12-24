@@ -109,9 +109,10 @@ const choicesSchema = z.object({
 
 /**
  * Aplica la plantilla: «ADD» añade lo que falte; «REPLACE» cambia a la plantilla con el emparejamiento elegido (lo que
- * falte, el sugerido). Guarda antes una instantánea para «Deshacer el cambio de plantilla».
+ * falte, el sugerido). Guarda antes una instantánea para «Deshacer el cambio de plantilla». `seen`: shapeVersion del
+ * proyecto con el que se vio el resumen.
  */
-export async function applyTemplateChange(projectId: string, ref: TemplateRef, mode: "ADD" | "REPLACE", choices?: { columns?: Record<string, string>; kinds?: Record<string, string> }) {
+export async function applyTemplateChange(projectId: string, ref: TemplateRef, mode: "ADD" | "REPLACE", choices?: { columns?: Record<string, string>; kinds?: Record<string, string> }, seen?: string) {
   return runAction({ name: "templateApply.applyTemplateChange", args: [projectId, ref, mode] }, async () => {
     const user = await requireUser();
     const project = await findManageableProject(user, projectId);
@@ -120,7 +121,7 @@ export async function applyTemplateChange(projectId: string, ref: TemplateRef, m
     const data = await resolveRef(ref, locale);
     const parsedChoices = parsedMode === "REPLACE" ? choicesSchema.parse(choices ?? {}) : undefined;
     const { handedOver, ...result } = await withinChangeLimit(user.id, project.id, () => applyTemplateToProject({
-      projectId: project.id, userId: user.id, locale, templateName: data.name, templateKey: data.templateKey, template: shapeOf(data), mode: parsedMode, choices: parsedChoices,
+      projectId: project.id, userId: user.id, locale, templateName: data.name, templateKey: data.templateKey, template: shapeOf(data), mode: parsedMode, choices: parsedChoices, seen: z.string().max(40).optional().parse(seen),
     }));
     // Tareas unidas a una columna «Asignación a persona»: historial y un aviso a su persona (el deshacer es el del cambio).
     for (const h of handedOver ?? []) await finishAssignOnEnter(h, user.id, { undo: false });
@@ -131,12 +132,12 @@ export async function applyTemplateChange(projectId: string, ref: TemplateRef, m
   });
 }
 
-/** «Deshacer el cambio de plantilla» (el último del proyecto, durante un tiempo limitado). */
-export async function undoTemplateChange(projectId: string) {
+/** «Deshacer el cambio de plantilla» (el último del proyecto, durante un tiempo limitado). `madeAt`: el que se veía en la página. */
+export async function undoTemplateChange(projectId: string, madeAt?: string) {
   return runAction({ name: "templateApply.undoTemplateChange", args: [projectId] }, async () => {
     const user = await requireUser();
     const project = await findManageableProject(user, projectId);
-    const result = await withinChangeLimit(user.id, project.id, () => undoChange(project.id));
+    const result = await withinChangeLimit(user.id, project.id, () => undoChange(project.id, new Date(), z.string().max(40).optional().parse(madeAt)));
     describeAction("Deshizo el cambio a la plantilla «{name}»", { name: result.templateName }, { result });
     revalidatePath(`/p/${project.id}`, "layout");
     return result;

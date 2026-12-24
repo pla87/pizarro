@@ -8,6 +8,7 @@ export const aplicarPlantilla: Record<string, string> = {
   "Al cambiar de plantilla, cada columna y cada tipo actual se empareja con uno de la plantilla y sus tareas pasan a él. Nunca se quita nada que tenga tareas, y el cambio se puede deshacer durante un tiempo.":
     "When switching templates, each current column and type is matched with one from the template and its tasks move there. Nothing that has tasks is ever removed, and the change can be undone for a while.",
   "Deshacer el cambio de plantilla": "Undo the template change",
+  "Otra persona ha cambiado las columnas, los tipos o las etiquetas de este proyecto mientras tanto: revisa otra vez los cambios antes de aplicarlos.": "Someone else has changed this project's columns, types or labels in the meantime: review the changes again before applying them.",
   "Las columnas, tipos y etiquetas vuelven a como estaban antes de aplicar «{name}» y las tareas movidas vuelven a su sitio. Lo que haya recibido tareas después se conserva.":
     "Columns, types and labels go back to how they were before applying “{name}” and the moved tasks return to their place. Anything that has received tasks since then is kept.",
   "Cambio de plantilla deshecho": "Template change undone",

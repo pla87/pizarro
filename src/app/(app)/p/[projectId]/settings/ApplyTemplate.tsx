@@ -11,10 +11,11 @@ import { useEffect, useMemo, useState } from "react";
 import { applyTemplateChange, listApplicableTemplates, previewTemplateChange, undoTemplateChange, type ApplicableTemplate } from "@/actions/template-apply";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { COLUMN_ROLE_LABEL } from "@/lib/constants";
+import { isEditConflict } from "@/lib/edit-conflict-core";
 import { formatDate } from "@/lib/format";
 import {
   listedKinds, planAdd, planIsEmpty, planReplace, resolveTemplateKinds, suggestColumnChoices, suggestKindChoices, summarizePlan, TEMPLATE_UNDO_HOURS, visibleGeneralsAfter,
-  type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan, type TemplateRef,
+  type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan, type TemplateRef, shapeVersion,
 } from "@/lib/template-apply-core";
 import { Modal } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -51,7 +52,8 @@ export function ApplyTemplate({ projectId, lastChange }: { projectId: string; la
     });
     if (!ok) return;
     start(async () => {
-      const res = await undoTemplateChange(projectId);
+      const res = await undoTemplateChange(projectId, new Date(lastChange.createdAt).toISOString());
+      if (isEditConflict(res)) router.refresh();
       if (!res.ok) return toast(res.error, "error");
       const kept = res.data.keptColumns + res.data.keptKinds;
       toast(kept === 1 ? t("Cambio de plantilla deshecho. Se conserva 1 columna o tipo nuevo porque ya tiene tareas.") : kept ? t("Cambio de plantilla deshecho. Se conservan {n} columnas o tipos nuevos porque ya tienen tareas.", { n: kept }) : t("Cambio de plantilla deshecho"));
@@ -133,7 +135,12 @@ function ApplyWizard({ projectId, onClose, onApplied }: { projectId: string; onC
   const apply = () => {
     if (!chosen || !plan) return;
     start(async () => {
-      const res = await applyTemplateChange(projectId, chosen.ref, mode, mode === "REPLACE" ? { columns, kinds } : undefined);
+      const res = await applyTemplateChange(projectId, chosen.ref, mode, mode === "REPLACE" ? { columns, kinds } : undefined, shapeVersion(preview!.project));
+      // Otra persona ha cambiado el proyecto: el resumen se vuelve a calcular con lo que hay ahora.
+      if (isEditConflict(res)) {
+        setPreview(null);
+        setStep(1);
+      }
       if (!res.ok) return toast(res.error, "error");
       toast(mode === "ADD" ? t("Añadido lo que faltaba de la plantilla") : t("Plantilla aplicada"));
       onApplied();

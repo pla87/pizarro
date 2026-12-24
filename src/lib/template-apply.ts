@@ -14,6 +14,7 @@ import { assertProgramColumnsFit } from "./column-capacity";
 import { markTemplateChangeSpent } from "./template-apply-rate";
 import { EVERGREEN_COLUMN_ROLES, liveColumnRole, TEMPLATE_KINDS, UNIQUE_COLUMN_ROLES, type ColumnRoleValue } from "./constants";
 import { db } from "./db";
+import { EDIT_CONFLICT_CODE } from "./edit-conflict-core";
 import { AppError } from "./errors";
 import { lockKindScope } from "./kind-lock";
 import { localizeGeneralKind } from "./kinds-localize";
@@ -22,7 +23,7 @@ import { normalizeTaskFields } from "./task-fields";
 import { lastPositionIn, lockColumns, lockTaskRows, setTaskColumnPositions } from "./task-positions";
 import {
   planAdd, planReplace, TEMPLATE_UNDO_HOURS,
-  type AddPlan, type ApplyChoices, type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan,
+  type AddPlan, type ApplyChoices, type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan, shapeVersion,
 } from "./template-apply-core";
 import type { Locale } from "@/i18n/shared";
 import { getT } from "@/i18n/server";
@@ -215,11 +216,16 @@ export async function applyTemplateToProject(opts: {
   projectId: string; userId: string; locale: Locale; templateName: string; template: ApplyTemplateShape; mode: ApplyMode; choices?: Partial<ApplyChoices>;
   /** La plantilla que queda apuntada en el proyecto (Project.templateKey): al cambiarla siempre; al añadir, solo si no tenía. */
   templateKey?: string;
+  /** Las columnas y los tipos sobre los que se vio el resumen (shapeVersion): si ya son otros, no se aplica. */
+  seen?: string;
 }): Promise<ApplyResult> {
   const { projectId, template, mode } = opts;
   return db.$transaction(async (tx) => {
     await lockStructure(tx, projectId);
     const shape = await loadProjectShape(tx, projectId, opts.locale);
+    if (opts.seen !== undefined && opts.seen !== shapeVersion(shape)) {
+      throw new AppError("Otra persona ha cambiado las columnas, los tipos o las etiquetas de este proyecto mientras tanto: revisa otra vez los cambios antes de aplicarlos.", 409, EDIT_CONFLICT_CODE);
+    }
     const plan = mode === "ADD" ? planAdd(shape, template) : planReplace(shape, template, opts.choices);
     if (plan.errors.length) {
       const e = plan.errors[0]!;
@@ -508,13 +514,15 @@ interface UndoResult {
  * movió vuelven a su columna, posición y tipo (solo si nadie las ha cambiado después), y se quita lo que creó, salvo lo
  * que entretanto haya recibido tareas. Los ajustes que alguien haya cambiado después (nombre, rol o límite de una columna,
  * orden, campos, tipos ocultos) y las columnas, tipos y etiquetas que haya borrado se quedan como están. Todo en una
- * transacción.
+ * transacción. `madeAt`: la fecha (ISO) del cambio que se veía; si el último ya es otro, no se deshace nada.
  */
-export async function undoTemplateChange(projectId: string, now = new Date()): Promise<UndoResult> {
+export async function undoTemplateChange(projectId: string, now = new Date(), madeAt?: string): Promise<UndoResult> {
   return db.$transaction(async (tx) => {
     await lockStructure(tx, projectId);
     const row = await tx.projectTemplateChange.findUnique({ where: { projectId } });
     if (!row) throw new AppError("No hay ningún cambio de plantilla que deshacer.");
+    // Otra persona ha aplicado otra plantilla con la página abierta: la pregunta hablaba de una y se deshacía la otra.
+    if (madeAt !== undefined && madeAt !== row.createdAt.toISOString()) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.", 409, EDIT_CONFLICT_CODE);
     if (row.createdAt.getTime() < now.getTime() - TEMPLATE_UNDO_HOURS * 3_600_000) {
       throw new AppError((await getT())("Ya no se puede deshacer: han pasado más de {h} horas.", { h: TEMPLATE_UNDO_HOURS }));
     }
