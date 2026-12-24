@@ -329,6 +329,24 @@ describe("exportar e importar un proyecto", () => {
     assert.equal((await db.release.findFirstOrThrow({ where: { projectId: s4.projectId } })).content, moved);
     await db.task.update({ where: { id: source.id }, data: { description: source.description } });
 
+    // También en los campos cortos: enlace externo, subtareas, entregables, plantillas de un tipo y descripción del proyecto.
+    const own = (pid: string, taskId: string, base: string) => `${base}/p/${pid}?task=${taskId}`;
+    const before = own(projectId, source.id, "https://otra.example.com");
+    const g = await makeProject({ members: [admin] });
+    const one = await makeTask(g, { title: "Con enlaces" });
+    const mine = own(g.project.id, one.id, "https://otra.example.com");
+    await db.task.update({ where: { id: one.id }, data: { linkUrl: mine, subtasks: { create: [{ title: `Ver ${mine}`, position: 1 }, { title: `Ajena ${before}`, position: 2 }] } } });
+    await db.deliverable.create({ data: { projectId: g.project.id, name: "E", description: mine, position: 1 } });
+    await db.taskKind.create({ data: { projectId: g.project.id, name: "Propio", color: "#ef4444", position: 1, descriptionTemplate: mine, subtaskTemplate: [mine] } });
+    await db.project.update({ where: { id: g.project.id }, data: { description: mine } });
+    const s5 = await importProjectFile(await writeExport(await buildProjectExport(g.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT)), asImporter(admin), { isPrivate: false });
+    const p5 = await db.project.findFirstOrThrow({ where: { id: s5.projectId }, include: { tasks: { include: { subtasks: { orderBy: { position: "asc" } } } }, deliverables: true, kinds: true } });
+    const here = own(s5.projectId, p5.tasks[0]!.id, appUrl());
+    assert.deepEqual(
+      [p5.tasks[0]!.linkUrl, p5.tasks[0]!.subtasks.map((x) => x.title), p5.deliverables[0]!.description, p5.kinds.filter((k) => k.name === "Propio").map((k) => [k.descriptionTemplate, k.subtaskTemplate]), p5.description],
+      [here, [`Ver ${here}`, `Ajena ${before}`], here, [[here, [here]]], here],
+    );
+
     // Sin adjuntos en el archivo, el texto queda como estaba.
     const bare = projectJsonOf(await buildProjectExport(projectId, { attachments: false, scope: "board" }, ADMIN_EXPORT));
     assert.match(bare.tasks.find((x) => x.title === "Tarea completa")!.description, new RegExp(`/api/attachments/${img.id}\\)`));

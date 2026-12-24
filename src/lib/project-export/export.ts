@@ -437,8 +437,10 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     t.title = fixMentions(t.title);
     t.description = fixMentions(t.description);
     for (const c of t.comments) c.body = fixMentions(c.body);
+    if (t.linkUrl) t.linkUrl = fixRefs(t.linkUrl);
+    for (const s of t.subtasks) s.title = fixRefs(s.title);
   }
-  // Las imágenes y los enlaces del histórico de releases también apuntan a adjuntos, documentos y tareas.
+  // Las imágenes y los enlaces del histórico de releases, los tipos, los entregables y el proyecto también apuntan a adjuntos, documentos y tareas.
   for (const r of releases) r.content = fixRefs(r.content);
 
   // Documentación y su papelera (con quién y cuándo borró cada documento): los ficheros solo con adjuntos, las notas siempre.
@@ -479,7 +481,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     users: userList,
     project: {
       name: project.name,
-      description: project.description,
+      description: fixRefs(project.description),
       visibility: project.isPrivate ? "PRIVATE" : "TEAM",
       aiPlanCount: project.aiPlanCount,
       taskFields: project.taskFields as ProjectExportData["project"]["taskFields"],
@@ -506,13 +508,13 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
       ...(c.share && isShareColumn(c) ? { shareOut: { expiryDays: c.share.expiryDays } } : {}),
     })),
     kinds: kindList.map((k) => ({
-      ref: kindRef.get(k.id)!, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate,
-      subtaskTemplate: k.subtaskTemplate, scope: k.scope, createdAt: iso(k.createdAt),
+      ref: kindRef.get(k.id)!, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: fixRefs(k.descriptionTemplate),
+      subtaskTemplate: k.subtaskTemplate.map(fixRefs), scope: k.scope, createdAt: iso(k.createdAt),
     })),
     hiddenGeneralKinds: project.hiddenKinds.map((h) => h.kind.name).sort(),
     labels: project.labels.map((l) => ({ ref: labelRef.get(l.id)!, name: l.name, color: l.color })),
     deliverables: project.deliverables.map((d) => ({
-      ref: deliverableRef.get(d.id)!, name: d.name, description: d.description, dueDate: dateToIso(d.dueDate), position: d.position, createdAt: iso(d.createdAt),
+      ref: deliverableRef.get(d.id)!, name: d.name, description: fixRefs(d.description), dueDate: dateToIso(d.dueDate), position: d.position, createdAt: iso(d.createdAt),
     })),
     tasks,
     releases,

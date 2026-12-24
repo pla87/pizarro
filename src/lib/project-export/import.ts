@@ -7,7 +7,7 @@ import type { T } from "@/i18n/core";
 import { visibleProjectsWhere } from "../access";
 import { knownTemplateKey } from "../builtin-templates";
 import { FILE_MAX_MAX_MB, FILE_MAX_MIN_MB, effectiveFileMaxMb } from "../upload-size";
-import { MAX_RELEASE_TEMPLATES_PER_KIND, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
+import { MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
 import { isoToDate, todayIso } from "../dates";
 import { db } from "../db";
 import { confirmDocumentKind, documentMime, looksLikeText, NOTE_MAX_CHARS, noteBytes, sanitizeDocumentName } from "../document-kind";
@@ -251,6 +251,8 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
   const taskIds = new Map(data.tasks.map((x) => [x.ref, newId()]));
   // Y con los enlaces a sus documentos y tareas («…/p/<proyecto>/docs?doc=<ref>», «…/p/<proyecto>?task=<ref>»).
   const withRefs = (s: string) => remapAppLinks(remapDocumentRefs(remapAttachmentRefs(s, attachmentIds), documentIds), { documents: documentIds, tasks: taskIds }, { to: { projectId, base: appUrl() } });
+  /** Un texto corto con sus enlaces ya cambiados, salvo que así no quepa donde va. */
+  const shortRefs = (s: string, max: number) => { const next = withRefs(s); return next.length <= max ? next : s; };
   const text = (s: string) => withRefs(mapMentions(s, (name, ref) => { const id = uid(ref); return id ? mentionToken(name, id) : `@${name}`; }));
 
   const fileMaxMb = clamp(data.project.fileMaxMb, FILE_MAX_MIN_MB, FILE_MAX_MAX_MB);
@@ -475,7 +477,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       kindIds.set(k.ref, id);
       ownKindByName.set(lower, id);
       ownKindByFileName.set(fileLower, id);
-      kindRows.push({ id, projectId, name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate,
+      kindRows.push({ id, projectId, name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: shortRefs(k.descriptionTemplate, MAX_TEMPLATE), subtaskTemplate: k.subtaskTemplate.map((s) => shortRefs(s, 300)),
         // Sin fecha en el archivo, orden creciente según el del archivo (desempata tipos con la misma posición).
         createdAt: k.createdAt ? date(k.createdAt) : new Date(importedAt + kindIndex.get(k.ref)!),
       });
@@ -538,7 +540,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       description: text(x.description),
       kindId: kindIds.get(x.kindRef)!,
       color: x.color,
-      linkUrl: x.linkUrl && /^https?:\/\/\S+$/i.test(x.linkUrl) ? x.linkUrl : null,
+      linkUrl: x.linkUrl && /^https?:\/\/\S+$/i.test(x.linkUrl) ? shortRefs(x.linkUrl, 2000) : null,
       position: taskPos.get(x.ref)!,
       assigneeId: uid(x.assignee),
       createdById: uid(x.createdBy),
@@ -628,7 +630,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           data: {
             id: projectId,
             name: projectName,
-            description: data.project.description,
+            description: withRefs(data.project.description),
             position: (last?.position ?? 0) + POSITION_STEP,
             isPrivate: opts.isPrivate,
             privateOwnerId: opts.isPrivate ? user.id : null,
@@ -680,7 +682,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         if (data.deliverables.length) {
           await tx.deliverable.createMany({
             data: data.deliverables.map((d) => ({
-              id: deliverableIds.get(d.ref)!, projectId, name: nameOrDefault(d.name), description: d.description, dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
+              id: deliverableIds.get(d.ref)!, projectId, name: nameOrDefault(d.name), description: withRefs(d.description), dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
             })),
           });
         }
@@ -703,7 +705,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           (rows) => tx.taskLabel.createMany({ data: rows, skipDuplicates: true }),
         );
         await insertChunks(
-          data.tasks.flatMap((x) => x.subtasks.map((s) => ({ taskId: taskIds.get(x.ref)!, title: s.title, done: s.done, position: s.position }))),
+          data.tasks.flatMap((x) => x.subtasks.map((s) => ({ taskId: taskIds.get(x.ref)!, title: shortRefs(s.title, 500), done: s.done, position: s.position }))),
           (rows) => tx.subtask.createMany({ data: rows }),
         );
         await insertChunks(
