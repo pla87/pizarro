@@ -1318,3 +1318,23 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 16. **Copias:** en una instalación recién hecha no sale «Copia atrasada»; *Copias de seguridad* dice que la primera se hace sola.
 17. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
     descripción dice su texto.
+
+## 43. Novedades de la ronda 94
+
+1. **Teléfono, imagen ampliada:** en una tarea con tres fotos, amplía la primera y desliza el dedo a la izquierda: pasa a la segunda. A la
+   derecha, vuelve, sin salir de la imagen ni de la página. Amplía con dos dedos: ahora un dedo la recorre y no la cambia.
+2. **Calendario, deshacer varias veces:** mueve una tarea tres días con Alt+→ y pulsa Ctrl+Z tres veces: vuelve día a día al de partida.
+   Con una cuarta, dice que no hay nada que deshacer.
+3. **Documentación, buscador:** busca una palabra que solo esté en el texto de una nota, ábrela, quítasela y ciérrala: ya no sale.
+4. **Documentación, dos personas:** deja abierta una nota, cámbiale el nombre desde la otra cuenta y, pasado un minuto, vuelve a la
+   pestaña: el título es el nuevo.
+5. **Descarga cortada:** adjunta un archivo de 15 MB o más, descárgalo, páusalo a la mitad en las descargas de Chrome y reanúdalo: sigue
+   donde estaba y el archivo se abre bien.
+6. **Importar un proyecto:** en una descripción pega el enlace de otra tarea («Copiar enlace») y desde un documento pulsa *Crear tarea*.
+   Exporta el proyecto e impórtalo: en la copia, los dos enlaces abren la tarea y el documento de la copia, no los de antes.
+7. **Plantilla desde un proyecto** con una columna *Esperando* con días puestos, otra *Rutinas* con destino y un pie del plan para IA:
+   *Administración → Plantillas → Crear desde un proyecto…* los enseña, y un proyecto creado con ella los trae.
+8. **PDF «Plan de persona»** de una tarea cuya descripción tiene una tabla: se lee «Talla: M · Cantidad: 4», sin barras ni guiones.
+9. **Reloj del servidor** (solo en un servidor de prueba propio, que lleve más de 10 minutos encendido): adelanta la hora un día. En un
+   minuto o dos, *Administración* lo dice, con un punto en el menú. Vuelve a ponerla bien y quita el aviso con la X.
+10. **Móvil estrecho, Ajustes → Tablero** con una etiqueta de 60 letras sin espacios: la página no se desplaza a lo ancho y «Borrar» se ve.

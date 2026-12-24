@@ -264,7 +264,13 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 93) «Otra persona ha guardado otra cosa en el mismo campo»: el formulario manda la huella (`textHash`) del valor de partida, el
   servidor la compara con la fila bloqueada y no guarda nada si no coincide, y la pantalla enseña `VersionChoiceNotice` (quedarse con
   la propia, usar la otra o copiar). `useTextDraft` guarda esa base. Así van *Ajustes → General* y la edición de un comentario.
-- (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña.
+- (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña. (Ronda 94) No refresca con
+  un diálogo abierto salvo con `withDialog` (Documentación): quien lo ponga tiene que copiar al diálogo solo lo que cambie en la lista
+  (`listed` en `DocViewer`) y no pisar lo que se está escribiendo.
+- (Ronda 94) `Lightbox`: pasar de imagen con el dedo necesita `touch-pinch-zoom` en el fondo (sin él, deslizar a la derecha es el «atrás»
+  del navegador). Con la vista ampliada (`visualViewport.scale`) se quita, para que un dedo la recorra.
+- (Ronda 94) `CalendarView` guarda los cambios hechos allí en `changes` (10, como el tablero). Un fallo pasajero (`RETRY_UNDO`) deja el
+  cambio en la pila; cualquier otro lo quita, para que no tape a los anteriores.
 - (Ronda 93) Una página que enseña un proyecto y no es el tablero lleva `<AccessWatch projects={…} />` (canal `api/access-events`, uno por
   pestaña a la vista, aparte de los del tablero: ni cuenta como presencia ni ocupa sus huecos). Una acción con la que la propia persona deja
   de ver el proyecto (borrarlo, salir) va dentro de `whileLeaving`, para que no le salga el aviso.
@@ -408,6 +414,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   solo descarga el PDF de una columna, con `columnPdfRoute`, con el texto de Logs escrito entero en cada ruta.
 - (Ronda 91) `pdfPlacedRuns` (`tests/pdf-runs.ts`) da el sitio de cada texto del PDF, para probar que nada se sale de la hoja. Una
   fila de tabla solo se parte entre páginas si es más alta que `PDF_ROW_WRAP_UNITS`.
+- (Ronda 94) Un fichero guardado que se descarga pasa por `rangedDownload` (`lib/http-range.ts`): `Accept-Ranges`, 206 con `Range` y 416,
+  con el ETag en `If-Range`. Lo que se genera al vuelo (ZIP, PDF) y la copia de un solo uso no se reanudan.
 
 ## Subidas y Compartir
 
@@ -489,6 +497,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   que `zip-read.ts` los tomaría por una bomba (`ZIP_MAX_RATIO`). En las pruebas se leen con `zipContent`.
 - (Ronda 93) CSV: las filas ya terminadas de Asana y Linear se apartan en `withoutCompleted` y las de Jira en `jiraUnresolved`, con
   `dropDone`; al crear un proyecto entran todas y se avisa.
+- (Ronda 94) Un texto que viaja en un proyecto exportado pasa por `fixRefs` y, al importar, por `withRefs`: adjuntos, documentos y los
+  enlaces de la app a documentos y tareas (`remapAppLinks`). Un campo de texto nuevo, también. Un enlace a otro proyecto no se toca.
 
 ## i18n
 
@@ -733,6 +743,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   objeto y un bloqueo de retención haría fallar cada copia).
 - (Ronda 93) Un fallo al escribir en una carpeta de copias pasa por `folderErrorText` (en español y con la carpeta); el texto del sistema va
   en los detalles del Log. El error guardado de una tarea programada se traduce al leerlo con `storedJobError`.
+- (Ronda 94) `clock-watch.ts`: un salto del reloj es la diferencia entre lo que avanza `Date.now()` y `os.uptime()`. `performance.now()` no
+  vale: se para con el equipo suspendido. `startClockWatch` va antes que el mantenimiento, que vuelve a escribir las fechas de `JobRun`.
 
 ## Plantillas y tipos
 
@@ -759,6 +771,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 70) `template-apply.ts` bloquea al principio, una vez y en orden (`lockColumns`), todas las columnas que reciben o
   ceden tareas; bloquear dentro del bucle, con filas ya tomadas, se cruzaba con «Mover a…» (40P01).
 - (Ronda 80) Un tipo general solo choca con los tipos de los proyectos que ve quien lo crea o renombra (`assertUniqueName` con `visibleProjectsWhere`); en los privados que no ve y ya tienen uno con ese nombre queda oculto (`hideClashingGeneral`, salvo si allí ya tiene tareas). Toda vía que vuelva a mostrar un general en un proyecto comprueba que no hay un tipo propio con su nombre: `setGeneralKindEnabled` (error) y `showGenerals` de las plantillas (`clashesWithOwnKind`).
+- (Ronda 94) `waitingDays` y `routineTarget` de una columna de plantilla: el destino de *Rutinas* se guarda por nombre y se resuelve al
+  final con `setColumnsByName`. En el editor es la clave de la fila, para que renombrar la columna no lo pierda.
 
 ## Deshacer
 

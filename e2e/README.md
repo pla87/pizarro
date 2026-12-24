@@ -23,7 +23,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 |---|---|---|---|
 | [**Generales**](SUITES.md#generales) | | **449** | |
 | QA (9 escenarios) | `e2e/qa/run-all.mjs` | 394 | ~5 min |
-| Instalación desde cero con `npm start` | `e2e/install-e2e.mjs` | 55 | ~1 min |
+| Instalación desde cero con `npm start` | `e2e/install-e2e.mjs` | 59 | ~1 min |
 | [**Tablero**](SUITES.md#tablero) | | **1239** | |
 | Tablero (rv8: Alt+D con la misma fecha no anota nada) | `e2e/tablero-e2e.mjs` | 407 | ~4 min |
 | Cabecera y atajos (caza de bugs 48a; ronda 57: un selector de proyecto, botones agrupados, último tipo con su automatización; R83: el editor de plantillas pregunta «Cambios sin guardar» y dice qué nombre falta; rv7: plazo no válido de «Asignación a persona» y Atrás repetido en el editor de tipos; rv8: recargar con cambios en el editor de plantillas avisa) | `e2e/tablero-cabecera-e2e.mjs` | 170 | ~1,5 min |
@@ -46,7 +46,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Importar y exportar tareas en JSON: botón de la cabecera, vista previa y columna de destino, fichero, arrastrar, Ctrl+V en el tablero, «Exportar (N)» y volver a importar, más de 2 MB (sin red, sesión caducada, 413), «Nueva tarea» (Ctrl+V de una tarea copiada con el foco en el título vacío, en un selector, un botón, la fecha, una zona vacía o una caja sin tocar; desde el «+» de una columna; etiquetas, color y enlace al crear, importar y copiar; cambiar de proyecto; editor visual y de Markdown), móvil a 390 px, inglés, oscuro y de otros Kanban: Trello y CSV de Jira (ronda 54); reintentar con la respuesta perdida no duplica (rv5) | `e2e/importar-exportar-e2e.mjs` | 179 | ~3 min |
 | Pegar la tarea con el foco en una casilla o en la fecha, Ctrl+C con solo una imagen seleccionada, título pegado en una línea, bloqueo entre tareas borradas tras deshacer-rehacer-deshacer y `?doc=…#apartado` mientras se lee el marco (caza de bugs 53) | `e2e/importar-pegar-foco-e2e.mjs` | 25 | ~1 min |
 | [**Calendario**](SUITES.md#calendario) | | **98** | |
-| Tareas que se repiten (calendario, .ics —una descarga por columna a la vez— y «Nueva tarea») | `e2e/calendario-repetir-e2e.mjs` | 98 | ~1 min |
+| Tareas que se repiten (calendario, .ics —una descarga por columna a la vez— y «Nueva tarea») | `e2e/calendario-repetir-e2e.mjs` | 110 | ~1 min |
 | [**Releases**](SUITES.md#releases) | | **70** | |
 | Release de más de 500 tareas (o 200 con adjuntos, o de más de 200.000 caracteres, que se arregla recortando con el editor con barra: R75), «+» flotante con el programa lleno y panel de fijas en el móvil (caza de bugs 51c) | `e2e/releases-grandes-e2e.mjs` | 70 | ~40 s |
 | [**Plan de trabajo para IA**](SUITES.md#plan-de-trabajo-para-ia) | | **308** | |
@@ -60,7 +60,7 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | [**Documentación y formatos del material**](SUITES.md#documentación-y-formatos-del-material) | | **298** | |
 | Formatos del material: cerrar la release, párrafos vacíos, Google Slides y HTML aislado (ronda 50) | `e2e/documentacion-formatos-e2e.mjs` | 109 | ~1 min |
 | Enlaces dentro de los HTML de Documentación: entre documentos (ida, vuelta, #apartado, inexistente, otro proyecto), al propio documento y con nombres arreglados, e índice (#apartado, también en SVG, sin `ping`); HTML/texto/Markdown en Latin-1, Windows-1252 y UTF-16, UTF-8 con un `<meta>` de 8 bits mal puesto y binarios con BOM de UTF-16 (ronda 52, cazas de bugs 50b y 52); y tareas creadas junto al visor, en la última columna usada (ronda 88) | `e2e/documentacion-enlaces-e2e.mjs` | 114 | ~1,5 min |
-| Notas de Documentación (v1.76): «Nueva nota», guardado automático (también al cerrar), título (y título automático, v1.77), aviso de mención en la campana, «Notas generales», buscar en el texto, cambio simultáneo en dos pestañas, editor con barra, papelera y el `?doc=` del enlace que se quita al cerrar (R83) y que Adelante vuelve a abrir (rv8) | `e2e/documentacion-notas-e2e.mjs` | 75 | ~1 min |
+| Notas de Documentación (v1.76): «Nueva nota», guardado automático (también al cerrar), título (y título automático, v1.77), aviso de mención en la campana, «Notas generales», buscar en el texto, cambio simultáneo en dos pestañas, editor con barra, papelera y el `?doc=` del enlace que se quita al cerrar (R83) y que Adelante vuelve a abrir (rv8) | `e2e/documentacion-notas-e2e.mjs` | 87 | ~1 min |
 | [**Cuentas**](SUITES.md#cuentas) | | **288** | |
 | Borrar mi cuenta (escritorio, móvil, Google y Administración) | `e2e/cuentas-borrar-e2e.mjs` | 61 | ~1 min |
 | Lo que queda al borrar una cuenta: Google pide la contraseña, aviso a los administradores y proyecto fuera de la lista (ronda 51), y baja con Google en un servidor sin email (caza de bugs 50b) | `e2e/cuentas-borrar-restos-e2e.mjs` | 99 | ~1 min |
@@ -72,14 +72,14 @@ esta tabla (cada grupo de la tabla enlaza a su sección). Las cifras solo se apu
 | Archivar/borrar al instante desde el detalle, cambio de columna seguido, flechas en grupos de opciones (y el color pendiente al recargar, con sendBeacon), iconos de la raíz (con ETag y 304) y nombre corto (ronda 52) | `e2e/interfaz-detalle-iconos-e2e.mjs` | 109 | ~1,5 min |
 | Textos breves, notas «i» y botones sin efecto (ronda 49) | `e2e/interfaz-textos-e2e.mjs` | 56 | ~1 min |
 | Auditoría de escritorio y móvil: sin errores de hidratación (otra zona horaria e idioma, y tras un proxy que reescribe los emails), pestañas con alias y aviso (y guardar tras un alias sin subir ni recargar la página), destinatario del informe por nombre, vencidas del calendario y de «Mis tareas» (línea de resumen con enlaces a cada grupo y `?filter=` antiguo, ronda 65), Historial de versiones con las 10 últimas, «Ver más», buscador y `#vX.Y.Z` (ronda 65), Usuarios a 393 px, indicador de las pestañas, pie del menú, theme-color del tema elegido y accesibilidad (aria-pressed, aria-expanded, fondo inert con un modal, axe) (ronda 56) | `e2e/interfaz-auditoria-e2e.mjs` | 101 | ~3 min |
-| Móvil y ayudas (ronda 92): la lista se desplaza sola, zonas de toque que no se pisan, foco y doble toque en el «+», teclado en pantalla, letra al 150 %, girar con un menú abierto, aviso de versión, acceso fallido y contraste alto | `e2e/interfaz-movil-e2e.mjs` | 87 | ~1 min |
+| Móvil y ayudas (ronda 92): la lista se desplaza sola, zonas de toque que no se pisan, foco y doble toque en el «+», teclado en pantalla, letra al 150 %, girar con un menú abierto, aviso de versión, acceso fallido y contraste alto | `e2e/interfaz-movil-e2e.mjs` | 100 | ~1 min |
 | [**Accesibilidad**](SUITES.md#accesibilidad) | | **113** | |
 | Reintentar el ZIP del plan, aviso de `?doc=` a un documento que ya no está, botones de columna con aria-disabled y opciones de correo accesibles (caza de bugs 52, segunda tanda) | `e2e/accesibilidad-columnas-e2e.mjs` | 39 | ~40 s |
 | Descripción debajo de su punto en el histórico de releases, `<h2>` con el botón dentro y error al copiar, «Archivadas» del menú móvil, nombre accesible de los filtros del calendario y foco al cerrar «+N más», rol en «Aplicar plantilla», `otro.md#apartado` (caza de bugs 54) y borrar en un menú «⋯» (releases y Documentación) | `e2e/accesibilidad-releases-e2e.mjs` | 74 | ~30 s |
 | [**Red, sin conexión y formularios**](SUITES.md#red-sin-conexión-y-formularios) | | **236** | |
 | Formularios sin red, IP del cliente y páginas legales (ronda 49), altas sin repetir al perder la respuesta y cambios sin guardar (ronda 90); «Nuevo usuario» y dos administradores con la misma descripción del proyecto (ronda 93) | `e2e/red-formularios-e2e.mjs` | 83 | ~1 min |
 | Sin conexión y pestañas (caza de bugs 48b) y borrador al archivar o borrar sin red (caza de bugs 52) y subidas en cola (ronda 90) | `e2e/red-sin-conexion-e2e.mjs` | 153 | ~3 min |
-| **Total** | | **4528** | |
+| **Total** | | **4569** | |
 
 Las cifras son las de la última pasada completa; si añades comprobaciones, actualízalas aquí (es el único sitio donde
 se apuntan). Todas, menos la QA y la de instalación, usan la base que deja preparada la QA y un servidor ya arrancado; se pueden lanzar en
