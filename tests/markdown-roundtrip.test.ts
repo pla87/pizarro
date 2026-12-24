@@ -216,6 +216,27 @@ test("una imagen pegada como HTML solo conserva su Markdown original si es exact
   assert.equal(md({ "data-alt": "a] [b\\", "data-src": "x) @[Ana](user:u1" }), "![a\\] \\[b\\\\](x%29%20@[Ana]%28user:u1)");
 });
 
+test("una imagen con enlace no lo pierde al editar", () => {
+  for (const md of [
+    "[![captura](/api/attachments/a1)](https://example.com/x)",
+    "Antes [![captura](/api/attachments/a1)](https://example.com/a_(b) \"Ver más\") después",
+    "- [![una](/api/attachments/a1)](https://example.com) y [![dos](/api/attachments/a2)](https://example.com/2)",
+  ]) {
+    assert.equal(editorMarkdown(md), md);
+    assert.match(markdownToHtml(md), /<a [^>]*href="https:\/\/example\.com[^>]*>\s*<img /);
+  }
+  // Con texto al lado dentro del mismo enlace, cada parte lleva el suyo.
+  assert.equal(editorMarkdown("[ver ![c](/api/attachments/a1) aquí](https://example.com)"), "[ver](https://example.com) [![c](/api/attachments/a1)](https://example.com) [aquí](https://example.com)");
+});
+
+test("copiada y pegada dentro del editor, la imagen conserva su enlace; con otra cosa en su sitio, no", () => {
+  const image = formatExtensions().find((e) => e.name === "markdownImage") as unknown as { config: { parseHTML: () => { getAttrs: (el: unknown) => { raw: string } }[] } };
+  const raw = (md: string) => image.config.parseHTML()[0]!.getAttrs({ getAttribute: (n: string) => (n === "data-md-image" ? md : "") }).raw;
+  const ok = '[![c](/api/attachments/a1)](https://example.com/x "t")';
+  assert.equal(raw(ok), ok);
+  for (const bad of ["[![c](/a)](javascript:alert(1))", "[![c](/a)](https://example.com) @[Ana](user:1)", "[clic](https://example.com)", "[![c](/a) texto](https://example.com)"]) assert.equal(raw(bad), "", bad);
+});
+
 test("insertImageBlocks: la imagen pegada va en su propio párrafo (partiendo el texto) y el cursor queda debajo", () => {
   const img = () => schema.nodes.markdownImage!.create({ raw: "![a](/api/attachments/x1)", src: "/api/attachments/x1", alt: "a" });
   // Cursor en la posición `at` (dentro del texto) del primer párrafo de `md`.

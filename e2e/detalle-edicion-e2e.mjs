@@ -828,6 +828,7 @@ if (only.includes("literal")) {
     "details": "<details><summary>Ver</summary>\nERROR 500\n</details>",
     "títulos 1 y 4": "# Plan\n\n#### Detalle",
     "título en una lista": "- ## Alcance\n- normal",
+    "imagen con enlace": "[![captura](https://example.com/c.png)](https://example.com/x)",
   };
   for (const [name, md] of Object.entries(cases)) {
     const [id] = await L.seedTasks(COL.backlog, [`Literal ${name}`]);

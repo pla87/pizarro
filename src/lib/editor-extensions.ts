@@ -1,4 +1,4 @@
-import { Extension, Node, mergeAttributes, type Mark } from "@tiptap/core";
+import { Extension, Node, mergeAttributes, type JSONContent, type Mark, type MarkdownParseHelpers, type MarkdownToken } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
@@ -143,17 +143,20 @@ const MarkdownTable = Node.create({
   renderMarkdown: (node) => String(node.attrs?.raw ?? ""),
 });
 
+/** Una imagen que lleva a una dirección: `[![texto](dirección)](https://…)`. Grupo 1: a dónde lleva. */
+const LINKED_IMAGE = /^\[!\[(?:\\.|[^\\[\]\n])*\]\([^\s()<>]*\)\]\((https?:\/\/[^\s()<>"]*)(?: "[^"\n]*")?\)$/;
+
 /** Una sola imagen de Markdown, sin título ni nada más: `![texto](dirección)` (los `[` y `]` del texto, escapados). */
 const ONE_IMAGE = /^!\[(?:\\.|[^\\[\]\n])*\]\([^\s()<>]*\)$/;
 
 /**
  * Markdown original de una imagen pegada como HTML (`data-md-image`, el que escribe el propio editor al copiar): solo si es
- * exactamente una imagen. Un HTML de fuera podía traer ahí cualquier texto («@[Ana](user:…) [clic](https://…)»): el editor
+ * exactamente una imagen (o una con su enlace, que se ve al poner el ratón encima). Un HTML de fuera podía traer ahí cualquier texto («@[Ana](user:…) [clic](https://…)»): el editor
  * enseñaba «[imagen: ]» y al guardar quedaba en la descripción una mención o un enlace que nadie había visto. Si no lo es,
  * vacío, y la imagen se vuelve a escribir con su texto y su dirección (imageMarkdownOf).
  */
 function pastedImageRaw(raw: string | null): string {
-  return raw && ONE_IMAGE.test(raw) ? raw : "";
+  return raw && (ONE_IMAGE.test(raw) || LINKED_IMAGE.test(raw)) ? raw : "";
 }
 
 const percent = (c: string) => encodeURIComponent(c).replace(/[()]/g, (p) => `%${p.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -192,7 +195,8 @@ const MarkdownImage = Node.create({
   },
   renderHTML({ node, HTMLAttributes }) {
     const { raw, src, alt } = node.attrs as { raw: string; src: string; alt: string };
-    const data = { "data-md-image": raw, "data-src": src, "data-alt": alt };
+    const link = LINKED_IMAGE.exec(raw)?.[1];
+    const data = { "data-md-image": raw, "data-src": src, "data-alt": alt, ...(link ? { title: link } : {}) };
     if (isAttachmentSrc(src)) return ["img", mergeAttributes(HTMLAttributes, data, { src, alt, class: "max-w-full rounded" })];
     return ["span", mergeAttributes(HTMLAttributes, data, { class: "text-slate-400" }), `[${pageIsEnglish() ? "image" : "imagen"}: ${alt}]`];
   },
@@ -311,11 +315,29 @@ function linkMarkdown(text: string, href: string, title: string): string {
   return label ? `[${text}](${url} "${label}")` : `[${text}](${url})`;
 }
 
+/**
+ * Enlace con una imagen dentro (`[![captura](adjunto)](https://…)`): una imagen no puede llevar la marca de enlace en el
+ * editor, y al guardar quedaba sin él. La imagen se lo queda en su texto original (`raw`); el resto del enlace, como siempre.
+ */
+function imageLink(token: MarkdownToken, helpers: MarkdownParseHelpers): JSONContent[] {
+  const [href, title] = [String(token.href ?? ""), token.title ? String(token.title) : null];
+  return helpers.parseInline(token.tokens ?? []).map((node) =>
+    node.type === "markdownImage"
+      ? { ...node, attrs: { ...node.attrs, raw: linkMarkdown(String(node.attrs?.raw ?? ""), href, title ?? "") } }
+      : { ...node, marks: [...(node.marks ?? []), { type: "link", attrs: { href, title } }] },
+  );
+}
+
 /** StarterKit con sus enlaces escritos por linkMarkdown. */
 const FormatKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((e) =>
-      e.name === "link" ? (e as Mark).extend({ renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")) }) : e,
+      e.name === "link" ? (e as Mark).extend({
+        parseMarkdown(token, helpers) {
+          return token.tokens?.some((x) => x.type === "image") ? imageLink(token, helpers) : this.parent!(token, helpers);
+        },
+        renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")),
+      }) : e,
     );
   },
 });
