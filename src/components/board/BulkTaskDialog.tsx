@@ -15,7 +15,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
 import { useToast } from "../ui/Toast";
-import { typedDateProps } from "../ui/typedDate";
+import { DateInput } from "../ui/typedDate";
 import { useDropGone } from "./useDropGone";
 import { useBoard } from "./context";
 import { useLostColumn, useProjectForm } from "./useProjectForm";
@@ -324,7 +324,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
             </div>
             <div className="min-w-0">
               <label className="label truncate" htmlFor="bt-due">{t("Fecha límite")}</label>
-              <input id="bt-due" type="date" min="1900-01-01" max="2999-12-31" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} {...typedDateProps(setDueDate)} />
+              <DateInput id="bt-due" className="input" value={dueDate} onDay={setDueDate} />
             </div>
             <div className="col-span-2">
               <label className="label" htmlFor="bt-deliverable">{t("Entregable")}</label>
