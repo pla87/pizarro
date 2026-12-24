@@ -189,3 +189,12 @@ test("etiquetas que solo cambian en mayúsculas: no se guardan dos y una plantil
   assert.equal(templateInputSchema.safeParse({ ...base, labels: labels.slice(1) }).success, true);
   assert.deepEqual(buildTemplateApplication({ ...base, labels } as never, []).labels.map((l) => l.name), ["Érase", "Erase"]);
 });
+
+test("cabeceras y pies del plan para IA: caben junto a las de release y una sin nombre se dice cuál es", () => {
+  const rows = [{ kind: "PLAN_FOOTER", name: "Entrega", content: "" }, { kind: "HEADER", name: "Release", content: "" }, { kind: "PLAN_HEADER", name: "Contexto", content: "" }];
+  const app = buildTemplateApplication(templateInputSchema.parse({ name: "T", columns: [{ name: "A", role: "NONE", isDone: false }], kinds: [], hiddenGeneralKinds: [], labels: [], releaseTemplates: rows }), []);
+  assert.deepEqual(app.releaseTemplates.map((r) => [r.kind, r.name]), [["HEADER", "Release"], ["PLAN_HEADER", "Contexto"], ["PLAN_FOOTER", "Entrega"]]);
+  const draft = { name: "T", columns: [], kinds: [], labels: [] };
+  assert.deepEqual(missingTemplateName({ ...draft, releaseTemplates: [{ kind: "HEADER", name: "x", key: "r1" }, { kind: "PLAN_HEADER", name: " ", key: "r2" }] }), { what: "planHeader", n: 1, key: "r2" });
+  assert.deepEqual(missingTemplateName({ ...draft, releaseTemplates: [{ kind: "PLAN_FOOTER", name: "", key: "r3" }] }), { what: "planFooter", n: 1, key: "r3" });
+});

@@ -18,7 +18,8 @@ import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import type { T } from "@/i18n/core";
 import type { EditorModeValue } from "@/lib/types";
-import { isUniqueColumnRole, MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, COLUMN_ROLES, liveColumnRole, PALETTE, type ColumnRoleValue } from "@/lib/constants";
+import { DEFAULT_WAITING_DAYS, isUniqueColumnRole, MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, MAX_WAITING_DAYS, COLUMN_ROLES, liveColumnRole, PALETTE, PLAN_TEMPLATE_KINDS, RELEASE_TEMPLATE_KINDS, type ColumnRoleValue, type TemplateKindValue } from "@/lib/constants";
+import { labelKey } from "@/lib/name-spaces";
 import { parseSubtaskLines } from "@/lib/kinds-special";
 import { SubtaskLinesNote } from "@/components/kinds/SubtaskLinesNote";
 import { normalizeTaskFields, type TaskFieldKey } from "@/lib/task-fields";
@@ -64,6 +65,31 @@ function AssignDaysInput({ value, onChange, label, column }: { value: number; on
   );
 }
 
+/** Días de espera de una columna «Esperando» de la plantilla: vacío, los de por defecto; si no, un número válido (1-365). */
+function WaitingDaysInput({ value, onChange, label }: { value: number | null; onChange: (n: number | null) => void; label: string }) {
+  const [text, setText] = useState(value === null ? "" : String(value));
+  const parsed = parseAssignDays(text);
+  return (
+    <input
+      className="input w-16"
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={MAX_WAITING_DAYS}
+      placeholder={String(DEFAULT_WAITING_DAYS)}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = parseAssignDays(e.target.value);
+        if (n !== undefined) onChange(n);
+      }}
+      aria-invalid={parsed === undefined || undefined}
+      aria-label={label}
+      title={label}
+    />
+  );
+}
+
 /** Resumen de una línea: «5 columnas · 2 tipos propios · 3 etiquetas · 1 general oculto». */
 function summarizeTemplate(tpl: Pick<TemplateDto, "columns" | "kinds" | "labels" | "hiddenGeneralKinds" | "hideAllGeneralKinds">, t: T): string {
   const n = (count: number, one: string, many: string) => (count === 1 ? t(one) : t(many, { n: count }));
@@ -90,13 +116,14 @@ type Draft = {
   description: string;
   /** `assignDueDays`: columna «Asignación a persona» (rol NONE con plazo; la persona no viaja en las plantillas). */
   /** `defaultKind`: nombre del «Tipo por defecto» de la columna (uno propio de la plantilla o un general que usa). */
-  columns: Keyed<{ name: string; role: ColumnRoleValue; isDone: boolean; wipLimit?: number | null; assignDueDays?: number | null; defaultKind?: string | null }>[];
+  /** `routineTarget`: aquí, la clave de la fila de destino (no su nombre): cambiarle el nombre o el orden no la pierde. */
+  columns: Keyed<{ name: string; role: ColumnRoleValue; isDone: boolean; wipLimit?: number | null; assignDueDays?: number | null; waitingDays?: number | null; defaultKind?: string | null; routineTarget?: string | null }>[];
   kinds: Keyed<{ name: string; color: string; titleTemplate: string; descriptionTemplate: string; subtaskTemplate: string[] }>[];
   hiddenGeneralKinds: string[];
   hideAllGeneralKinds: boolean;
   labels: Keyed<{ name: string; color: (typeof PALETTE)[number] }>[];
   taskFields: TaskFieldKey[];
-  releaseTemplates: Keyed<{ kind: "HEADER" | "FOOTER"; name: string; content: string }>[];
+  releaseTemplates: Keyed<{ kind: TemplateKindValue; name: string; content: string }>[];
 };
 
 const emptyDraft = (): Draft => ({
@@ -155,6 +182,8 @@ function missingNameMessage({ what, n }: MissingTemplateName, t: T): string {
     case "kind": return t("Falta el nombre del tipo {n}.", { n });
     case "header": return t("Falta el nombre de la cabecera {n}.", { n });
     case "footer": return t("Falta el nombre del pie {n}.", { n });
+    case "planHeader": return t("Falta el nombre de la cabecera {n} del plan para IA.", { n });
+    case "planFooter": return t("Falta el nombre del pie {n} del plan para IA.", { n });
     case "label": return t("Falta el nombre de la etiqueta {n}.", { n });
   }
 }
@@ -172,6 +201,23 @@ function listProblemMessage(p: TemplateListProblem, t: T): string {
     case "kind": return t("El tipo «{name}» está repetido: cambia el nombre de uno o quítalo.", { name: p.name });
     case "label": return t("La etiqueta «{name}» está repetida: cambia el nombre de una o quítala.", { name: p.name });
   }
+}
+
+/** Las columnas como las edita el formulario: con su clave y el destino de las rutinas por la clave de su fila. */
+function draftColumns(columns: TemplateInput["columns"]): Draft["columns"] {
+  const rows = columns.map((c) => withKey({ ...c, role: liveColumnRole(c.role) }));
+  return rows.map((c) => ({ ...c, routineTarget: c.routineTarget ? (rows.find((x) => labelKey(x.name) === labelKey(c.routineTarget!))?.key ?? null) : null }));
+}
+
+/** ¿Puede ser el destino de la siguiente aparición? Como al elegirlo en el tablero: ni terminada ni otra de rutinas. */
+const isRoutineTarget = (c: Draft["columns"][number]) => !c.isDone && c.role !== "ROUTINES";
+
+/** Las columnas como se guardan: sin claves, y cada ajuste solo con su rol. */
+function savedColumns(rows: Draft["columns"]) {
+  return rows.map(({ key: _key, waitingDays, routineTarget, ...c }) => {
+    const target = c.role === "ROUTINES" ? rows.find((x) => x.key === routineTarget && isRoutineTarget(x)) : undefined;
+    return { ...c, ...(c.role === "WAITING" && waitingDays ? { waitingDays } : {}), ...(target ? { routineTarget: target.name.trim() } : {}) };
+  });
 }
 
 /** El borrador sin las claves locales de las filas, para saber si ha cambiado desde que se abrió. */
@@ -248,7 +294,7 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
   const toDraft = (tpl: TemplateInput): Draft => ({
     name: tpl.name,
     description: tpl.description ?? "",
-    columns: tpl.columns.map((c) => withKey({ ...c, role: liveColumnRole(c.role) })),
+    columns: draftColumns(tpl.columns),
     kinds: (tpl.kinds ?? []).map((k) => withKey({ name: k.name, color: k.color, titleTemplate: k.titleTemplate ?? "", descriptionTemplate: k.descriptionTemplate ?? "", subtaskTemplate: k.subtaskTemplate ?? [] })),
     hiddenGeneralKinds: tpl.hiddenGeneralKinds,
     hideAllGeneralKinds: tpl.hideAllGeneralKinds ?? false,
@@ -309,7 +355,7 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
       const d = editing.draft;
       const body = {
         ...d,
-        columns: withoutKeys(d.columns),
+        columns: savedColumns(d.columns),
         kinds: withoutKeys(d.kinds).map((k) => ({ ...k, subtaskTemplate: parseSubtaskLines(k.subtaskTemplate.join("\n")) })),
         labels: withoutKeys(d.labels),
         releaseTemplates: withoutKeys(d.releaseTemplates),
@@ -506,6 +552,24 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
                           {assignDays === 1 ? t("día") : t("días")}
                         </span>
                       )}
+                      {c.role === "WAITING" && (
+                        <span className="flex items-center gap-1 whitespace-nowrap text-sm">
+                          <WaitingDaysInput value={c.waitingDays ?? null} onChange={(waitingDays) => setCol({ waitingDays })} label={t("Días de espera de la columna {n} antes de recordárselo a la persona asignada", { n: i + 1 })} />
+                          {c.waitingDays === 1 ? t("día") : t("días")}
+                        </span>
+                      )}
+                      {c.role === "ROUTINES" && (
+                        <select
+                          className="input w-auto max-w-56"
+                          value={draft.columns.some((x) => x.key === c.routineTarget && isRoutineTarget(x)) ? c.routineTarget! : ""}
+                          onChange={(e) => setCol({ routineTarget: e.target.value || null })}
+                          aria-label={t("Destino de la siguiente aparición de la columna {n}", { n: i + 1 })}
+                          title={t("Destino de la siguiente aparición")}
+                        >
+                          <option value="">{t("La siguiente, en esta columna")}</option>
+                          {draft.columns.filter((x) => x.key !== c.key && isRoutineTarget(x) && x.name.trim()).map((x) => <option key={x.key} value={x.key}>{t("La siguiente, en «{name}»", { name: x.name.trim() })}</option>)}
+                        </select>
+                      )}
                       <select
                         className="input w-auto max-w-40"
                         value={c.defaultKind ?? ""}
@@ -618,13 +682,17 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
               />
             </section>
 
-            <section>
-              <h3 className="mb-1 text-sm font-semibold">{t("Plantillas de release notes")}</h3>
+            {/* Las del plan para IA, solo si la plantilla tiene una columna de ese rol (o ya trae alguna). */}
+            {[RELEASE_TEMPLATE_KINDS, PLAN_TEMPLATE_KINDS].map((kinds) => kinds === PLAN_TEMPLATE_KINDS && !draft.columns.some((c) => c.role === "AI_PLAN") && !draft.releaseTemplates.some((r) => r.kind.startsWith("PLAN_")) ? null : (
+            <section key={kinds[0]}>
+              <h3 className="mb-1 text-sm font-semibold">{kinds === PLAN_TEMPLATE_KINDS ? t("Plantillas del plan de trabajo para IA") : t("Plantillas de release notes")}</h3>
               <p className="mb-2 text-xs text-slate-500">{t("Cabeceras y pies; admiten Markdown.")}</p>
-              {(["HEADER", "FOOTER"] as const).map((kind) => {
+              {kinds.map((kind) => {
+                const forPlan = kinds === PLAN_TEMPLATE_KINDS;
+                const isHeader = kind === "HEADER" || kind === "PLAN_HEADER";
                 const items = draft.releaseTemplates.map((r, index) => ({ r, index })).filter((x) => x.r.kind === kind);
                 const setRel = (index: number, p: Partial<Draft["releaseTemplates"][number]>) => patch({ releaseTemplates: draft.releaseTemplates.map((x, j) => (j === index ? { ...x, ...p } : x)) });
-                const title = kind === "HEADER" ? t("Cabeceras") : t("Pies");
+                const title = isHeader ? t("Cabeceras") : t("Pies");
                 return (
                   <div key={kind} className="mb-3">
                     <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h4>
@@ -632,10 +700,10 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
                       {items.map(({ r, index }, pos) => (
                         <li key={r.key} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                           <div className="flex items-center gap-2">
-                            <input {...nameProps(r.key)} className="input min-w-0 flex-1" value={r.name} onChange={(e) => setRel(index, { name: e.target.value })} maxLength={60} placeholder={t("Nombre")} aria-label={t("Nombre de la plantilla de release {n}", { n: pos + 1 })} />
-                            <button type="button" className="btn-icon" disabled={pos === 0} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos - 1]!.index) })} aria-label={t("Subir la plantilla de release {n}", { n: pos + 1 })}><ArrowUp size={15} /></button>
-                            <button type="button" className="btn-icon" disabled={pos === items.length - 1} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos + 1]!.index) })} aria-label={t("Bajar la plantilla de release {n}", { n: pos + 1 })}><ArrowDown size={15} /></button>
-                            <button type="button" className="btn-icon hover:text-red-600" onClick={() => patch({ releaseTemplates: draft.releaseTemplates.filter((_, j) => j !== index) })} aria-label={t("Quitar la plantilla de release {n}", { n: pos + 1 })}><Trash2 size={15} /></button>
+                            <input {...nameProps(r.key)} className="input min-w-0 flex-1" value={r.name} onChange={(e) => setRel(index, { name: e.target.value })} maxLength={60} placeholder={t("Nombre")} aria-label={forPlan ? t("Nombre de la plantilla del plan {n}", { n: pos + 1 }) : t("Nombre de la plantilla de release {n}", { n: pos + 1 })} />
+                            <button type="button" className="btn-icon" disabled={pos === 0} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos - 1]!.index) })} aria-label={forPlan ? t("Subir la plantilla del plan {n}", { n: pos + 1 }) : t("Subir la plantilla de release {n}", { n: pos + 1 })}><ArrowUp size={15} /></button>
+                            <button type="button" className="btn-icon" disabled={pos === items.length - 1} onClick={() => patch({ releaseTemplates: swapWith(draft.releaseTemplates, index, items[pos + 1]!.index) })} aria-label={forPlan ? t("Bajar la plantilla del plan {n}", { n: pos + 1 }) : t("Bajar la plantilla de release {n}", { n: pos + 1 })}><ArrowDown size={15} /></button>
+                            <button type="button" className="btn-icon hover:text-red-600" onClick={() => patch({ releaseTemplates: draft.releaseTemplates.filter((_, j) => j !== index) })} aria-label={forPlan ? t("Quitar la plantilla del plan {n}", { n: pos + 1 }) : t("Quitar la plantilla de release {n}", { n: pos + 1 })}><Trash2 size={15} /></button>
                           </div>
                           <DescriptionField mode={editorMode} textareaClassName="input field-sizing-content min-h-20 font-mono text-[13px]" value={r.content} onValueChange={(v) => setRel(index, { content: v })} users={NO_USERS} placeholder={t("Contenido (Markdown)")} />
                           <TooLongNotice value={r.content} max={MAX_TEMPLATE} text={t("La plantilla es demasiado larga.")} />
@@ -643,12 +711,13 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
                       ))}
                     </ul>
                     <button type="button" className="btn-secondary mt-2" disabled={items.length >= MAX_RELEASE_TEMPLATES_PER_KIND} onClick={() => patch({ releaseTemplates: [...draft.releaseTemplates, withKey({ kind, name: "", content: "" })] })}>
-                      <Plus size={15} /> {kind === "HEADER" ? t("Añadir cabecera") : t("Añadir pie")}
+                      <Plus size={15} /> {isHeader ? t("Añadir cabecera") : t("Añadir pie")}
                     </button>
                   </div>
                 );
               })}
             </section>
+            ))}
 
             <section>
               <h3 className="mb-2 text-sm font-semibold">{t("Etiquetas")}</h3>

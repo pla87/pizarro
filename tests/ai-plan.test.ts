@@ -6,7 +6,7 @@ import { makeT } from "../src/i18n/core";
 import { EN } from "../src/i18n/en";
 import { AI_PLAN_DEFAULTS, AI_PLAN_SAVE_MAX, AI_PLAN_ZIP_FOLDER, aiPlanDownloadName, aiPlanTooLong, aiPlanZipRoot, aiPlanFileName, buildAiPlanMarkdown, highestPlanVersion, planAttachmentPaths, planDescription, type AiPlanInput } from "../src/lib/ai-plan";
 import {
-  COLUMN_ROLE_HINT, COLUMN_ROLE_LABEL, COLUMN_ROLES, EVERGREEN_COLUMN_ROLES, hasEvergreenTasks, isUniqueColumnRole, releaseTemplateRows, TEMPLATE_KINDS,
+  COLUMN_ROLE_HINT, COLUMN_ROLE_LABEL, COLUMN_ROLES, EVERGREEN_COLUMN_ROLES, hasEvergreenTasks, isUniqueColumnRole, TEMPLATE_KINDS,
 } from "../src/lib/constants";
 import { aiPlanZipName, evergreenDue, swapTemplateBlock } from "../src/lib/release";
 
@@ -250,10 +250,8 @@ describe("rol «Plan de trabajo para IA»", () => {
     assert.equal(hasEvergreenTasks(undefined), false);
   });
 
-  test("las plantillas del plan son otro tipo y no se cuelan entre las de release", () => {
+  test("las plantillas del plan son otro tipo, en la misma tabla que las de release", () => {
     assert.deepEqual([...TEMPLATE_KINDS], ["HEADER", "FOOTER", "PLAN_HEADER", "PLAN_FOOTER"]);
-    const rows = [{ kind: "HEADER", name: "a" }, { kind: "PLAN_HEADER", name: "b" }, { kind: "FOOTER", name: "c" }, { kind: "PLAN_FOOTER", name: "d" }];
-    assert.deepEqual(releaseTemplateRows(rows).map((r) => r.name), ["a", "c"]);
   });
 
   test("las plantillas de serie hablan de Claude Code y piden la entrega tarea por tarea", () => {

@@ -79,6 +79,8 @@ export const aplicarPlantilla: Record<string, string> = {
   "Se quitarán {n} etiquetas sin uso": "{n} unused labels will be removed",
   "Se activará {n} campo opcional": "{n} optional field will be turned on",
   "Se activarán {n} campos opcionales": "{n} optional fields will be turned on",
+  "Se añadirá {n} plantilla del plan para IA": "{n} AI plan template will be added",
+  "Se añadirán {n} plantillas del plan para IA": "{n} AI plan templates will be added",
   "Se añadirá {n} plantilla de release": "{n} release template will be added",
   "Se añadirán {n} plantillas de release": "{n} release templates will be added",
   "No caben las etiquetas de la plantilla: el máximo es {max} por proyecto.": "The template's labels don't fit: the maximum is {max} per project.",

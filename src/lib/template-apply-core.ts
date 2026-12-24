@@ -12,7 +12,7 @@
 //
 // Nada depende de una lista fija de roles: los roles se comparan tal cual y solo `isUniqueColumnRole` dice cuáles no
 // pueden repetirse, así que una plantilla con un rol nuevo funciona sin tocar este módulo.
-import { hasEvergreenTasks, isUniqueColumnRole, MAX_LABELS_PER_PROJECT, MAX_RELEASE_TEMPLATES_PER_KIND } from "./constants";
+import { hasEvergreenTasks, isUniqueColumnRole, MAX_LABELS_PER_PROJECT, MAX_RELEASE_TEMPLATES_PER_KIND, TEMPLATE_KINDS, type TemplateKindValue } from "./constants";
 import { normalizeTaskFields, type TaskFieldKey } from "./task-fields";
 import { ellipsize } from "./graphemes";
 
@@ -29,14 +29,14 @@ export type TemplateRef = { source: "template"; id: string };
 export interface ApplyTemplateShape {
   name: string;
   /** `assignDueDays`: plazo de una columna «Asignación a persona» (rol NONE; la persona no viaja en las plantillas). */
-  /** `defaultKind`: nombre del «Tipo por defecto» de la columna (se busca por nombre al aplicarla). */
-  columns: { name: string; role: string; isDone: boolean; wipLimit?: number | null; assignDueDays?: number | null; defaultKind?: string | null }[];
+  /** `defaultKind` y `routineTarget`: nombres del «Tipo por defecto» y del destino de las rutinas (se buscan al aplicarla). */
+  columns: { name: string; role: string; isDone: boolean; wipLimit?: number | null; assignDueDays?: number | null; waitingDays?: number | null; defaultKind?: string | null; routineTarget?: string | null }[];
   kinds: { name: string; color: string; titleTemplate: string; descriptionTemplate: string; subtaskTemplate: string[] }[];
   labels: { name: string; color: string }[];
   hiddenGeneralKinds: string[];
   hideAllGeneralKinds: boolean;
   taskFields: string[];
-  releaseTemplates: { kind: "HEADER" | "FOOTER"; name: string; content: string }[];
+  releaseTemplates: { kind: TemplateKindValue; name: string; content: string }[];
 }
 
 /** Lo que tiene el proyecto ahora. Las columnas, por posición; `active`/`archived`: sus tareas. */
@@ -45,7 +45,7 @@ export interface ProjectShape {
   /** Tipos generales (todos, con si el proyecto los oculta) y propios. `label`: nombre visible (traducido); `tasks`: del proyecto, archivadas incluidas. */
   kinds: { id: string; name: string; label: string; general: boolean; hidden: boolean; tasks: number }[];
   labels: { id: string; name: string; tasks: number }[];
-  releaseTemplates: { kind: "HEADER" | "FOOTER"; name: string }[];
+  releaseTemplates: { kind: TemplateKindValue; name: string }[];
   taskFields: string[];
   /** Tareas fijas («Siempre en la release» / «Siempre en el plan»), archivadas incluidas: solo existen en la columna de release y en las de plan para IA. */
   evergreen?: { id: string; title: string; columnId: string }[];
@@ -173,8 +173,8 @@ function templateUsedGenerals(project: Pick<ProjectShape, "kinds">, template: Pi
 interface CommonPlan {
   /** Etiquetas de la plantilla que faltan. */
   addLabels: { name: string; color: string }[];
-  /** Plantillas de release que faltan (sin pasar de MAX_RELEASE_TEMPLATES_PER_KIND de cada tipo). */
-  addReleaseTemplates: { kind: "HEADER" | "FOOTER"; name: string; content: string }[];
+  /** Cabeceras y pies que faltan, de release y del plan para IA (sin pasar de MAX_RELEASE_TEMPLATES_PER_KIND de cada tipo). */
+  addReleaseTemplates: { kind: TemplateKindValue; name: string; content: string }[];
   /** Campos opcionales finales y los que se activan. */
   taskFields: TaskFieldKey[];
   addedFields: TaskFieldKey[];
@@ -229,7 +229,7 @@ function commonPlan(project: ProjectShape, template: ApplyTemplateShape, removed
     addLabels.push({ name: l.name, color: l.color });
   }
   const addReleaseTemplates: CommonPlan["addReleaseTemplates"] = [];
-  for (const kind of ["HEADER", "FOOTER"] as const) {
+  for (const kind of TEMPLATE_KINDS) {
     const have = project.releaseTemplates.filter((r) => r.kind === kind);
     const names = new Set(have.map((r) => nameKey(r.name)));
     let room = MAX_RELEASE_TEMPLATES_PER_KIND - have.length;
@@ -431,7 +431,10 @@ export function summarizePlan(plan: AddPlan | ReplacePlan, project: ProjectShape
   add(plan.addLabels.length, "Se añadirá {n} etiqueta", "Se añadirán {n} etiquetas", plan.addLabels.map((l) => l.name));
   if (plan.mode === "REPLACE") add(plan.removeLabels.length, "Se quitará {n} etiqueta sin uso", "Se quitarán {n} etiquetas sin uso", plan.removeLabels.map((id) => labelName.get(id)!));
   add(plan.addedFields.length, "Se activará {n} campo opcional", "Se activarán {n} campos opcionales");
-  add(plan.addReleaseTemplates.length, "Se añadirá {n} plantilla de release", "Se añadirán {n} plantillas de release", plan.addReleaseTemplates.map((r) => r.name));
+  const forPlan = plan.addReleaseTemplates.filter((r) => r.kind.startsWith("PLAN_")).map((r) => r.name);
+  const forRelease = plan.addReleaseTemplates.filter((r) => !r.kind.startsWith("PLAN_")).map((r) => r.name);
+  add(forRelease.length, "Se añadirá {n} plantilla de release", "Se añadirán {n} plantillas de release", forRelease);
+  add(forPlan.length, "Se añadirá {n} plantilla del plan para IA", "Se añadirán {n} plantillas del plan para IA", forPlan);
   return lines;
 }
 
