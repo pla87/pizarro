@@ -108,6 +108,20 @@ describe("CSV: lectura RFC 4180", () => {
     assert.equal(detectDelimiter("solo"), ",");
   });
 
+  test("primera línea «sep=;» de Excel: dice el separador y no cuenta como fila (ni descoloca la línea de un error)", () => {
+    const rows = [["título", "estado"], ["Una, con coma", "Hecho"]];
+    for (const [sep, line] of [[";", "sep=;"], [";", "SEP=;"], [";", '"sep=;"'], ["\t", "sep=\t"], ["\t", "sep=\\t"], ["|", "sep=|"], [";", "\uFEFFsep=;"]] as const) {
+      for (const eol of ["\r\n", "\n"]) assert.deepEqual(parseCsv(`${line}${eol}título${sep}estado${eol}Una, con coma${sep}Hecho${eol}`), rows, JSON.stringify(line + eol));
+    }
+    assert.deepEqual(parseCsv('sep=,\ntítulo,estado\n"a;b;c;d",Hecho'), [["título", "estado"], ["a;b;c;d", "Hecho"]]);
+    // Una cabecera que solo se parece no se quita.
+    assert.deepEqual(parseCsv("sep=a\n1"), [["sep=a"], ["1"]]);
+    assert.deepEqual(parseCsv("sep=;b\n1;2"), [["sep=", "b"], ["1", "2"]]);
+    assert.throws(() => parseCsv('sep=;\ntítulo;estado\n"sin cerrar;x', undefined, 100, (line) => `línea ${line}`), /línea 3/);
+    assertCsvHeader("sep=;\r\ntítulo;estado\r\n");
+    assert.deepEqual(csv("sep=;\ntítulo;estado\nUna, con coma;Hecho\n").tasks.map((x) => x.title), ["Una, con coma"]);
+  });
+
   test("comillas, comillas dobles, separadores y saltos de línea dentro de un campo, CRLF y BOM", () => {
     const rows = parseCsv('﻿título,descripción\r\n"Una, con coma","Dice ""hola""\r\ny adiós"\r\nSimple,\r\n');
     assert.deepEqual(rows, [["título", "descripción"], ["Una, con coma", 'Dice "hola"\r\ny adiós'], ["Simple", ""]]);

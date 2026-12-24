@@ -256,6 +256,15 @@ describe("CSV", () => {
     assert.deepEqual(titles("﻿Name\tStatus\nUno\tHecho\nDos\tPor hacer"), ["Uno", "Dos"]);
   });
 
+  test("CSV de Excel con la primera línea «sep=;»: se reconoce, con cualquier separador y con una sola columna", () => {
+    for (const [line, sep] of [["sep=;", ";"], ["sep=,", ","], ["sep=\t", "\t"]] as const) {
+      const r = read(`\uFEFF${line}\r\nTítulo${sep}Estado\r\nUna${sep}Hecho\r\nDos${sep}\r\n`);
+      assert.deepEqual([r.source, r.error, r.tasks.map((x) => [x.task.title, x.task.column])], ["CSV", undefined, [["Una", "Hecho"], ["Dos", undefined]]], line);
+    }
+    assert.deepEqual(titles("sep=;\nTítulo\nhola\n"), ["hola"]);
+    assert.equal(readForeignTasks("sep=;\nuno;dos\ntres;cuatro", { t }), null);
+  });
+
   test("lo que no es un CSV con título sigue siendo JSON de Pizarro o nada; un CSV sin filas da un error", () => {
     for (const s of ["hola, sin JSON", "Aquí tienes:\n```json\n{\"title\":\"A\"}\n```", "uno,dos\ntres,cuatro"]) assert.equal(readForeignTasks(s, { t }), null, s);
     assert.deepEqual(titles('Aquí tienes:\n```json\n{"title":"A"}\n```'), ["A"]);

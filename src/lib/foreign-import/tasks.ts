@@ -19,7 +19,7 @@ import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
 import { labelKey } from "../name-spaces";
-import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows } from "./csv";
+import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows, sepLine } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -569,10 +569,12 @@ const CSV_HEADER_MAX = 20_000;
 function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null {
   const { t } = opts;
   const s = raw.replace(/^﻿/, "");
-  let end = 0;
-  while (end < s.length && end <= CSV_HEADER_MAX && s[end] !== "\n" && s[end] !== "\r") end++;
-  if (end > CSV_HEADER_MAX) return null;
-  const header = parseCsv(s.slice(0, end))[0];
+  const said = sepLine(s);
+  const start = said?.end ?? 0;
+  let end = start;
+  while (end < s.length && end - start <= CSV_HEADER_MAX && s[end] !== "\n" && s[end] !== "\r") end++;
+  if (end - start > CSV_HEADER_MAX) return null;
+  const header = parseCsv(s.slice(start, end), said?.sep)[0];
   if (!header) return null;
   if (header.length < 2) {
     // Una sola columna: es un CSV solo si su cabecera es un título reconocido (una lista de títulos). Cualquier otro texto

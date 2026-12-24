@@ -39,6 +39,15 @@ export function detectDelimiter(text: string): "," | ";" | "\t" {
   return ",";
 }
 
+/** Línea «sep=;» con la que Excel dice el separador (con «,», «;», tabulador u otro signo; también `"sep=;"` y «sep=\t» escrito). */
+const SEP_LINE = /^"?sep=(\\t|[^\p{L}\p{N}\s"]|\t)"?[ \t]*(?:\r\n?|\n)/iu;
+
+/** Separador que dice la primera línea del CSV y dónde empiezan las filas (null si no lo dice). `text`, sin BOM. */
+export function sepLine(text: string): { sep: string; end: number } | null {
+  const m = SEP_LINE.exec(text);
+  return m && { sep: m[1] === "\\t" ? "\t" : m[1]!, end: m[0].length };
+}
+
 /** Columnas de la cabecera que se miran (el resto se ignoran): una cabecera de un millón de columnas no debe costar nada. */
 const MAX_HEADER_COLUMNS = 1000;
 
@@ -47,7 +56,8 @@ export const MAX_CSV_FIELDS = MAX_HEADER_COLUMNS;
 
 /**
  * CSV según RFC 4180: campos entre comillas con «""» para una comilla, saltos de línea dentro de comillas, CRLF o LF,
- * BOM UTF-8 al principio. Las líneas totalmente vacías se ignoran. Una comilla en mitad de un campo sin comillas es literal.
+ * BOM UTF-8 y línea «sep=;» (sepLine) al principio. Las líneas totalmente vacías se ignoran. Una comilla en mitad de un
+ * campo sin comillas es literal.
  * Con `maxRows` se lanza un AppError en cuanto se supera (sin llegar a crear el resto de las filas). De cada fila se
  * guardan los primeros MAX_CSV_FIELDS campos.
  * Con `onOpenQuote`, unas comillas sin cerrar son un error con ese texto (recibe la línea donde se abren); sin él, el campo
@@ -57,7 +67,8 @@ export const MAX_CSV_FIELDS = MAX_HEADER_COLUMNS;
  */
 export function parseCsv(input: string, delimiter?: string, maxRows = Infinity, onOpenQuote?: (line: number) => string): string[][] {
   const text = input.replace(/^\uFEFF/, "");
-  const sep = delimiter ?? detectDelimiter(text);
+  const said = sepLine(text);
+  const sep = delimiter ?? said?.sep ?? detectDelimiter(text);
   const sepCode = sep.length === 1 ? sep.charCodeAt(0) : -1;
   const n = text.length;
   const rows: string[][] = [];
@@ -94,7 +105,7 @@ export function parseCsv(input: string, delimiter?: string, maxRows = Infinity, 
     row = [];
     keep = true;
   };
-  let i = 0;
+  let i = said?.end ?? 0;
   while (i < n) {
     if (quoted) {
       const j = text.indexOf('"', i);
