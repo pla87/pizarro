@@ -314,8 +314,8 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
             {t("Sin email configurado: al crearla verás un enlace (válido 72 horas) para pasárselo y que elija su contraseña.")}
           </p>
         )}
-        {user && user.email !== email && emailAvailable && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">{t("Se avisará por email a la dirección antigua del cambio.")}</p>
+        {user && user.email !== email && (user.invitePending || emailAvailable) && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">{user.invitePending ? t("Aún no ha entrado: la invitación que tenía dejará de valer y habrá que enviarle otra.") : t("Se avisará por email a la dirección antigua del cambio.")}</p>
         )}
         <div>
           <label className="label" htmlFor="u-role">{t("Rol")}</label>
