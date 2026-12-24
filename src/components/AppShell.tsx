@@ -27,6 +27,7 @@ import { clearDraftsOnLogout } from "./board/drafts";
 import { OPEN_PROJECT_MENU_EVENT } from "./board/shortcuts";
 import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
+import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
@@ -154,6 +155,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   // Mover/copiar texto arrastrado entre campos (incluido el editor TipTap).
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
+  useEffect(() => installDoubleTapGuard(), []);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installPageRetry(), []);
   useRefreshOnBack(pathname);

@@ -2219,7 +2219,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           <button
             ref={newTaskBtnRef}
             className={cn("btn-primary", dropNew && "bg-brand-700 ring-2 ring-brand-300 ring-offset-2")}
-            onClick={() => (primaryOpen ? (!secondOpen && addSecond()) : setNewTask({}))}
+            // El segundo clic de un doble clic abría otra al lado.
+            onClick={(e) => e.detail < 2 && (primaryOpen ? (!secondOpen && addSecond()) : setNewTask({}))}
             aria-label={t("Nueva tarea")}
             title={dropNew ? t("Suelta para crear tarea") : `${t("Nueva tarea")} (${sc("Alt+N")})`}
             onDragEnter={(e) => {

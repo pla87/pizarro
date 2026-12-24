@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
 import { PlusStack } from "./PlusStack";
 import { cn } from "./cn";
+import { noteDialogOpened } from "./doubleTap";
 import { trapTab } from "./focusTrap";
 import { useBackToClose } from "./useBackToClose";
 
@@ -214,6 +215,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
     if (!open || !hydrated || !root) return;
     const restore = inertBackground(root, side !== "center");
     setShownModals(1);
+    noteDialogOpened();
     return () => {
       setShownModals(-1);
       restore();

@@ -12,12 +12,13 @@
 // tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
 // como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
 // con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
-// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas:
+// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas; una fecha tecleada con el año en dos
+// cifras o a medias; y un doble clic que abre un diálogo no lo cierra, ni acepta su pregunta, ni abre dos:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado,fecha,doble").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -1228,6 +1229,85 @@ if (only.includes("allado")) {
   await L.board(p).catch(() => {});
   L.assertNoErrors("ALLADO", [s]);
   await s.ctx.close();
+}
+
+// --- (Ronda 94) La fecha límite tecleada: «31/12/27» es 2027 y una a medias no borra la que había --------------------------
+if (only.includes("fecha")) {
+  L.scenario("fecha: el año en dos cifras y una fecha a medias");
+  const [id] = await L.seedTasks(COL.backlog, ["Con fecha tecleada"]);
+  const due = async () => (await L.q(`SELECT "dueDate"::text AS d FROM "Task" WHERE id=$1`, [id]))[0].d;
+  const s = await L.session();
+  const p = s.page;
+  await U.openTask(p, "Con fecha tecleada");
+  const field = U.dialog(p).getByLabel("Fecha límite", { exact: true }).first();
+  const type = async (keys) => {
+    await field.click({ position: { x: 14, y: 10 } });
+    await p.keyboard.type(keys, { delay: 30 });
+    await p.keyboard.press("Enter");
+  };
+  await type("311227");
+  await L.eqEventually("FECHA: el año en dos cifras es de este siglo", due, "2027-12-31");
+  L.eq("FECHA: el campo la enseña", await field.inputValue(), "2027-12-31");
+  // Se borra el año y se sale: antes la tarea se quedaba sin fecha, sin decir nada.
+  await field.click({ position: { x: 14, y: 10 } });
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Backspace");
+  await p.keyboard.press("Tab");
+  await p.keyboard.press("Tab");
+  L.check("FECHA: a medias, lo dice", await toastWith(p, "Esa fecha no está completa").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+  L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-12-31", "2027-12-31"]);
+  L.assertNoErrors("FECHA", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- (Ronda 94) Doble clic por costumbre en un botón que abre un diálogo ---------------------------------------------------
+if (only.includes("doble")) {
+  L.scenario("doble: el segundo clic no cae dentro del diálogo que abre el primero");
+  const s = await L.session({ viewport: { width: 1400, height: 900 } });
+  const p = s.page;
+  await L.liveOpen(p);
+  const dialogs = p.locator("[role=dialog]");
+  for (const name of ["Varias tareas", "Nueva tarea", "Archivadas"]) for (const delay of [90, 300]) {
+    const b = await p.getByRole("button", { name, exact: true }).first().boundingBox();
+    const at = [b.x + b.width / 2, b.y + b.height / 2];
+    await p.mouse.click(...at);
+    await L.sleep(delay);
+    await p.mouse.down({ clickCount: 2 });
+    await p.mouse.up({ clickCount: 2 });
+    await L.sleep(400);
+    L.eq(`DOBLE: «${name}» (${delay} ms) queda abierto, y uno`, await dialogs.count(), 1);
+    await p.keyboard.press("Escape");
+    await L.eqEventually(`DOBLE: «${name}» se cierra`, () => dialogs.count(), 0);
+  }
+  await s.ctx.close();
+  // Una pregunta que sale justo bajo el dedo (o con el foco puesto): el segundo golpe no la acepta; leída, sí.
+  await L.seedTasks(COL.backlog, ["Doble uno", "Doble dos"]);
+  const left = async () => Number((await L.q(`SELECT count(*)::int AS n FROM "Task" WHERE title LIKE 'Doble %' AND "deletedAt" IS NULL`))[0].n);
+  const m = await L.session({ viewport: { width: 375, height: 720 }, mobile: true });
+  await L.liveOpen(m.page);
+  for (const t of ["Doble uno", "Doble dos"]) await m.page.getByRole("checkbox", { name: new RegExp(t) }).first().click();
+  const bar = m.page.locator("[data-selection-bar]");
+  const del = bar.getByRole("button", { name: "Borrar" });
+  const r = await del.boundingBox();
+  await del.click({ position: { x: r.width * 0.85, y: r.height / 2 } });
+  const yes = m.page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true });
+  await yes.waitFor();
+  await yes.evaluate((el, [x, y]) => {
+    // El botón que acepta, justo bajo el dedo, sea cual sea el alto del texto.
+    const b = el.getBoundingClientRect();
+    el.style.transform = `translate(${x - b.x - b.width / 2}px, ${y - b.y - b.height / 2}px)`;
+  }, [r.x + r.width * 0.85, r.y + r.height / 2]);
+  await m.page.mouse.click(r.x + r.width * 0.85, r.y + r.height / 2);
+  await L.sleep(500);
+  L.eq("DOBLE: el segundo toque no acepta «Borrar»", [await left(), await m.page.getByRole("dialog").count()], [2, 1]);
+  await L.sleep(300);
+  await yes.click();
+  await L.eqEventually("DOBLE: leída la pregunta, sí se borran", left, 0);
+  L.assertNoErrors("DOBLE", [m]);
+  await m.ctx.close();
+  await L.cleanBoard();
 }
 
 await L.closeBrowser(); await L.closeDb();
