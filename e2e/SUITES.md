@@ -215,6 +215,8 @@ En un proyecto privado propio con tres personas (lo crea y lo borra la suite, co
   persona y conserva su fecha; Ctrl+Z la devuelve con su responsable y su fecha anteriores.
 - `cambiar`: cambiar solo el plazo no pregunta ni toca las tarjetas; cambiar la persona pide confirmación con cuántas
   tarjetas cambian («Las 2 tarjetas…») y las reasigna.
+- `fallo` (ronda 93): el diálogo no se cierra hasta que se guarda; si el servidor lo rechaza (la persona elegida ya no está
+  en el proyecto) sigue abierto con la persona y el plazo elegidos y el motivo dentro, y desde ahí se repite.
 - `plan`: «Descargar plan (PDF)» (antes «Generar plan»), bajo la cabecera, descarga el PDF sin salir del tablero
   (`plan-…pdf`, `Content-Disposition: attachment`) y avisa «Plan de <persona> descargado»; con la respuesta retrasada
   (`page.route`) el botón queda ocupado (aria-busy, sin aria-disabled, «Generando PDF…») y otro clic no pide otro PDF;
@@ -230,7 +232,7 @@ Misma base y servidor (necesita `pdftotext`):
 Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`).
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,fallo,plan,tipo,rutinas,quitar,movil,en
 ```
 
 ### Columna «Compartir fuera» (ronda 68)
