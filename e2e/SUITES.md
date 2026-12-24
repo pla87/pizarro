@@ -863,12 +863,13 @@ no dejan entradas de más; elegir otro proyecto o un filtro del calendario naveg
 «atrás» cambia de página. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar
 de lado no hace el «atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una
 nota se recoge (Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se
-sale. **girar**: un menú abierto se cierra si su botón deja de verse. **version**: el aviso de versión nueva se puede quitar.
-**acceso**: tras un fallo el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`,
-lo elegido y los colores se distinguen.
+sale. **girar**: un menú abierto se cierra si su botón deja de verse. **lector**: el tablero tiene un solo título de página, también en
+el móvil, y cada casilla de una descripción se llama como su línea. **version**: el aviso de versión nueva se puede quitar. **acceso**:
+tras un fallo el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido
+y los colores se distinguen.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,atras,teclado,letra,girar,version,acceso,contraste
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,atras,teclado,letra,girar,lector,version,acceso,contraste
 ```
 
 ## Accesibilidad

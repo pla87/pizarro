@@ -127,6 +127,20 @@ test("ronda 72: pulsar una imagen de la descripción la abre en otra pestaña (?
   }
 });
 
+test("ronda 93: cada casilla «- [ ]» se llama como el texto de su línea, sin abrir la puerta a HTML de la persona", () => {
+  const opts = { token: "T".repeat(43), attachments: new Set(["att1"]), appOrigin: "https://pizarro.example.com" };
+  const labels = (md: string) => {
+    const html = shareMarkdownHtml(md, opts);
+    // Solo el atributo de más: el resto, igual que antes (lo que se ve no cambia).
+    for (const m of html.matchAll(/<input[^>]*>/g)) assert.match(m[0], /^<input (?:checked="" )?disabled="" type="checkbox"(?: aria-label="[^"<>]*")?>$/, html);
+    return [...html.matchAll(/type="checkbox"(?: aria-label="([^"]*)")?>/g)].map((m) => m[1]);
+  };
+  assert.deepEqual(labels("- [ ] Llamar a **Ana** y a @[Bea](user:u1)\n  - [x] Hija\n- [x] [web](https://example.com/?a=1&b=2)\n- normal"), ["Llamar a Ana y a @Bea", "Hija", "web"]);
+  assert.deepEqual(labels("- [ ] Suelta\n\n  Otro párrafo\n\n- [x] Última"), ["Suelta", "Última"]);
+  assert.deepEqual(labels('- [ ] "><script>alert(1)</script> `" onfocus="x`\n- [ ] ![el "plano" > 2](/api/attachments/att1)'), ["&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; &quot; onfocus=&quot;x", "el &quot;plano&quot; &gt; 2"]);
+  assert.match(shareMarkdownHtml("- [ ] Una", opts), /<li><input disabled="" type="checkbox" aria-label="Una"> Una<\/li>/);
+});
+
 const pageData = (over: Partial<SharePageData> = {}): SharePageData => ({
   token: "A".repeat(43),
   columnName: "Proveedor <b>",

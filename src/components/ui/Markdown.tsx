@@ -7,6 +7,7 @@ import { useT } from "@/i18n/client";
 import { rehypeHeadingIds } from "@/lib/heading-ids";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { rehypeSearchHighlight } from "@/lib/search-highlight";
+import { rehypeTaskLabels } from "@/lib/task-line-labels";
 import { markdownComponents, markdownSource } from "./markdown-parts";
 import { rehypeEmailSafe } from "./EmailSafe";
 
@@ -14,8 +15,8 @@ import { rehypeEmailSafe } from "./EmailSafe";
  * Markdown seguro: react-markdown no interpreta HTML y las URLs pasan por una lista blanca propia. Para un texto que no
  * cambia en el navegador (páginas legales, licencia), StaticMarkdown: el mismo resultado sin enviar react-markdown.
  */
-const PLUGINS = [rehypeEmailSafe];
-const HEADING_IDS = [rehypeEmailSafe, rehypeHeadingIds];
+const PLUGINS = [rehypeTaskLabels, rehypeEmailSafe];
+const HEADING_IDS = [...PLUGINS, rehypeHeadingIds];
 
 /**
  * `headingIds`: cada título lleva su `id` (heading-ids.ts), para llegar a un «#apartado» (visor de la Documentación).

@@ -1,6 +1,7 @@
 // Páginas públicas con texto fijo (privacidad, condiciones, licencia): el Markdown se pinta en el servidor
 // (StaticMarkdown), así react-markdown y remark (~44 KB comprimidos) no se descargan en el navegador.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { markdownComponents } from "../src/components/ui/markdown-parts";
@@ -40,4 +41,30 @@ test("un enlace con un esquema prohibido o sin destino sale como texto, no como 
     assert.equal(el.props.children, "pulsa");
   }
   assert.equal(Link({ href: "https://example.com", children: "web" }).type, "a");
+});
+
+test("cada casilla «- [ ]» se llama como el texto de su línea, sin lo que cuelga de ella ni HTML de la persona", () => {
+  // En un proceso aparte: con la condición react-server no se puede importar react-markdown (ver attachment-refs.test.ts).
+  const script = `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import ReactMarkdown from "react-markdown";
+    import remarkGfm from "remark-gfm";
+    import { markdownComponents, markdownSource } from "./src/components/ui/markdown-parts";
+    import { rehypeEmailSafe } from "./src/components/ui/EmailSafe";
+    import { rehypeTaskLabels } from "./src/lib/task-line-labels";
+    process.stdout.write(renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeTaskLabels, rehypeEmailSafe], components: markdownComponents((s) => s) }, markdownSource(process.argv[1]))));
+  `;
+  const md = '- [ ] Llamar a **Ana** y a @[Bea](user:u1)\n  - [x] Hija\n- [x] "><img src=x onerror=alert(1)> ana@example.com\n- normal\n\n1. [ ] Suelta\n\n   Otro párrafo\n\n2. [ ] Última';
+  const html = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, "--", md], { encoding: "utf8" });
+  assert.deepEqual(
+    [...html.matchAll(/<input type="checkbox"[^>]*? aria-label="([^"]*)"/g)].map((m) => m[1]),
+    ["Llamar a Ana y a @Bea", "Hija", "&quot;&gt;&lt;img src=x onerror=alert(1)&gt; ana@example.com", "Suelta", "Última"],
+    html,
+  );
+  assert.equal(html.match(/<input/g)?.length, 5, html);
+  assert.doesNotMatch(html, /<img/, html);
+  // Los dos componentes lo llevan.
+  assert.match(read("src/components/ui/StaticMarkdown.tsx"), /rehypePlugins=\{\[rehypeTaskLabels, /);
+  assert.match(read("src/components/ui/Markdown.tsx"), /PLUGINS = \[rehypeTaskLabels, /);
 });

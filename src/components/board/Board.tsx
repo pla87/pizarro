@@ -2157,6 +2157,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         {/* Recuento para lectores de pantalla, uno solo: la cabecera de escritorio y la fila del móvil y la tableta lo pintan
             cada una a su manera (una de las dos oculta por CSS), y con el aviso en las dos se anunciaba dos veces. */}
         <span className="sr-only" aria-live="polite">{filtering ? t("{shown} de {total}", { shown: shownCount, total: tasks.length }) : cardCount(t, tasks.length)}</span>
+        {/* Título de la página para lectores de pantalla en el móvil y la tableta: la cabecera, con el suyo, solo sale en escritorio. */}
+        <h1 className="sr-only lg:hidden">{data.project.name}</h1>
         {/* Contenedor de consulta: la cabecera se adapta al ancho que le deja la barra lateral, no al de la ventana. */}
         <div className="@container max-lg:hidden">
         {/* Nunca se sale de la pantalla: el nombre se trunca (entero en el tooltip) y, si así le queda poco sitio, los botones

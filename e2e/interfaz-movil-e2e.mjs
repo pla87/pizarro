@@ -7,13 +7,13 @@
 // resultado; y en alto contraste (forced-colors) lo elegido y los colores se distinguen.
 // Ronda 93: «atrás» cierra el desplegable abierto y no sale de la página, sin dejar entradas de más en el historial ni
 // anular la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px
-// de alto sin pisarse.
+// de alto sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,lector,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
@@ -411,6 +411,28 @@ if (only.includes("girar")) {
   L.eq("girar: si su botón ya no se ve, el panel se cierra", lost, 0);
   L.check("girar: el foco no se pierde", (await focused(p)) !== "BODY", await focused(p));
   await s.ctx.close();
+}
+
+// --- Lector de pantalla ------------------------------------------------------------------------------------------------
+if (only.includes("lector")) {
+  L.scenario("lector de pantalla: casillas de una descripción y títulos");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Preparar la mudanza"]);
+  await L.q(`UPDATE "Task" SET description=$1`, ["- [ ] Avisar al **casero**\n  - [x] Buscar su número\n- [x] Reservar el camión"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  const headings = (page) => page.evaluate(() => [...document.querySelectorAll("h1")].filter((e) => e.getClientRects().length).map((e) => e.textContent));
+  L.eq("lector: en el móvil el tablero tiene un título de página", await headings(p), [project.name]);
+  await U.openTask(p, "Preparar la mudanza");
+  L.eq("lector: la tarea abierta se anuncia por su título", await U.dialog(p).getAttribute("aria-label"), "Preparar la mudanza");
+  const boxes = U.dialog(p).locator(".prose-md input[type=checkbox]");
+  await boxes.first().waitFor();
+  L.eq("lector: cada casilla de la descripción se llama como su línea", await boxes.evaluateAll((all) => all.map((e) => e.getAttribute("aria-label"))), ["Avisar al casero", "Buscar su número", "Reservar el camión"]);
+  L.eq("lector: … también en el árbol de accesibilidad", await U.dialog(p).getByRole("checkbox", { name: "Reservar el camión", checked: true }).count(), 1);
+  await s.ctx.close();
+  const d = await L.session({ viewport: { width: 1500, height: 900 } });
+  L.eq("lector: en escritorio sigue habiendo un solo título de página", await headings(d.page), [project.name]);
+  await d.ctx.close();
 }
 
 // --- Aviso de versión nueva -------------------------------------------------------------------------------------------

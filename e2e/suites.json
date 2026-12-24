@@ -708,6 +708,8 @@
       "src/components/ui/Modal.tsx",
       "src/components/ui/Popover.tsx",
       "src/components/ui/useBackToClose.ts",
+      "src/components/ui/Markdown.tsx",
+      "src/lib/task-line-labels.ts",
       "src/components/ui/Toast.tsx",
       "src/components/ui/keyboardInset.ts",
       "src/components/ui/focusOnMount.ts",
