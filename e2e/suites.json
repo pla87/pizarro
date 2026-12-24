@@ -703,6 +703,7 @@
       "src/components/board/TaskComments.tsx",
       "src/components/board/TaskHistory.tsx",
       "src/components/board/TitleField.tsx",
+      "src/components/board/SelectionBar.tsx",
       "src/components/calendar/CalendarView.tsx",
       "src/components/ui/ColorPicker.tsx",
       "src/components/ui/Modal.tsx",
@@ -715,7 +716,9 @@
       "src/components/ui/focusOnMount.ts",
       "src/app/login/LoginForm.tsx",
       "src/app/forgot-password/ForgotForm.tsx",
-      "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
+      "src/app/(app)/p/[projectId]/docs/DocsManager.tsx",
+      "src/app/(app)/changelog/ChangelogList.tsx",
+      "src/app/(app)/projects/ExistingProjects.tsx"
     ]
   }
 }

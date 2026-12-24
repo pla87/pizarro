@@ -35,7 +35,7 @@ export function ExistingProjects({ projects, userId }: { projects: Row[]; userId
       <ul className="space-y-2">
         {projects.map((p) => (
           <li key={p.id} className="card flex flex-wrap items-center gap-2 p-3">
-            <span id={`existing-project-${p.id}`} className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+            <span id={`existing-project-${p.id}`} className="min-w-0 flex-1 font-medium max-sm:basis-full max-sm:break-words sm:truncate">{p.name}</span>
             {p.picked && (
               <span className="inline-flex items-center gap-1 text-xs text-slate-500"><Check size={13} /> {t("En mis proyectos")}</span>
             )}

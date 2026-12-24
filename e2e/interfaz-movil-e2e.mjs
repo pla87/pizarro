@@ -5,15 +5,16 @@
 // detalle de la pantalla; un menú abierto se cierra al girar si su botón deja de verse, y el foco no se pierde; el aviso de
 // versión nueva se puede quitar; tras un acceso fallido el foco va a la contraseña, y «Recuperar contraseña» anuncia el
 // resultado; y en alto contraste (forced-colors) lo elegido y los colores se distinguen.
-// Ronda 93: «atrás» cierra el desplegable abierto y no sale de la página, sin dejar entradas de más en el historial ni
-// anular la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px
-// de alto sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla.
+// Ronda 93: «atrás» cierra el desplegable abierto y no sale de la página, sin dejar entradas de más en el historial ni anular
+// la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px de alto
+// sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla; y los textos
+// de la barra de selección, de Novedades y de «Proyectos existentes» caben en pantallas estrechas.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,lector,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,lector,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
@@ -411,6 +412,52 @@ if (only.includes("girar")) {
   L.eq("girar: si su botón ya no se ve, el panel se cierra", lost, 0);
   L.check("girar: el foco no se pierde", (await focused(p)) !== "BODY", await focused(p));
   await s.ctx.close();
+}
+
+// --- Pantallas estrechas: textos que no cabían -------------------------------------------------------------------------
+if (only.includes("estrecho")) {
+  L.scenario("textos que caben en pantallas estrechas");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una", "Dos"]);
+  const long = "Reforma integral de la oficina de Valencia";
+  await L.q(`INSERT INTO "Project"(id,name,position,"updatedAt") VALUES ('mv_largo',$1,999961,NOW())`, [long]);
+  await L.q(`INSERT INTO "AppVersionLog"(id,version,summary,changes,"releasedAt","syncedAt") VALUES ('mv_v','0.0.1','Prueba',$1,NOW(),NOW())`, [JSON.stringify({ nuevas: [], mejoras: [], correcciones: ["Avisos: NotificationType.ACCESS_REQUEST_APPROVED_BY_ADMINISTRATOR se manda una vez."], tecnicos: [] })]);
+  try {
+    for (const [locale, next, short] of [["ES", COL.next, COL.next], ["EN", "Next release", "Next release"]]) {
+      await L.q(`UPDATE "User" SET locale=$1::"Locale" WHERE email=$2`, [locale, L.ADMIN]);
+      await L.q(`UPDATE "Column" SET name=$1 WHERE name=$2 AND "projectId"=$3`, [next, COL.next, project.id]);
+      for (const [width, height] of [[844, 390], [1280, 800]]) {
+        const s = await L.session({ viewport: { width, height }, mobile: width < 1024 });
+        const p = s.page;
+        const card = L.cardLoc(p, "Una");
+        await card.waitFor(); await card.focus(); await p.keyboard.press("Space");
+        const bar = p.locator("[data-selection-bar]");
+        await bar.waitFor(); await sleep(200);
+        const seen = await bar.evaluate((b) => [...b.querySelectorAll("button span")].filter((e) => e.getClientRects().length).map((e) => (e.scrollWidth > e.clientWidth ? `CORTADO ${e.clientWidth}<${e.scrollWidth} ` : "") + e.textContent));
+        L.eq(`barra de selección a ${width} px (${locale}): los textos se leen enteros`, seen, locale === "ES" ? [short, "Release", "Exportar", "Archivar", "Borrar"] : [short, "Release", "Export", "Archive", "Delete"]);
+        L.check(`barra de selección a ${width} px (${locale}): en una línea`, (await bar.boundingBox()).height < 60);
+        const full = locale === "ES" ? [`Mover a ${next}`, "Release con selección"] : [`Move to ${next}`, "Release with selection"];
+        L.eq(`barra de selección a ${width} px (${locale}): el nombre completo, para el lector de pantalla`, [await bar.getByRole("button", { name: full[0], exact: true }).count(), await bar.getByRole("button", { name: full[1], exact: true }).count()], [1, 1]);
+        await s.ctx.close();
+      }
+    }
+    const n = await L.session({ viewport: { width: 320, height: 568 }, mobile: true });
+    const p = n.page;
+    await L.goto(p, `${L.BASE}/changelog#v0.0.1`);
+    await p.getByText("ACCESS_REQUEST_APPROVED_BY_ADMINISTRATOR").first().waitFor();
+    L.eq("Novedades a 320 px no se desplaza a lo ancho", await p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollWidth - e.clientWidth))), 0);
+    await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+    await L.goto(p, `${L.BASE}/projects`);
+    const name = p.locator("#existing-project-mv_largo");
+    await name.waitFor();
+    L.eq("«Existing projects» a 320 px: el nombre se lee entero", await name.evaluate((e) => [e.innerText, e.scrollWidth > e.clientWidth]), [long, false]);
+    await n.ctx.close();
+  } finally {
+    await L.q(`UPDATE "User" SET locale='ES', role='MEMBER' WHERE email=$1`, [L.ADMIN]);
+    await L.q(`UPDATE "Column" SET name=$1 WHERE name='Next release' AND "projectId"=$2`, [COL.next, project.id]);
+    await L.q(`DELETE FROM "Project" WHERE id='mv_largo'`);
+    await L.q(`DELETE FROM "AppVersionLog" WHERE id='mv_v'`);
+  }
 }
 
 // --- Lector de pantalla ------------------------------------------------------------------------------------------------
