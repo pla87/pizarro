@@ -20,7 +20,9 @@ Ctrl+Intro borraba lo seleccionado, y un fallo de seguridad crítico, contado al
 propietario dijo que no conoce ninguna instalación ajena, así que no hubo versión de urgencia: va todo junto. Lo que más se repetía:
 deshacer con lo que otra persona había cambiado a la vez, el teclado en pantalla del móvil, el foco que se perdía y variables de
 entorno mal escritas que se ignoraban sin decirlo. Desde ahora esas variables se arreglan o se señalan al arrancar. Quedan
-apuntadas las mejoras 48 a 61.
+apuntadas las mejoras 48 a 61. Al publicar, la Release se paró dos veces antes de etiquetar por dos pruebas que dependían del azar:
+una destapó un fallo (la prueba mensual de restauración borraba la base temporal de otra instalación del mismo PostgreSQL) y la otra
+era de la propia prueba. Las dos, arregladas en un segundo PR.
 
 **Ronda 91 (ya aplicada, v1.86.0; sesión en la nube):** se leyeron una por una las 4000 funciones de la aplicación
 (`docs/handoff/REVISION-FUNCIONES.md`) y se aplicaron sus propuestas. El propietario: «haz todos los arreglos, no solo los 20
