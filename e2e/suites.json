@@ -675,7 +675,9 @@
       "src/components/board/deferredCards.ts",
       "src/app/api/tasks/[taskId]/viewers/route.ts",
       "src/lib/presence.ts",
-      "src/lib/realtime.ts", "src/lib/assigned-notices.ts", "src/lib/notice-timer.ts",
+      "src/lib/realtime.ts",
+      "src/lib/assigned-notices.ts",
+      "src/lib/notice-timer.ts",
       "src/lib/focus-refresh.ts",
       "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
     ],

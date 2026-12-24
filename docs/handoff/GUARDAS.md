@@ -665,6 +665,15 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) El resumen diario busca en `[anterior, ahora)`, con el mismo «ahora» que se guarda: sin el límite de arriba, lo que
   pasa mientras se envía sale dos veces.
 - (Ronda 92) El HTML de un email empieza por un `<div lang>` con `t("es")` (el código del idioma del propio texto).
+- (Ronda 93) «Te han asignado» no se crea con `notifyTask` desde la acción: se anota con `queueAssignedNotices(cambios, autor)`
+  (`src/lib/assigned-notices.ts`), que guarda por tarea quién la tenía ANTES (`fromId`), y a los 20 s
+  (`ASSIGN_NOTICE_DELAY_MS`) se avisa a quien la tenga entonces. Una vía nueva que cambie el responsable llama a eso con todas
+  las tareas de la acción de una vez (un lote, un aviso por persona), también al dejarla sin nadie. En las pruebas con base,
+  `assignedDone()` hace como si hubieran pasado. Lo que se crea o se retira fuera de una acción avisa al contador con
+  `publishUnread` (evento `unread` del canal en vivo).
+- (Ronda 93) El segundo intento de un email de aviso está en `Notification.emailRetryAt`, no en memoria (`retryNoticeEmails`); el
+  de los demás emails (`sendMailInBackground`) sigue en memoria. Los tres trabajos de avisos a la espera los arranca
+  `src/lib/notice-scheduler.ts` cada minuto, y `noticeTimer` los adelanta a su hora.
 
 ## Tareas de fondo y copias
 
@@ -776,6 +785,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   a secas si falta algo, y si no vuelve nada es un error y la entrada se descarta.
 - (Ronda 92) Deshacer un comentario con respuestas deja su marca de borrado (`removeComment`), y deshacer un cambio de plantilla
   solo toca lo que sigue como lo dejó (`snap.after` en `template-apply.ts`).
+- (Ronda 93) Deshacer, rehacer y «Cerrar sin guardar» llaman a `settleUndoneAssignees` si tocan el responsable: retira el aviso sin leer
+  de esa asignación y, al rehacer, vuelve a avisar. La instantánea de una tarea borrada lleva también su aviso a la espera
+  (`pendingAssigned`).
+- (Ronda 93) `Subtask` no guarda quién la añadió: el aviso de deshacer una creación las cuenta por el historial
+  (`foreignSubtasks`). Si cambia el texto de «Añadió la subtarea…» o «Añadió {subs}…», cambia también en `subtasksAdded`.
 
 ## Pruebas y código sin uso
 
