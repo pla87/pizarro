@@ -300,7 +300,10 @@ export async function releaseTelegramBot(token: string): Promise<void> {
   if (token) await telegramCall(token, "deleteWebhook", {}, { timeoutMs: 10_000 }).catch(() => {});
 }
 
-type WebhookInfo = { url: string; pending: number; lastError: string | null };
+type WebhookInfo = { url: string; pending: number; lastError: string | null; refused?: boolean };
+
+/** ¿Telegram ya no acepta el token? (revocado en @BotFather o bot borrado: 401 o 404). Una caída o un corte no lo dicen. */
+export const telegramRefusesToken = (err: unknown): boolean => err instanceof MessagingApiError && (err.status === 401 || err.status === 404);
 const INFO_TTL_MS = 30_000;
 const infoCache = ((globalThis as unknown as { __pizarroTelegramInfo?: { at: number; key: string; value: WebhookInfo | null } }).__pizarroTelegramInfo ??= { at: 0, key: "", value: null });
 
@@ -316,8 +319,9 @@ export async function webhookInfo(token: string): Promise<WebhookInfo | null> {
     const info = await telegramCall<{ url?: string; pending_update_count?: number; last_error_message?: string; last_error_date?: number }>(token, "getWebhookInfo", {}, { timeoutMs: 5_000 });
     const recent = info.last_error_date && Date.now() / 1000 - info.last_error_date < 24 * 3600;
     value = { url: info.url ?? "", pending: info.pending_update_count ?? 0, lastError: recent ? scrubSecrets(info.last_error_message ?? "", [token]) : null };
-  } catch {
-    value = null;
+  } catch (err) {
+    // Con el token revocado, el estado seguía diciendo «Activo» sin más. Lo demás (sin red, Telegram caído) no se sabe.
+    value = telegramRefusesToken(err) ? { url: "", pending: 0, lastError: (err as Error).message, refused: true } : null;
   }
   Object.assign(infoCache, { at: Date.now(), key, value });
   return value;

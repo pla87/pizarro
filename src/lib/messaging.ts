@@ -26,6 +26,10 @@ export interface MessagingAdminView {
     lastError: string | null;
     /** Último error que Telegram tuvo al llamar al webhook (24 h). */
     deliveryError: string | null;
+    /** Telegram ya no acepta el token guardado (revocado o bot borrado): no sale ningún aviso. */
+    tokenRefused: boolean;
+    /** Id del bot guardado (los números de su token): para avisar antes de cambiarlo por otro. */
+    botId: string;
     connected: number;
   };
   whatsapp: {
@@ -102,6 +106,8 @@ export async function getMessagingAdminView(): Promise<MessagingAdminView> {
       webhookUrl: m.webhookUrl,
       lastError: cfg.telegram.active ? status.lastError : null,
       deliveryError: info?.lastError || null,
+      tokenRefused: cfg.telegram.active && (info?.refused || /^Telegram (401|404)\b/.test(status.lastError ?? "")),
+      botId: cfg.telegramSettings.botId,
       connected: count("TELEGRAM"),
     },
     whatsapp: {

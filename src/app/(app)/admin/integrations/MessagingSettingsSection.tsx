@@ -79,7 +79,14 @@ function TelegramAdmin({ view }: { view: MessagingAdminView["telegram"] }) {
       router.refresh();
     });
 
-  const save = () =>
+  const save = async () => {
+    // Otro bot (los números del token son su id): quien tuviera conectado el anterior se desconecta, y no hay vuelta atrás.
+    if (view.botId && view.connected > 0 && token.split(":")[0] !== view.botId) {
+      const message = view.connected === 1
+        ? t("Es otro bot: la persona que tiene conectado @{bot} dejará de recibir avisos por Telegram hasta que conecte el nuevo en Mi perfil → Avisos.", { bot: view.botUsername })
+        : t("Es otro bot: las {n} personas que tienen conectado @{bot} dejarán de recibir avisos por Telegram hasta que conecten el nuevo en Mi perfil → Avisos.", { n: view.connected, bot: view.botUsername });
+      if (!(await confirm({ title: t("Cambiar de bot"), message, confirmLabel: t("Cambiar de bot"), danger: true }))) return;
+    }
     run(async () => {
       const res = await saveTelegramBot({ token }).catch((e) => actionThrowResult(e, t));
       if (!res.ok) return setError(res.error);
@@ -92,6 +99,7 @@ function TelegramAdmin({ view }: { view: MessagingAdminView["telegram"] }) {
       } else toast(t("Bot @{bot} guardado y activado.", { bot: res.data.bot }), "success");
       if (res.data.reset) toast(t("Has cambiado de bot: cada persona tiene que volver a conectar Telegram."), "success");
     });
+  };
   const toggle = (enabled: boolean) =>
     run(async () => {
       const res = await setTelegramActive(enabled).catch((e) => actionThrowResult(e, t));
@@ -140,7 +148,8 @@ function TelegramAdmin({ view }: { view: MessagingAdminView["telegram"] }) {
       ) : (
         <Status active={false}>{view.hasToken ? t("Desactivado: el bot @{bot} está guardado, pero no se envían avisos.", { bot: view.botUsername }) : t("Inactivo: crea un bot y pega aquí su token.")}</Status>
       )}
-      {(view.lastError || view.deliveryError) && <ErrorBox>{t("Telegram ha respondido con un error:")} {view.lastError ?? view.deliveryError}</ErrorBox>}
+      {view.tokenRefused && <ErrorBox>{t("Telegram ya no acepta el token de este bot y los avisos no salen. Pide uno nuevo a @BotFather (/token), pulsa «Reemplazar» y pégalo.")}</ErrorBox>}
+      {!view.tokenRefused && (view.lastError || view.deliveryError) && <ErrorBox>{t("Telegram ha respondido con un error:")} {view.lastError ?? view.deliveryError}</ErrorBox>}
 
       <details className="text-xs text-slate-600 dark:text-slate-300" open={!view.hasToken}>
         <summary className="cursor-pointer font-medium">{t("Cómo crear el bot (2 minutos)")}</summary>
@@ -169,7 +178,7 @@ function TelegramAdmin({ view }: { view: MessagingAdminView["telegram"] }) {
 
       <div className="flex flex-wrap items-center gap-2">
         {(replacing || !view.hasToken) && (
-          <button className="btn-primary py-1.5" onClick={save} disabled={pending || token === ""}>
+          <button className="btn-primary py-1.5" onClick={() => void save()} disabled={pending || token === ""}>
             {pending && <Loader2 size={15} className="animate-spin" />} {t("Guardar y activar")}
           </button>
         )}
