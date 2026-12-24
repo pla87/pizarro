@@ -12,7 +12,7 @@ import { AppError } from "../errors";
 import { appTimeZone } from "../format";
 import { slugify } from "../search-accents";
 import { attachmentPath, documentPath, releaseAttachmentStream } from "../uploads";
-import { streamZipSize, type StreamZipEntry } from "../zip-stream";
+import { deflatedEntry, streamZipSize, type StreamZipEntry } from "../zip-stream";
 import { remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
 import { mapMentions } from "./mentions";
 import {
@@ -544,8 +544,9 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
   };
   const manifestJson = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
   const entries: StreamZipEntry[] = [
-    { name: "manifest.json", size: manifestJson.length, crc: crc32(manifestJson), body: manifestJson },
-    { name: "project.json", size: projectJson.length, crc: crc32(projectJson), body: projectJson },
+    // Los datos van comprimidos (los lee así cualquier versión que importe); los ficheros, tal cual: casi todos ya lo están.
+    await deflatedEntry("manifest.json", manifestJson),
+    await deflatedEntry("project.json", projectJson),
     ...[...files.values()].sort((a, b) => a.sha.localeCompare(b.sha)).map((f) => ({ name: `files/${f.sha}`, size: f.size, crc: f.crc, body: f.open })),
   ];
   let size: number;
@@ -565,11 +566,10 @@ interface ExportEstimate {
   /** Adjuntos de tareas, releases y documentos, y su tamaño aproximado (según la base de datos). */
   attachments: number;
   bytes: number;
-  /**
-   * Tamaño aproximado de lo demás (project.json, sin comprimir, y el envoltorio del ZIP): el archivo pesa unos
-   * `bytes + dataBytes`. Sin él, un proyecto sin adjuntos prometía «unos 0,1 MB» y el archivo pesaba 0,6 MB.
-   */
+  /** Tamaño aproximado de lo demás (project.json y el envoltorio del ZIP) sin comprimir: lo que ocupa en memoria. */
   dataBytes: number;
+  /** Lo que pesará más o menos el archivo: los adjuntos tal cual y los datos comprimidos. */
+  zipBytes: number;
 }
 
 /**
@@ -585,9 +585,12 @@ const ROW_BYTES = {
 const BASE_BYTES = 8 * 1024;
 /** Las comillas, barras y saltos de línea de los textos ocupan el doble al escaparlos en JSON. */
 const JSON_ESCAPE = 1.05;
+/** A cuánto se quedan al comprimir (medido): lo fijo de cada fila se repite mucho; los textos de la gente, menos. */
+const ROWS_DEFLATED = 0.1;
+const TEXT_DEFLATED = 0.4;
 
-/** Tamaño aproximado de project.json (y lo fijo del ZIP) con una sola consulta: recuentos y bytes de los textos. */
-async function estimateDataBytes(projectId: string, options: ExportOptions): Promise<number> {
+/** Tamaño aproximado de project.json con una sola consulta: lo fijo de sus filas y sus textos, sin comprimir. */
+async function estimateData(projectId: string, options: ExportOptions): Promise<{ rows: number; text: number }> {
   const all = options.scope === "all";
   const n = (sql: Prisma.Sql) => Prisma.sql`(${sql})::bigint`;
   const [r] = await db.$queryRaw<Record<string, bigint | number | null>[]>(Prisma.sql`
@@ -618,7 +621,7 @@ async function estimateDataBytes(projectId: string, options: ExportOptions): Pro
   const v = (k: string) => Number(r?.[k] ?? 0);
   const rows = (Object.keys(ROW_BYTES) as (keyof typeof ROW_BYTES)[]).reduce((sum, k) => sum + v(k) * ROW_BYTES[k], 0);
   const text = ["taskText", "commentText", "subtaskText", "linkText", "kindText", "releaseTemplateText", "eventText", "releaseText", "releaseTaskText"].reduce((sum, k) => sum + v(k), 0);
-  return Math.round(BASE_BYTES + rows + text * JSON_ESCAPE);
+  return { rows, text: text * JSON_ESCAPE };
 }
 
 /** Recuentos baratos (sin leer ficheros) para enseñar en el diálogo de exportar. */
@@ -642,10 +645,13 @@ export async function estimateProjectExport(projectId: string, options: ExportOp
   const attachments = (ta?._count ?? 0) + (ra?._count ?? 0) + docFiles;
   // Los adjuntos también ocupan una entrada en project.json (nombre, tipo, huella…) y otra en el ZIP.
   const attachmentRows = (ta?._count ?? 0) * ROW_BYTES.attachment + (ra?._count ?? 0) * ROW_BYTES.releaseAttachment + (da?._count ?? 0) * ROW_BYTES.document;
+  const bytes = parts.reduce((n, p) => n + (p?._sum.size ?? 0), 0);
+  const { rows, text } = await estimateData(projectId, options);
   return {
     tasks, archivedTasks, releases, documents,
     attachments,
-    bytes: parts.reduce((n, p) => n + (p?._sum.size ?? 0), 0),
-    dataBytes: (await estimateDataBytes(projectId, options)) + attachmentRows,
+    bytes,
+    dataBytes: Math.round(BASE_BYTES + rows + text + attachmentRows),
+    zipBytes: Math.round(bytes + BASE_BYTES + rows * ROWS_DEFLATED + text * TEXT_DEFLATED + attachmentRows),
   };
 }

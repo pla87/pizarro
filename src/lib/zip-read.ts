@@ -29,7 +29,10 @@ interface ZipReadLimits {
   maxRatio: number;
 }
 
-const DEFAULT_ZIP_LIMITS: ZipReadLimits = { maxEntries: 100_000, maxTotalSize: 8 * 1024 ** 3, maxRatio: 1000 };
+/** Compresión máxima de una entrada; también la tiene en cuenta quien escribe (zip-stream.ts). */
+export const ZIP_MAX_RATIO = 1000;
+
+const DEFAULT_ZIP_LIMITS: ZipReadLimits = { maxEntries: 100_000, maxTotalSize: 8 * 1024 ** 3, maxRatio: ZIP_MAX_RATIO };
 
 /** ¿Es un nombre de entrada seguro? Relativo, sin «..», sin barras invertidas, sin NUL ni unidades de Windows. */
 export function isSafeEntryName(name: string): boolean {

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { after } from "node:test";
+import { inflateRawSync } from "node:zlib";
 
 process.env.SESSION_SECRET ??= "x".repeat(48);
 process.env.COOKIE_SECURE ??= "false";
@@ -160,6 +161,9 @@ export async function makeTask(f: Fixture, opts: { title?: string; columnId?: st
 
 /** Exportar un proyecto como un administrador (con los emails de todas las personas citadas). */
 export const ADMIN_EXPORT = { userId: "", isAdmin: true };
+
+/** Contenido de una entrada en memoria del archivo de un proyecto (manifest.json, project.json), que va comprimida. */
+export const zipContent = (e: { body: unknown; deflatedSize?: number }): Buffer => (e.deflatedSize === undefined ? (e.body as Buffer) : inflateRawSync(e.body as Buffer));
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
