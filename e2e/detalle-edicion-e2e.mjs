@@ -861,6 +861,14 @@ if (only.includes("literal")) {
   await s.ctx.close();
 }
 
+/** Pega en lo que tiene el foco: un valor por tipo y, si se pide, la foto que Office añade a lo copiado. */
+const pasteInto = (page, data, picture = false) => page.evaluate(([data, picture]) => {
+  const dt = new DataTransfer();
+  for (const [type, value] of Object.entries(data)) dt.setData(type, value);
+  if (picture) dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" }));
+  document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+}, [data, picture]);
+
 // --- Tabla y bloque de código pegados como texto --------------------------------------------------------------------------
 if (only.includes("pegado")) {
   L.scenario("pegado: una tabla y un bloque de código en Markdown");
@@ -881,6 +889,37 @@ if (only.includes("pegado")) {
     // Un registro (líneas sangradas, sin nada de Markdown) entra en un bloque de código, sin líneas en blanco de más.
     await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), name === "registro" ? `\`\`\`\n${md}\n\`\`\`` : md);
     L.eq(`PEGADO ${name}: y se ve como ${tag}`, await d.locator(`.prose-md ${tag}`).count(), 1);
+    await U.closeDialog(s.page);
+  }
+
+  L.scenario("pegado: unos mensajes con «*negrita*» conservan sus líneas; al escribir, unas medidas y un archivo se quedan como están");
+  {
+    const [id] = await L.seedTasks(COL.backlog, ["Pegado mensajes"]);
+    await L.reload(s.page);
+    await U.openTask(s.page, "Pegado mensajes");
+    const d = U.dialog(s.page);
+    await openDesc(d);
+    await editor(d).click();
+    await pasteInto(s.page, { "text/plain": "Hola *Ana*\nComprar:\n- pan\n- leche\nGracias" });
+    await saveDesc(d).click();
+    await L.eqEventually("PEGADO mensajes: cada línea sigue siendo una línea y la lista acaba donde acababa", async () => (await row(id)).description.trim(), "Hola *Ana*  \nComprar:\n\n- pan\n- leche\n\nGracias");
+    await openDesc(d);
+    await editor(d).click();
+    await s.page.keyboard.press("Control+a");
+    await s.page.keyboard.type("Mesa de 120 * 60 * 75 cm, presupuesto.zip, 3.es y *esto sí* de example.com ya");
+    await saveDesc(d).click();
+    await L.eqEventually("ESCRITO: ni cursiva en unas medidas ni enlace en un archivo; lo demás, como siempre", async () => (await row(id)).description.replace(/\\/g, "").trim(), "Mesa de 120 * 60 * 75 cm, presupuesto.zip, 3.es y *esto sí* de [example.com](http://example.com) ya");
+
+    // Una columna de Excel: el texto, su HTML y la foto que añade Office. Cada celda, una subtarea.
+    const cells = ["Cajas", "Cinta", "Mantas"];
+    await d.getByPlaceholder("Añadir subtarea…").focus();
+    await pasteInto(s.page, { "text/plain": `${cells.join("\r\n")}\r\n`, "text/html": `<html><body><table>${cells.map((c) => `<tr><td>${c}</td></tr>`).join("")}</table></body></html>` }, true);
+    await L.eqEventually("PEGADO Excel: una subtarea por celda, aunque venga con su foto", async () => (await L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1 ORDER BY position`, [id])).map((r) => r.title), cells);
+    // Un comentario de varias líneas se ve con sus líneas.
+    const box = d.locator('textarea[aria-label="Nuevo comentario"]');
+    await box.fill("Horario:\n9:00 Ana\n11:30 Pepe");
+    await box.press("Control+Enter");
+    await L.eqEventually("COMENTARIO: se ve con sus saltos de línea", async () => (await d.locator("[data-comment] .prose-md, .prose-md").filter({ hasText: "Horario:" }).last().innerText()).trim().split(/\n+/), ["Horario:", "9:00 Ana", "11:30 Pepe"]);
     await U.closeDialog(s.page);
   }
 

@@ -36,7 +36,7 @@ import { kindChangeNotice, kindDescriptionChange, switchKindDescription, switchK
 import { useConfirm } from "../ui/ConfirmDialog";
 import { copyText } from "../ui/clipboard";
 import { pasteAsOneLine } from "../ui/textarea-edit";
-import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
+import { attachablePasteFiles, pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { actionTextFits, readOneTask, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { acceptsPastedText, copyTextLater, eventIsFor, hasTextSelection, isCopyKey } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
@@ -2389,7 +2389,7 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
   // deshace de una vez. Una sola línea se pega normal en el campo.
   const pasteMany = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text/plain");
-    const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
+    const lines = /[\r\n]/.test(text) && !attachablePasteFiles(e.nativeEvent).length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setNewTitle);
     e.preventDefault();
     const whole = subtaskLines(text, Number.MAX_SAFE_INTEGER);

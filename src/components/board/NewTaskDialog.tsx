@@ -26,7 +26,7 @@ import { fieldsForDraft, fieldsFromDraft } from "@/lib/fields-form";
 import { DescriptionField } from "../ui/DescriptionField";
 import { DictationButton, insertIntoField } from "../ui/DictationButton";
 import { pasteAsOneLine } from "../ui/textarea-edit";
-import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
+import { attachablePasteFiles, pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { copyText } from "../ui/clipboard";
 import { appTimeZone, formatDate } from "@/lib/format";
 import { readOneTask, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
@@ -450,7 +450,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   // Pegar varias líneas en «Añadir subtarea» crea una subtarea por línea (sin viñetas); una sola línea se pega normal.
   const pasteSubtasks = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text/plain");
-    const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
+    const lines = /[\r\n]/.test(text) && !attachablePasteFiles(e.nativeEvent).length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setSubtaskDraft);
     e.preventDefault();
     const room = Math.max(0, MAX_NEW_SUBTASKS - subtasks.length);
