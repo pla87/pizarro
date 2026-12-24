@@ -20,9 +20,13 @@
 // la página se queda como está (con lo escrito) en vez de acabar en la de error del navegador.
 // Ronda 93: asignar una tarea avisa a la otra persona a los 20 s, en su contador y sin recargar su tablero; deshacer lo
 // quita. Si se deshace antes, no se entera.
+// Ronda 93: con la misma tarea abierta por dos personas, las subtareas que añade, marca, renombra, reordena o borra una le
+// llegan al momento a la otra, sin tocar lo que está escribiendo ni quitarle el foco; y a quien le quitan el acceso al
+// proyecto (o se lo borran) con el tablero abierto se le dice al momento, deja de ver el tablero y puede copiar lo escrito; un
+// corte de red o un error del servidor no lo provocan.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs
-//   # PART=ping,presencia,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado
+//   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -30,7 +34,8 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
-const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado").split(",");
+const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso").split(",");
+const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const MOBILE = { viewport: { width: 390, height: 844 }, mobile: true };
 
@@ -758,6 +763,199 @@ if (only.includes("corte")) {
   L.assertNoErrors("corte", [{ errors: a.errors.filter((e) => !/ERR_FAILED|Failed to fetch|network|Failed to load resource/i.test(e)) }, b]);
   await a.ctx.close();
   await b.ctx.close();
+}
+
+// --- Subtareas del detalle abierto por dos personas (ronda 93) -----------------------------------------------------------
+if (only.includes("subtareas")) {
+  L.scenario("subtareas: dos personas con la misma tarea abierta; las de una llegan al momento a la otra");
+  await L.cleanBoard();
+  const [taskId] = await L.seedTasks(COL.backlog, ["Entre dos r93"]);
+  for (const [i, t] of ["uno", "dos", "tres"].entries()) await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ($1,$2,$3,$4)`, [`${taskId}s${i}`, taskId, t, (i + 1) * 1000]);
+  const [a, b] = [await L.session(), await L.session({ email: L.USER2 })];
+  const section = (page) => U.dialog(page).locator("section").filter({ has: page.getByRole("heading", { name: "Subtareas", exact: true }) });
+  const row = (page, title) => section(page).locator("li").filter({ has: page.locator("span[tabindex]", { hasText: new RegExp(`^${title}$`) }) });
+  // [título, hecha] de cada fila; la que se está renombrando, entre corchetes.
+  const list = (page) => section(page).locator("li").evaluateAll((els) => els.map((e) => { const input = e.querySelector("input:not([type=checkbox])"); return `${input ? `[${input.value}]` : e.querySelector("span[tabindex]").textContent}${e.querySelector("[type=checkbox]").checked ? " ✓" : ""}`; }));
+  const add = async (page, title) => { await page.getByPlaceholder("Añadir subtarea…").fill(title); await page.keyboard.press("Enter"); };
+  for (const s of [a, b]) {
+    await L.liveOpen(s.page);
+    await U.openTask(s.page, "Entre dos r93");
+    await row(s.page, "tres").waitFor();
+  }
+  // A está escribiendo una subtarea nueva; B hace de todo.
+  const field = a.page.getByPlaceholder("Añadir subtarea…");
+  await field.fill("a medias");
+  await add(b.page, "cuatro");
+  await L.eqEventually("SUBTAREAS: la que añade la otra persona llega sola", () => list(a.page), ["uno", "dos", "tres", "cuatro"], { timeout: 5000 });
+  await row(b.page, "uno").getByRole("checkbox").click();
+  await L.eqEventually("SUBTAREAS: la que marca, también", () => list(a.page), ["uno ✓", "dos", "tres", "cuatro"], { timeout: 5000 });
+  await row(b.page, "dos").locator("span[tabindex]").dblclick();
+  await b.page.keyboard.type("dos bis");
+  await b.page.keyboard.press("Enter");
+  await L.eqEventually("SUBTAREAS: la que renombra", () => list(a.page), ["uno ✓", "dos bis", "tres", "cuatro"], { timeout: 5000 });
+  await row(b.page, "cuatro").getByRole("button", { name: "Arrastrar para reordenar" }).focus();
+  for (const key of ["Space", "ArrowUp", "ArrowUp", "Space"]) { await b.page.keyboard.press(key); await sleep(300); }
+  await L.eqEventually("SUBTAREAS: la que cambia de sitio", () => list(a.page), ["uno ✓", "cuatro", "dos bis", "tres"], { timeout: 5000 });
+  await row(b.page, "tres").getByRole("button", { name: "Borrar subtarea" }).click();
+  await L.eqEventually("SUBTAREAS: y la que borra", () => list(a.page), ["uno ✓", "cuatro", "dos bis"], { timeout: 5000 });
+  L.eq("SUBTAREAS: lo que A escribía sigue en su campo, con el foco", [await field.inputValue(), await field.evaluate((e) => e === document.activeElement)], ["a medias", true]);
+  await L.checkEventually("SUBTAREAS: el contador de la tarjeta de A cuenta lo mismo", async () => { const t = await L.cardLoc(a.page, "Entre dos r93").innerText(); return [/1\/3/.test(t), t]; });
+  // La propia no se repite cuando llega su aviso (ni en su pestaña ni en la otra).
+  await a.page.keyboard.press("Enter");
+  await L.eqEventually("SUBTAREAS: la que añade A llega a B", () => list(b.page), ["uno ✓", "cuatro", "dos bis", "a medias"], { timeout: 5000 });
+  await sleep(1000);
+  L.eq("SUBTAREAS: y en la de A sale una sola vez", await list(a.page), ["uno ✓", "cuatro", "dos bis", "a medias"]);
+
+  // A renombra una mientras B cambia esa misma, y otras.
+  await row(a.page, "cuatro").locator("span[tabindex]").dblclick();
+  await a.page.keyboard.type("cuatro de A");
+  await row(b.page, "cuatro").locator("span[tabindex]").dblclick();
+  await b.page.keyboard.type("cuatro de B");
+  await b.page.keyboard.press("Enter");
+  await add(b.page, "cinco");
+  await L.eqEventually("SUBTAREAS: con una a medio renombrar llega lo demás", () => list(a.page), ["uno ✓", "[cuatro de A]", "dos bis", "a medias", "cinco"], { timeout: 5000 });
+  L.check("SUBTAREAS: y el campo sigue con el foco", await section(a.page).locator("li input:not([type=checkbox])").evaluate((e) => e === document.activeElement));
+  await a.page.keyboard.press("Escape");
+  await L.eqEventually("SUBTAREAS: al dejarlo con Escape sale el título que le puso B", () => list(a.page), ["uno ✓", "cuatro de B", "dos bis", "a medias", "cinco"], { timeout: 5000 });
+
+  // B borra la que A está renombrando: lo escrito no se pierde.
+  await row(a.page, "dos bis").locator("span[tabindex]").dblclick();
+  await a.page.keyboard.type("mi texto");
+  await row(b.page, "dos bis").getByRole("button", { name: "Borrar subtarea" }).click();
+  await add(b.page, "seis");
+  await L.eqEventually("SUBTAREAS: borran la que A renombra: sigue ahí mientras escribe", () => list(a.page), ["uno ✓", "cuatro de B", "[mi texto]", "a medias", "cinco", "seis"], { timeout: 5000 });
+  await a.page.keyboard.press("Enter");
+  L.check("SUBTAREAS: al guardarla se le dice y puede copiar su texto", await a.page.getByRole("button", { name: "Copiar tu texto" }).waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await L.eqEventually("SUBTAREAS: y desaparece", () => list(a.page), ["uno ✓", "cuatro de B", "a medias", "cinco", "seis"], { timeout: 5000 });
+
+  // El foco en una fila que borra la otra persona no se pierde.
+  await row(a.page, "cinco").getByRole("button", { name: "Borrar subtarea" }).focus();
+  await row(b.page, "cinco").getByRole("button", { name: "Borrar subtarea" }).click();
+  await L.eqEventually("SUBTAREAS: borran la que tiene el foco", () => list(a.page), ["uno ✓", "cuatro de B", "a medias", "seis"], { timeout: 5000 });
+  await L.eqEventually("SUBTAREAS: y el foco pasa a la de al lado", () => a.page.evaluate(() => document.activeElement.closest("li")?.querySelector("span[tabindex]")?.textContent ?? document.activeElement.tagName), "seis");
+  await a.page.screenshot({ path: `${SHOTS}/r93-subtareas.png` });
+
+  // Con la pestaña de A oculta se cierra su canal: al volver, se pone al día.
+  const hide = (v) => a.page.evaluate((x) => { Object.defineProperty(document, "visibilityState", { value: x, configurable: true }); Object.defineProperty(document, "hidden", { value: x === "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+  await hide("hidden");
+  await a.page.locator("[data-live=open]").first().waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await add(b.page, "siete");
+  await U.dialog(b.page).getByLabel("Nuevo comentario").fill("Dicho con A fuera");
+  await b.page.keyboard.press("Control+Enter");
+  await sleep(800);
+  await hide("visible");
+  await L.eqEventually("SUBTAREAS: lo hecho con la pestaña oculta llega al volver", () => list(a.page), ["uno ✓", "cuatro de B", "a medias", "seis", "siete"], { timeout: 8000 });
+  await L.checkEventually("SUBTAREAS: y el comentario escrito entretanto, también", () => U.dialog(a.page).locator("[data-comment-id]").filter({ hasText: "Dicho con A fuera" }).isVisible(), { timeout: 8000 });
+  await U.closeDialog(a.page);
+
+  // Lo de la otra persona no cuenta como cambio propio: «Cerrar sin guardar» no pregunta.
+  await L.liveOpen(a.page);
+  await U.openTask(a.page, "Entre dos r93");
+  await row(a.page, "siete").waitFor();
+  await add(b.page, "ocho");
+  await row(a.page, "ocho").waitFor({ timeout: 5000 }).catch(() => {});
+  await U.dialog(a.page).getByRole("button", { name: "Cerrar sin guardar" }).click();
+  await L.eqEventually("SUBTAREAS: «Cerrar sin guardar» no pregunta por lo que ha hecho otra persona", () => a.page.locator("[role=dialog]").count(), 0, { timeout: 4000 });
+  L.eq("SUBTAREAS: y no lo deshace", (await L.q(`SELECT count(*)::int AS n FROM "Subtask" WHERE "taskId"=$1`, [taskId]))[0].n, 6);
+  L.assertNoErrors("subtareas", [a, b]);
+  await a.ctx.close();
+  await b.ctx.close();
+}
+
+// --- A quien le quitan el acceso con el tablero abierto (ronda 93) ----------------------------------------------------------
+if (only.includes("acceso")) {
+  L.scenario("acceso: quitar a una persona del proyecto (o borrarlo) mientras tiene el tablero abierto");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Secreta r93"]);
+  const NOTICE = "Ya no tienes acceso a este proyecto.";
+  const [{ name: pName }] = await L.q(`SELECT name FROM "Project" WHERE id=$1`, [p.id]);
+  const a = await L.session();
+  // Tras entrar: a un administrador le pediría la verificación en dos pasos.
+  const asAdmin = () => L.q(`UPDATE "User" SET role='ADMIN' WHERE id=$1`, [admin.id]);
+  await asAdmin();
+  const b = await L.session({ email: L.USER2 });
+  await b.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: L.BASE });
+  const kickOut = async () => {
+    await L.goto(a.page, `${L.BASE}/admin/projects`);
+    const card = a.page.locator("li.card").filter({ has: a.page.getByRole("link", { name: pName, exact: true }) });
+    await card.getByRole("button", { name: "Quitar a Segunda Persona" }).click();
+    await a.page.getByRole("button", { name: "Quitar", exact: true }).click();
+  };
+  const channels = [];
+  b.page.on("request", (r) => { if (/\/events$/.test(r.url())) channels.push(Date.now()); });
+  const ownErrors = () => b.errors.filter((e) => !/status of (404|502|503)|ERR_FAILED|Failed to fetch|Failed to load resource/i.test(e));
+
+  // Lo que NO debe echar a nadie: el canal y la comprobación fallan por el servidor o la red, o dicen «sin acceso» una sola vez.
+  await L.liveOpen(b.page);
+  await U.openTask(b.page, "Secreta r93");
+  const answers = [() => ({ status: 502, body: "<html>Bad gateway</html>" }), () => ({ status: 404, body: "Not found" }), () => null, () => ({ json: { access: false } }), () => ({ json: { access: true } })];
+  let asked = 0;
+  await b.page.route(/\/access$/, (r) => { const x = answers[asked++ % answers.length](); return x ? r.fulfill(x) : r.abort(); });
+  await b.page.route(/\/events$/, (r) => r.fulfill({ status: 404, body: "Not found" }));
+  await L.q(`UPDATE "Task" SET "updatedAt"=NOW() WHERE title='Secreta r93'`);
+  const hide = (v) => b.page.evaluate((x) => { Object.defineProperty(document, "visibilityState", { value: x, configurable: true }); Object.defineProperty(document, "hidden", { value: x === "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+  await hide("hidden");
+  await sleep(300);
+  await hide("visible");
+  await L.checkEventually("ACCESO: con el canal rechazado, el tablero pregunta si sigue teniendo acceso", async () => [asked >= 5, asked], { timeout: 40000 });
+  await sleep(500);
+  L.eq("ACCESO: errores del servidor, de red o un «no» sin confirmar no quitan nada", [await b.page.getByText(NOTICE).count(), await U.dialog(b.page).getByLabel("Título").first().inputValue(), await L.colLoc(b.page, COL.backlog).count()], [0, "Secreta r93", 1]);
+  await b.page.unroute(/\/access$/);
+  await b.page.unroute(/\/events$/);
+  await b.page.locator("[data-live=open]").first().waitFor({ state: "attached", timeout: 15000 });
+
+  // Con cosas a medio escribir en la tarea abierta.
+  await b.page.getByPlaceholder("Añadir subtarea…").fill("subtarea a medias r93");
+  const comment = U.dialog(b.page).locator("textarea").last();
+  await comment.fill("comentario a medias r93");
+  await kickOut();
+  const t0 = Date.now();
+  L.check("ACCESO: se le dice al momento", await b.page.getByText(NOTICE).waitFor({ timeout: 6000 }).then(() => true, () => false), `${Date.now() - t0} ms`);
+  await L.eqEventually("ACCESO: deja de ver el tablero y la tarea", async () => [await b.page.locator("[role=dialog]").count(), await b.page.getByText("Secreta r93").count(), await b.page.getByRole("heading", { name: "No tienes acceso a este proyecto" }).count()], [0, 0, 1]);
+  L.eq("ACCESO: el proyecto sale de su menú y la página no dice cómo se llama", await b.page.getByText(pName, { exact: true }).count(), 0);
+  await b.page.screenshot({ path: `${SHOTS}/r93-sin-acceso.png` });
+  await b.page.getByRole("button", { name: "Copiar tu texto" }).click();
+  await L.eqEventually("ACCESO: puede copiar lo que estaba escribiendo", async () => { const text = await b.page.evaluate(() => navigator.clipboard.readText()); return ["subtarea a medias r93", "comentario a medias r93"].map((x) => text.includes(x)); }, [true, true]);
+  channels.length = 0;
+  await sleep(7000);
+  L.eq("ACCESO: y deja de sondear el canal", channels.length, 0);
+  L.check("ACCESO: sigue ahí, sin volver atrás solo", new URL(b.page.url()).pathname === `/p/${p.id}`, b.page.url());
+  await b.page.getByRole("link", { name: "Volver al inicio" }).click();
+  await b.page.waitForURL((u) => u.pathname !== `/p/${p.id}`, { timeout: 15000 }).catch(() => {});
+  L.check("ACCESO: con salida a sus proyectos", new URL(b.page.url()).pathname !== `/p/${p.id}`, b.page.url());
+  await L.prepareUsers();
+  await asAdmin();
+
+  // En el móvil, sin nada escrito: el aviso no ofrece copiar.
+  const m = await L.session({ email: L.USER2, ...MOBILE });
+  await L.liveOpen(m.page);
+  await kickOut();
+  L.check("ACCESO: en el móvil también", await m.page.getByText(NOTICE).waitFor({ timeout: 6000 }).then(() => true, () => false));
+  await L.eqEventually("ACCESO: sin nada escrito no ofrece copiar", async () => [await m.page.getByRole("heading", { name: "No tienes acceso a este proyecto" }).count(), await m.page.getByRole("button", { name: "Copiar tu texto" }).count()], [1, 0]);
+  await m.page.screenshot({ path: `${SHOTS}/r93-sin-acceso-390.png` });
+  await m.ctx.close();
+  await L.prepareUsers();
+  await asAdmin();
+
+  // Borran el proyecto que tiene abierto.
+  const other = "qa_proj_r93";
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [other]);
+  await L.q(`INSERT INTO "Project"(id,name,"updatedAt") VALUES ($1,'Se borra r93',NOW())`, [other]);
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,$2),($1,'qa_user_2')`, [other, admin.id]);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('qa_col_r93',$1,'Única r93',1000)`, [other]);
+  await L.goto(b.page, `${L.BASE}/p/${other}`);
+  await L.liveOpen(b.page);
+  await L.goto(a.page, `${L.BASE}/p/${other}/settings`);
+  await a.page.getByPlaceholder("Nombre del proyecto").fill("Se borra r93");
+  await a.page.getByRole("button", { name: "Borrar proyecto" }).click();
+  L.check("ACCESO: si borran el proyecto, también se le dice", await b.page.getByText(NOTICE).waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await L.eqEventually("ACCESO: y deja de verlo, con salida", async () => [await b.page.getByText("Única r93").count(), await b.page.getByRole("link", { name: "Volver al inicio" }).count()], [0, 1]);
+  await b.page.screenshot({ path: `${SHOTS}/r93-proyecto-borrado.png` });
+  L.assertNoErrors("acceso", [a, { errors: ownErrors() }]);
+  await a.ctx.close();
+  await b.ctx.close();
+  await L.q(`DELETE FROM "Project" WHERE id=$1`, [other]);
+  await L.prepareUsers();
 }
 
 await L.closeBrowser();

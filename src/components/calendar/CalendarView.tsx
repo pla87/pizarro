@@ -413,7 +413,10 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     }
     const all = [...document.querySelectorAll<HTMLElement>("[data-chip], [data-band]")];
     const at = all.findIndex((el) => el.matches(own));
-    const next = all.slice(at + 1).find((el) => !el.matches(own)) ?? all.slice(0, Math.max(0, at)).findLast((el) => !el.matches(own));
+    const [after, before] = [all.slice(at + 1).filter((el) => !el.matches(own)), all.slice(0, Math.max(0, at)).reverse()];
+    // Lo de su misma semana primero (ya se dibuja en el día al que se movió).
+    const week = all[at]?.closest("[data-week]");
+    const next = [...after, ...before].find((el) => week?.contains(el)) ?? after[0] ?? before[0];
     if (next) focusAfter.current = next.dataset.chip ?? next.dataset.band ?? null;
     else todayRef.current?.focus();
   }, []);

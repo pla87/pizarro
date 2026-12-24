@@ -184,9 +184,14 @@ consolidada» abierta; borrar la columna elegida en «Varias tareas» pasa a otr
 el aviso de un cambio ajeno: la página y lo escrito siguen).
 Desde la ronda 93 (`avisado`): asignar una tarea avisa a los 20 s y el contador de la otra persona sube sin recargar; deshacerlo
 antes no avisa, y deshacerlo después retira el aviso sin leer y baja el contador.
+Desde la ronda 93, `subtareas`: con la misma tarea abierta por dos personas, lo que una hace en las subtareas le llega a la
+otra al momento (y al volver de tener la pestaña oculta), sin tocar la que está escribiendo o renombrando ni el foco, y
+«Cerrar sin guardar» no pregunta por lo ajeno.
+Y `acceso`: a quien le quitan el acceso con el tablero abierto (o le borran el proyecto) se le dice, deja de ver el tablero,
+puede copiar lo escrito y no se sondea más; un 502, un 404 ajeno, un corte o un «no» sin confirmar no lo provocan.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -427,10 +432,15 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-
 crear), las apariciones futuras previstas en el calendario (tenues, con borde discontinuo e icono de repetir, abren la
 tarea original; ninguna hoy ni antes, ni de una tarea repetida sin fecha límite; un mes dos años después), la serie con
 `RRULE` en la suscripción `.ics`, y lo mismo a 390 px. Desde la ronda 89 (`undo`), «Deshacer» del calendario no toca otro
-cambio posterior y la cabecera del móvil sigue a la vista. Misma base y servidor:
+cambio posterior y la cabecera del móvil sigue a la vista.
+Desde la ronda 93, `suelta`: soltar una barra de varios días (tarea o entregable) fuera de la cuadrícula no la mueve, con el
+ratón y con el dedo.
+Y `borrada`: mover algo que otra persona ha borrado lo quita de la vista y deja el foco en lo de al lado.
+Y `volver`: Mis tareas, Calendario y Releases se ponen al día al volver a la pestaña, como mucho una vez por minuto, sin
+moverse de sitio, sin perder lo escrito y nunca con un diálogo abierto. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo,suelta,borrada,volver
 ```
 
 ## Releases

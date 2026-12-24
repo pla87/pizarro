@@ -97,7 +97,8 @@ describe("menciones legibles mientras se escribe", () => {
 });
 
 describe("refresco en vivo de los comentarios", () => {
-  test("solo los cambios de comentarios de esta tarea (o deshacer, que no dice cuál)", () => {
+  test("solo los cambios de comentarios de esta tarea (o deshacer y un aviso perdido, que no dicen cuál)", () => {
+    assert.equal(touchesComments({ action: "live.missed", taskId: null, userId: null }, "t1"), true);
     assert.equal(touchesComments({ action: "tasks.editComment", taskId: "t1", userId: "u" }, "t1"), true);
     assert.equal(touchesComments({ action: "tasks.addComment", taskId: "t2", userId: "u" }, "t1"), false);
     assert.equal(touchesComments({ action: "tasks.moveTask", taskId: "t1", userId: "u" }, "t1"), false);

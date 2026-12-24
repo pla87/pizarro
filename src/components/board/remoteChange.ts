@@ -24,25 +24,26 @@ export function announceRemoteChange(data: unknown): void {
   window.dispatchEvent(new CustomEvent<RemoteChange>(REMOTE_CHANGE_EVENT, { detail }));
 }
 
-/** ¿El cambio puede haber tocado los comentarios de esta tarea? (deshacer y rehacer no dicen qué tarea tocan). */
-export function touchesComments(change: RemoteChange, taskId: string): boolean {
-  if (change.taskId === taskId) return /comment/i.test(change.action);
-  return !change.taskId && /^undo\./.test(change.action);
-}
-
 /** Acción con la que se avisa a la página de que se perdió algún aviso del canal (no se sabe cuál). */
 const MISSED_ACTION = "live.missed";
+
+/** Deshacer, rehacer o un aviso perdido: no dicen qué tarea tocan, así que puede ser cualquiera. */
+const touchesAnyTask = (change: RemoteChange): boolean => !change.taskId && (/^undo\./.test(change.action) || change.action === MISSED_ACTION);
+
+/** ¿El cambio puede haber tocado los comentarios de esta tarea? */
+export function touchesComments(change: RemoteChange, taskId: string): boolean {
+  return change.taskId === taskId ? /comment/i.test(change.action) : touchesAnyTask(change);
+}
 
 /** El canal ha dicho que se perdieron avisos (pestaña oculta, corte): lo abierto en la página también se pone al día. */
 export const announceMissedChanges = (): void => announceRemoteChange({ action: MISSED_ACTION });
 
 /**
  * ¿El cambio puede haber tocado las subtareas de esta tarea? Las suyas, cambiar el tipo (trae las de su plantilla), «Cerrar
- * sin guardar» y pegar en JSON; y deshacer, rehacer o un aviso perdido, que no dicen qué tarea tocan.
+ * sin guardar» y pegar en JSON.
  */
 export function touchesSubtasks(change: RemoteChange, taskId: string): boolean {
-  if (change.taskId === taskId) return /subtask|changeTaskKind|restoreTaskSnapshot|pasteTaskJson/i.test(change.action);
-  return !change.taskId && (/^undo\./.test(change.action) || change.action === MISSED_ACTION);
+  return change.taskId === taskId ? /subtask|changeTaskKind|restoreTaskSnapshot|pasteTaskJson/i.test(change.action) : touchesAnyTask(change);
 }
 
 /** Aviso del canal a la espera de decidir si refresca el tablero (`announced`: ya se reenvió a la página al llegar). */
