@@ -33,18 +33,26 @@ export function shrinkText(s: BackupShrinkInfo, t: T, date: (iso: string) => str
       : t("La copia del {date} tiene {n} filas en la base de datos, y la última copia buena, del {goodDate}, tenía {m}.", vars);
 }
 
+export interface FailedRestoreTest {
+  at: string;
+  error: string;
+}
+
 export interface BackupAlert {
   active: boolean;
   /**
    * "none": hay clave pero no existe ninguna copia correcta. "stale": la última tiene más de 48 h.
    * "shrunk": la última copia es mucho menor que la última buena (¿se han perdido los datos?).
    * "externalNone" / "externalStale": lo mismo con la última copia subida al destino externo (si hay uno configurado).
+   * "testFailed": las copias están al día, pero la última prueba de restauración falló: puede que no sirvan.
    */
-  reason: "none" | "stale" | "shrunk" | "externalNone" | "externalStale" | null;
+  reason: "none" | "stale" | "shrunk" | "externalNone" | "externalStale" | "testFailed" | null;
   /** ISO de la última copia correcta (null si no hay); con los motivos «external…», la de la última copia externa. */
   lastAt: string | null;
   /** Solo con «shrunk»: qué se redujo y cuánto. */
   shrink?: BackupShrinkInfo;
+  /** Solo con «testFailed»: cuándo y por qué falló (texto en español, o el del sistema). */
+  test?: FailedRestoreTest;
 }
 
 const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
@@ -58,9 +66,10 @@ export const isPastTime = (t: number, now: number): boolean => Number.isFinite(t
  * `external`: si hay destino externo configurado, la fecha de la última subida correcta (la más antigua entre los destinos).
  * `waiting` y `external.waiting`: Pizarro acaba de arrancar y no ha fallado ningún intento; que no haya copia aún es normal.
  * `shrink`: la última copia local es mucho menor que la última buena (null o ausente si no).
- * Primero cuenta que la copia local exista y esté al día; después, que no sea sospechosamente pequeña; después, la externa.
+ * Primero cuenta que la copia local exista y esté al día; después, que no sea sospechosamente pequeña; después, la externa; y al
+ * final, `failedTest`: la última prueba de restauración (mensual, y a diario mientras falle) no salió bien.
  */
-export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; now: number; waiting?: boolean; external?: { configured: boolean; lastOkAt: number | null; waiting?: boolean }; shrink?: BackupShrinkInfo | null }): BackupAlert {
+export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; now: number; waiting?: boolean; external?: { configured: boolean; lastOkAt: number | null; waiting?: boolean }; shrink?: BackupShrinkInfo | null; failedTest?: FailedRestoreTest | null }): BackupAlert {
   const lastAt = iso(opts.lastOkAt);
   if (!opts.keyOk) return { active: false, reason: null, lastAt };
   if (lastAt === null) return { active: !opts.waiting, reason: opts.waiting ? null : "none", lastAt: null };
@@ -71,6 +80,7 @@ export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; 
     if (extAt === null) return opts.external.waiting ? { active: false, reason: null, lastAt } : { active: true, reason: "externalNone", lastAt: null };
     if (opts.now - opts.external.lastOkAt! > BACKUP_STALE_MS) return { active: true, reason: "externalStale", lastAt: extAt };
   }
+  if (opts.failedTest) return { active: true, reason: "testFailed", lastAt, test: opts.failedTest };
   return { active: false, reason: null, lastAt };
 }
 

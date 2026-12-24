@@ -12,6 +12,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { logout } from "@/actions/auth";
 import { useT } from "@/i18n/client";
+import type { T } from "@/i18n/shared";
 import { createProject, listProjectStarts } from "@/actions/projects";
 import { projectOutsideList } from "@/actions/project-visit";
 import type { CurrentUser } from "@/lib/session";
@@ -71,8 +72,8 @@ interface Props {
   outsideProject?: { id: string; name: string } | null;
   /** El proyecto de la página cargada usa releases (columna «Siguiente salto» o alguna hecha); sin dato, se enseña «Releases». */
   releaseNav?: { id: string; show: boolean } | null;
-  /** Copia de seguridad atrasada ("shrunk": mucho menor que la última buena): punto de aviso junto a «Administración» (solo admins). */
-  backupAlert?: boolean | "shrunk";
+  /** Copia de seguridad atrasada ("shrunk": mucho menor que la última buena; "testFailed": no pasó la prueba de restauración): punto de aviso junto a «Administración» (solo admins). */
+  backupAlert?: BackupDot;
   /** Versión nueva de Pizarro sin descartar: punto de aviso junto a «Administración» (solo admins). */
   updateAvailable?: boolean;
   /** Disco de las subidas casi lleno (por debajo de HEALTH_MIN_FREE_MB): punto de aviso junto a «Administración» (solo admins). */
@@ -100,6 +101,10 @@ export function AppShell(props: Props) {
     </ToastProvider>
   );
 }
+
+type BackupDot = boolean | "shrunk" | "testFailed";
+const backupDotText = (dot: BackupDot, t: T) =>
+  dot === "shrunk" ? t("La última copia es mucho menor que la anterior") : dot === "testFailed" ? t("La última prueba de restauración ha fallado") : t("Copia de seguridad atrasada");
 
 function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, clockJumped = false, licenseNudge = null, feedback = null, children }: Props) {
   useFocusRingScroll();
@@ -370,7 +375,7 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
   releaseNav: Props["releaseNav"];
   unread: number;
   accessRequests: number;
-  backupAlert: boolean | "shrunk";
+  backupAlert: BackupDot;
   updateAvailable: boolean;
   diskLow: boolean;
   clockJumped: boolean;
@@ -427,8 +432,8 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
           {backupAlert && (
             <span
               className="h-2 w-2 rounded-full bg-amber-500" role="img"
-              aria-label={backupAlert === "shrunk" ? t("La última copia es mucho menor que la anterior") : t("Copia de seguridad atrasada")}
-              title={backupAlert === "shrunk" ? t("La última copia es mucho menor que la anterior") : t("Copia de seguridad atrasada")}
+              aria-label={backupDotText(backupAlert, t)}
+              title={backupDotText(backupAlert, t)}
             />
           )}
           {diskLow && <span className="h-2 w-2 rounded-full bg-red-500" role="img" aria-label={t("El disco del servidor está casi lleno")} title={t("El disco del servidor está casi lleno")} />}

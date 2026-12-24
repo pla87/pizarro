@@ -36,9 +36,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     unreadCount(user.id, user.role),
     // Peticiones de acceso que esta persona puede resolver (el bocadillo junto a «Avisos»; una consulta por índice, con tope).
     pendingAccessRequestCount(user.id, user.role).catch(() => 0),
-    // Punto de aviso en «Administración» si la copia de seguridad está atrasada o es mucho menor que la última buena
+    // Punto de aviso en «Administración» si la copia de seguridad está atrasada, es mucho menor que la última buena o no pasó la prueba
     // (solo se consulta a los admins).
-    isAdmin ? getBackupAlert().then((a) => (a?.active ? (a.reason === "shrunk" ? ("shrunk" as const) : true) : false), () => false) : false,
+    isAdmin ? getBackupAlert().then((a) => (a?.active ? (a.reason === "shrunk" || a.reason === "testFailed" ? a.reason : true) : false), () => false) : false,
     // Punto discreto si hay una versión nueva sin descartar (consulta cacheada 12 h; nunca falla).
     isAdmin ? getUpdateNotice().then((n) => n !== null) : false,
     // Punto si el disco de las subidas está casi lleno (un statfs; /api/health ya no da 503 por esto).

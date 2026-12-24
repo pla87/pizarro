@@ -760,6 +760,8 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
   const at = new Date().toISOString();
   const latest = await latestBackupPath();
   let run: RestoreTestRun;
+  /** El destino que se está comprobando: si no deja leer, el motivo sale en claro, como al subir la copia. */
+  let checking: BackupDestination | null = null;
   if (!key) run = { at, ok: false, error: "BACKUP_KEY no está configurada." };
   else if (!latest) run = { at, ok: false, error: "No hay ninguna copia que probar." };
   else {
@@ -803,6 +805,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
       let objectsSampled = 0;
       const dests: BackupDestination[] = [...(local.files ? [local] : []), ...externalDestinations().destinations];
       for (const dest of dests) {
+        checking = dest;
         const last = dest === local ? (manifest ? { stem } : null) : (await listStems(dest)).find((s) => s.hasManifest);
         if (!last) continue;
         const m = dest === local && manifest ? manifest : await readManifest(dest, last.stem, key);
@@ -814,7 +817,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
       }
       run = { at, ok: true, file: latest.name, bytes: latest.bytes, rows: dbManifest.totalRows, tables: dbManifest.tables.length, files: manifest?.fileCount, filesBytes: manifest?.fileBytes, mode, limit, objectsChecked, objectsSampled, referencesChecked, durationMs: Date.now() - started };
     } catch (err) {
-      run = { at, ok: false, file: latest.name, error: message(err), durationMs: Date.now() - started };
+      run = { at, ok: false, file: latest.name, error: checking ? destMessage(err, checking) : message(err), durationMs: Date.now() - started };
     }
   }
   logEvent({

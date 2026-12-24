@@ -32,6 +32,16 @@ test("aviso de copia: recién arrancado, que aún no haya ninguna no es un aviso
   assert.equal(backupAlertFor({ keyOk: true, lastOkAt: first, now, external: { configured: true, lastOkAt: now - h(50), waiting: true } }).reason, "externalStale");
 });
 
+test("aviso de copia: con las copias al día, avisa si la última prueba de restauración falló; lo atrasado va antes", () => {
+  const failedTest = { at: "2026-10-30T03:00:00.000Z", error: "Faltan 1 de 6 ficheros" };
+  const lastOkAt = now - h(2);
+  assert.deepEqual(backupAlertFor({ keyOk: true, lastOkAt, now, failedTest }), { active: true, reason: "testFailed", lastAt: new Date(lastOkAt).toISOString(), test: failedTest });
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt: now - h(49), now, failedTest }).reason, "stale");
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt, now, failedTest, external: { configured: true, lastOkAt: null } }).reason, "externalNone");
+  assert.equal(backupAlertFor({ keyOk: false, lastOkAt, now, failedTest }).active, false);
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt, now, failedTest: null }).active, false);
+});
+
 test("aviso de copia externa: solo si hay destino configurado y tras 48 h sin subida correcta", () => {
   const local = now - h(2);
   assert.equal(backupAlertFor({ keyOk: true, lastOkAt: local, now, external: { configured: false, lastOkAt: null } }).active, false);

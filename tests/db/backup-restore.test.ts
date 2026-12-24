@@ -281,6 +281,30 @@ describe("copias completas", () => {
     const bad = await runRestoreTest();
     assert.equal(bad.ok, false);
     assert.match(bad.error ?? "", /Faltan 1 de/);
+    // Los administradores se enteran: aviso en la app y email con el motivo.
+    const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+    const outbox = process.env.MAIL_OUTBOX_DIR = await mkdtemp(path.join(tmpdir(), "pz-restore-mail-"));
+    process.env.MAIL_OUTBOX_IN_PRODUCTION = "1";
+    try {
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+      await makeUser({ role: "ADMIN" });
+      const alert = await computeBackupAlert();
+      assert.deepEqual([alert.active, alert.reason, alert.test?.error], [true, "testFailed", bad.error]);
+      assert.ok((await notifyBackupAlertIfDue()) > 0);
+      const mails = await Promise.all((await readdir(outbox)).map((f) => readFile(path.join(outbox, f), "utf8")));
+      assert.ok(mails.some((m) => m.includes("la prueba de restauración de la copia ha fallado") && m.includes("Faltan 1 de")), mails[0]?.slice(0, 600));
+    } finally {
+      delete process.env.MAIL_OUTBOX_DIR;
+      delete process.env.MAIL_OUTBOX_IN_PRODUCTION;
+      await rm(outbox, { recursive: true, force: true });
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+    }
+    // La nube no acepta las claves: el motivo sale en claro, no «HTTP 403 InvalidAccessKeyId».
+    const keyId = process.env.BACKUP_S3_ACCESS_KEY_ID;
+    process.env.BACKUP_S3_ACCESS_KEY_ID = "AKIDOTRA";
+    const denied = await runRestoreTest();
+    process.env.BACKUP_S3_ACCESS_KEY_ID = keyId;
+    assert.match(denied.error ?? "", /no acepta las claves/);
     // La tarea programada también falla (antes terminaba bien y Tareas de mantenimiento la daba por correcta).
     await assert.rejects(monthlyRestoreTestJob(Date.now() + 2 * 24 * 3600 * 1000), /Faltan 1 de/);
     // Tras un fallo, la pasada de una hora después no la repite (lo hará al día siguiente) y lo dice.

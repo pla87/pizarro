@@ -265,6 +265,15 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
             </div>
           </div>
         </div>
+      ) : alert.active && alert.test ? (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+          <ShieldAlert size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">{t("La última prueba de restauración ha fallado")}</p>
+            <p>{t("Las copias se hacen, pero puede que no sirvan para recuperar los datos. El motivo está abajo, en «Última prueba de restauración».")}</p>
+            <p className="mt-1">{t("Se repite sola cada día hasta que salga bien. Mientras tanto, revisa que el destino externo funcione y que haya una copia reciente.")}</p>
+          </div>
+        </div>
       ) : alert.active && (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
           <ShieldAlert size={18} className="mt-0.5 shrink-0" />
