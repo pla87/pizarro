@@ -15,6 +15,7 @@ import { labelKey } from "../name-spaces";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign } from "./parse";
 import { cleanName, clip, isDoneName } from "./text";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignFormat, type ForeignPerson } from "./types";
+import { sameText } from "../same-text";
 
 interface ForeignImportOptions {
   isPrivate: boolean;
@@ -68,7 +69,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
   const names = [...new Set(people.map((p) => p.name?.trim()).filter((n): n is string => !!n))].slice(0, 200);
   const candidates = emails.length || names.length
     ? await db.user.findMany({
-        where: { active: true, OR: [...(emails.length ? [{ email: { in: emails } }] : []), ...names.map((name) => ({ name: { equals: name, mode: "insensitive" as const } }))] },
+        where: { active: true, OR: [...(emails.length ? [{ email: { in: emails } }] : []), ...names.map((name) => ({ name: sameText(name) }))] },
         select: { id: true, name: true, email: true, role: true },
       })
     : [];

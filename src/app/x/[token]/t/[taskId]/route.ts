@@ -1,4 +1,5 @@
 import { logError, logEvent } from "@/lib/log";
+import { hasVisibleChar } from "@/lib/name-spaces";
 import { appUrl } from "@/lib/mail";
 import { clientIp } from "@/lib/request";
 import { isRowId } from "@/lib/row-id";
@@ -36,7 +37,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
 const readComment = (req: Request): Promise<string | null> => readForm(req).then((f) => commentOf(f), () => null);
 function commentOf(form: FormData | URLSearchParams): string | null {
   const body = form.get("body");
-  return form.get("op") === "comment" && typeof body === "string" && body.trim() ? body : null;
+  return form.get("op") === "comment" && typeof body === "string" && hasVisibleChar(body) ? body : null;
 }
 
 /** Un comentario que no se ha guardado: página que dice por qué y devuelve el texto, para no perderlo. */

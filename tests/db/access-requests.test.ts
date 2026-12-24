@@ -14,6 +14,7 @@ import { approvableRequestsWhere, pendingAccessRequestCount } from "../../src/li
 import { resetRateLimit } from "../../src/lib/rate-limit";
 import { flushLogs } from "../../src/lib/log";
 import { presenceSnapshot } from "../../src/lib/presence";
+import { as } from "./races";
 import { afterDone, asUser, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
 
 process.env.APP_URL = "https://pizarro.example.com";
@@ -324,6 +325,17 @@ describe("avisos de las peticiones de acceso", () => {
     const after = (await notices(member.id, f.project.id)).map((n) => n.id);
     assert.equal(after.length, 1);
     assert.notDeepEqual(after, before, "el aviso es nuevo (avisa otra vez)");
+  });
+
+  test("dos peticiones a la vez (doble clic, dos pestañas): un solo aviso y un solo email por persona", async () => {
+    const member = await makeUser();
+    const requester = await makeUser();
+    const f = await makeProject({ members: [member] });
+    const before = (await mailsTo(member.email)).length;
+    const both = await Promise.all([as(requester, () => requestProjectAccess(f.project.id)), as(requester, () => requestProjectAccess(f.project.id))]);
+    both.forEach((r) => expectOk(r));
+    assert.equal((await notices(member.id, f.project.id)).length, 1);
+    assert.equal((await mailsTo(member.email)).length - before, 1);
   });
 
   test("rechazada hace menos de 24 h: pedir otra vez no avisa (la petición queda pendiente); pasadas 24 h, avisa", async () => {

@@ -7,6 +7,7 @@ import { PassThrough, type Readable } from "node:stream";
 import { after } from "next/server";
 import nodemailer from "nodemailer";
 import { resolveAppUrl } from "./app-url";
+import { envFlag } from "./env-flag";
 import { escapeHtml } from "./html-escape";
 import { logEvent, logText } from "./log";
 import { getInstanceSettings } from "./instance";
@@ -29,7 +30,7 @@ let outboxWarned = false;
 export function outboxDir(env: NodeJS.ProcessEnv = process.env): string | null {
   const dir = env.MAIL_OUTBOX_DIR?.trim();
   if (!dir) return null;
-  if (env.NODE_ENV !== "production" || env.MAIL_OUTBOX_IN_PRODUCTION === "1") return dir;
+  if (env.NODE_ENV !== "production" || envFlag(env.MAIL_OUTBOX_IN_PRODUCTION) === true) return dir;
   if (!outboxWarned && env === process.env) {
     outboxWarned = true;
     const message = "MAIL_OUTBOX_DIR está definida en producción y se ignora: los emails se envían por SMTP (o no se envían si no hay SMTP). Quítala de las variables del servicio.";

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { listVisibleProjects } from "@/lib/access";
+import { listVisibleProjects, visibleProjectsWhere } from "@/lib/access";
 import { listKinds } from "@/lib/board";
 import { cn } from "@/components/ui/cn";
 import { db } from "@/lib/db";
+import { localizeGeneralKinds } from "@/lib/kinds-localize";
 import { listTemplatesSorted, missingBuiltinKeys } from "@/lib/template-store";
 import { requireAdminPage } from "@/lib/session";
 import { getLocale, getT } from "@/i18n/server";
@@ -44,7 +45,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
   );
 
   if (vista === "tipos") {
-    const [kinds, counts] = await Promise.all([listKinds(), db.task.groupBy({ by: ["kindId"], _count: { _all: true } })]);
+    const [kinds, counts] = await Promise.all([listKinds(), db.task.groupBy({ by: ["kindId"], where: { project: visibleProjectsWhere(user) }, _count: { _all: true } })]);
     const usage = Object.fromEntries(counts.map((c) => [c.kindId, c._count._all]));
     return (
       <div className="space-y-4">
@@ -62,7 +63,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
   return (
     <div className="space-y-4">
       {switcher}
-      <TemplatesAdmin templates={templates} missingBuiltins={missing.length} generalKinds={kinds.map((k) => k.name)} projects={projects} editorMode={editorMode} />
+      <TemplatesAdmin templates={templates} missingBuiltins={missing.length} generalKinds={kinds.map((k) => k.name)} kindLabels={Object.fromEntries(localizeGeneralKinds(kinds, await getLocale()).map((k, i) => [kinds[i]!.name, k.name]))} projects={projects} editorMode={editorMode} />
     </div>
   );
 }

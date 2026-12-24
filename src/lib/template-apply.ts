@@ -60,6 +60,21 @@ interface TemplateChangeSnapshot {
   tasks: TaskSnap[];
   /** Project.templateKey de antes (el deshacer lo devuelve); las instantáneas anteriores a guardarlo no lo traen. */
   templateKey?: string | null;
+  /**
+   * Cómo lo dejó el cambio: deshacer solo devuelve lo que sigue así (lo que alguien haya cambiado después se queda). Las
+   * instantáneas anteriores a guardarlo no lo traen: se devuelve todo.
+   */
+  after?: Pick<TemplateChangeSnapshot, "columns" | "hidden" | "taskFields" | "templateKey"> & { kinds: { id: string; position: number }[]; labels: string[] };
+}
+
+/** Lo que va junto en una columna: su rol y los ajustes de ese rol. Si alguien cambió algo de esto después, se queda todo. */
+const ROLE_KEYS = ["role", "assigneeId", "assignDueDays", "waitingDays", "routineTargetColumnId"] as const;
+
+/** Lo de antes, menos lo que alguien quitó después del cambio, más lo que añadió (campos y tipos ocultos). */
+function mergeLater(before: readonly string[], after: readonly string[] | undefined, now: readonly string[]): string[] {
+  if (!after) return [...before];
+  const [was, is] = [new Set(after), new Set(now)];
+  return [...new Set([...before.filter((x) => is.has(x) || !was.has(x)), ...now.filter((x) => !was.has(x))])];
 }
 
 /**
@@ -199,6 +214,11 @@ export async function applyTemplateToProject(opts: {
       // «Compartir fuera»: una columna reutilizada que pasa a tener otro rol deja de compartir (su enlace se revoca y no
       // vuelve al deshacer el cambio de plantilla: el enlace solo se crea con «Generar web»).
       await revokeUnsharedLinks(tx, projectId);
+      const left = await takeSnapshot(tx, projectId);
+      snap.after = {
+        columns: left.columns, hidden: left.hidden, taskFields: left.taskFields, templateKey: left.templateKey,
+        kinds: left.kinds.map((k) => ({ id: k.id, position: k.position })), labels: left.labels.map((l) => l.id),
+      };
       const data = { userId: opts.userId, templateName: cutText(opts.templateName, 200), mode, snapshot: snap as unknown as Prisma.InputJsonValue, createdAt: new Date() };
       await tx.projectTemplateChange.upsert({ where: { projectId }, create: { projectId, ...data }, update: data });
       return { ...result, addedLabels: plan.addLabels.length };
@@ -455,7 +475,9 @@ interface UndoResult {
 /**
  * Deshace el último cambio de plantilla: vuelven las columnas, tipos y etiquetas que quitó (con sus ids), las tareas que
  * movió vuelven a su columna, posición y tipo (solo si nadie las ha cambiado después), y se quita lo que creó, salvo lo
- * que entretanto haya recibido tareas. Todo en una transacción.
+ * que entretanto haya recibido tareas. Los ajustes que alguien haya cambiado después (nombre, rol o límite de una columna,
+ * orden, campos, tipos ocultos) y las columnas, tipos y etiquetas que haya borrado se quedan como están. Todo en una
+ * transacción.
  */
 export async function undoTemplateChange(projectId: string, now = new Date()): Promise<UndoResult> {
   return db.$transaction(async (tx) => {
@@ -468,33 +490,54 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
     const snap = row.snapshot as unknown as TemplateChangeSnapshot;
 
     // 1. Columnas: se apartan los roles únicos, vuelven las que se quitaron (con su id) y todas las de antes recuperan lo suyo.
-    const before = await tx.column.findMany({ where: { projectId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, role: true } });
+    const later = snap.after;
+    const before = (await takeSnapshot(tx, projectId)).columns;
+    const nowCols = new Map(before.map((c) => [c.id, c]));
+    const leftCols = new Map((later?.columns ?? []).map((c) => [c.id, c]));
+    // Estaba tras el cambio y ya no está: alguien la borró después, así que no vuelve.
+    const snapCols = snap.columns.filter((c) => nowCols.has(c.id) || !leftCols.has(c.id));
+    const roleKept = new Set([...leftCols].flatMap(([id, was]) => { const now = nowCols.get(id); return now && ROLE_KEYS.some((k) => (now[k] ?? null) !== (was[k] ?? null)) ? [id] : []; }));
+    // Un rol único que alguien dio después se queda en su columna: la que lo tenía antes vuelve «Sin rol».
+    const uniqueKept = new Set(before.filter((c) => (roleKept.has(c.id) || (later && !leftCols.has(c.id))) && (UNIQUE_COLUMN_ROLES as readonly string[]).includes(c.role)).map((c) => c.role));
+    // Alguien cambió el orden después: se queda el suyo, y las que vuelven se intercalan por su posición.
+    const orderKept = [...leftCols].some(([id, was]) => nowCols.has(id) && nowCols.get(id)!.position !== was.position);
     await tx.column.updateMany({ where: { projectId, role: { in: UNIQUE_COLUMN_ROLES as ColumnRole[] } }, data: { role: "NONE" } });
     const present = new Set(before.map((c) => c.id));
-    const missingCols = snap.columns.filter((c) => !present.has(c.id));
+    const missingCols = snapCols.filter((c) => !present.has(c.id));
     if (missingCols.length) {
       await tx.column.createMany({ data: missingCols.map((c) => ({ id: c.id, projectId, name: c.name, position: c.position, role: "NONE" as const, isDone: c.isDone, waitingDays: c.waitingDays, wipLimit: c.wipLimit, planCount: c.planCount })) });
     }
     // Las de antes, como estaban (nombre, orden, rol, límites), antes de devolverles sus tareas: así los disparadores de la
     // base de datos ven ya su rol. Las creadas por el cambio no tienen ya ningún rol único (se apartaron arriba).
     const allIds = new Set([...present, ...missingCols.map((c) => c.id)]);
-    for (const c of snap.columns) {
+    for (const c of snapCols) {
+      const [now, was] = [nowCols.get(c.id), leftCols.get(c.id)];
+      /** Lo de antes si sigue como lo dejó el cambio; si alguien lo tocó después, lo de ahora (undefined: no se escribe). */
+      const back = <K extends "name" | "isDone" | "wipLimit" | "planCount">(k: K): ColumnSnap[K] | undefined => (now && was && now[k] !== was[k] ? undefined : c[k]);
+      const role = liveColumnRole(c.role as ColumnRoleValue);
       await tx.column.update({
         where: { id: c.id },
         data: {
-          name: c.name, position: c.position, role: liveColumnRole(c.role as ColumnRoleValue) as ColumnRole, isDone: c.isDone, wipLimit: c.wipLimit, planCount: c.planCount, waitingDays: c.waitingDays,
-          // La persona de una columna «Asignación a persona» (si aún existe) y su plazo; instantáneas antiguas no los traen.
-          ...(c.assigneeId !== undefined ? { assigneeId: c.assigneeId && (await tx.user.count({ where: { id: c.assigneeId } })) ? c.assigneeId : null, assignDueDays: c.assignDueDays ?? null } : {}),
-          routineTargetColumnId: c.routineTargetColumnId && allIds.has(c.routineTargetColumnId) ? c.routineTargetColumnId : null,
+          name: back("name"), isDone: back("isDone"), wipLimit: back("wipLimit"), planCount: back("planCount"), ...(orderKept && now ? {} : { position: c.position }),
+          ...(roleKept.has(c.id)
+            ? { role: now!.role as ColumnRole }
+            : {
+                role: (uniqueKept.has(role) ? "NONE" : role) as ColumnRole, waitingDays: c.waitingDays,
+                // La persona de una columna «Asignación a persona» (si aún existe) y su plazo; instantáneas antiguas no los traen.
+                ...(c.assigneeId !== undefined ? { assigneeId: c.assigneeId && (await tx.user.count({ where: { id: c.assigneeId } })) ? c.assigneeId : null, assignDueDays: c.assignDueDays ?? null } : {}),
+                routineTargetColumnId: c.routineTargetColumnId && allIds.has(c.routineTargetColumnId) ? c.routineTargetColumnId : null,
+              }),
         },
       });
     }
     // 2. Tipos propios quitados (si nadie ha creado otro con el mismo nombre) y etiquetas quitadas.
-    const kindsNow = await tx.taskKind.findMany({ where: { OR: [{ projectId }, { projectId: null }] }, select: { id: true, name: true } });
+    const kindsNow = await tx.taskKind.findMany({ where: { OR: [{ projectId }, { projectId: null }] }, select: { id: true, name: true, position: true } });
+    const leftKinds = new Map((later?.kinds ?? []).map((k) => [k.id, k.position]));
+    const kindOrderKept = kindsNow.some((k) => leftKinds.has(k.id) && leftKinds.get(k.id) !== k.position);
     const kindIds = new Set(kindsNow.map((k) => k.id));
     const kindNames = new Set(kindsNow.filter((k) => !snap.createdKinds.includes(k.id)).map((k) => k.name.toLowerCase()));
     for (const k of snap.kinds) {
-      if (kindIds.has(k.id) || kindNames.has(k.name.toLowerCase())) continue;
+      if (kindIds.has(k.id) || leftKinds.has(k.id) || kindNames.has(k.name.toLowerCase())) continue;
       await tx.taskKind.create({ data: { id: k.id, projectId, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate, createdAt: new Date(k.createdAt) } });
       kindIds.add(k.id);
     }
@@ -503,12 +546,14 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
     const labelsNow = await tx.label.findMany({ where: { projectId }, select: { id: true, name: true } });
     const labelIds = new Set(labelsNow.map((l) => l.id));
     const labelNames = new Set(labelsNow.map((l) => labelKey(l.name)));
-    const missingLabels = snap.labels.filter((l) => !labelIds.has(l.id) && !labelNames.has(labelKey(l.name)));
+    const leftLabels = new Set(later?.labels ?? []);
+    const missingLabels = snap.labels.filter((l) => !labelIds.has(l.id) && !leftLabels.has(l.id) && !labelNames.has(labelKey(l.name)));
     if (missingLabels.length) await tx.label.createMany({ data: missingLabels.map((l) => ({ ...l, projectId })), skipDuplicates: true });
     // Tipo por defecto de cada columna de antes, ya con sus tipos de vuelta (si el tipo ya no existe, sin él). Las
     // instantáneas anteriores a guardarlo no lo traen: se deja como esté.
-    for (const c of snap.columns) {
+    for (const c of snapCols) {
       if (c.defaultKindId === undefined) continue;
+      if (leftCols.has(c.id) && (nowCols.get(c.id)?.defaultKindId ?? null) !== (leftCols.get(c.id)!.defaultKindId ?? null)) continue;
       await tx.column.update({ where: { id: c.id }, data: { defaultKindId: c.defaultKindId && kindIds.has(c.defaultKindId) ? c.defaultKindId : null }, select: { id: true } });
     }
 
@@ -568,22 +613,28 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
     if (snap.createdReleaseTemplates.length) await tx.projectReleaseTemplate.deleteMany({ where: { id: { in: snap.createdReleaseTemplates }, projectId } });
 
     // 5. Las columnas que quedan de después (con tareas nuevas), al final y sin repetir un rol único de las de antes.
-    const after = await tx.column.findMany({ where: { projectId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } });
+    const after = await tx.column.findMany({ where: { projectId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, role: true, position: true } });
     const snapIds = new Set(snap.columns.map((c) => c.id));
-    const snapRoles = new Set(snap.columns.map((c) => c.role));
-    const roleBefore = new Map(before.map((c) => [c.id, c.role]));
-    let pos = Math.max(0, ...snap.columns.map((c) => c.position));
+    const snapRoles = new Set<string>(after.filter((c) => snapIds.has(c.id)).map((c) => c.role));
+    const roleBefore = new Map(before.map((c) => [c.id, c.role as ColumnRole]));
+    let pos = Math.max(0, ...after.filter((c) => snapIds.has(c.id)).map((c) => c.position));
     for (const c of after.filter((x) => !snapIds.has(x.id))) {
       const role = roleBefore.get(c.id) ?? "NONE";
       const clash = (UNIQUE_COLUMN_ROLES as readonly string[]).includes(role) && snapRoles.has(role);
-      await tx.column.update({ where: { id: c.id }, data: { position: (pos += POSITION_STEP), role: clash ? "NONE" : role } });
+      await tx.column.update({ where: { id: c.id }, data: { position: orderKept ? c.position : (pos += POSITION_STEP), role: clash ? "NONE" : role } });
+    }
+
+    // Con el orden de otra persona, una columna que vuelve puede caer en la misma posición que otra: se renumeran.
+    const placed = await tx.column.findMany({ where: { projectId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, position: true } });
+    if (new Set(placed.map((c) => c.position)).size < placed.length) {
+      for (const [i, c] of placed.entries()) await tx.column.update({ where: { id: c.id }, data: { position: (i + 1) * POSITION_STEP }, select: { id: true } });
     }
 
     // 6. Orden de los tipos propios, tipos generales ocultos y campos.
     const ownNow = new Set((await tx.taskKind.findMany({ where: { projectId }, select: { id: true } })).map((k) => k.id));
-    for (const k of snap.kinds) if (ownNow.has(k.id)) await tx.taskKind.update({ where: { id: k.id }, data: { position: k.position } });
+    for (const k of snap.kinds) if (ownNow.has(k.id) && !(kindOrderKept && leftKinds.has(k.id))) await tx.taskKind.update({ where: { id: k.id }, data: { position: k.position } });
     const hiddenNow = new Set((await tx.projectHiddenKind.findMany({ where: { projectId }, select: { kindId: true } })).map((h) => h.kindId));
-    const hiddenWant = new Set(snap.hidden);
+    const hiddenWant = new Set(mergeLater(snap.hidden, later?.hidden, [...hiddenNow]));
     const unhide = [...hiddenNow].filter((id) => !hiddenWant.has(id));
     if (unhide.length) await tx.projectHiddenKind.deleteMany({ where: { projectId, kindId: { in: unhide } } });
     for (const kindId of hiddenWant) {
@@ -591,11 +642,13 @@ export async function undoTemplateChange(projectId: string, now = new Date()): P
       await tx.projectHiddenKind.create({ data: { projectId, kindId } });
     }
     await ensureUsableKind(tx, projectId);
+    const project = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { taskFields: true, templateKey: true } });
+    const keyKept = !!later && project.templateKey !== later.templateKey;
     const budget = await tx.column.count({ where: { projectId, role: "BUDGET" } });
     await tx.project.update({
       where: { id: projectId },
       // La plantilla apuntada de antes, si la instantánea la trae (las anteriores a guardarla no: se deja como esté).
-      data: { taskFields: normalizeTaskFields([...snap.taskFields, ...(budget ? ["cost"] : [])]), ...(snap.templateKey !== undefined ? { templateKey: snap.templateKey } : {}) },
+      data: { taskFields: normalizeTaskFields([...mergeLater(snap.taskFields, later?.taskFields, project.taskFields), ...(budget ? ["cost"] : [])]), ...(snap.templateKey !== undefined && !keyKept ? { templateKey: snap.templateKey } : {}) },
     });
     // Las tareas fijas fuera de la columna de release o de las de plan para IA pasan a normales (la marca devuelta solo vale allí).
     await tx.task.updateMany({ where: { projectId, evergreen: true, column: { role: { notIn: [...EVERGREEN_COLUMN_ROLES] } } }, data: { evergreen: false, evergreenEvery: 1 } });

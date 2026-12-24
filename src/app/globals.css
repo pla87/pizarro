@@ -69,7 +69,8 @@
   --color-slate-200: #d2dccf;
   --color-slate-300: #b2c1ae;
   --color-slate-400: #869a82;
-  --color-slate-500: #637760;
+  /* Texto secundario: #586b55 da 5,3:1 sobre slate-50 y 4,8:1 sobre slate-100 (con #637760, 4,4 y 4,1). */
+  --color-slate-500: #586b55;
   --color-slate-600: #4b5d49;
   --color-slate-700: #3a4a39;
   --color-slate-800: #263226;
@@ -87,6 +88,8 @@
     /* Los tonos más claros de texto (títulos y cuerpo) son blanco puro, no un tinte del tema. */
     --color-slate-50: #ffffff;
     --color-slate-100: #ffffff;
+    /* En oscuro se queda el tono anterior: el nuevo se ve menos sobre slate-900. */
+    --color-slate-500: #637760;
     --color-brand-500: #5fbf86;
     --color-progress: #ffc23d;
   }
@@ -99,7 +102,8 @@
   --color-slate-200: #e6d7cb;
   --color-slate-300: #d1bba9;
   --color-slate-400: #ad917c;
-  --color-slate-500: #8b705d;
+  /* Texto secundario: #7d6453 da 5,1:1 sobre slate-50 y 4,7:1 sobre slate-100 (con #8b705d, 4,3 y 3,9). */
+  --color-slate-500: #7d6453;
   --color-slate-600: #6e5646;
   --color-slate-700: #564337;
   --color-slate-800: #3a2c24;
@@ -117,6 +121,7 @@
     /* Los tonos más claros de texto (títulos y cuerpo) son blanco puro, no un tinte del tema. */
     --color-slate-50: #ffffff;
     --color-slate-100: #ffffff;
+    --color-slate-500: #8b705d;
     --color-brand-500: #e0804f;
     --color-progress: #2ee6d0;
   }
@@ -473,6 +478,17 @@ select:not([multiple], [size]) {
     height: max(100%, 40px);
     transform: translate(-50%, -50%);
   }
+  /* Uno pegado a otro: a lo ancho solo hasta la mitad del hueco. Con los 40 px, el de la derecha se quedaba con una franja
+     del de la izquierda («Duplicar» abría «Borrar»). Con
+     `data-tight-icons` en su contenedor, si no son hermanos (el «+» y el menú de una columna). */
+  :is(.btn-icon, .touch-target):has(+ :is(.btn-icon, .touch-target))::after,
+  :is(.btn-icon, .touch-target) + :is(.btn-icon, .touch-target)::after {
+    width: calc(100% + 2px);
+  }
+  /* Sin hueco entre ellos. */
+  [data-tight-icons] :is(.btn-icon, .touch-target)::after {
+    width: 100%;
+  }
 }
 
 /*
@@ -653,12 +669,32 @@ body:has(> [data-pz-modal] ~ [data-pz-modal][data-pz-side="center"]) > button[da
 }
 
 /*
- * iOS Safari hace zoom al enfocar un campo con menos de 16 px y no vuelve solo. En móvil táctil, los campos de texto
- * (inputs, selects, textareas y el editor de las descripciones) se quedan en 16 px. Va fuera de las capas de Tailwind
+ * iOS Safari hace zoom al enfocar un campo con menos de 16 px y no vuelve solo. En móvil táctil (también en horizontal), los
+ * campos de texto (inputs, selects, textareas y el editor de las descripciones) se quedan en 16 px. Va fuera de las capas de Tailwind
  * para ganar a las utilidades `text-sm`/`text-xs` de cada campo; las casillas, rangos y colores no escriben texto. Los que ya miden 16 px o más (`text-base`…`text-3xl`, p. ej. el título del detalle) no se tocan.
  */
-@media (max-width: 639px) and (pointer: coarse) {
+@media (pointer: coarse) and (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea, [contenteditable]:not([contenteditable="false"])):not(.text-base, .text-lg, .text-xl, .text-2xl, .text-3xl) {
     font-size: 16px;
+  }
+}
+
+/*
+ * Pantallas táctiles: deslizar de lado para cambiar de columna no hace además el «atrás» del navegador (sacaba del tablero).
+ */
+@media (pointer: coarse) {
+  html {
+    overscroll-behavior-x: none;
+  }
+}
+
+/*
+ * Alto contraste (forced-colors): el navegador quita los fondos, así que lo elegido (pestañas, tarjetas de opción, idioma,
+ * tema…) lleva un borde del color de selección del sistema. Con el foco del teclado manda el contorno de foco.
+ */
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [role="radio"][aria-checked="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"]):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

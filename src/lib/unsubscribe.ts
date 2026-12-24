@@ -4,6 +4,7 @@ import { logEvent } from "./log";
 import { maskEmail } from "./mask-email";
 import { notifyReportUnsubscribed } from "./notify";
 import { EMAIL_PREF_FIELD, PROJECT_EMAIL_FIELDS, parseUnsubscribeToken, unsubscribeSignatureOk, type UnsubscribeKind } from "./unsubscribe-core";
+import { sameText } from "./same-text";
 
 // Baja en un clic (RFC 8058) de los emails de avisos, del resumen diario y del informe semanal. Los emails llevan las
 // cabeceras List-Unsubscribe (POST a /api/unsubscribe/<token>, sin sesión) y un enlace al pie a /unsubscribe/<token>, una
@@ -79,7 +80,7 @@ export async function applyUnsubscribe(token: string, via: "one-click" | "page",
     // lo vuelva a activar hacia esa dirección sin saberlo.
     if (!changed) {
       await db.reportSchedule.updateMany({
-        where: { projectId: target.id, recipient: target.email, OR: [{ unsubscribedEmail: null }, { NOT: { unsubscribedEmail: { equals: target.email, mode: "insensitive" } } }] },
+        where: { projectId: target.id, recipient: target.email, OR: [{ unsubscribedEmail: null }, { NOT: { unsubscribedEmail: sameText(target.email) } }] },
         data: unsubscribed,
       });
     }
@@ -119,6 +120,6 @@ export async function applyUnsubscribe(token: string, via: "one-click" | "page",
 
 /** Quién se ha dado de baja del informe, para el aviso: su nombre si tiene cuenta o, si no, su dirección enmascarada. */
 async function unsubscriberLabel(email: string): Promise<string> {
-  const person = await db.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { name: true } });
+  const person = await db.user.findFirst({ where: { email: sameText(email) }, select: { name: true } });
   return person?.name ?? maskEmail(email);
 }

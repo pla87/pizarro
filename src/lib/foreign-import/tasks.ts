@@ -191,7 +191,12 @@ function jiraText(v: unknown): string {
         const level = typeof attrs.level === "number" && attrs.level >= 1 && attrs.level <= 6 ? Math.floor(attrs.level) : 1;
         return title ? `${"#".repeat(level)} ${title}\n\n` : "";
       }
-      case "codeBlock": return `\`\`\`\n${inner.join("")}\n\`\`\`\n\n`;
+      case "codeBlock": {
+        // La valla, más larga que cualquiera de dentro: si no, el código la cerraba y lo siguiente salía como código.
+        const body = inner.join("");
+        const mark = "`".repeat(Math.max(3, ...Array.from(body.matchAll(/`{3,}/g), (m) => m[0].length + 1)));
+        return `${mark}\n${body}\n${mark}\n\n`;
+      }
       // Una lista dentro de un elemento va pegada a su texto, sin línea en blanco (saldría como una lista separada).
       case "listItem": return inner.map((s, i) => (ADF_LISTS.has(str(content[i + 1]?.type)) ? `${s.trimEnd()}\n` : s)).join("");
       case "bulletList": return `${inner.map((s) => adfItem("-", s)).join("")}\n`;

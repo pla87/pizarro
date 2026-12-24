@@ -53,7 +53,7 @@ export function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
             <div className="min-w-0 flex-1 text-sm">
               <div className="flex flex-wrap items-center gap-2 font-medium">
                 {s.device}
-                {s.current && <span className="badge bg-brand-50 text-brand-700 ring-brand-500/20">{t("Esta sesión")}</span>}
+                {s.current && <span className="badge bg-brand-50 text-brand-700 ring-brand-500/20 dark:bg-brand-500/15 dark:text-brand-100">{t("Esta sesión")}</span>}
               </div>
               <div className="text-xs text-slate-500">
                 {s.ip ? `IP ${s.ip} · ` : ""}

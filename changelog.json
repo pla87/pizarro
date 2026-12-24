@@ -1,6 +1,93 @@
 {
   "versions": [
     {
+      "version": "1.86.1",
+      "date": "2026-12-24",
+      "releasedAt": "2026-12-24T06:05:26+01:00",
+      "summary": "Guardar con Ctrl+Intro ya no borra texto, deshacer respeta lo que cambió otra persona, mejor en el móvil e instalación más clara",
+      "changes": {
+        "nuevas": [],
+        "mejoras": [
+          "Deshacer pregunta siempre que otra persona haya cambiado lo mismo después, también desde el botón de los avisos y desde el calendario, y dice qué no ha podido volver.",
+          "Móvil: los avisos salen por encima del teclado, se ve más texto al escribir una nota, los menús se cierran al girar y nada queda debajo de la muesca con el teléfono en horizontal.",
+          "Móvil: cada botón pequeño tiene su propia zona de toque; antes, el borde de «Duplicar» abría «Borrar».",
+          "Con la letra grande del teléfono se leen el título de la tarea y el nombre del proyecto, y con el contraste alto del sistema se distingue lo elegido.",
+          "Mejor contraste de los textos secundarios en Verde bosque y Siena y de las etiquetas en modo oscuro.",
+          "Con el teclado: el foco ya no se pierde al borrar o renombrar subtareas, descartar cambios o cerrar un diálogo, y «Varias tareas» se crean con Ctrl+Intro.",
+          "Alt+R sin tarjetas en la próxima release dice qué falta, y la lista de atajos (?) incluye los del calendario.",
+          "Instalación: una APP_URL sin https://, en mayúsculas o entre comillas se corrige al arrancar y se dice en el log. Una DATABASE_URL mal copiada, una base de otra aplicación o un usuario sin permiso se explican al momento.",
+          "Las variables de sí o no valen también escritas «TRUE», «1» o entre comillas, y el diagnóstico señala las que no se entienden.",
+          "Los emails declaran su idioma, para que un lector de pantalla los lea con la voz que toca."
+        ],
+        "correcciones": [
+          "Editor con barra: guardar con Ctrl+Intro ya no borra el texto seleccionado ni quita una tabla, y lo que escribes tras pegar una tabla va detrás.",
+          "Deshacer ya no pisa un cambio que otra persona hizo a la vez en una tarea, una columna, un comentario o la plantilla del proyecto.",
+          "«Nueva tarea» junto a otra tarea o a un documento: recargar o cerrar la pestaña con algo escrito avisa.",
+          "Mantener pulsado Intro ya no repite la acción en las filas siguientes de Archivadas o Avisos.",
+          "Móvil: un doble toque en «Crear tarea» no abre otra, y deslizar de lado en el tablero no vuelve a la página anterior.",
+          "Vista Lista: solo se desplaza la lista, no la página entera.",
+          "Con UPLOAD_DIR vacía, con espacios o entre comillas, los adjuntos ya no se guardan en una carpeta que se borra al actualizar.",
+          "Ajustes del proyecto: guardar solo la descripción ya no devuelve el nombre que otra persona acababa de cambiar.",
+          "Importar: una subtarea «Incomplete» o «En curso» ya no llega como hecha, y los bloques de código de Jira llegan enteros.",
+          "Release y plan de trabajo para IA: una línea horizontal o un título subrayado ya no dejan el resto dentro de un bloque de código.",
+          "El resumen diario sale aunque el reloj del servidor haya estado adelantado.",
+          "Google: volver a conectar la cuenta en otra pestaña ya no deja la conexión borrada.",
+          "Quitar a alguien de un proyecto o borrar varias tareas a la vez que otra persona despliega o mueve tarjetas ya no da error.",
+          "Pedir acceso dos veces seguidas ya no repite los avisos.",
+          "Un comentario de solo caracteres invisibles ya no se publica vacío.",
+          "En inglés, varios textos que salían en español.",
+          "Refuerzos de seguridad importantes en el acceso y los permisos. Se recomienda actualizar cuanto antes."
+        ],
+        "tecnicos": [
+          "Sin migraciones.",
+          "npm start comprueba los secretos y DATABASE_URL igual que el contenedor. SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD siguen las mismas reglas que el asistente.",
+          "AUTH_GOOGLE_ONLY, COOKIE_SECURE y las demás variables de sí o no que antes se ignoraban por cómo estaban escritas ahora se aplican: revísalas si las tienes puestas."
+        ]
+      },
+      "en": {
+        "summary": "Saving with Ctrl+Enter no longer deletes text, undo respects what someone else changed, better on phones and clearer installation",
+        "changes": {
+          "nuevas": [],
+          "mejoras": [
+            "Undo always asks when someone else changed the same thing afterwards, also from the button in notices and from the calendar, and says what could not be brought back.",
+            "Mobile: notices appear above the keyboard, you see more text while writing a note, menus close when you rotate, and nothing sits under the notch with the phone in landscape.",
+            "Mobile: each small button has its own touch area; before, the edge of “Duplicate” opened “Delete”.",
+            "With the phone's large text you can read the task title and the project name, and with the system's high contrast you can tell what is selected.",
+            "Better contrast for secondary text in Forest green and Sienna and for labels in dark mode.",
+            "With the keyboard: focus is no longer lost when deleting or renaming subtasks, discarding changes or closing a dialog, and “Several tasks” are created with Ctrl+Enter.",
+            "Alt+R with no cards for the next release says what is missing, and the shortcut list (?) includes the calendar ones.",
+            "Installation: an APP_URL without https://, in capitals or in quotes is corrected at startup and mentioned in the log. A badly copied DATABASE_URL, a database that belongs to another application or a user without permission are explained right away.",
+            "Yes/no variables also work written as “TRUE”, “1” or in quotes, and the diagnostics point out the ones that are not understood.",
+            "Emails declare their language, so a screen reader uses the right voice."
+          ],
+          "correcciones": [
+            "Rich text editor: saving with Ctrl+Enter no longer deletes the selected text or removes a table, and what you type after pasting a table goes after it.",
+            "Undo no longer overwrites a change someone else made at the same time in a task, a column, a comment or the project template.",
+            "“New task” next to another task or a document: reloading or closing the tab with something typed asks first.",
+            "Holding Enter no longer repeats the action on the following rows in Archived or Notifications.",
+            "Mobile: a double tap on “Create task” does not open another one, and swiping sideways on the board does not go back to the previous page.",
+            "List view: only the list scrolls, not the whole page.",
+            "With UPLOAD_DIR empty, with spaces or in quotes, attachments are no longer saved in a folder that is deleted when you update.",
+            "Project settings: saving only the description no longer brings back the name someone else had just changed.",
+            "Importing: a subtask marked “Incomplete” or “In progress” no longer arrives as done, and Jira code blocks arrive complete.",
+            "Release and AI work plan: a horizontal line or an underlined heading no longer leaves the rest inside a code block.",
+            "The daily digest is sent even if the server clock had been ahead.",
+            "Google: reconnecting the account in another tab no longer leaves the connection deleted.",
+            "Removing someone from a project or deleting several tasks while another person deploys or moves cards no longer fails.",
+            "Requesting access twice in a row no longer repeats the notifications.",
+            "A comment made only of invisible characters is no longer published empty.",
+            "In English, several texts that appeared in Spanish.",
+            "Important security improvements in sign-in and permissions. Updating as soon as possible is recommended."
+          ],
+          "tecnicos": [
+            "No migrations.",
+            "npm start checks the secrets and DATABASE_URL just like the container. SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD follow the same rules as the setup wizard.",
+            "AUTH_GOOGLE_ONLY, COOKIE_SECURE and the other yes/no variables that used to be ignored because of how they were written now take effect: check them if you have them set."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.86.0",
       "date": "2026-12-23",
       "releasedAt": "2026-12-23T15:05:18+01:00",

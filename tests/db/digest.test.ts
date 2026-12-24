@@ -319,6 +319,19 @@ describe("resumen diario con el SMTP caído", () => {
     assert.deepEqual(rows.map((r) => r.lastDigestAt), [null, null], "las dos siguen pendientes para la pasada siguiente");
   });
 
+  test("con el último envío en el futuro (el reloj iba adelantado) trae las últimas 24 h", async () => {
+    const [me, other] = [await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [me, other] });
+    await makeTask(f, { title: "Novedad de ayer", createdById: other.id });
+    const now = new Date();
+    await db.user.updateMany({ where: { id: { not: me.id } }, data: { dailyDigest: false } });
+    await db.user.update({ where: { id: me.id }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: new Date(now.getTime() + 5 * 86_400_000) } });
+    // Se intenta enviar (sin servidor de correo): con el periodo vacío no se intentaba nada.
+    await withSmtpDown(() => sendDueDigests(new Date(now.getTime() + 60_000)));
+    await flushLogs();
+    assert.equal(await db.appLog.count({ where: { action: "digest.failed", userId: me.id } }), 1);
+  });
+
   // Si el correo de una persona falla siempre (p. ej. un ETIMEDOUT tras DATA con su resumen), antes cada pasada se cortaba
   // en ella y las de detrás no lo recibían nunca. Ahora quien falló espera una hora y la pasada siguiente sigue con las demás.
   test("quien falló espera una hora: la pasada siguiente intenta a la de detrás", async () => {

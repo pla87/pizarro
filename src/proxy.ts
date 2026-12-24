@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_LINK_HEADER } from "@/lib/auth-link-path";
 import { canonicalRedirect } from "@/lib/canonical-url";
+import { envFlag } from "@/lib/env-flag";
 import { localeFromAcceptLanguage } from "@/lib/landing-locale";
 import { PASSWORD_CHANGE_COOKIE, sessionCookieName, sessionCookieOptions } from "@/lib/session-config";
 
@@ -62,7 +63,7 @@ export function proxy(req: NextRequest) {
     ((req.method === "GET" || req.method === "HEAD") && /^\/api\/calendar\/[A-Za-z0-9_-]+\.ics$/.test(pathname));
   const token = req.cookies.get(sessionCookieName())?.value;
   // Opcional (LANDING_AT_ROOT=1): quien no tiene sesión ve la presentación en «/» en vez de ir al acceso (sin redirigir; la dirección no cambia).
-  const landingAtRoot = process.env.LANDING_AT_ROOT === "1" && pathname === "/" && !token && (req.method === "GET" || req.method === "HEAD");
+  const landingAtRoot = envFlag(process.env.LANDING_AT_ROOT) === true && pathname === "/" && !token && (req.method === "GET" || req.method === "HEAD");
 
   // Nonce nuevo en cada petición de página (las API devuelven JSON/ficheros: sin CSP de documento).
   const nonce = isApi ? null : Buffer.from(crypto.randomUUID()).toString("base64");

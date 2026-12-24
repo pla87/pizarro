@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, describe, test } from "node:test";
-import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { db, expectFail, expectOk, loginAs, logout, makeProject, makeTask, makeUser, SESSION_EXPIRED } from "./helpers";
 import { createKind, deleteKind, updateKind } from "../../src/actions/kinds";
 import { setGeneralKindEnabled } from "../../src/actions/project-kinds";
 
@@ -72,5 +72,37 @@ describe("tipos generales y tipos de privados ajenos", () => {
     await db.task.update({ where: { id: task.id }, data: { kindId: used.id } });
     expectFail(await deleteKind(used.id, null), /Elige otro tipo/);
     assert.equal(await db.taskKind.count({ where: { id: used.id } }), 1);
+  });
+
+  test("borrar un general que solo usa un privado ajeno: ni se bloquea ni se dice, y allí todo sigue teniendo un tipo visible", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const secret = await makeProject({ visibility: "PRIVATE", owner: await makeUser() });
+    await db.taskKind.deleteMany({ where: { projectId: secret.project.id } });
+    await loginAs(admin);
+    const used = expectOk(await createKind({ name: name("En uso allí"), color }));
+    const target = expectOk(await createKind({ name: name("Destino"), color }));
+    const task = await makeTask({ ...secret, kindId: used.id });
+    // En el privado, todos los demás generales están desactivados.
+    const others = await db.taskKind.findMany({ where: { projectId: null, id: { not: used.id } }, select: { id: true } });
+    await db.projectHiddenKind.createMany({ data: others.map((k) => ({ projectId: secret.project.id, kindId: k.id })), skipDuplicates: true });
+    const shown = (kindId: string) => db.projectHiddenKind.count({ where: { projectId: secret.project.id, kindId } }).then((n) => n === 0);
+
+    // Con destino elegido: sus tareas pasan a él y allí queda activado.
+    expectOk(await deleteKind(used.id, target.id));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).kindId, target.id);
+    assert.ok(await shown(target.id));
+    // Sin destino (la pantalla dice «0 tareas»): al primero de la lista.
+    expectOk(await deleteKind(target.id, null));
+    const now = (await db.task.findUniqueOrThrow({ where: { id: task.id } })).kindId;
+    assert.ok(now !== target.id && (await shown(now)));
+    assert.equal(await db.taskKind.count({ where: { id: { in: [used.id, target.id] } } }), 0);
+  });
+
+  test("sin sesión, tocar un tipo responde lo mismo exista o no", async () => {
+    logout();
+    const real = await db.taskKind.findFirstOrThrow({ where: { projectId: null } });
+    const f = await makeProject({ visibility: "PRIVATE", owner: await makeUser() });
+    const own = await db.taskKind.create({ data: { projectId: f.project.id, name: name("Suyo"), color, position: 99_200 } });
+    for (const id of [real.id, own.id, "no-existe"]) expectFail(await deleteKind(id, null), SESSION_EXPIRED);
   });
 });

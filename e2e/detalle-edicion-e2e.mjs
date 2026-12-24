@@ -17,7 +17,7 @@
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -995,6 +995,144 @@ if (only.includes("bloqueo")) {
   await picker.getByRole("textbox").fill("terminada bloqueo");
   await L.eqEventually("BLOQUEO: buscándola, la terminada sale", options, ["Terminada bloqueo"]);
   L.assertNoErrors("BLOQUEO", [s]);
+  await s.ctx.close();
+}
+
+// --- (Ronda 92) Ctrl+Intro guarda lo que hay: no borra lo seleccionado, no mete un salto y no quita la tabla elegida ----
+if (only.includes("ctrlintro")) {
+  L.scenario("ctrlintro: en el editor visual, Ctrl+Intro no toca el texto");
+  const TABLE = "antes\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nfinal";
+  const [id] = await L.seedTasks(COL.backlog, ["Ctrl Intro"]);
+  const s = await L.session();
+  const p = s.page;
+  const d = U.dialog(p);
+  const cases = [
+    ["todo seleccionado", "uno dos tres", () => p.keyboard.press("Control+a")],
+    ["una palabra seleccionada", "uno dos tres", () => editor(d).locator("p").first().dblclick({ position: { x: 8, y: 8 } })],
+    ["el cursor en medio de un título", "# Título\n\ntexto", async () => { await p.keyboard.press("Control+Home"); await p.keyboard.press("ArrowRight"); }],
+    ["el cursor en medio de una lista", "- [ ] uno dos\n- [ ] tres", async () => { await p.keyboard.press("Control+Home"); await p.keyboard.press("ArrowRight"); }],
+    ["una tabla elegida con un clic", TABLE, () => editor(d).locator("table").click()],
+  ];
+  for (const [name, text, act] of cases) {
+    await L.q(`UPDATE "Task" SET description=$1 WHERE id=$2`, [text, id]);
+    await L.reload(p);
+    await U.openTask(p, "Ctrl Intro");
+    await openDesc(d);
+    await L.waitFor(() => p.evaluate(() => document.activeElement?.closest("[contenteditable=true]") !== null));
+    await act();
+    await frames(p);
+    await p.keyboard.press("Control+Enter");
+    await saveDesc(d).waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await L.sleep(400);
+    L.eq(`CTRLINTRO: con ${name}, la descripción sigue entera`, (await row(id)).description, text);
+    await U.closeDialog(p);
+  }
+  L.assertNoErrors("CTRLINTRO", [s]);
+  await s.ctx.close();
+}
+
+// --- (Ronda 92) El teclado en el detalle: guardar dos veces, tecla mantenida y dónde queda el foco ----------------------
+if (only.includes("teclado")) {
+  L.scenario("teclado: Ctrl+Intro dos veces, Intro mantenido, el foco de las subtareas y Escape al reordenarlas");
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  const [id] = await L.seedTasks(COL.backlog, ["Con el teclado"]);
+  await L.q(`UPDATE "Task" SET description='Texto corto.' WHERE id=$1`, [id]);
+  for (let i = 1; i <= 4; i++) await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES($1,$2,$3,$4)`, [`e2eteclado${i}`, id, `Paso ${i}`, i]);
+  const s = await L.session();
+  const p = s.page;
+  const d = U.dialog(p);
+  await U.openTask(p, "Con el teclado");
+  const read = d.getByRole("group", { name: "Descripción" });
+  const plain = d.locator("textarea.font-mono");
+  await read.focus();
+  // Mantenido: la primera pulsación abre la descripción y las repeticiones llegan al campo.
+  for (let i = 0; i < 4; i++) { await p.keyboard.down("Enter"); await frames(p); }
+  await p.keyboard.up("Enter");
+  await plain.waitFor();
+  L.eq("TECLADO: Intro mantenido abre la descripción sin meter líneas", await plain.inputValue(), "Texto corto.");
+  L.eq("TECLADO: en Markdown el cursor queda al final", await plain.evaluate((el) => el.selectionStart), "Texto corto.".length);
+  await p.keyboard.type(" Más.");
+  await p.keyboard.press("Control+Enter");
+  await L.eqEventually("TECLADO: guardada", async () => (await row(id)).description, "Texto corto. Más.");
+  await L.checkEventually("TECLADO: el foco queda en la descripción", () => read.evaluate((el) => el === document.activeElement));
+  await p.keyboard.press("Control+Enter");
+  await L.sleep(300);
+  L.eq("TECLADO: un segundo Ctrl+Intro no la vuelve a abrir", await plain.count(), 0);
+  // Descartar lo escrito: el foco vuelve a la descripción.
+  await p.keyboard.press("Enter");
+  await plain.waitFor();
+  await p.keyboard.type(" Sobra.");
+  await p.keyboard.press("Escape");
+  const ask = p.getByRole("alertdialog");
+  await ask.waitFor({ timeout: 5000 }).catch(() => {});
+  await p.getByRole("button", { name: "Descartar cambios" }).click();
+  await L.checkEventually("TECLADO: al descartar los cambios, el foco vuelve a la descripción", () => read.evaluate((el) => el === document.activeElement));
+
+  const step = (n) => d.locator("li span[tabindex='0']").filter({ hasText: n });
+  const focused = () => p.evaluate(() => document.activeElement?.textContent ?? "");
+  await step("Paso 2").focus();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("End");
+  await p.keyboard.type(" bis");
+  await p.keyboard.press("Enter");
+  await L.eqEventually("TECLADO: subtarea renombrada con Intro, el foco queda en ella", focused, "Paso 2 bis");
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Escape");
+  await L.eqEventually("TECLADO: con Escape, también", focused, "Paso 2 bis");
+  L.eq("TECLADO: y el detalle sigue abierto", await d.count(), 1);
+  const remove = d.getByRole("button", { name: "Borrar subtarea" });
+  await remove.nth(2).focus();
+  await p.keyboard.press("Enter");
+  await L.eqEventually("TECLADO: borrada la tercera", () => remove.count(), 3);
+  await L.eqEventually("TECLADO: el foco pasa al «Borrar» de la siguiente", () => p.evaluate(() => [document.activeElement?.getAttribute("aria-label"), document.activeElement?.closest("li")?.textContent.includes("Paso 4")]), ["Borrar subtarea", true]);
+  // Reordenar con el teclado y arrepentirse: Escape suelta la subtarea y no cierra el detalle.
+  await d.getByRole("button", { name: "Arrastrar para reordenar" }).first().focus();
+  await p.keyboard.press("Space");
+  await L.sleep(300);
+  await p.keyboard.press("ArrowDown");
+  await L.sleep(300);
+  await p.keyboard.press("Escape");
+  await L.sleep(600);
+  L.eq("TECLADO: Escape al reordenar no cierra el detalle", await d.count(), 1);
+  L.eq("TECLADO: y el orden es el de antes", (await L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1 ORDER BY position, id`, [id])).map((x) => x.title), ["Paso 1", "Paso 2 bis", "Paso 4"]);
+  // Una lista pegada con un renglón de más de 210 letras: se corta y se dice.
+  await d.getByPlaceholder("Añadir subtarea…").focus();
+  await p.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", `${"x".repeat(260)}\ncorta`);
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  L.check("TECLADO: el renglón cortado se dice", await toastWith(p, "Título recortado a 210 caracteres").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await L.sleep(300);
+  await p.keyboard.press("Escape");
+  await d.waitFor({ state: "detached", timeout: 5000 });
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
+  L.assertNoErrors("TECLADO", [s]);
+  await s.ctx.close();
+}
+
+// --- (Ronda 92) «Nueva tarea» al lado: recargar avisa, y al cerrarla el foco se queda en el diálogo que sigue abierto ---
+if (only.includes("allado")) {
+  L.scenario("allado: la tarea nueva de al lado no se pierde al recargar y el foco no se cae al cerrarla");
+  await L.seedTasks(COL.backlog, ["La de al lado"]);
+  const s = await L.session({ viewport: U.WIDE });
+  const p = s.page;
+  const asked = [];
+  p.on("dialog", (dlg) => { asked.push(dlg.type()); void dlg.accept().catch(() => {}); });
+  const plus = () => p.getByRole("button", { name: /Abrir otra tarea nueva/ }).last().click();
+  const title = p.locator("input[id$=-title]");
+  await U.openTask(p, "La de al lado");
+  await plus();
+  await title.fill("Escrita al lado");
+  await p.keyboard.press("Alt+s");
+  await L.eqEventually("ALLADO: creada, queda un diálogo", () => p.locator("[role=dialog]").count(), 1);
+  await L.checkEventually("ALLADO: el foco queda en el detalle", () => p.evaluate(() => !!document.activeElement?.closest("[role=dialog]")));
+  await plus();
+  await title.fill("Sin guardar");
+  await p.reload();
+  L.eq("ALLADO: recargar con algo escrito pregunta", asked, ["beforeunload"]);
+  await L.board(p).catch(() => {});
+  L.assertNoErrors("ALLADO", [s]);
   await s.ctx.close();
 }
 

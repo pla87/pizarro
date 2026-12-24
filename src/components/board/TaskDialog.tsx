@@ -9,7 +9,7 @@ import {
   addSubtask, addSubtasks, archiveTask, deleteAttachment, deleteSubtask, deleteTask, deleteTaskLink, getTaskDetail,
   changeTaskKind, getTaskJson, moveTask, pasteTaskJson, reorderSubtask, restoreTaskSnapshot, updateSubtask, updateTask,
 } from "@/actions/tasks";
-import { undoEntry, undoLast } from "@/actions/undo";
+import { undoChecked, undoEntry } from "@/actions/undo";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -25,6 +25,7 @@ import { cn } from "../ui/cn";
 import { DescriptionField } from "../ui/DescriptionField";
 import { DescriptionTools, descriptionTooLong } from "../ui/DescriptionTools";
 import { GoogleFileIcon } from "../ui/googleFiles";
+import { isTooLong } from "@/lib/char-count";
 import { MAX_DESCRIPTION } from "@/lib/constants";
 import { Markdown } from "../ui/Markdown";
 import type { MentionCommand } from "../ui/MentionTextarea";
@@ -45,6 +46,7 @@ import { actionThrowMessage } from "@/lib/stale-action";
 import { textHash, type TextSince } from "@/lib/text-version";
 import { showAssignedNotice } from "./assignNotice";
 import { boardClients, useBoard } from "./context";
+import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { subtaskDragA11y } from "./drag-a11y";
 import { isTypingTarget, useShortcut } from "./shortcuts";
 import { RecurrencePicker } from "./RecurrencePicker";
@@ -79,6 +81,7 @@ import { copyTypedAction, toastTypedNotSaved } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
+import { undoAsking } from "../undoAsking";
 import { forgetTaskReturn, rememberTaskReturn, taskReturnFor } from "./taskReturn";
 
 export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecondBulk, draft, gone }: {
@@ -522,7 +525,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     const patch: { title?: string; description?: string; linkUrl?: string } = {};
     if (value && value !== task.title) patch.title = value;
     const desc = typedDesc ?? descLive.current;
-    if (desc !== null && desc.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
+    if (desc !== null && isTooLong(desc, MAX_DESCRIPTION)) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     if (desc !== null && desc !== (detail?.description ?? "")) patch.description = desc;
     const linkValue = normalizeLinkUrl(link);
     if (linkValue !== link) setLink(linkValue);
@@ -745,7 +748,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     // Columna «Asignación a persona»: responsable y fecha que le ha puesto el servidor, con el mismo aviso que al arrastrar
     // («Asignada a X · vence el …», con «Deshacer», que también recarga este detalle).
     for (const a of res.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
-    showAssignedNotice(res.data.assigned, res.data.undo.id, { users: board.users, today: board.today, locale, t, toast, track: board.track, refresh: () => { board.refresh(); void reloadRef.current(); } });
+    showAssignedNotice(res.data.assigned, res.data.undo.id, { users: board.users, today: board.today, locale, t, toast, confirm, track: board.track, refresh: () => { board.refresh(); void reloadRef.current(); } });
   };
 
   /** Cambio de la repetición; al activar semanal o mensual el día sale de la fecha límite (o de hoy). */
@@ -852,7 +855,8 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
    * descartados» deshacían lo último de la tarea: marcar una subtarea entretanto y pulsar «Deshacer» la desmarcaba).
    */
   const undoLastChange = async (entryId?: string) => {
-    const res = await board.track(entryId ? undoEntry(entryId) : undoLast(board.project.id, task.id));
+    const res = await undoAsking((confirmed) => board.track(entryId ? undoEntry(entryId, !!confirmed) : undoChecked(board.project.id, task.id, confirmed)), confirm);
+    if (!res) return;
     if (!res.ok) return toast(res.error, "error");
     toast(undoneText(t, res.data), "undo");
     await reloadRef.current();
@@ -1268,7 +1272,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // a 21rem); en pantallas táctiles, el área de pulsación la da `touch-target`.
   const actionButtons = (
     <div className="@container w-full min-w-0">
-      <div className="flex flex-nowrap items-center gap-2 @max-[24rem]:gap-1 md:gap-1 [&>button]:h-8 [&>button]:py-0">
+      <div className="flex flex-nowrap items-center gap-2 @max-[16rem]:flex-wrap @max-[24rem]:gap-1 md:gap-1 [&>button]:h-8 [&>button]:py-0">
         <button className="btn-secondary touch-target px-2 @max-[24rem]:px-1 md:px-1" onClick={archive} aria-label={t("Archivar")} title={`${t("Archivar")} (${sc("Alt+A")})`}><Archive size={15} /></button>
         <button className="btn-secondary touch-target px-2 @max-[24rem]:px-1 md:px-1" onClick={() => void board.duplicateTask(task.id)} aria-label={t("Duplicar")} title={`${t("Duplicar")} (${sc("Alt+Shift+D")})`}><Copy size={15} /></button>
         <button className="btn-ghost touch-target px-2 @max-[24rem]:px-1 md:px-1 text-red-600" onClick={remove} aria-label={t("Borrar")} title={t("Borrar")}><Trash2 size={15} /></button>
@@ -1304,9 +1308,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       // Escritorio: la altura se adapta al contenido (tope = viewport); con mucho contenido hace scroll la columna principal
       // (o, si la de campos no cabe, el cuerpo entero: ver `flow`).
       header={
-        <div className="relative flex items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+        <div className="relative flex flex-wrap items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+          {/* Con la letra grande los botones pasan a otra línea: el título (al menos 8rem) no se queda en «T…». */}
           {backTask ? (
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-32 flex-1 flex-col">
               <button type="button" className="mb-1 flex max-w-full items-center gap-1 self-start text-xs text-brand-600 hover:underline dark:text-brand-300" onClick={() => goToTask(backTask.id, false)} data-task-back>
                 <ArrowLeft size={13} className="shrink-0" aria-hidden />
                 <span className="truncate">{t("Volver a «{title}»", { title: mentionsToPlain(backTask.title) })}</span>
@@ -1335,7 +1340,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             )}
           </span>
           {/* Móvil: el detalle ocupa la pantalla y tapa la cabecera; deshacer y rehacer (de esta tarea) van aquí. */}
-          {mobile && <UndoButton projectId={board.project.id} inDialog className="shrink-0" />}
+          {mobile && <UndoButton projectId={board.project.id} inDialog className="ml-auto shrink-0" />}
           {/* Copiar e importar la tarea como JSON (también para quien no usa el teclado: en el móvil no hay Ctrl+C / Ctrl+V).
               Por debajo de `sm`, juntos en un botón «⋯» para dejar sitio al título. */}
           <TaskJsonButtons onCopy={() => void copyTask()} onImport={pasteTask} shortcuts={{ copy: !mobile, paste: !mobile }} compactOnMobile />
@@ -2092,6 +2097,15 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
   const closedAt = useRef<number | null>(null);
   // El foco lo pone el propio editor al cerrarse: la vista de lectura no debe abrir la edición por recibirlo.
   const placingFocus = useRef(false);
+  const focusReadView = useCallback((): null => {
+    placingFocus.current = true;
+    try {
+      (readView.current ?? editButton.current)?.focus({ preventScroll: true });
+    } finally {
+      placingFocus.current = false;
+    }
+    return null;
+  }, []);
   useLayoutEffect(() => {
     if (editing || !refocus.current) return;
     refocus.current = false;
@@ -2105,14 +2119,8 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
     const active = document.activeElement;
     // Si la persona ya ha puesto el foco en otro sitio (clic en otro campo), se queda allí.
     if (active && active !== document.body && !el?.contains(active)) return;
-    const target = readView.current ?? editButton.current;
-    placingFocus.current = true;
-    try {
-      target?.focus({ preventScroll: true });
-    } finally {
-      placingFocus.current = false;
-    }
-  }, [editing]);
+    focusReadView();
+  }, [editing, focusReadView]);
   const closeEditor = () => {
     refocus.current = true;
     closedAt.current = section.current?.getBoundingClientRect().top ?? null;
@@ -2128,7 +2136,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
 
   const saveText = (text: string) => {
     // Pasarse del límite no se guarda: se queda editando con el aviso del recuento.
-    if (text.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
+    if (isTooLong(text, MAX_DESCRIPTION)) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     closeEditor();
     // Si falla y el editor sigue montado (no se recargó la tarea), se reabre con lo escrito para no perderlo.
     if (text !== initial) void onSave(text).then((ok) => !ok && setEditing(true));
@@ -2163,7 +2171,10 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
       cancelLabel: t("Seguir editando"),
       danger: true,
     });
-    if (ok) cancel();
+    if (!ok) return;
+    // La pregunta aún está en pantalla y lo de debajo no puede recibir el foco: pasa a la descripción cuando se quite.
+    focusWhenGone(document.activeElement, focusReadView);
+    cancel();
   };
 
   const clear = () => {
@@ -2177,7 +2188,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
 
   return (
     <section ref={section}>
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t("Descripción")}</h3>
         <DescriptionTools value={value} onClear={clear} className="ml-auto" max={MAX_DESCRIPTION} />
         {!editing && (
@@ -2255,7 +2266,8 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
             if (!placingFocus.current && e.target === e.currentTarget && focusFromElsewhere(e)) setEditing(true);
           }}
           onKeyDown={(e) => {
-            if (e.target !== e.currentTarget || e.key !== "Enter") return;
+            // Con Ctrl/⌘ no: un segundo Ctrl+Intro seguido (acaba de guardar) la volvía a abrir.
+            if (e.target !== e.currentTarget || e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
             // El editor se lleva el foco en el acto: sin esto, el mismo Intro metería en él una línea en blanco.
             e.preventDefault();
             setEditing(true);
@@ -2346,10 +2358,11 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setNewTitle);
     e.preventDefault();
-    void addMany(lines);
+    const whole = subtaskLines(text, Number.MAX_SAFE_INTEGER);
+    void addMany(lines, lines.slice(0, MAX_SUBTASKS).filter((l, i) => l !== whole[i]).length);
   };
   const [manyRetry] = useState(retryKeys);
-  const addMany = async (titles: string[]) => {
+  const addMany = async (titles: string[], cut: number) => {
     const room = MAX_SUBTASKS - list.length;
     if (room <= 0) return toast(t("Una tarea no puede tener más de 100 subtareas."), "error");
     // Se envían como mucho MAX_SUBTASKS; las que se quedan fuera cuentan en el aviso de las que no caben.
@@ -2362,6 +2375,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     update((l) => [...l, ...created.filter((c) => !l.some((x) => x.id === c.id))]);
     if (skipped) toast(subtasksDidNotFit(t, created.length, skipped, MAX_SUBTASKS), "error");
     else toast(created.length === 1 ? t("1 subtarea añadida") : t("{n} subtareas añadidas", { n: created.length }), "undo", onUndo ? { label: t("Deshacer"), onClick: () => onUndo(undo.id) } : undefined);
+    if (cut) toast(cut === 1 ? t("Título recortado a {max} caracteres", { max: MAX_TITLE }) : t("{n} títulos recortados a {max} caracteres", { n: cut, max: MAX_TITLE }));
   };
 
   const setDone = (id: string, value: boolean) => update((l) => l.map((x) => (x.id === id ? { ...x, done: value } : x)));
@@ -2436,6 +2450,15 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
     },
   );
 
+  // Escape suelta la subtarea cogida donde estaba (lo hace dnd-kit) sin cerrar además el detalle: se marca antes de que lo vea.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+
   const onDragEnd = async ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     const from = list.findIndex((x) => x.id === active.id);
@@ -2486,7 +2509,7 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
           />
         </div>}
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} accessibility={dragAccessibility} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} accessibility={dragAccessibility} onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)} onDragEnd={(e) => { setDragging(false); void onDragEnd(e); }}>
         <SortableContext items={list.map((s) => s.id)} strategy={verticalListSortingStrategy}>
           <ul className="space-y-0.5">
             {list.map((s) => (
@@ -2519,6 +2542,9 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
     if (save) onRename(draft.trim());
     else onRename("");
   };
+  // Al cerrar el campo con el teclado, el foco vuelve al título de la subtarea (se quedaba en <body>).
+  const row = useRef<HTMLLIElement | null>(null);
+  const backToTitle = () => focusWhenGone(document.activeElement, () => row.current?.querySelector<HTMLElement>("span[tabindex]"));
   // El texto se selecciona solo al empezar a editar; al volver al campo (p. ej. con «Seguir editando») queda como estaba.
   const selected = useRef(false);
   const startEdit = () => {
@@ -2530,7 +2556,10 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
   };
   return (
     <li
-      ref={setNodeRef}
+      ref={(el) => {
+        row.current = el;
+        setNodeRef(el);
+      }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
     >
@@ -2572,11 +2601,13 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
+              backToTitle();
               finish(true);
             } else if (e.key === "Escape") {
               // Cancela la edición sin cerrar el modal.
               e.preventDefault();
               e.stopPropagation();
+              backToTitle();
               finish(false);
             }
           }}
@@ -2602,7 +2633,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
           <Pencil size={13} />
         </button>
       )}
-      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={onRemove} aria-label={t("Borrar subtarea")}>
+      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
         <X size={14} />
       </button>
     </li>

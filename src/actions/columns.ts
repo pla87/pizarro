@@ -174,9 +174,15 @@ export async function placeColumn(columnId: string, overColumnId: string) {
 export async function renameColumn(columnId: string, name: string) {
   return runAction({ name: "columns.renameColumn", args: [columnId, name] }, async () => {
     const column = await findColumn(columnId);
-    addUndo({ t: "column.set", id: column.id, data: { name: column.name } });
-    await db.$transaction([touchProject(db, column.projectId), db.column.update({ where: { id: columnId }, data: { name: v.name.parse(name) } })]);
-    describeAction("Renombró la columna «{from}» a «{to}»", { from: column.name, to: v.name.parse(name) });
+    const to = v.name.parse(name);
+    const from = await db.$transaction(async (tx) => {
+      await touchProject(tx, column.projectId);
+      const now = await lockColumnNow(tx, column);
+      await tx.column.update({ where: { id: columnId }, data: { name: to } });
+      return now.name;
+    });
+    addUndo({ t: "column.set", id: column.id, data: { name: from } });
+    describeAction("Renombró la columna «{from}» a «{to}»", { from, to });
   });
 }
 
@@ -227,6 +233,17 @@ export async function setColumnShareOut(columnId: string) {
 }
 
 type FoundColumn = Awaited<ReturnType<typeof findColumn>>;
+
+/**
+ * La columna tal como está ahora, con su fila bloqueada: es lo que devuelve el deshacer. La de findColumn puede ser de antes de
+ * un cambio de otra persona que acaba de confirmarse.
+ */
+async function lockColumnNow(tx: Prisma.TransactionClient, column: { id: string }) {
+  await lockColumns(tx, [column.id]);
+  const now = await tx.column.findUnique({ where: { id: column.id } });
+  if (!now) throw notFound();
+  return now;
+}
 
 /**
  * Lo primero de toda transacción que cambia el papel de una columna (rol, persona, «Compartir fuera», terminada): el proyecto
@@ -435,11 +452,15 @@ export async function setColumnWipLimit(columnId: string, limit: number | null) 
       throw new AppError(t("Indica un número entero entre {min} y {max}, o déjalo vacío.", { min: WIP_MIN, max: WIP_MAX }));
     }
     if (value === column.wipLimit) return;
-    addUndo({ t: "column.set", id: column.id, data: { wipLimit: column.wipLimit } });
     if (value === null) describeAction("Quitó el límite de tarjetas de la columna «{name}»", { name: column.name });
     else if (value === 1) describeAction("Puso un límite de 1 tarjeta a la columna «{name}»", { name: column.name });
     else describeAction("Puso un límite de {n} tarjetas a la columna «{name}»", { name: column.name, n: value });
-    await db.column.update({ where: { id: columnId }, data: { wipLimit: value } });
+    const before = await db.$transaction(async (tx) => {
+      const now = await lockColumnNow(tx, column);
+      await tx.column.update({ where: { id: columnId }, data: { wipLimit: value } });
+      return now.wipLimit;
+    });
+    addUndo({ t: "column.set", id: column.id, data: { wipLimit: before } });
   });
 }
 
@@ -551,17 +572,7 @@ export async function deleteColumn(columnId: string) {
       select: { id: true },
     });
     if (!other) throw new AppError("Un proyecto necesita al menos una columna.");
-    // Deshacer: la columna (se recrea primero) y la columna de sus archivadas.
-    const archived = await db.task.findMany({ where: { columnId, archivedAt: { not: null } }, select: { id: true } });
-    // Se aplican en orden inverso: primero se recrea la columna y luego vuelven sus archivadas.
-    // Las columnas de rutinas que apuntaban a esta (el borrado deja su destino en null) se vuelven a apuntar al final.
-    const pointing = await db.column.findMany({ where: { projectId: column.projectId, routineTargetColumnId: columnId }, select: { id: true } });
-    addUndo(
-      ...pointing.map((c) => ({ t: "column.set" as const, id: c.id, data: { routineTargetColumnId: column.id } })),
-      ...archived.map((t) => ({ t: "task.set" as const, id: t.id, data: { columnId: column.id } })),
-      { t: "column.restore", row: { id: column.id, projectId: column.projectId, name: column.name, position: column.position, role: column.role, isDone: column.isDone, waitingDays: column.waitingDays, routineTargetColumnId: column.routineTargetColumnId, wipLimit: column.wipLimit, planCount: column.planCount, assigneeId: column.assigneeId, assignDueDays: column.assignDueDays, defaultKindId: column.defaultKindId } },
-    );
-    await db.$transaction(async (tx) => {
+    const { was, archived, pointing } = await db.$transaction(async (tx) => {
       // Bloqueo de las columnas del proyecto (el de createColumn) y la otra columna, otra vez dentro: borrar a la vez las
       // dos últimas columnas dejaba el proyecto sin ninguna (las dos veían a la otra antes de que nadie borrase).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${columnsLockName(column.projectId)}))`;
@@ -578,13 +589,26 @@ export async function deleteColumn(columnId: string) {
       // Solo se reubican las archivadas, al final de la otra columna y en su orden (sin compartir posición con
       // las de allí). Si alguien suelta una tarjeta activa a la vez, la clave foránea (Restrict) hace fallar el
       // borrado en lugar de moverla en silencio.
-      await lockColumns(tx, [target.id]);
+      await lockColumns(tx, [columnId, target.id]);
       await lockColumnTaskRows(tx, columnId);
+      // Para deshacer, cómo está justo antes de borrarla (otra persona pudo renombrarla mientras tanto) y las columnas de
+      // rutinas que apuntan a ella (el borrado deja su destino en null).
+      const was = await tx.column.findUnique({ where: { id: columnId } });
+      if (!was) throw notFound();
+      const pointing = await tx.column.findMany({ where: { projectId: column.projectId, routineTargetColumnId: columnId }, select: { id: true } });
       const rows = await tx.task.findMany({ where: { columnId, archivedAt: { not: null } }, orderBy: TASK_ORDER, select: { id: true } });
       let pos = (await lastPositionIn(tx, target.id)) ?? 0;
       await setTaskColumnPositions(rows.map((r) => ({ id: r.id, position: (pos += POSITION_STEP) })), target.id, { client: tx });
       await tx.column.delete({ where: { id: columnId } });
+      return { was, archived: rows, pointing };
     });
-    describeAction("Borró la columna «{name}»", { name: column.name });
+    // Se aplican en orden inverso: primero se recrea la columna, luego vuelven sus archivadas y al final se vuelven a apuntar
+    // las de rutinas.
+    addUndo(
+      ...pointing.map((c) => ({ t: "column.set" as const, id: c.id, data: { routineTargetColumnId: columnId } })),
+      ...archived.map((t) => ({ t: "task.set" as const, id: t.id, data: { columnId } })),
+      { t: "column.restore", row: { id: was.id, projectId: was.projectId, name: was.name, position: was.position, role: was.role, isDone: was.isDone, waitingDays: was.waitingDays, routineTargetColumnId: was.routineTargetColumnId, wipLimit: was.wipLimit, planCount: was.planCount, assigneeId: was.assigneeId, assignDueDays: was.assignDueDays, defaultKindId: was.defaultKindId } },
+    );
+    describeAction("Borró la columna «{name}»", { name: was.name });
   });
 }

@@ -16,16 +16,40 @@ import { getT } from "@/i18n/server";
 import type { T } from "@/i18n/core";
 import { actionContext } from "@/lib/action-context";
 import { findUndoConflicts, type UndoConflicts } from "@/lib/undo-conflicts";
-import { applyUndo, discardEntries, fingerprintsOf, isObsoleteFingerprint, mirrorOps, saveUndo, type SavedEvent, type UndoKind, type UndoOp } from "@/lib/undo";
+import { COLUMN_ROLE_LABEL } from "@/lib/constants";
+import { applyUndo, discardEntries, fingerprintsOf, isObsoleteFingerprint, mirrorOps, saveUndo, type SavedEvent, type UndoKind, type UndoMiss, type UndoOp, type UndoReport } from "@/lib/undo";
 import * as v from "@/lib/validation";
 
-/** `done`: el texto entero del aviso («Deshecho el cambio de tipo de «X»»), si la acción tiene uno propio (undoneLabel). */
-type Result = { label: string; done?: string; remaining: number; skipped: number; redoable: number };
+/**
+ * `note`: por qué parte no ha vuelto, si tiene un motivo propio (missNote); con `skipped` y sin nota, «parte ya no existía».
+ * `done`: el texto entero del aviso («Deshecho el cambio de tipo de «X»»), si la acción tiene uno propio (undoneLabel). */
+type Result = { label: string; done?: string; note?: string; remaining: number; skipped: number; redoable: number };
 
 /** Lo que devuelve undoChecked/redoChecked: lo aplicado o, si otra persona cambió lo mismo después, qué preguntar. */
 type CheckedResult =
   | { applied: Result; conflict?: undefined }
   | { applied?: undefined; conflict: { entryId: string; title: string; message: string; confirmLabel: string; danger: boolean } };
+
+/**
+ * Con una tarea abierta, Ctrl+Z deshace lo último de esa tarea. Si lo último que se hizo con ella fue un cambio de varias a
+ * la vez (que no es de ninguna), saltárselo desharía lo de antes por debajo de él: se dice dónde se deshace.
+ */
+async function assertNoLaterBulk(userId: string, projectId: string, kind: UndoKind, taskId: string, since: Date | null, undo: boolean): Promise<void> {
+  const bulk = await db.undoEntry.findMany({
+    where: { userId, projectId, kind, taskId: null, ...(since ? { createdAt: { gt: since } } : {}) },
+    orderBy: { createdAt: "desc" }, select: { label: true, ops: true },
+  });
+  const hit = bulk.find((e) => (e.ops as unknown as UndoOp[]).some((op) =>
+    // Solo la posición: a la tarjeta la recolocó el movimiento de otra.
+    (op.t === "task.set" && op.id === taskId && !op.relink && (!!op.labelIds || Object.keys(op.data).some((k) => k !== "position"))) ||
+    (op.t === "task.remove" && op.id === taskId) || (op.t === "task.restore" && op.snap.task.id === taskId)));
+  if (!hit) return;
+  const t = await getT();
+  const label = renderStoredLabel(hit.label, t);
+  throw new AppError(undo
+    ? t("Lo último que hiciste con esta tarea fue a varias a la vez ({label}): cierra la tarea y deshazlo desde el tablero.", { label })
+    : t("Lo último que deshiciste con esta tarea fue de varias a la vez ({label}): cierra la tarea y rehazlo desde el tablero.", { label }));
+}
 
 /** La última entrada de la pila `kind` del usuario (con una tarea abierta, de esa tarea). */
 async function lastEntry(kind: UndoKind, projectId: string, taskId?: string | null) {
@@ -35,6 +59,7 @@ async function lastEntry(kind: UndoKind, projectId: string, taskId?: string | nu
   await assertProjectAccess(user, pid);
   const tid = taskId ? v.id.parse(taskId) : null;
   const entry = await db.undoEntry.findFirst({ where: { userId: user.id, projectId: pid, kind, ...(tid ? { taskId: tid } : {}) }, orderBy: { createdAt: "desc" } });
+  if (tid) await assertNoLaterBulk(user.id, pid, kind, tid, entry?.createdAt ?? null, undo);
   if (!entry) {
     throw new AppError(
       undo ? (tid ? "No hay nada que deshacer en esta tarea." : "No hay nada que deshacer.") : tid ? "No hay nada que rehacer en esta tarea." : "No hay nada que rehacer.",
@@ -67,7 +92,7 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const several = c.affected > 1;
   const names = c.names.length > 3 ? `${c.names.slice(0, 3).join(", ")}…` : c.names.join(", ");
   const what = c.generic
-    ? t("Otra persona ha cambiado esto después.")
+    ? t("Esto ha cambiado después.")
     : c.names.length === 1
       ? several ? t("{name} cambió {n} de estas tareas después.", { name: names, n: c.tasks }) : t("{name} cambió esta tarea después.", { name: names })
       : several ? t("Otras personas ({names}) cambiaron {n} de estas tareas después.", { names, n: c.tasks }) : t("Otras personas ({names}) cambiaron esta tarea después.", { names });
@@ -75,7 +100,18 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   // Quitar la tarea entera (deshacer su creación, rehacer su borrado) se lleva también lo que otros le añadieron.
   const loses = items ? ` ${t("También se borrará lo que añadieron: {items}.", { items })}` : "";
   const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
-  return { title: t("Cambios de otras personas"), message: `${what}${loses}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+  const role = c.roleFrom ? ` ${t("La columna «{name}» dejará de ser «{role}».", { name: c.roleFrom.column, role: t(COLUMN_ROLE_LABEL[c.roleFrom.role]) })}` : "";
+  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${loses}${role}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+}
+
+/** Por qué no ha vuelto todo, en el idioma de quien deshace; null si no hay un motivo propio («parte ya no existía»). */
+function missNote(why: ReadonlySet<UndoMiss>, t: T): string | null {
+  if (why.has("columnInUse")) return t("la columna se queda: ya tiene tarjetas");
+  if (why.has("columnLimit")) return t("la columna no vuelve: el proyecto ya tiene 30");
+  if (why.has("labelLimit")) return t("alguna etiqueta no vuelve: el proyecto ya tiene el máximo");
+  if (why.has("noAccess")) return t("sin el responsable de antes, que ya no tiene acceso al proyecto");
+  if (why.has("block")) return t("sin el bloqueo de antes, que ya no es posible");
+  return null;
 }
 
 /**
@@ -86,6 +122,11 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
  */
 async function applyLastChecked(kind: UndoKind, projectId: string, taskId: string | null | undefined, confirmEntryId: string | null | undefined): Promise<CheckedResult> {
   const { user, pid, entry } = await lastEntry(kind, projectId, taskId);
+  return applyChecked(kind, user, pid, entry, confirmEntryId);
+}
+
+/** La entrada ya elegida: pregunta si otra persona cambió después lo que toca, o la aplica (ver applyLastChecked). */
+async function applyChecked(kind: UndoKind, user: { id: string }, pid: string, entry: Entry, confirmEntryId: string | null | undefined): Promise<CheckedResult> {
   if (confirmEntryId) {
     if (v.id.parse(confirmEntryId) !== entry.id) throw new AppError("Ha cambiado entretanto lo que se iba a deshacer o rehacer: vuelve a intentarlo.");
     return { applied: await applyEntry(kind, user, pid, entry, { force: true }) };
@@ -152,7 +193,7 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   if (entry.fingerprint && current !== entry.fingerprint && !opts.force) {
     await discardEntries([{ id: entry.id }]);
     throw new AppError(
-      undo ? "Otra persona ha cambiado esto después de rehacerlo: no se puede deshacer." : "Otra persona ha cambiado esto después de deshacerlo: no se puede rehacer.",
+      undo ? "Esto ha cambiado después de rehacerlo: no se puede deshacer." : "Esto ha cambiado después de deshacerlo: no se puede rehacer.",
     );
   }
   // Rehacer un despliegue cuyo número de release ya es de otra (desplegada o borrada entretanto): las tareas volverían
@@ -165,15 +206,26 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const intact = siblings.filter((s, i) => prints[i] === s.fingerprint);
   let counter: UndoOp[];
   let skipped: number;
+  const report: UndoReport = { why: new Set(), partial: 0 };
   try {
     // Antes de aplicar, el estado actual de lo que se va a tocar: es lo que hace la entrada contraria.
     counter = await mirrorOps(pid, ops);
     const due = await dueStateOf(ops.flatMap((op) => (op.t === "task.set" && op.data.dueDate !== undefined ? [op.id] : [])));
-    skipped = await applyUndo(pid, ops, { keepFiles: true });
+    skipped = await applyUndo(pid, ops, { keepFiles: true, report });
     await noticeUndoneDue(due, user.id, entry.createdAt);
   } catch (err) {
     await restore();
     throw err;
+  }
+  const note = missNote(report.why, await getT());
+  // No se ha aplicado nada (la tarea ya no existe, la columna tiene tarjetas…): se dice, en vez de «Deshecho», y la entrada
+  // se descarta con los ficheros que retenía para que el siguiente Ctrl+Z siga con la anterior.
+  if (ops.length && skipped - report.partial >= ops.length) {
+    await restore();
+    await discardEntries([{ id: entry.id }]);
+    const t = await getT();
+    const reason = note ?? t("ya no existe");
+    throw new AppError(undo ? t("No se ha podido deshacer: {reason}.", { reason }) : t("No se ha podido rehacer: {reason}.", { reason }));
   }
   // Historial: deshacer borra las entradas que registró la acción (y guarda una copia en la de rehacer);
   // rehacer las recrea y la nueva entrada de deshacer recuerda sus ids.
@@ -211,7 +263,7 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const t = await getT();
   const decoded = decodeLabel(entry.label);
   const natural = decoded ? undoneLabel(decoded, !undo) : null;
-  return { label: renderStoredLabel(entry.label, t), ...(natural ? { done: renderLabel(natural, t) } : {}), remaining, skipped, redoable };
+  return { label: renderStoredLabel(entry.label, t), ...(natural ? { done: renderLabel(natural, t) } : {}), ...(note && skipped ? { note } : {}), remaining, skipped, redoable };
 }
 
 /**
@@ -242,10 +294,11 @@ export async function redoChecked(projectId: string, taskId?: string | null, con
 
 /**
  * Deshace exactamente una entrada (la que devolvió una acción, p. ej. el aviso «Adjunto borrado»), aunque
- * después se hayan hecho otras cambios. Mismas comprobaciones que undoLast; deja su entrada de rehacer.
+ * después se hayan hecho otros cambios. Pregunta como undoChecked si otra persona cambió después lo mismo (se vuelve a
+ * llamar con `confirmed`); deja su entrada de rehacer.
  */
-export async function undoEntry(entryId: string) {
-  return runAction({ name: "undo.undoEntry", args: [entryId] }, async () => {
+export async function undoEntry(entryId: string, confirmed = false) {
+  return runAction({ name: "undo.undoEntry", args: [entryId, confirmed] }, async () => {
     const user = await requireUser();
     const entry = await db.undoEntry.findFirst({ where: { id: v.id.parse(entryId), userId: user.id, kind: "UNDO" } });
     if (!entry) throw new AppError("Esa acción ya se ha deshecho.");
@@ -260,6 +313,6 @@ export async function undoEntry(entryId: string) {
       // llegar otro (placeToast, toast-queue.ts), pero puede haberse hecho otro cambio sin aviso entretanto.
       if (latest?.id !== entry.id) throw new AppError("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.");
     }
-    return applyEntry("UNDO", user, entry.projectId, entry);
+    return applyChecked("UNDO", user, entry.projectId, entry, confirmed ? entry.id : null);
   });
 }

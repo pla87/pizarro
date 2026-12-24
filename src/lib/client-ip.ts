@@ -1,6 +1,8 @@
 // IP del cliente: la única regla para todo lo que la usa (límites de intentos, registro de actividad, sesiones y
 // dispositivos). Parte pura (sin Next ni node:http): se prueba en tests/client-ip.test.ts. La usa lib/request.ts.
 
+import { envFlag } from "./env-flag";
+
 type Env = Record<string, string | undefined>;
 
 /**
@@ -11,9 +13,6 @@ export const PEER_IP_HEADER = "x-pz-peer-ip";
 
 /** Marca global de que lib/peer-ip.ts está instalado en este proceso (si no, la cabecera podría venir del cliente). */
 export const PEER_IP_MARK = Symbol.for("pizarro.peerIp");
-
-const YES = new Set(["1", "true", "yes", "on"]);
-const NO = new Set(["0", "false", "no", "off"]);
 
 /**
  * ¿Hay un proxy delante en el que confiar (TRUST_PROXY)? Solo entonces valen X-Real-IP y X-Forwarded-For, que el
@@ -26,9 +25,8 @@ const NO = new Set(["0", "false", "no", "off"]);
  * proxy delante de `npm start` define TRUST_PROXY=1; quien publique el contenedor sin Caddy, TRUST_PROXY=0.
  */
 export function trustProxy(env: Env = process.env): boolean {
-  const v = env.TRUST_PROXY?.trim().toLowerCase();
-  if (v && YES.has(v)) return true;
-  if (v && NO.has(v)) return false;
+  const set = envFlag(env.TRUST_PROXY);
+  if (set !== undefined) return set;
   if (env.RAILWAY_ENVIRONMENT || env.RAILWAY_PROJECT_ID) return true;
   return env.PIZARRO_LAUNCHER === "docker";
 }
@@ -48,8 +46,7 @@ export function platformIpHeader(env: Env = process.env): string | null {
 
 /** ¿TRUST_PROXY tiene un valor que no se entiende? (se avisa en el log de arranque y se usa el valor por defecto). */
 export function trustProxyInvalid(env: Env = process.env): boolean {
-  const v = env.TRUST_PROXY?.trim().toLowerCase();
-  return !!v && !YES.has(v) && !NO.has(v);
+  return !!env.TRUST_PROXY?.trim() && envFlag(env.TRUST_PROXY) === undefined;
 }
 
 /** «::ffff:1.2.3.4» (IPv4 vista por un socket IPv6) → «1.2.3.4»; recorta y limita la longitud. */

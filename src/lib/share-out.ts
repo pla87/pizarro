@@ -16,6 +16,7 @@ import { getInstanceSettings } from "./instance";
 import { logEvent } from "./log";
 import { appUrl } from "./mail";
 import { excerpt as makeExcerpt, mentionRegex, mentionsToPlain } from "./mentions";
+import { hasVisibleChar } from "./name-spaces";
 import { dueChangeExcerpt, externalExcerpt } from "./notification-text";
 import { notifyTask, taskFollowerIds } from "./notify";
 import { rateLimit, rateIp, releaseRateLimit } from "./rate-limit";
@@ -443,7 +444,7 @@ export async function applyShareChange(share: ActiveShare, taskId: string, input
         return { notice: "due", label: { k: SHARE_UNDO_KEYS.due, p: { who: author, title } } };
       }
       const body = plainMentions((input.body ?? "").replace(/\r\n?/g, "\n").trim());
-      if (!body || [...body].length > MAX_SHARE_COMMENT) return { notice: "invalid", label: { k: "" } };
+      if (!hasVisibleChar(body) || [...body].length > MAX_SHARE_COMMENT) return { notice: "invalid", label: { k: "" } };
       const max = await getMaxCommentsPerTask();
       const comment = await db.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT 1 FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`;

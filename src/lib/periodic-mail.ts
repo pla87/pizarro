@@ -17,9 +17,10 @@ import { claimMail, keepClaim, recoverClaims, returnClaim } from "./mail-claims"
 import { generateProjectReportPdf } from "./report-build";
 import { WEEKLY_REPORT_LIST_LIMIT } from "./report";
 import { PDF_OUT_OF_MEMORY_MESSAGE } from "./report-render";
-import { digestDue, reportDue } from "./schedule";
+import { digestDue, isFutureDate, reportDue } from "./schedule";
 import type { CurrentUser } from "./session";
 import { isShuttingDown, onShutdown, trackInFlight } from "./shutdown";
+import { sameText } from "./same-text";
 
 // Envíos periódicos por email (resumen diario e informe semanal). Los lanza el mantenimiento cada hora;
 // ver schedule.ts para cuándo toca cada uno. Se «reserva» el envío antes de hacerlo (compare-and-set de la
@@ -297,16 +298,19 @@ type DigestUser = DigestPrefsUser & { name: string; email: string; locale: strin
 async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean | { smtpDown: unknown }> {
   // Reserva del envío: si otro proceso se adelantó, no hace nada.
   if (!(await claimMail("digest", u.id, u.lastDigestAt, now))) return false;
+  // Una fecha futura es de cuando el reloj del servidor iba adelantado: como si no hubiera anterior (las últimas 24 h). Sin
+  // esto el periodo quedaba vacío y ese día no llegaba nada.
+  const last = isFutureDate(u.lastDigestAt, now) ? null : u.lastDigestAt;
   const t0 = performance.now();
   let sending = false;
   try {
-    const digest = buildDigest(await gatherDigest(u, now, todayIso(tz, now), u.lastDigestAt));
+    const digest = buildDigest(await gatherDigest(u, now, todayIso(tz, now), last));
     await keepClaim("digest", u.id);
     if (digest.empty) return false; // sin novedades no se manda nada (el día queda reservado)
     const t: T = makeT(toLocale(u.locale));
     const unsub = unsubscribeLinks("digest", u.id, u.email);
     sending = true;
-    await sendMail({ to: u.email, ...digestEmail(digest, { name: u.name, baseUrl: appUrl(), period: digestPeriod(u.lastDigestAt, now), unsubscribeUrl: unsub.page }, t), headers: unsub.headers });
+    await sendMail({ to: u.email, ...digestEmail(digest, { name: u.name, baseUrl: appUrl(), period: digestPeriod(last, now), unsubscribeUrl: unsub.page }, t), headers: unsub.headers });
     sending = false;
     digestFailures.clear(u.id);
     logEvent({ category: "notify", action: "digest.sent", label: { k: "Resumen diario enviado a {name}", p: { name: u.name } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
@@ -336,7 +340,7 @@ function reportMail(opts: { projectName: string; url: string; orgName: string; s
   const noReply = noReplyNote(t);
   const unsub = unsubscribeFooter(opts.unsubscribeUrl, t);
   const text = `${intro}\n\n${t("Abrir el proyecto")}: ${opts.url}\n\n${note}\n${unsub.text}${noReply}\n`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
+  const html = `<div lang="${t("es")}" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
 <p>${escapeHtml(intro)}</p>
 <p><a href="${escapeHtml(opts.url)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">${escapeHtml(t("Abrir el proyecto"))}</a></p>
 <p style="color:#64748b;font-size:12px">${escapeHtml(note)}<br>${escapeHtml(noReply)}${unsub.html}</p></div>`;
@@ -350,7 +354,7 @@ function reportNotSentMail(opts: { name: string; projectName: string; url: strin
   const open = t("Abrir el proyecto");
   const noReply = noReplyNote(t);
   const text = `${paragraphs.join("\n\n")}\n\n${open}: ${opts.url}\n\n${noReply}\n`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
+  const html = `<div lang="${t("es")}" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0f172a;max-width:560px">
 ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
 <p><a href="${escapeHtml(opts.url)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">${escapeHtml(open)}</a></p>
 <p style="color:#64748b;font-size:12px">${escapeHtml(noReply)}</p></div>`;
@@ -465,7 +469,7 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
   const url = `${appUrl()}/p/${s.projectId}`;
   let sending = false;
   try {
-    const person = await db.user.findFirst({ where: { email: { equals: s.recipient, mode: "insensitive" }, active: true }, select: { locale: true } });
+    const person = await db.user.findFirst({ where: { email: sameText(s.recipient), active: true }, select: { locale: true } });
     const locale = toLocale(person ? person.locale : creator.locale);
     // Corto aunque el proyecto sea enorme: como mucho WEEKLY_REPORT_LIST_LIMIT tareas por listado, con «… y N más» y un
     // enlace al tablero (la descarga desde la app sigue con todas).
@@ -557,7 +561,7 @@ async function notifyReportRejected(s: Schedule, creator: Creator, url: string, 
     if (recent) return;
     const [project, person] = await Promise.all([
       db.project.findUnique({ where: { id: s.projectId }, select: { name: true } }),
-      db.user.findFirst({ where: { email: { equals: s.recipient, mode: "insensitive" } }, select: { name: true } }),
+      db.user.findFirst({ where: { email: sameText(s.recipient) }, select: { name: true } }),
     ]);
     if (!project) return;
     const t = makeT(toLocale(creator.locale));

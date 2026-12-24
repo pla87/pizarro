@@ -13,7 +13,7 @@ export const campos: Record<string, string> = {
   "Cliente": "Client",
   "Fecha de inicio": "Start date",
   "Importe en € de la tarea y si está pagado.": "Amount in € for the task and whether it is paid.",
-  "Horas estimadas y horas reales (de 0,25 en 0,25).": "Estimated and actual hours (in steps of 0.25).",
+  "Horas estimadas y horas reales (con hasta dos decimales).": "Estimated and actual hours (up to two decimals).",
   "Baja, media, alta o urgente, con insignia en la tarjeta.": "Low, medium, high or urgent, with a badge on the card.",
   "Texto corto (hasta 120 caracteres) con sugerencias de los clientes ya usados.": "Short text (up to 120 characters) with suggestions from the clients already used.",
   "Debe ser anterior o igual a la fecha límite.": "Must be on or before the due date.",

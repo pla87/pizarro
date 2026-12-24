@@ -30,6 +30,7 @@ import { buildTaskJson, GOOGLE_FILE_URL_RE, TASK_JSON_FIELD_LABEL, TASK_JSON_MAX
 import type { CurrentUser } from "./session";
 import type { Locale, T } from "@/i18n/core";
 import type { Prisma } from "@/generated/prisma/client";
+import { sameText } from "./same-text";
 
 /** Subtareas que se leen de un JSON como mucho (por tarea caben MAX_SUBTASKS; hasta aquí, las de más se avisan). */
 const PASTED_SUBTASKS_READ = 5000;
@@ -379,7 +380,7 @@ export class TaskJsonResolver {
     if (archivedWanted.length) {
       const titles = [...new Set(archivedWanted.map((i) => reqs[i]!.title!.trim()))].slice(0, 500);
       const rows = await db.task.findMany({
-        where: { projectId: this.projectId, archivedAt: { not: null }, OR: titles.map((title) => ({ title: { equals: title, mode: "insensitive" as const } })) },
+        where: { projectId: this.projectId, archivedAt: { not: null }, OR: titles.map((title) => ({ title: sameText(title) })) },
         select: { id: true, title: true },
         take: titles.length * 2 + 10,
       });

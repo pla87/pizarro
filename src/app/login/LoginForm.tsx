@@ -4,7 +4,7 @@ import { AUTH_TEXT_LINK } from "@/components/auth/AuthCard";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { login, type LoginState } from "@/actions/auth";
 import { reloadForNewVersion } from "@/components/VersionWatcher";
 import { useT } from "@/i18n/client";
@@ -45,6 +45,10 @@ export function LoginForm({ next: nextPath, google, password, emergency, notice,
   const [state, action, pending] = useActionState<LoginState, FormData>(guarded, {});
   // Controlado: React restablece los formularios tras cada acción y se perdería el email.
   const [email, setEmail] = useState("");
+  // Con «Entrar» desactivado mientras se comprueba, el foco se perdía: tras un error vuelve a la contraseña (que React vacía).
+  useEffect(() => {
+    if (state.error && (!document.activeElement || document.activeElement === document.body)) document.getElementById("password")?.focus();
+  }, [state]);
   // El proxy manda a /login?next=… y el navegador conserva el `#task=<id>` de la dirección original: se suma a `next` para
   // volver a la tarea abierta (el servidor no ve el fragmento).
   const hash = useSyncExternalStore(subscribeNothing, hashSnapshot, () => "");

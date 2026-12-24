@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { configWarnings } from "../src/lib/doctor-core";
 import { describe, test } from "node:test";
 import {
   envMailConfig, formatFrom, withSenderName, GMAIL_PRESET, isLocalSmtpHost, parseMailSettings, resolveMailConfig, sanitizeSmtpError, smtpErrorHint, smtpPlaintextAllowed, validateMailSettings, EMPTY_MAIL_SETTINGS,
@@ -117,4 +118,15 @@ test("parseMailMode: sin modo guardado, un smtp.gmail.com con remitente distinto
   assert.equal(parseMailMode("", "", from("", "", "")), "gmail");
   assert.equal(parseMailMode("", "smtp.example.com", from("", "", "")), "company");
   assert.equal(parseMailMode("gmail", "smtp.gmail.com", from("a@example.com", "X", "b@example.com")), "gmail");
+});
+
+test("SMTP_PORT vacía o que no es un puerto: 465 (el documentado), y el diagnóstico lo dice si no se entendía", () => {
+  const base = { SMTP_HOST: "smtp.example.com", SMTP_FROM: "a@example.com" };
+  for (const p of ["", "  ", "abc", "0", "70000", undefined]) {
+    const c = envMailConfig({ ...base, SMTP_PORT: p })!;
+    assert.deepEqual([c.port, c.secure], [465, true], String(p));
+  }
+  assert.equal(envMailConfig({ ...base, SMTP_PORT: ' "587" ' })!.port, 587);
+  assert.ok(configWarnings({ ...base, SMTP_PORT: "abc" }).some((w) => w.code === "smtp_port_invalid"));
+  assert.ok(!configWarnings({ ...base, SMTP_PORT: "" }).some((w) => w.code === "smtp_port_invalid"));
 });

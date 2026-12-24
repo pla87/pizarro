@@ -35,10 +35,16 @@ function renderParam(p: Param, t: T): string | number {
   return renderLabel(p, t);
 }
 
+/** «A», «B»: los títulos de un lote se guardan ya unidos y con las comillas del español; en inglés, “A”, “B”. */
+function localQuotes(titles: string, t: T): string {
+  const [open, close] = t("«{title}»", { title: "\n" }).split("\n");
+  return !open || open === "«" ? titles : titles.replace(/(^|, )«/g, `$1${open}`).replace(/»(?=, |$)/g, close ?? "");
+}
+
 /** Texto de la etiqueta en el idioma de `t`. */
 export function renderLabel(label: Label, t: T): string {
   const vars: Record<string, string | number> = {};
-  for (const [name, p] of Object.entries(label.p ?? {})) vars[name] = renderParam(p, t);
+  for (const [name, p] of Object.entries(label.p ?? {})) vars[name] = name === "titles" && typeof p === "string" ? localQuotes(p, t) : renderParam(p, t);
   return t(label.k, vars);
 }
 

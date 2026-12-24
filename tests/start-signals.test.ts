@@ -52,6 +52,9 @@ async function fakeBoot(dir: string, log: string, fail = false): Promise<void> {
   );
 }
 
+/** Lo imprescindible para arrancar (sin base de datos: las tareas de arranque son de mentira). */
+const ENV = { DATABASE_URL: "postgresql://u:p@127.0.0.1:1/pizarro", SESSION_SECRET: "x".repeat(32), TOKEN_SECRET: "", ENCRYPTION_KEY: "", TOKEN_SECRET_PREVIOUS: "", ENCRYPTION_KEY_PREVIOUS: "" };
+
 test("start-local.mjs: sin dist/boot.mjs, o si fallan las tareas de arranque, no arranca el servidor", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "pz-start-boot-"));
   try {
@@ -60,11 +63,20 @@ test("start-local.mjs: sin dist/boot.mjs, o si fallan las tareas de arranque, no
     for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "migrate.mjs"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
     const log = path.join(dir, "server.log");
     await writeFile(path.join(dir, ".next", "standalone", "server.js"), `require("fs").appendFileSync(${JSON.stringify(log)}, "listo\\n");`);
-    const run = () => spawnSync(process.execPath, [path.join(dir, "scripts", "start-local.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, npm_lifecycle_event: "" } });
+    const run = (extra: Record<string, string> = {}) =>
+      spawnSync(process.execPath, [path.join(dir, "scripts", "start-local.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, ...ENV, npm_lifecycle_event: "", ...extra } });
     let r = run();
     assert.equal(r.status, 1);
     assert.match(r.stderr, /No existe dist\/boot\.mjs/);
     await fakeBoot(dir, log, true);
+    // Secretos cortos o DATABASE_URL mal copiada: se dice antes de nada, como en el contenedor (start.sh).
+    r = run({ SESSION_SECRET: "corta", ENCRYPTION_KEY: "x" });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /SESSION_SECRET, ENCRYPTION_KEY faltan o son demasiado cortas/);
+    assert.doesNotMatch(r.stderr, /base inaccesible/);
+    r = run({ DATABASE_URL: `"${ENV.DATABASE_URL}"` });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /DATABASE_URL va entre comillas/);
     r = run();
     assert.equal(r.status, 1);
     assert.match(r.stderr, /base inaccesible[\s\S]*Fallaron las tareas de arranque[\s\S]*código 1/);
@@ -101,7 +113,7 @@ test("`npm start` parado con SIGTERM al pid de npm: el servidor se apaga de form
         `setInterval(() => {}, 1000);`,
       ].join("\n"),
     );
-    const npm = spawn("npm", ["start", "--silent"], { cwd: dir, stdio: "ignore", env: { ...process.env, npm_config_update_notifier: "false" } });
+    const npm = spawn("npm", ["start", "--silent"], { cwd: dir, stdio: "ignore", env: { ...process.env, ...ENV, npm_config_update_notifier: "false" } });
     let server = 0;
     for (let i = 0; i < 200 && !server; i++) {
       await sleep(50);

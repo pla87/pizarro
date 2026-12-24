@@ -213,6 +213,20 @@ try {
     }, c.md);
     await sleep(500);
   }
+  // (Ronda 92) Una tabla sola: lo que se escribe después va detrás (la tabla quedaba elegida y la primera tecla la sustituía),
+  // y Ctrl+Intro la guarda.
+  for (const [title, typed, md] of [["Tabla y texto", "Q", "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nQ"], ["Tabla y Ctrl Intro", "", "| a | b |\n| --- | --- |\n| 1 | 2 |"]]) {
+    await openNew();
+    await p.locator('input[id$="-title"]').first().fill(title);
+    const box = U.dialog(p).locator("[contenteditable=true]").first();
+    await box.click();
+    await pasteSynthetic({ bytes: null, html: "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>", text: "a\tb\n1\t2" });
+    await box.locator("table[data-md-table]").waitFor({ timeout: 5000 });
+    if (typed) await p.keyboard.type(typed);
+    await p.keyboard.press("Control+Enter");
+    await L.eqEventually(`TABLA sola (${title}): se guarda entera`, async () => ((await desc(title)) ?? "").trim(), md);
+    await sleep(500);
+  }
   // Una tabla del propio editor, copiada y pegada con el teclado: conserva su alineación y su formato.
   const own = "| a | b |\n|:-|-:|\n| `1` | **2** |";
   await L.seedTasks(COL.backlog, ["Tabla propia"]);

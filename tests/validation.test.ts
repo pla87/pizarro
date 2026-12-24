@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkUrl, email, id } from "../src/lib/validation";
+import { charCount, isTooLong } from "../src/lib/char-count";
+import { description, linkUrl, email, id } from "../src/lib/validation";
 import { newFileId } from "../src/lib/uploads";
 
 test("solo admite enlaces http(s)", () => {
@@ -26,4 +27,13 @@ test("ids: cuid, newFileId y los de las pruebas; nada de caracteres que PostgreS
     assert.equal(r.success, false, JSON.stringify(bad));
     assert.equal(r.error?.issues[0]?.message, "No encontrado o sin acceso.");
   }
+});
+
+test("la pantalla y el servidor cuentan igual los caracteres de una descripción (un emoji es uno)", () => {
+  const MAX = 20_000;
+  for (const [text, ok] of [["a".repeat(MAX), true], ["a".repeat(MAX + 1), false], ["😀".repeat(MAX), true], ["😀".repeat(MAX + 1), false]] as const) {
+    assert.equal(description.safeParse(text).success, ok);
+    assert.equal(isTooLong(text, MAX), !ok);
+  }
+  assert.equal(charCount("a😀ñ"), 3);
 });

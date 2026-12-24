@@ -1,17 +1,29 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { checkUploads, DEFAULT_MIN_FREE_MB, evaluateHealth, isLowDisk, lowDiskSpace, minFreeBytes } from "../src/lib/health";
 import { shouldExitOnUncaught } from "../src/lib/process-errors";
-import { appTimeZone, formatDate } from "../src/lib/format";
+import { appTimeZone, fileStamp, formatDate } from "../src/lib/format";
 
 const MB = 1024 * 1024;
 const okUploads = { writable: true, freeBytes: 10_000 * MB };
 
 test("salud: todo bien → ok", () => {
   assert.deepEqual(evaluateHealth({ dbOk: true, uploads: okUploads, minFreeBytes: 200 * MB }), { ok: true });
+});
+
+test("salud: si la carpeta de subidas es en realidad un fichero, no se puede escribir en ella", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "pz-health-file-"));
+  try {
+    const file = path.join(dir, "uploads");
+    await writeFile(file, "");
+    assert.equal((await checkUploads(file)).writable, false);
+    assert.equal((await checkUploads(dir)).writable, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("salud: motivos en orden de gravedad", () => {
@@ -91,6 +103,8 @@ test("zona horaria: en el servidor sale de APP_TIMEZONE en tiempo de ejecución"
     process.env.APP_TIMEZONE = "America/Mexico_City";
     assert.equal(appTimeZone(), "America/Mexico_City");
     assert.equal(formatDate("2026-10-25T12:00:00Z", "timeHm"), "06:00");
+    // Nombre de los ficheros que se descargan (Logs, diagnóstico): el día y la hora de la app, no los de UTC.
+    assert.equal(fileStamp(new Date("2026-10-25T02:05:00Z")), "2026-10-24-20-05");
   } finally {
     if (prev === undefined) delete process.env.APP_TIMEZONE;
     else process.env.APP_TIMEZONE = prev;

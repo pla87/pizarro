@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { requestPasswordReset } from "@/actions/auth";
 import { AUTH_TEXT_LINK } from "@/components/auth/AuthCard";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
 
@@ -18,7 +19,7 @@ export function ForgotForm() {
   if (sent) {
     return (
       <div className="space-y-4 text-sm">
-        <p>{t("Si existe una cuenta con ese email, te hemos enviado un enlace para elegir una contraseña nueva. Caduca en 30 minutos.")}</p>
+        <p role="status" tabIndex={-1} ref={focusOnMount} className="outline-none">{t("Si existe una cuenta con ese email, te hemos enviado un enlace para elegir una contraseña nueva. Caduca en 30 minutos.")}</p>
         <Link href="/login" className="btn-secondary w-full">{t("Volver a iniciar sesión")}</Link>
       </div>
     );

@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, restoreSession, saveSession, SESSION_EXPIRED } from "./helpers";
 import { deleteMyAccount, sendAccountDeleteCode } from "../../src/actions/profile";
 import { deleteUser, updateUser } from "../../src/actions/users";
+import { deleteTask, updateTask } from "../../src/actions/tasks";
+import { undoLast } from "../../src/actions/undo";
 import { getCurrentUser } from "../../src/lib/session";
 import { hashPassword } from "../../src/lib/password";
 import { encryptSecret } from "../../src/lib/crypto";
@@ -563,4 +565,19 @@ test("borrar una cuenta quita su nombre de «Asignó la tarea a…», salvo que 
   await eraseUser(twin.id, { self: true });
   const labels = (await loadTaskHistory(task.id, makeT("es"))).map((h) => h.text).sort();
   assert.deepEqual(labels, ["Asignó la tarea a Nombre Repetido", "Asignó la tarea a Usuario eliminado"]);
+});
+
+test("borrar una cuenta: su nombre tampoco vuelve al deshacer el borrado de una tarea que tenía asignada", async () => {
+  const me = await makeUser();
+  const gone = await makeUser({ name: "Mengana «Única» \"M\" \\ ñ" });
+  const f = await makeProject({ members: [me, gone] });
+  const task = await makeTask(f);
+  await loginAs(me);
+  expectOk(await updateTask(task.id, { assigneeId: gone.id }));
+  expectOk(await deleteTask(task.id));
+  await eraseUser(gone.id, { self: true });
+  expectOk(await undoLast(f.project.id));
+  const texts = (await loadTaskHistory(task.id, makeT("es"))).map((h) => h.text);
+  assert.ok(texts.includes("Asignó la tarea a Usuario eliminado"), texts.join(" | "));
+  assert.ok(!texts.some((x) => x.includes("Mengana")), texts.join(" | "));
 });

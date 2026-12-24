@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.86.0 (`stable` y la etiqueta `v1.86.0`, publicada desde la sesión en la nube de la ronda 91).
+**Versión publicada:** la v1.86.1 (`stable` y la etiqueta `v1.86.1`, publicada desde la sesión en la nube de la ronda 92).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -286,20 +286,23 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   aplicadas, más una de seguridad (en privado). Lo que más se nota: etiquetas sin gemelas en mayúsculas, avisos cuando algo no cabe o
   no se guarda, lo escrito que ya no se pierde al archivar o renombrar, importar de Trello, Jira, Asana y ClickUp, y copias con el reloj
   adelantado. Sin migraciones. 4202 e2e. Prueba en real: `docs/PRUEBAS.md` §40.
+- **Ronda 92 (v1.86.1):** 615 comprobaciones más (`docs/BUGS-300.md`, 1296 a 1910) y sus fallos arreglados: editor visual,
+  deshacer cuando otra persona ha cambiado lo mismo, móvil con el teclado abierto, foco, instalación con variables mal escritas y
+  seguridad (en privado). Sin migraciones. 4270 e2e. Prueba en real: `docs/PRUEBAS.md` §41. Mejoras 48 a 61, por decidir.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
 `docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
 comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
 
-**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras las rondas 88 a 91» y el de las 85 a 87: qué pasar, dónde y
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 92» y los de las 88 a 91 y 85 a 87: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
 build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
 `npx knip@5` (clasificador de permisos): pasarlo en local.
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 47) y en `docs/FUTURO.md`; ninguna se empieza sin que el
+`docs/BUGS-300.md`, «Mejoras pendientes» (11 a 16, 26, 27 y 29 a 61) y en `docs/FUTURO.md`; ninguna se empieza sin que el
 propietario la elija.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
@@ -308,7 +311,7 @@ propietario la elija.
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

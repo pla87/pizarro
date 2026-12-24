@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { AppError } from "@/lib/errors";
 import { assertDiskRoom } from "@/lib/disk-space";
 import { ArchiveError, zipDetail } from "@/lib/project-export/errors";
+import { assertStillAllowed } from "@/lib/access";
 import { logError, logEvent } from "@/lib/log";
 import { assertCsvHeader } from "@/lib/foreign-import/csv";
 import { decodeText, foreignMaxBytes, sniffFormat } from "@/lib/foreign-import/parse";
@@ -127,6 +128,8 @@ async function handlePost(req: Request): Promise<Response> {
     } finally {
       guard.stop();
     }
+    // Recibirlo puede tardar horas: se vuelve a mirar la cuenta (activa, sin cambio de contraseña forzado y aún administradora).
+    if ((await assertStillAllowed(user)) !== "ADMIN") throw new AppError("No tienes permiso para esta acción.", 403);
     if (received === 0) throw new AppError("No se ha recibido ningún archivo.");
 
     const head = await readHead(temp);

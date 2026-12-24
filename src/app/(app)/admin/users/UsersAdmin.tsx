@@ -188,7 +188,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
             </div>
             {/* Insignias: en el escritorio, en la fila; en el móvil, en una segunda línea bajo el nombre. */}
             <div data-user-badges className="flex flex-wrap items-center gap-1.5 max-sm:order-last max-sm:basis-full max-sm:pl-12 sm:contents">
-              <span className={cn("badge", u.role === "ADMIN" ? "bg-brand-50 text-brand-700 ring-brand-500/20" : "bg-slate-100 text-slate-600 ring-slate-500/20")}>
+              <span className={cn("badge", u.role === "ADMIN" ? "bg-brand-50 text-brand-700 ring-brand-500/20 dark:bg-brand-500/15 dark:text-brand-100" : "bg-slate-100 text-slate-600 ring-slate-500/20")}>
                 {u.role === "ADMIN" ? t("Admin") : t("Miembro")}
               </span>
               {!u.active && <span className="badge bg-slate-100 text-slate-500 ring-slate-400/20">{t("Inactivo")}</span>}

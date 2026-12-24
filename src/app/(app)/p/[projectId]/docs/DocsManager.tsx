@@ -4,6 +4,7 @@ import { retryKeys } from "@/lib/retry-key";
 import { AlertCircle, ArrowLeft, Code2, Download, Eye, File as FileIcon, FileCode, FileImage, FileText, FileType, Loader2, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, Search, StickyNote, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { focusWhenGone } from "@/components/ui/keep-focus";
 import { createNote, deleteDocument, deleteDocumentForever, renameDocument, restoreDocument, searchNotes, setDocumentPinned } from "@/actions/documents";
 import { filesFrom, formatBytes, useFileDrop } from "@/components/board/upload";
 import { openFilesDirectly } from "@/lib/file-picker";
@@ -201,8 +202,11 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
   };
 
   const [noteRetry] = useState(retryKeys);
+  const newNoteButton = useRef<HTMLButtonElement>(null);
   async function newNote() {
     if (creating) return;
+    // Al botón de arriba, que sigue ahí al cerrar la nota (el de la lista vacía desaparece): el foco vuelve a él.
+    newNoteButton.current?.focus();
     setCreating(true);
     let res: Awaited<ReturnType<typeof createNote>>;
     try {
@@ -481,7 +485,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
               {showTrash ? <ArrowLeft size={16} /> : <Trash2 size={16} />} {showTrash ? t("Volver a la documentación") : t("Papelera ({n})", { n: trashed.length })}
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={() => void newNote()} disabled={full || creating} data-testid="docs-new-note">
+          <button type="button" className="btn-secondary" ref={newNoteButton} onClick={() => void newNote()} disabled={full && !creating} aria-busy={creating} data-testid="docs-new-note">
             {creating ? <Loader2 size={16} className="animate-spin" /> : <StickyNote size={16} />} {t("Nueva nota")}
           </button>
           <button type="button" className="btn-primary" onClick={() => fileInput.current?.click()} disabled={full}>
@@ -689,6 +693,8 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const [name, setName] = useState(doc.name);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(doc.name);
+  const renameForm = useRef<HTMLFormElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   // El tamaño de una nota cambia al escribir (el de la lista llega con el refresco al cerrar).
   const [size, setSize] = useState(doc.size);
@@ -730,14 +736,19 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
 
   async function rename() {
     const next = draft.trim();
-    if (!next || next === name) return setEditing(false);
+    if (!next || next === name) return stopRenaming();
     setBusy(true);
     const res = await renameDocument(doc.id, next).catch((e: unknown) => actionThrowResult(e, t));
     setBusy(false);
     if (!res.ok) return failed(res);
     setName(res.data.name);
-    setEditing(false);
+    stopRenaming();
     safeRefresh();
+  }
+  /** Cierra el campo del nombre; el foco vuelve al lápiz. */
+  function stopRenaming() {
+    focusWhenGone(renameForm.current, () => renameButton.current);
+    setEditing(false);
   }
 
   return (
@@ -758,15 +769,15 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       title={
         editing ? (
           // Escape deja el nombre como estaba; sin cerrar el visor.
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(false); setDraft(name); } }}>
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stopRenaming(); setDraft(name); } }} ref={renameForm}>
             <input className="input" value={draft} maxLength={120} autoFocus aria-label={t("Nombre del documento")} onChange={(e) => setDraft(e.target.value)} />
             <button type="submit" className="btn-primary" disabled={busy}>{t("Guardar")}</button>
-            <button type="button" className="btn-secondary" onClick={() => { setEditing(false); setDraft(name); }}>{t("Cancelar")}</button>
+            <button type="button" className="btn-secondary" onClick={() => { stopRenaming(); setDraft(name); }}>{t("Cancelar")}</button>
           </form>
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <span dir="auto" className="truncate">{name}</span>
-            <button type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setEditing(true); }}>
+            <button ref={renameButton} type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setEditing(true); }}>
               <Pencil size={14} />
             </button>
           </span>
@@ -774,7 +785,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
       }
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-500 in-data-pz-short:hidden">
             {formatBytes(size, locale)} · {doc.createdByName ?? t("Usuario eliminado")} · {docDates({ createdAt: doc.createdAt, changedAt }, t, locale)}
           </span>
           <span className="flex flex-wrap gap-2">

@@ -319,6 +319,32 @@ if (only.includes("ajustes")) {
   await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, fieldsBefore]);
   await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
 
+  // (Ronda 92) Con espacios de más o «025», lo guardado es lo que se ve y deja de contar como cambiado: guardar después la
+  // descripción no pisa el nombre que ha puesto otra persona, ni se pregunta al salir.
+  const saveIn = (id) => page.locator("form", { has: page.locator(id) }).getByRole("button", { name: "Guardar", exact: true }).click();
+  const saved = async () => (await L.q(`SELECT name, description, "fileMaxMb" FROM "Project" WHERE id=$1`, [p.id]))[0];
+  const before = await saved();
+  await page.goto(`${L.BASE}/p/${p.id}/settings`);
+  await page.waitForLoadState("networkidle");
+  await page.locator("#p-name").fill("r92  con espacios ");
+  await saveIn("#p-name");
+  await L.eqEventually("AJUSTES: el nombre se guarda sin espacios de más", async () => (await saved()).name, "r92 con espacios");
+  await L.eqEventually("AJUSTES: y el campo enseña lo guardado", () => page.locator("#p-name").inputValue(), "r92 con espacios");
+  await page.waitForLoadState("networkidle");
+  await L.q(`UPDATE "Project" SET name='r92 de otra persona' WHERE id=$1`, [p.id]);
+  await page.locator("#p-desc").fill("r92 solo la descripción");
+  await saveIn("#p-desc");
+  await L.eqEventually("AJUSTES: guardar solo la descripción deja el nombre de la otra persona", async () => { const x = await saved(); return [x.name, x.description]; }, ["r92 de otra persona", "r92 solo la descripción"]);
+  await page.goto(`${L.BASE}/p/${p.id}/settings?tab=adjuntos`);
+  await page.waitForLoadState("networkidle");
+  const mb = page.locator("section", { hasText: "Tamaños máximos" }).locator("input[type=number]").first();
+  await mb.fill(`0${before.fileMaxMb}`);
+  await mb.press("Enter");
+  await L.eqEventually("AJUSTES: el tope «0…» se ve como se guarda", () => mb.inputValue(), String(before.fileMaxMb));
+  await page.getByRole("link", { name: "Ir al tablero" }).click();
+  L.check("AJUSTES: y al salir no pregunta por cambios sin guardar", await page.waitForURL((u) => u.pathname === `/p/${p.id}`, { timeout: 10000 }).then(() => true, () => false));
+  await L.q(`UPDATE "Project" SET name=$2, description=$3 WHERE id=$1`, [p.id, before.name, before.description]);
+
   await page.goto(`${L.BASE}/p/${p.id}/settings`);
   // Con la página ya activa: escribir justo mientras React toma el campo mezcla lo escrito con lo que había.
   await page.waitForLoadState("networkidle");

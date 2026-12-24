@@ -3,6 +3,7 @@ import { logEvent } from "@/lib/log";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { getT } from "@/i18n/server";
+import { fileStamp } from "@/lib/format";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,11 +19,11 @@ export async function GET() {
   }
   const report = await collectDiagnostics({ source: "app" });
   logEvent({ category: "api", action: "admin.doctor", label: { k: "Descarga del diagnóstico" }, userId: user.id, userName: user.name, path: "/api/admin/doctor" });
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const stamp = fileStamp();
   return new Response(JSON.stringify(report, null, 2), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Content-Disposition": `attachment; filename="diagnostico-pizarro-${stamp}.json"`,
+      "Content-Disposition": `attachment; filename="${t("diagnostico-pizarro")}-${stamp}.json"`,
       "Cache-Control": "no-store",
     },
   });

@@ -53,7 +53,7 @@ interface ModalProps {
 }
 
 /** Pila de modales abiertos (el último es el de más arriba): solo él responde a Escape y al clic en el fondo. */
-const modalStack: { close: () => void }[] = [];
+const modalStack: { close: () => void; panel: () => HTMLElement | null }[] = [];
 /** Hay algún Modal abierto (para que un menú que no está dentro de él no se lleve el Escape). */
 export function hasOpenModal(): boolean {
   return modalStack.length > 0;
@@ -180,6 +180,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   // En móvil el contenedor sigue al viewport visual (alto y desplazamiento): con el teclado abierto el diálogo ocupa justo
   // la zona visible y no se puede "subir" dejando ver el tablero debajo.
   const [vv, setVv] = useState<{ h: number; top: number } | null>(null);
+  // Queda poca altura (en Android la página entera encoge con el teclado; en iOS, solo la zona visible).
+  const [low, setLow] = useState(false);
   useEffect(() => {
     if (!open) return;
     const v = window.visualViewport;
@@ -187,6 +189,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
     const mq = window.matchMedia("(max-width: 639px)");
     const sync = () => {
       // Solo en móvil, y solo si el viewport visual difiere del layout (teclado abierto); si no, el CSS normal basta.
+      setLow(mq.matches && v.height < 480);
       const differs = mq.matches && Math.abs(v.height - window.innerHeight) > 1;
       setVv((prev) => {
         if (!differs) return prev === null ? prev : null;
@@ -221,7 +224,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
-    const entry = { close: () => onCloseRef.current() };
+    const entry = { close: () => onCloseRef.current(), panel: () => panelRef.current };
     modalStack.push(entry);
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== entry) return;
@@ -246,6 +249,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
       modalStack.splice(modalStack.indexOf(entry), 1);
       if (--scrollLocks === 0) unlockBodyScroll();
       previous?.focus?.();
+      // Lo que lo abrió ya no está (una opción de menú, un botón que se ha ido): el foco se queda en el diálogo de debajo, no en <body>.
+      if (!document.activeElement || document.activeElement === document.body) modalStack[modalStack.length - 1]?.panel()?.focus({ preventScroll: true });
     };
   }, [open]);
 
@@ -264,7 +269,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
   // de la hoja y no flotando encima: flotantes tapaban lo que se estaba viendo (la vista previa de un documento) y los botones
   // del pie. En escritorio van al lado del panel (abajo).
   const mobileButtons = mobileAdd && onAddSecond && side === "center" ? (
-    <span className="ml-auto flex items-center gap-2 lg:hidden">
+    <span className="ml-auto flex items-center gap-2 in-data-pz-short:hidden lg:hidden">
       {onAddSecondBulk && (
         <button type="button" onClick={onAddSecondBulk} className={cn(BULK_BTN_LOOK, "flex h-10 w-10")} aria-label={t("Crear varias tareas")}>
           <PlusStack size={20} />
@@ -309,6 +314,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
         aria-labelledby={!ariaLabel && !header && title ? titleId : undefined}
         aria-label={ariaLabel}
         tabIndex={-1}
+        // Con el teclado en pantalla: lo prescindible del pie se oculta (`in-data-pz-short:hidden`).
+        data-pz-short={low ? "" : undefined}
         style={{ "--mw": SIZE_REM[size], ...(vv ? { "--vvh": `${vv.h}px` } : {}) } as React.CSSProperties}
         className={cn(
           "relative flex w-full flex-col border border-slate-200 bg-white shadow-2xl outline-none sm:rounded-2xl dark:border-slate-600/70 dark:bg-slate-900",

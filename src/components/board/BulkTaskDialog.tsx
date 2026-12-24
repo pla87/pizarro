@@ -216,7 +216,13 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
         </>
       }
     >
-      <form id="bulk-tasks" onSubmit={submit} className="space-y-3">
+      <form id="bulk-tasks" onSubmit={submit} className="space-y-3" onKeyDown={(e) => {
+        // Ctrl/⌘+Intro en cualquier campo las crea, como en «Nueva tarea».
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}>
         <div>
           <label className="label" htmlFor="bt-column">{t("Columna")}</label>
           <select id="bt-column" className="input" value={columnId} onChange={(e) => changeColumn(e.target.value)}>

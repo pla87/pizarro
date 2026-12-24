@@ -7,7 +7,8 @@
 // pizarro-production.up.railway.app): sin APP_URL, se usa https://<ese dominio>. Igual en Render, que inyecta
 // RENDER_EXTERNAL_URL (https://<servicio>.onrender.com), y en Fly.io, que inyecta FLY_APP_NAME (la app responde en
 // https://<nombre>.fly.dev). Con un dominio propio hay que definir APP_URL (esas variables siguen siendo las de la
-// plataforma). Sin dependencias: lo usan también los scripts (dist/*.mjs).
+// plataforma). Lo usan también los scripts (dist/*.mjs).
+import { envText } from "./env-flag";
 
 type Env = Record<string, string | undefined>;
 
@@ -17,6 +18,9 @@ type PlatformSource = "railway" | "render" | "fly";
 
 /** Marca que deja applyAppUrlFallback para que los procesos hijos (y el diagnóstico) sepan que no la puso nadie. */
 const SOURCE_VAR = "PIZARRO_APP_URL_SOURCE";
+
+/** Marca de que APP_URL estaba puesta pero no se entendía (y se ha quitado): la señala el diagnóstico (configWarnings). */
+export const APP_URL_INVALID_VAR = "PIZARRO_APP_URL_INVALID";
 
 /** Un nombre de host (sin esquema, ruta, puerto ni espacios), con al menos un punto. */
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -50,9 +54,33 @@ function platformUrl(env: Env): { url: string; source: PlatformSource } | null {
   return null;
 }
 
-/** APP_URL que vale para este entorno y de dónde sale (sin tocar `env`). */
+/** Con un servidor local (probar en el propio ordenador), sin esquema se entiende http. */
+const LOCAL_HOST = /^(localhost|127(\.\d+){3}|\[::1\])(:|\/|$)/i;
+
+/**
+ * APP_URL tal como la escribe la gente (sin `https://`, en mayúsculas, con una sola barra, espacios, comillas, ruta o barra
+ * final) en su forma útil: esquema, servidor y puerto. null si no se entiende o no es http(s). Sin arreglarla, los enlaces
+ * de los emails y la vuelta de Google salían rotos, o la cookie de sesión sin `Secure`.
+ */
+export function normalizeAppUrl(raw: string | undefined): string | null {
+  const v = envText(raw);
+  if (!v) return null;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/+/i.exec(v);
+  if (scheme && !/^https?$/i.test(scheme[1]!)) return null;
+  const rest = scheme ? v.slice(scheme[0].length) : v;
+  const proto = scheme ? scheme[1]!.toLowerCase() : LOCAL_HOST.test(rest) ? "http" : "https";
+  try {
+    const u = new URL(`${proto}://${rest}`);
+    // Un nombre suelto («pizarro») solo vale con su esquema puesto (http://pizarro:3000, un servidor de la red de casa).
+    return u.hostname && (scheme || u.hostname.includes(".") || LOCAL_HOST.test(u.hostname) || u.port) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** APP_URL que vale para este entorno y de dónde sale (sin tocar `env`). Una que no se entiende, como si no estuviera. */
 export function resolveAppUrl(env: Env = process.env): { url: string | null; source: AppUrlSource } {
-  const explicit = env.APP_URL?.trim();
+  const explicit = normalizeAppUrl(env.APP_URL);
   if (explicit) {
     const marked = env[SOURCE_VAR];
     return { url: explicit, source: isPlatform(marked) ? marked : "env" };
@@ -63,10 +91,20 @@ export function resolveAppUrl(env: Env = process.env): { url: string | null; sou
 /**
  * Al arrancar (instrumentation.ts, dist/boot.mjs y los scripts de la línea de órdenes): si falta APP_URL y la plataforma
  * (Railway, Render o Fly.io) da su dirección pública, la fija en `env` para todo el proceso (y los que lance) y lo dice
- * una vez en el log con `log`. Devuelve de dónde sale APP_URL.
+ * una vez en el log con `log`. Una APP_URL escrita de otra forma queda en `env` ya arreglada (normalizeAppUrl), y una que
+ * no se entiende se quita (con APP_URL_INVALID_VAR para el diagnóstico), diciéndolo. Devuelve de dónde sale APP_URL.
  */
 export function applyAppUrlFallback(env: Env = process.env, log: ((message: string) => void) | null = (m) => console.log(m)): AppUrlSource {
   const { url, source } = resolveAppUrl(env);
+  if (env.APP_URL?.trim() && !normalizeAppUrl(env.APP_URL)) {
+    log?.("APP_URL no es una dirección válida (debe ser como https://pizarro.example.com): no se usa. Corrígela en las variables del servicio.");
+    env[APP_URL_INVALID_VAR] = "1";
+    delete env.APP_URL;
+  } else if (source === "env" && url && env.APP_URL !== url) {
+    // Una barra al final no se dice: vale igual.
+    if (env.APP_URL !== `${url}/`) log?.(`APP_URL se lee como ${url}: corrígela en las variables del servicio.`);
+    env.APP_URL = url;
+  }
   if (isPlatform(source) && url && !env.APP_URL?.trim()) {
     env.APP_URL = url;
     env[SOURCE_VAR] = source;

@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import { NodeSelection, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 
 /**
  * Supr al final del último elemento de una lista seguida de un párrafo vacío: borra ese párrafo.
@@ -40,5 +41,31 @@ export const ListDeleteFix = Extension.create({
         return true;
       },
     };
+  },
+});
+
+/** Marca de los pegados que mete el propio campo (Markdown), para CursorAfterPastedTable: los demás ya llevan la suya. */
+export const PASTED = "pzPasted";
+
+/**
+ * Tras pegar una tabla, el cursor va detrás de ella. ProseMirror la dejaba seleccionada (es un bloque de una pieza) y la
+ * primera letra que se escribía a continuación la sustituía entera.
+ */
+export const CursorAfterPastedTable = Extension.create({
+  name: "cursorAfterPastedTable",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction(trs, _old, state) {
+          const { selection: sel, schema } = state;
+          if (!trs.some((tr) => tr.getMeta("uiEvent") === "paste" || tr.getMeta(PASTED))) return null;
+          if (!(sel instanceof NodeSelection) || sel.node.type.name !== "markdownTable") return null;
+          const next = Selection.findFrom(state.doc.resolve(sel.to), 1, true);
+          if (next) return state.tr.setSelection(next);
+          const tr = state.tr.insert(sel.to, schema.nodes.paragraph!.create());
+          return tr.setSelection(TextSelection.create(tr.doc, sel.to + 1));
+        },
+      }),
+    ];
   },
 });

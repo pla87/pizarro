@@ -1,4 +1,5 @@
 import "server-only";
+import { isUniqueColumnRole, type ColumnRoleValue } from "./constants";
 import { db } from "./db";
 import { COLUMN_LEFT_KEYS, fingerprintOps, type UndoOp } from "./undo";
 
@@ -21,14 +22,16 @@ export interface UndoConflicts {
   added: { comments: number; attachments: number; links: number };
   /** La huella de la entrada cambió pero el historial no dice quién (cambios que no dejan historial). */
   generic: boolean;
+  /** Un rol que solo tiene una columna («Siguiente salto», «En producción») lo tiene ahora otra, que lo perdería. */
+  roleFrom: { column: string; role: ColumnRoleValue } | null;
   /** Otra persona generó después la web de «Compartir fuera» de una columna que dejaría de serlo: su enlace se perdería. */
   shareLink: boolean;
 }
 
 /** ¿Han cambiado después las columnas que toca la entrada? (y si alguna comparte fuera con un enlace de otra persona). */
-async function columnConflicts(ops: UndoOp[], userId: string, projectId: string, since: Date): Promise<{ changed: boolean; shareLink: boolean }> {
+async function columnConflicts(ops: UndoOp[], userId: string, projectId: string, since: Date): Promise<{ changed: boolean; shareLink: boolean; roleFrom: UndoConflicts["roleFrom"] }> {
   const columnOps = ops.flatMap((op) => (op.t === "column.set" || op.t === "column.remove" ? [op] : []));
-  if (!columnOps.length) return { changed: false, shareLink: false };
+  if (!columnOps.length) return { changed: false, shareLink: false, roleFrom: null };
   const rows = new Map((await db.column.findMany({ where: { id: { in: columnOps.map((op) => op.id) }, projectId } })).map((c) => [c.id, c]));
   const changed = columnOps.some((op) => {
     const row = rows.get(op.id);
@@ -38,7 +41,10 @@ async function columnConflicts(ops: UndoOp[], userId: string, projectId: string,
   const shareLink = unshared.length > 0 && (await db.columnShare.count({
     where: { columnId: { in: unshared }, tokenHash: { not: null }, revokedAt: null, generatedAt: { gt: since }, OR: [{ generatedById: null }, { generatedById: { not: userId } }] },
   })) > 0;
-  return { changed, shareLink };
+  const own = new Set(columnOps.map((op) => op.id));
+  const wanted = columnOps.flatMap((op) => (op.t === "column.set" && op.data.role && isUniqueColumnRole(op.data.role) ? [op.data.role as "NEXT_RELEASE" | "IN_PRODUCTION"] : []));
+  const holder = wanted.length ? await db.column.findFirst({ where: { projectId, role: { in: wanted }, id: { notIn: [...own] } }, select: { name: true, role: true } }) : null;
+  return { changed, shareLink, roleFrom: holder ? { column: holder.name, role: holder.role as ColumnRoleValue } : null };
 }
 
 /**
@@ -105,10 +111,10 @@ export async function findUndoConflicts(
   const added = { comments: comments.length, attachments: attachments.length, links: links.length };
   const affected = all.length;
   const columns = await columnConflicts(ops, userId, projectId, since);
-  if (hit.size) return { names, tasks: hit.size, affected, added, generic: false, shareLink: columns.shareLink };
-  if (columns.changed || columns.shareLink) return { names: [], tasks: 0, affected, added, generic: true, shareLink: columns.shareLink };
+  if (hit.size) return { names, tasks: hit.size, affected, added, generic: false, shareLink: columns.shareLink, roleFrom: columns.roleFrom };
+  if (columns.changed || columns.shareLink || columns.roleFrom) return { names: [], tasks: 0, affected, added, generic: true, shareLink: columns.shareLink, roleFrom: columns.roleFrom };
   if (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint) {
-    return { names: [], tasks: 0, affected, added, generic: true, shareLink: false };
+    return { names: [], tasks: 0, affected, added, generic: true, shareLink: false, roleFrom: null };
   }
   return null;
 }

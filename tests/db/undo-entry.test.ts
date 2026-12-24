@@ -25,7 +25,7 @@ describe("undoEntry: deshacer exactamente una entrada", () => {
     expectOk(await updateTask(task.id, { title: "Cambiado" }));
 
     const res = expectOk(await undoEntry(del.undo.id!));
-    assert.equal(res.remaining, 1);
+    assert.equal(res.applied?.remaining, 1);
     assert.equal(await db.taskAttachment.count({ where: { id: att.id } }), 1);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Cambiado");
     // Queda su entrada de rehacer y la del cambio de título sigue en pie.

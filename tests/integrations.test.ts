@@ -29,6 +29,8 @@ test("email de mención escapa HTML", () => {
   assert.match(m.subject, /Ana <script> te ha mencionado/);
   assert.ok(m.html.includes("Ana &lt;script&gt;"));
   assert.ok(!m.html.includes("<script>"));
+  // Idioma declarado: un lector de pantalla lee cada email con la voz del suyo.
+  assert.match(m.html, /^<div lang="es" /);
   assert.ok(m.text.includes(msg.url));
 });
 

@@ -5,7 +5,7 @@ import { addMemberToProject } from "@/lib/project-member-add";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import { describeAction, noteProject } from "@/lib/action-context";
+import { actionContext, describeAction, noteProject } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { assertProjectAccess, findManageableProject, lockProjectFor, visibleProjectsWhere } from "@/lib/access";
@@ -22,6 +22,7 @@ import { listStartTemplates } from "@/lib/template-store";
 import { buildTemplateApplication, parseStoredTemplate, type TemplateData } from "@/lib/project-templates";
 import { setColumnDefaultKinds } from "@/lib/template-apply";
 import { requireUser } from "@/lib/session";
+import { flushLogs } from "@/lib/log";
 import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
 import { personDuties } from "@/lib/person-duties";
@@ -256,9 +257,9 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
     }
     if (visibility === "PRIVATE") {
       await db.$transaction(async (tx) => {
-        await lockTasksAssigned(tx, { projectId: id, notMembersNor: user.id });
         // Sigue siendo de equipo y visible para quien lo pide: dos administradores a la vez no se pisan.
         if ((await lockProjectFor(tx, user, id, { manage: true })).isPrivate) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.");
+        await lockTasksAssigned(tx, { projectId: id, notMembersNor: user.id });
         // Los administradores que dejan de verlo, bloqueados: quien les asigna una tarjeta a la vez espera y comprueba el acceso con lo que queda (lockAssignable).
         await tx.$queryRaw`SELECT u."id" FROM "User" u WHERE u."role" = 'ADMIN' AND NOT EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = ${id} AND m."userId" = u."id") ORDER BY u."id" FOR NO KEY UPDATE`;
         await tx.project.update({ where: { id }, data: { isPrivate: true, privateOwnerId: user.id } });
@@ -270,6 +271,8 @@ export async function setProjectVisibility(projectId: string, mode: "TEAM" | "PR
         await tx.task.updateMany({ where: { projectId: id, assigneeId: { not: null, notIn: members.map((m) => m.userId) } }, data: { assigneeId: null } });
       });
     } else {
+      // Lo que se hizo mientras era privado y aún no se ha escrito en Logs queda marcado como tal.
+      await flushLogs();
       await db.$transaction(async (tx) => {
         await lockProjectFor(tx, user, id, { manage: true });
         // Los miembros siguen asignados; los administradores, además, con el proyecto elegido.
@@ -351,9 +354,9 @@ export async function removeProjectMember(projectId: string, userId: string) {
     });
     if (!member) throw notFound();
     const { project, keepsAccess } = await db.$transaction(async (tx) => {
-      await lockTasksAssigned(tx, { projectId: found.id, userId: targetId });
       // Bloquea el proyecto y lo vuelve a leer: dos cambios a la vez no pueden dejar un privado sin nadie.
       const project = await lockProjectFor(tx, user, found.id, { manage: true });
+      await lockTasksAssigned(tx, { projectId: found.id, userId: targetId });
       // Un administrador que deja de estar asignado a uno de equipo sigue viéndolo (y conserva su elección y sus tarjetas).
       const keepsAccess = !project.isPrivate && !!(await tx.user.count({ where: { id: targetId, role: "ADMIN" } }));
       if (project.isPrivate) {
@@ -550,13 +553,23 @@ export async function updateDeliverable(deliverableId: string, input: Partial<z.
   });
 }
 
-/** Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo. */
-export async function moveDeliverable(deliverableId: string, dueDate: string) {
-  return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate] }, async () => {
+/**
+ * Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo.
+ * `expected` (al deshacer): la fecha que se le puso; si ya tiene otra, alguien la cambió después y no se toca (`changed`).
+ */
+export async function moveDeliverable(deliverableId: string, dueDate: string, expected?: string) {
+  return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate, expected] }, async (): Promise<{ from: string | null; changed?: true }> => {
     const d = await findDeliverable(deliverableId);
     const day = v.dayIso.parse(dueDate);
     if (!day) throw new AppError("Fecha no válida.");
-    await db.deliverable.update({ where: { id: d.id }, data: { dueDate: isoToDate(day) } });
+    const was = expected === undefined ? undefined : v.dayIso.parse(expected);
+    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: isoToDate(day) } });
+    if (!count) {
+      const store = actionContext.getStore();
+      if (store) store.noPublish = true;
+      describeAction("Deshacer pendiente de confirmar: la fecha del entregable «{name}» cambió después", { name: d.name });
+      return { from: dateToIso(d.dueDate), changed: true };
+    }
     describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
     return { from: dateToIso(d.dueDate) };
   });

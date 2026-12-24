@@ -2,6 +2,49 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.86.1 — 2026-12-24 06:05
+
+Guardar con Ctrl+Intro ya no borra texto, deshacer respeta lo que cambió otra persona, mejor en el móvil e instalación más clara
+
+### Mejoras
+
+- Deshacer pregunta siempre que otra persona haya cambiado lo mismo después, también desde el botón de los avisos y desde el calendario, y dice qué no ha podido volver.
+- Móvil: los avisos salen por encima del teclado, se ve más texto al escribir una nota, los menús se cierran al girar y nada queda debajo de la muesca con el teléfono en horizontal.
+- Móvil: cada botón pequeño tiene su propia zona de toque; antes, el borde de «Duplicar» abría «Borrar».
+- Con la letra grande del teléfono se leen el título de la tarea y el nombre del proyecto, y con el contraste alto del sistema se distingue lo elegido.
+- Mejor contraste de los textos secundarios en Verde bosque y Siena y de las etiquetas en modo oscuro.
+- Con el teclado: el foco ya no se pierde al borrar o renombrar subtareas, descartar cambios o cerrar un diálogo, y «Varias tareas» se crean con Ctrl+Intro.
+- Alt+R sin tarjetas en la próxima release dice qué falta, y la lista de atajos (?) incluye los del calendario.
+- Instalación: una APP_URL sin https://, en mayúsculas o entre comillas se corrige al arrancar y se dice en el log. Una DATABASE_URL mal copiada, una base de otra aplicación o un usuario sin permiso se explican al momento.
+- Las variables de sí o no valen también escritas «TRUE», «1» o entre comillas, y el diagnóstico señala las que no se entienden.
+- Los emails declaran su idioma, para que un lector de pantalla los lea con la voz que toca.
+
+### Correcciones
+
+- Editor con barra: guardar con Ctrl+Intro ya no borra el texto seleccionado ni quita una tabla, y lo que escribes tras pegar una tabla va detrás.
+- Deshacer ya no pisa un cambio que otra persona hizo a la vez en una tarea, una columna, un comentario o la plantilla del proyecto.
+- «Nueva tarea» junto a otra tarea o a un documento: recargar o cerrar la pestaña con algo escrito avisa.
+- Mantener pulsado Intro ya no repite la acción en las filas siguientes de Archivadas o Avisos.
+- Móvil: un doble toque en «Crear tarea» no abre otra, y deslizar de lado en el tablero no vuelve a la página anterior.
+- Vista Lista: solo se desplaza la lista, no la página entera.
+- Con UPLOAD_DIR vacía, con espacios o entre comillas, los adjuntos ya no se guardan en una carpeta que se borra al actualizar.
+- Ajustes del proyecto: guardar solo la descripción ya no devuelve el nombre que otra persona acababa de cambiar.
+- Importar: una subtarea «Incomplete» o «En curso» ya no llega como hecha, y los bloques de código de Jira llegan enteros.
+- Release y plan de trabajo para IA: una línea horizontal o un título subrayado ya no dejan el resto dentro de un bloque de código.
+- El resumen diario sale aunque el reloj del servidor haya estado adelantado.
+- Google: volver a conectar la cuenta en otra pestaña ya no deja la conexión borrada.
+- Quitar a alguien de un proyecto o borrar varias tareas a la vez que otra persona despliega o mueve tarjetas ya no da error.
+- Pedir acceso dos veces seguidas ya no repite los avisos.
+- Un comentario de solo caracteres invisibles ya no se publica vacío.
+- En inglés, varios textos que salían en español.
+- Refuerzos de seguridad importantes en el acceso y los permisos. Se recomienda actualizar cuanto antes.
+
+### Cambios técnicos / DB
+
+- Sin migraciones.
+- npm start comprueba los secretos y DATABASE_URL igual que el contenedor. SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD siguen las mismas reglas que el asistente.
+- AUTH_GOOGLE_ONLY, COOKIE_SECURE y las demás variables de sí o no que antes se ignoraban por cómo estaban escritas ahora se aplican: revísalas si las tienes puestas.
+
 ## v1.86.0 — 2026-12-23 15:05
 
 Etiquetas sin repetidas en mayúsculas, tareas archivadas con todos sus datos, mejores importaciones, lo escrito no se pierde y muchos arreglos cuando varias personas trabajan a la vez

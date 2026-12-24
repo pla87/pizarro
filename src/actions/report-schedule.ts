@@ -14,6 +14,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { reportRecipientAllowed, reportRecipientPeople } from "@/lib/report-recipient";
 import { requireUser } from "@/lib/session";
 import * as v from "@/lib/validation";
+import { sameEmail, sameText } from "@/lib/same-text";
 
 const schema = z.object({
   enabled: z.boolean(),
@@ -40,7 +41,6 @@ function logged(input: unknown): unknown {
 
 const NOT_ALLOWED = "El destinatario debe ser alguien con acceso al proyecto.";
 
-const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * Informe semanal por email de un proyecto: quien tenga acceso al proyecto lo configura (destinatario, día de la semana
@@ -79,7 +79,7 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
       if (data.enabled && !(await reportRecipientAllowed(pid, recipient, user.role))) {
         if ("keep" in data.recipient) {
           // Una dirección externa que puso un administrador: quien no lo es no puede conservarla (ni al cambiar solo el día o la hora).
-          const external = user.role !== "ADMIN" && !(await db.user.count({ where: { email: { equals: recipient, mode: "insensitive" } } }));
+          const external = user.role !== "ADMIN" && !(await db.user.count({ where: { email: sameText(recipient) } }));
           if (external) throw new AppError("Solo un administrador puede mantener una dirección externa: elige a una persona del proyecto.");
           throw new AppError("El destinatario guardado ya no vale: elige a una persona del proyecto.");
         }
@@ -92,7 +92,7 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
       const resubscribing = data.enabled && unsubscribed !== null && sameEmail(unsubscribed, recipient);
       if (resubscribing && !sameEmail(user.email, recipient)) {
         const t = await getT();
-        const person = await db.user.findFirst({ where: { email: { equals: recipient, mode: "insensitive" } }, select: { name: true } });
+        const person = await db.user.findFirst({ where: { email: sameText(recipient) }, select: { name: true } });
         throw new AppError(person
           ? t("{name} se dio de baja de este informe: solo esa persona puede volver a activarlo para sí misma. Elige a otra.", { name: person.name })
           : t("Esa dirección se dio de baja de este informe: no se le puede volver a enviar. Elige otra."));

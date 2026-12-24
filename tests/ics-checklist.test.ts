@@ -107,3 +107,12 @@ test("markdownToPlain: bloques de código con cuatro acentos, con ~~~ y código 
   assert.equal(markdownToPlain("usa ``a`b`` y `c`"), "usa a`b y c");
   assert.equal(markdownToPlain("```\nsin cerrar **x**"), "sin cerrar **x**");
 });
+
+test("markdownToPlain: el bloque de código de una cita sale sin sus marcas", () => {
+  assert.equal(markdownToPlain("Ana dijo:\n\n> ```js\n> const a = 1;\n> ```\n\nVale").replace(/\n+/g, "\n"), "Ana dijo:\nconst a = 1;\nVale");
+  assert.equal(markdownToPlain("> texto\n> ~~~\n> **x**\n> ~~~\n> fin").replace(/\n+/g, "\n"), "texto\n**x**\nfin");
+  // Un «>» dentro de un bloque de código es del código.
+  assert.equal(markdownToPlain("```\n> uno\n```"), "> uno");
+  // Miles de «>» seguidos no la cuelgan.
+  assert.ok(markdownToPlain(`${">".repeat(50_000)} \`\`\``).length <= 50_010, "como mucho, un espacio más por cada nivel que se mira");
+});

@@ -243,6 +243,21 @@ describe("Reenviar invitación", () => {
     assert.deepEqual(await projectOf(), { projectId: a.project.id });
   });
 
+  test("la invitación no lleva a un privado que no ve quien la reenvía (el enlace diría su id)", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const pending = await makeUser({ mustChangePassword: true });
+    const secret = await makeProject({ visibility: "PRIVATE", owner: await makeUser(), members: [pending] });
+    await loginAs(admin);
+    const dataOf = async () => (await db.authToken.findFirstOrThrow({ where: { userId: pending.id, purpose: "INVITE" }, select: { data: true } })).data;
+    expectOk(await generateInviteLink(pending.id));
+    assert.equal(await dataOf(), null, "su único proyecto es el privado");
+    expectOk(await generateInviteLink(pending.id, secret.project.id));
+    assert.equal(await dataOf(), null, "pedido por su id");
+    await db.authToken.updateMany({ where: { userId: pending.id }, data: { data: { projectId: secret.project.id } } });
+    expectOk(await resendInvite(pending.id));
+    assert.equal(await dataOf(), null, "el de la invitación anterior");
+  });
+
   test("solo administradores", async () => {
     const member = await makeUser();
     const pending = await makeUser();

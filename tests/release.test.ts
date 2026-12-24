@@ -530,3 +530,10 @@ test("descarga: una imagen que es un enlace se queda dentro de él", () => {
   assert.equal(releaseDownloadText("ver [![foto](/api/attachments/img1)](https://example.com) aquí", files), "ver [![foto](R1_foto.webp)](https://example.com) aquí");
   assert.equal(releaseDownloadText("[![foto](/api/attachments/otra)](https://example.com)", files), "[[imagen: foto]](https://example.com)");
 });
+
+test("un bloque de código cerrado con un tabulador delante no se traga la línea «Adjuntos»", () => {
+  const attachments = [{ id: "a", originalName: "z.png", isImage: true }];
+  const md = buildReleaseMarkdown({ header: "", footer: "", kinds, tasks: [{ id: "1", title: "Una", kindId: kinds[0]!.id, description: "```js\nconst a = 1;\n\t```", attachments }] });
+  const { children } = md.split("\n").reduce((acc, l) => (/^ {2,5}`{3}/.test(l) ? { open: !acc.open, children: acc.children } : { open: acc.open, children: [...acc.children, { l, code: acc.open }] }), { open: false, children: [] as { l: string; code: boolean }[] });
+  assert.deepEqual(children.filter((c) => c.l.includes("Adjuntos:")).map((c) => c.code), [false], md);
+});

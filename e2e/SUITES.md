@@ -304,11 +304,13 @@ cerrar con «Descartar cambios» no guarda nada al llegar la imagen, «Cancelar�
 deja cerrar el editor nuevo, y el «Guardar» del pie espera a la imagen y la guarda en el texto; y el pie dice «Deshacer
 todo» a 1500 y 2100 px. Ronda 86: cada tarea conserva su borrador (`PART=borrador`) y una captura pegada sin red se
 reintenta sin duplicarse (`PART=captura`).
+Ronda 92: Ctrl+Intro no toca lo seleccionado ni las tablas (`PART=ctrlintro`), el foco en las subtareas y al descartar
+(`PART=teclado`), y recargar con «Nueva tarea» al lado (`PART=allado`).
 Ronda 91: la lista de «@» en los dos editores, que sigue al texto y se cierra al salir (`PART=arroba`), y el buscador de
 «Bloqueada por», con las terminadas detrás (`PART=bloqueo`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado
 ```
 
 
@@ -827,6 +829,21 @@ sin botones ni enlaces sin nombre; «Abrir menú» con aria-expanded.
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-auditoria-e2e.mjs   # PART=feedback,hyd,tabs,informe,cal,mis,hist,movil,tema,a11y
+```
+
+### Móvil y ayudas (ronda 92)
+
+`interfaz-movil-e2e.mjs`. **lista**: con 40 tareas vencidas, la vista «Lista» se desplaza sola, sin que la página baje con ella, a 390 y
+1280 px. **toque**: ningún punto del «+» de una columna, ni de *Archivar*, *Duplicar* y *Borrar* en el detalle, activa al botón de al
+lado. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar de lado no hace el
+«atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge
+(Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**:
+un menú abierto se cierra si su botón deja de verse. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un fallo
+el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los colores
+se distinguen.
+
+```sh
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste
 ```
 
 ## Accesibilidad

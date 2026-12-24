@@ -65,6 +65,8 @@ export async function POST(req: Request) {
     },
     userId: user?.id ?? null,
     userName: user?.name ?? null,
+    // Con el proyecto de la dirección: el fallo dentro de un privado solo lo ve en Logs quien ve ese proyecto.
+    projectId: /^\/p\/([a-z0-9]+)/i.exec(path ?? "")?.[1] ?? null,
     path: path ?? null,
     ip,
     details: { error: maskSecretPaths(e.message), anonymous: !user, digest: e.digest, stack: e.stack, userAgent: req.headers.get("user-agent")?.slice(0, 300) },

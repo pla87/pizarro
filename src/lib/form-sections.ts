@@ -16,17 +16,33 @@ interface FenceTracker {
 }
 
 const LIST_MARKER = /^([-*+]|\d{1,9}[.)])( +|$)/;
+/** Línea horizontal («* * *», «---»): no es una viñeta, aunque empiece igual. */
+const RULE = /^([-*_])(?: *\1){2,} *$/;
+
+/** La sangría en espacios (un tabulador llega hasta la columna siguiente múltiplo de 4), para que mida lo mismo con más delante. */
+export function spacesIndent(line: string): string {
+  return line.replace(/^[ \t]+/, (m) => {
+    let n = 0;
+    for (const c of m) n += c === "\t" ? 4 - (n % 4) : 1;
+    return " ".repeat(n);
+  });
+}
 
 export function fenceTracker(): FenceTracker {
   /** Sangría del texto de cada punto de lista abierto, del de fuera al de dentro. */
   const items: number[] = [];
   let fence: { mark: string; base: number; indent: number } | null = null;
+  /** La línea de encima es texto de un párrafo (del mismo punto): una viñeta vacía o un «2.» debajo no empiezan una lista. */
+  let text = false;
   return {
     next(raw) {
-      const line = raw.replace(/^[ \t]+/, (m) => { let n = 0; for (const c of m) n += c === "\t" ? 4 - (n % 4) : 1; return " ".repeat(n); });
+      const line = spacesIndent(raw);
       let at = line.length - line.trimStart().length;
       let rest = line.slice(at);
-      if (!rest.trim()) return fence !== null;
+      if (!rest.trim()) {
+        text = false;
+        return fence !== null;
+      }
       if (fence) {
         if (at >= fence.base) {
           const close = at - fence.base <= 3 ? /^(`{3,}|~{3,})\s*$/.exec(rest)?.[1] : undefined;
@@ -35,17 +51,29 @@ export function fenceTracker(): FenceTracker {
         }
         fence = null;
       }
-      while (items.length && items.at(-1)! > at) items.pop();
+      while (items.length && items.at(-1)! > at) {
+        items.pop();
+        text = false;
+      }
       let base = items.at(-1) ?? 0;
       if (at - base > 3) return false; // código por sangría o la continuación de un párrafo
-      for (let m = LIST_MARKER.exec(rest); m; m = LIST_MARKER.exec(rest)) {
+      const marker = () => {
+        const m = RULE.test(rest) ? null : LIST_MARKER.exec(rest);
+        return m && text && (!m[2] || (/^\d/.test(m[1]!) && Number.parseInt(m[1]!, 10) !== 1)) ? null : m;
+      };
+      for (let m = marker(); m; m = marker()) {
+        text = false;
         const wide = m[1]!.length + (m[2]!.length > 4 || !m[2] ? 1 : m[2]!.length);
         at = base = at + wide;
         items.push(base);
         rest = rest.slice(wide);
       }
       const open = /^(`{3,}|~{3,})(.*)$/.exec(rest);
-      if (!open || (open[1]![0] === "`" && open[2]!.includes("`"))) return false;
+      if (!open || (open[1]![0] === "`" && open[2]!.includes("`"))) {
+        text = !!rest.trim() && !RULE.test(rest) && !/^(?:#{1,6}(?: |$)|(?:=+|-+) *$)/.test(rest);
+        return false;
+      }
+      text = false;
       fence = { mark: open[1]!, base, indent: at };
       return true;
     },

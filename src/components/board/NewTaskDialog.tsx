@@ -36,6 +36,7 @@ import { acceptsPastedText, eventIsFor } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
 import { switchKindDescription, switchKindSubtasks, switchKindText, switchKindTitle } from "@/lib/kinds-special";
 import { initialKindId, rememberKind } from "./lastKind";
+import { isTooLong } from "@/lib/char-count";
 import { hasEvergreenTasks, MAX_DESCRIPTION, MAX_TASK_LABELS, MAX_TITLE, PALETTE } from "@/lib/constants";
 import { ColorPopover, TypeSelector } from "./TaskDialog";
 import { LabelToggles } from "./LabelToggles";
@@ -51,6 +52,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskLines } from "@/lib/subtask-lines";
 import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage } from "@/lib/connection";
@@ -377,6 +379,8 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     onClose();
     return true;
   };
+  // Sin borrador en el navegador (la de al lado, la de un documento, la compartida), recargar o cerrar la pestaña avisa.
+  useUnsavedChangesGuard(!autosave, isDirty, requestClose);
   useLostColumn({ form, loading, columnId, setColumnId, initialColumnId });
   useDropGone(loading ? [] : [
     { what: t("Tipo"), gone: !!kindId && form.kinds.length > 0 && !form.kinds.some((k) => k.id === kindId), drop: () => setKindId(initialKindId(board.currentUserId, form.project.id, form.kinds)) },
@@ -471,7 +475,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || busyRef.current || loading || !title.trim() || !columnId) return;
-    if (description.length > MAX_DESCRIPTION) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
+    if (isTooLong(description, MAX_DESCRIPTION)) return toast(descriptionTooLong(t, locale, MAX_DESCRIPTION), "error");
     const fieldsErr = fieldsError(fieldsForm, form.project.taskFields, dueDate, t);
     if (fieldsErr) return toast(fieldsErr, "error");
     if (subtasksFull()) return;

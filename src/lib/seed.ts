@@ -1,7 +1,9 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { defaultColumns } from "./constants";
 import { INSTANCE_LOCALE_KEY } from "./instance-core";
-import { hashPassword, MIN_PASSWORD } from "./password";
+import { envText } from "./env-flag";
+import { hashPassword, passwordSchema } from "./password";
+import * as v from "./validation";
 import { POSITION_STEP } from "./positions";
 
 type SeedLocale = "es" | "en";
@@ -114,14 +116,20 @@ export async function seed(db: PrismaClient, log: (msg: string) => void = consol
   let admin = await db.user.findFirst({ where: { role: "ADMIN" }, orderBy: { createdAt: "asc" }, select: { id: true } });
 
   if ((await db.user.count()) === 0) {
-    const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+    const wanted = envText(process.env.SEED_ADMIN_EMAIL);
     const password = process.env.SEED_ADMIN_PASSWORD;
     const name = process.env.SEED_ADMIN_NAME?.trim() || "Administrador";
-    if (!email || !password) {
+    if (!wanted || !password) {
       log("[seed] No hay usuarios: el administrador inicial se crea en el asistente web (/setup) o con SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD.");
       return;
     }
-    if (password.length < MIN_PASSWORD) throw new Error(`SEED_ADMIN_PASSWORD debe tener al menos ${MIN_PASSWORD} caracteres.`);
+    // Lo mismo que pide el asistente (/setup): con un email que no vale o una contraseña más larga de lo que guarda bcrypt,
+    // la cuenta se creaba igual y no se podía entrar.
+    const parsed = v.email.safeParse(wanted);
+    if (!parsed.success) throw new Error("SEED_ADMIN_EMAIL no es un email válido (p. ej. ana@example.com).");
+    const email = parsed.data;
+    const pw = passwordSchema().safeParse(password);
+    if (!pw.success) throw new Error(`SEED_ADMIN_PASSWORD no vale: ${pw.error.issues[0]!.message}`);
     try {
       admin = await createInitialAdmin(db, { email, name, passwordHash: await hashPassword(password), locale: lang === "en" ? "EN" : "ES" });
     } catch (err) {

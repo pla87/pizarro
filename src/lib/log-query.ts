@@ -4,6 +4,7 @@ import type { Locale } from "@/i18n/shared";
 import { db } from "./db";
 import { logRetentionDays } from "./log";
 import { cleanText, clipText } from "./log-clean";
+import { likeLiteral } from "./same-text";
 
 // Filtros compartidos por la página de logs y la descarga CSV (Administración → Logs).
 
@@ -142,11 +143,6 @@ export function logWhere(f: LogFilters, memberProjectIds: readonly string[], wit
     });
   }
   return { AND: and };
-}
-
-/** Texto para `contains`/`startsWith` de Prisma que se busca literal: escapa los comodines de LIKE (`%`, `_`) y `\`. */
-function likeLiteral(q: string): string {
-  return q.replace(/[\\%_]/g, "\\$&");
 }
 
 /**

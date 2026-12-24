@@ -1,11 +1,15 @@
 // Configuración de la cookie de sesión. Sin dependencias de Node: la usa también proxy.ts.
 
+import { envFlag } from "./env-flag";
+
 const SESSION_MAX_AGE_DAYS = 14;
 export const SESSION_MAX_AGE_SECONDS = SESSION_MAX_AGE_DAYS * 24 * 60 * 60;
 
 export function cookieSecure(): boolean {
-  if (process.env.COOKIE_SECURE) return process.env.COOKIE_SECURE === "true";
-  if (process.env.APP_URL) return process.env.APP_URL.startsWith("https://");
+  // Un valor que no se entiende no la quita: decide la dirección.
+  const forced = envFlag(process.env.COOKIE_SECURE);
+  if (forced !== undefined) return forced;
+  if (process.env.APP_URL) return /^\s*["']?https:\/\//i.test(process.env.APP_URL);
   return process.env.NODE_ENV === "production";
 }
 

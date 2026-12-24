@@ -1,8 +1,10 @@
 import { maxUsersConfig } from "./limits";
 import { parseBackupKey } from "./backup-core";
 import { trustProxy } from "./client-ip";
+import { APP_URL_INVALID_VAR, normalizeAppUrl } from "./app-url";
+import { envFlag, envText } from "./env-flag";
 import { validTimeZone } from "./format";
-import { isLocalSmtpHost, smtpPlaintextAllowed } from "./mail-settings-core";
+import { isLocalSmtpHost, smtpPlaintextAllowed, smtpPort } from "./mail-settings-core";
 import { parseWhatsappSettings, resolveWhatsappConfig, TELEGRAM_ENABLED_KEY, TELEGRAM_TOKEN_KEY, telegramMode } from "./messaging-core";
 
 // Parte pura del diagnóstico para soporte (Administración → Ajustes → «Descargar diagnóstico» y node dist/doctor.mjs):
@@ -33,6 +35,12 @@ export const DOCUMENTED_ENV_VARS = [
 /** Claves que deben tener al menos 32 caracteres: de ellas se dice también si el valor no sirve (sin decir cuál es). */
 const MIN32 = new Set(["SESSION_SECRET", "TOKEN_SECRET", "TOKEN_SECRET_PREVIOUS", "ENCRYPTION_KEY", "ENCRYPTION_KEY_PREVIOUS"]);
 
+/** Interruptores: un valor que no es sí ni no se ignora, y se señala. */
+const FLAGS = new Set(["AUTH_GOOGLE_ONLY", "AUTH_ALLOW_ADMIN_PASSWORD", "COOKIE_SECURE", "LANDING_AT_ROOT", "CANONICAL_REDIRECT", "TRUST_PROXY", "MAIL_OUTBOX_IN_PRODUCTION"]);
+
+/** Los interruptores definidos con un valor que no se entiende (se avisa al arrancar). */
+export const invalidFlags = (env: Env = process.env): string[] => [...FLAGS].filter((name) => env[name]?.trim() && envFlag(env[name]) === undefined);
+
 type EnvPresence = "set" | "unset" | "invalid";
 
 /** Nombre → «set» / «unset» (o «invalid» si una clave está definida pero no es válida). Nunca el valor. */
@@ -42,6 +50,7 @@ export function envPresence(env: Env = process.env): Record<string, EnvPresence>
     const v = env[name];
     if (v === undefined || v.trim() === "") out[name] = "unset";
     else if (MIN32.has(name) && v.length < 32) out[name] = "invalid";
+    else if (FLAGS.has(name) && envFlag(v) === undefined) out[name] = "invalid";
     else if (name === "BACKUP_KEY" && !parseBackupKey(v)) out[name] = "invalid";
     // Mal escrita, la app la ignora (lib/format.ts): sin esta marca no se vería por qué no manda la variable.
     else if (name === "APP_TIMEZONE" && !validTimeZone(v.trim())) out[name] = "invalid";
@@ -57,11 +66,11 @@ export function envPresence(env: Env = process.env): Record<string, EnvPresence>
 /** ¿Qué está activado? (las mismas condiciones que la app: lib/google.ts, lib/mail.ts, lib/notify.ts, lib/auth-policy.ts) */
 export function configFlags(env: Env = process.env) {
   const google = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL);
-  const outbox = Boolean(env.MAIL_OUTBOX_DIR?.trim() && (env.NODE_ENV !== "production" || env.MAIL_OUTBOX_IN_PRODUCTION === "1"));
+  const outbox = Boolean(env.MAIL_OUTBOX_DIR?.trim() && (env.NODE_ENV !== "production" || envFlag(env.MAIL_OUTBOX_IN_PRODUCTION) === true));
   return {
     google,
     googleWorkspaceDomain: Boolean(env.GOOGLE_WORKSPACE_DOMAIN),
-    authGoogleOnly: env.AUTH_GOOGLE_ONLY === "true" && google,
+    authGoogleOnly: envFlag(env.AUTH_GOOGLE_ONLY) === true && google,
     smtp: Boolean(env.SMTP_HOST && env.SMTP_FROM),
     mailOutbox: outbox,
     email: outbox || Boolean(env.SMTP_HOST && env.SMTP_FROM),
@@ -85,10 +94,19 @@ export function configFlags(env: Env = process.env) {
 export function configWarnings(env: Env = process.env): { code: string; text: string }[] {
   const out: { code: string; text: string }[] = [];
   const host = env.SMTP_HOST?.trim();
-  if (host && !isLocalSmtpHost(host) && Number(env.SMTP_PORT ?? 465) !== 465 && !smtpPlaintextAllowed(env)) {
+  if (host && !isLocalSmtpHost(host) && smtpPort(env) !== 465 && !smtpPlaintextAllowed(env)) {
     out.push({
       code: "smtp_starttls_required",
       text: "SMTP_HOST apunta a otro servidor con un puerto distinto de 465: ahora se exige STARTTLS. Si el servidor no lo ofrece, los emails no salen; usa el puerto 465 (TLS directo) o, para un relay de la red privada sin TLS, SMTP_ALLOW_PLAINTEXT=1 (todo irá en claro).",
+    });
+  }
+  if (envText(env.SMTP_PORT) && String(smtpPort(env)) !== envText(env.SMTP_PORT)) {
+    out.push({ code: "smtp_port_invalid", text: "SMTP_PORT no es un número de puerto: se usa el 465." });
+  }
+  if (env[APP_URL_INVALID_VAR] || (env.APP_URL?.trim() && !normalizeAppUrl(env.APP_URL))) {
+    out.push({
+      code: "app_url_invalid",
+      text: "APP_URL no es una dirección válida y no se usa: escríbela entera, como https://pizarro.example.com. Hasta entonces, los enlaces de los emails y Google no funcionan bien.",
     });
   }
   // --max-old-space-size vale para todo el proceso: anula el resourceLimits del worker de PDF (report-render.ts), y un PDF

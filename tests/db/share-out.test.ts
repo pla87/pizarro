@@ -366,6 +366,7 @@ describe("compartir fuera: lo que se hace desde fuera", () => {
     assert.equal((await post(token, t1.id, { op: "comment", body: "x".repeat(2001) })).status, 400);
     assert.equal(await db.taskComment.count({ where: { taskId: t1.id } }), 1);
     assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "   " })), "invalid");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "comment", body: "\u200b \u2060" })), "invalid", "solo caracteres que no se ven");
     assert.ok((await (await page(token)).text()).includes("Hola @Marta Ruiz"));
     // Ana (responsable) puede deshacer el comentario.
     await loginAs(ana);

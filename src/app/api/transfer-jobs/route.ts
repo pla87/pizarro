@@ -1,6 +1,6 @@
 import { actionContext } from "@/lib/action-context";
 import { getCurrentUser } from "@/lib/session";
-import { listRecentJobs, toView, type TransferKind } from "@/lib/transfer-jobs";
+import { listRecentJobs, seenJobs, toView, type TransferKind } from "@/lib/transfer-jobs";
 import { getT } from "@/i18n/server";
 
 export const runtime = "nodejs";
@@ -18,10 +18,10 @@ export async function GET(req: Request) {
     const sp = new URL(req.url).searchParams;
     const kind = sp.get("kind");
     const projectId = sp.get("projectId");
-    const jobs = await listRecentJobs(user.id, {
+    const jobs = await seenJobs(user, await listRecentJobs(user.id, {
       ...(kind === "EXPORT" || kind === "IMPORT" ? { kind: kind as TransferKind } : {}),
       ...(projectId && /^[\w-]{1,40}$/.test(projectId) ? { projectId } : {}),
-    });
+    }));
     const views = await Promise.all(jobs.map((j) => toView(j, t)));
     const pending = sp.get("pending") === "1";
     return Response.json({ jobs: pending ? views.filter((v) => !v.notified || v.status === "QUEUED" || v.status === "RUNNING") : views }, { headers: { "Cache-Control": "private, no-store" } });

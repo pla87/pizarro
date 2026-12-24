@@ -5,6 +5,7 @@ import { CSV_BOM, csvDateParam, csvRow, csvSeparator, type LogCsvError } from "@
 import { logDetailsShown, logMessageText } from "@/lib/log-message";
 import { legacyLogLabel } from "@/lib/log-legacy";
 import { appTimeZone } from "@/lib/board";
+import { fileStamp } from "@/lib/format";
 import { dayInZone, parseExportRange } from "@/lib/log-range";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
@@ -156,7 +157,7 @@ export async function GET(req: Request) {
       release();
     },
   });
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const stamp = fileStamp();
   return new Response(body, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

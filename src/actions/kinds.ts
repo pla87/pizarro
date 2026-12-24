@@ -16,6 +16,7 @@ import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
 import { onlySent } from "@/lib/changed-fields";
 import { lockKindScope } from "@/lib/kind-lock";
+import { sameText } from "@/lib/same-text";
 
 const kindSchema = z.object({
   name: v.name.max(40, "Máximo 40 caracteres."),
@@ -46,6 +47,7 @@ async function authorize(projectId: string | null): Promise<CurrentUser> {
 
 /** Un tipo, con su ámbito, tras comprobar que se puede gestionar. */
 async function loadKind(kindId: string) {
+  await requireUser(); // antes de buscarlo: sin sesión, la respuesta es la misma exista o no
   const kind = await db.taskKind.findUnique({ where: { id: v.id.parse(kindId) }, select: { id: true, name: true, projectId: true } });
   if (!kind) throw notFound();
   return { ...kind, user: await authorize(kind.projectId) };
@@ -61,7 +63,7 @@ async function loadKind(kindId: string) {
  * proyectos que no ve y ya tienen un tipo con ese nombre: allí el general queda oculto (`hideClashingGeneral`).
  */
 async function assertUniqueName(name: string, projectId: string | null, exceptId: string | undefined, client: Prisma.TransactionClient | typeof db, user: CurrentUser): Promise<string[]> {
-  const same = { name: { equals: name, mode: "insensitive" as const }, ...(exceptId ? { id: { not: exceptId } } : {}) };
+  const same = { name: sameText(name), ...(exceptId ? { id: { not: exceptId } } : {}) };
   const dup = await client.taskKind.findFirst({
     where: {
       ...same,
@@ -167,20 +169,27 @@ export async function moveKind(kindId: string, direction: number) {
 
 /**
  * Con el candado de los tipos (dos a la vez no borran los dos últimos): al quitar este tipo, sigue habiendo alguno general
- * y ningún proyecto se queda sin ninguno que usar (con los demás generales desactivados y sin tipos propios).
+ * y ningún proyecto se queda sin ninguno que usar (con los demás generales desactivados y sin tipos propios). En un privado
+ * que no ve quien borra un general no se dice nada (para esa persona no existe, y no podría arreglarlo): se activa allí el
+ * de destino. Devuelve el general al que pasan las tareas que no ve si no ha elegido otro (el primero de la lista).
  */
-async function assertKindsRemain(tx: Prisma.TransactionClient, kind: { id: string; projectId: string | null }) {
+async function assertKindsRemain(tx: Prisma.TransactionClient, kind: { id: string; projectId: string | null; user: CurrentUser }, replacementId: string | null): Promise<string | null> {
   await lockKindScope(tx, kind.projectId);
   if (kind.projectId !== null) {
     const { projectId } = kind;
     const left = await tx.taskKind.count({ where: { id: { not: kind.id }, OR: [{ projectId: null, hiddenIn: { none: { projectId } } }, { projectId }] } });
     if (!left) throw new AppError("El proyecto debe tener al menos un tipo de tarea.");
-    return;
+    return null;
   }
-  const generals = await tx.taskKind.findMany({ where: { projectId: null, id: { not: kind.id } }, select: { id: true } });
+  const generals = await tx.taskKind.findMany({ where: { projectId: null, id: { not: kind.id } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
   if (!generals.length) throw new AppError("Debe quedar al menos un tipo");
-  const stranded = await tx.project.count({ where: { kinds: { none: {} }, AND: generals.map((g) => ({ hiddenKinds: { some: { kindId: g.id } } })) } });
-  if (stranded) throw new AppError("Es el único tipo que usa algún proyecto: activa antes otro en ese proyecto.");
+  const fallback = replacementId ?? generals[0]!.id;
+  const stranded: Prisma.ProjectWhereInput = { kinds: { none: {} }, AND: generals.map((g) => ({ hiddenKinds: { some: { kindId: g.id } } })) };
+  const seen = visibleProjectsWhere(kind.user);
+  if (await tx.project.count({ where: { AND: [stranded, seen] } })) throw new AppError("Es el único tipo que usa algún proyecto: activa antes otro en ese proyecto.");
+  const unseen = await tx.project.findMany({ where: { AND: [stranded, { NOT: seen }] }, select: { id: true } });
+  if (unseen.length) await tx.projectHiddenKind.deleteMany({ where: { kindId: fallback, projectId: { in: unseen.map((p) => p.id) } } });
+  return fallback;
 }
 
 /**
@@ -191,42 +200,35 @@ async function assertKindsRemain(tx: Prisma.TransactionClient, kind: { id: strin
 export async function deleteKind(kindId: string, replacementId: string | null) {
   return runAction({ name: "kinds.deleteKind", args: [kindId, replacementId] }, async () => {
     const kind = await loadKind(kindId);
-    if (replacementId === null || replacementId === "") {
-      // Sin destino: solo si no tiene tareas, comprobado al borrar (la clave ajena de Task impide borrarlo si se creó una).
-      if (await db.task.count({ where: { kindId: kind.id } })) throw new AppError("Elige otro tipo para las tareas.");
-      await db.$transaction(async (tx) => {
-        await assertKindsRemain(tx, kind);
-        await tx.taskKind.delete({ where: { id: kind.id } });
-      });
-      describeAction("Borró el tipo «{name}»", { name: kind.name });
-      revalidate(kind.projectId);
-      return;
-    }
-    const replacement = v.id.parse(replacementId);
-    if (kind.id === replacement) throw new AppError("Elige otro tipo para las tareas.");
-    const target = await db.taskKind.findUnique({ where: { id: replacement }, select: { projectId: true, name: true } });
-    if (!target || (target.projectId !== null && target.projectId !== kind.projectId)) throw new AppError("El tipo de destino no es válido.");
-    // Un tipo general oculto no puede recibir tareas de un proyecto que lo oculta (luego no se podrían editar ni duplicar).
-    const assertShown = async (client: Prisma.TransactionClient) => {
-      if (target.projectId !== null) return;
-      const hiddenWhere = kind.projectId
-        ? { kindId: replacement, projectId: kind.projectId }
-        : { kindId: replacement, project: { tasks: { some: { kindId: kind.id } } } };
-      if (await client.projectHiddenKind.count({ where: hiddenWhere })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
-    };
-    await assertShown(db);
+    const general = kind.projectId === null;
+    // Un privado ajeno no existe ni para un administrador: ni se cuentan sus tareas ni salen en los mensajes.
+    const seen = general ? visibleProjectsWhere(kind.user) : {};
+    const chosen = replacementId ? v.id.parse(replacementId) : null;
+    if (kind.id === chosen) throw new AppError("Elige otro tipo para las tareas.");
+    const target = chosen ? await db.taskKind.findUnique({ where: { id: chosen }, select: { projectId: true, name: true } }) : null;
+    if (chosen && (!target || (target.projectId !== null && target.projectId !== kind.projectId))) throw new AppError("El tipo de destino no es válido.");
     const moved = await db.$transaction(async (tx) => {
-      await assertKindsRemain(tx, kind);
-      await assertShown(tx); // otra vez con el candado: alguien pudo ocultarlo a la vez
-      // El tipo, bloqueado (quien crea a la vez una tarea con él espera), y sus tareas, en orden de id (sin cruzarse con las acciones en bloque, 40P01).
+      const to = chosen ?? (await assertKindsRemain(tx, kind, null));
+      if (chosen) await assertKindsRemain(tx, kind, target!.projectId === null ? chosen : null);
+      // El tipo, bloqueado: quien crea a la vez una tarea con él espera.
       await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${kind.id} FOR UPDATE`;
-      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "kindId" = ${kind.id} ORDER BY "id" FOR NO KEY UPDATE`;
-      const res = await tx.task.updateMany({ where: { kindId: kind.id }, data: { kindId: replacement } });
+      const count = await tx.task.count({ where: { kindId: kind.id, project: seen } });
+      // Sin destino: solo si no tiene tareas (que esta persona pueda ver).
+      if (!chosen && count) throw new AppError("Elige otro tipo para las tareas.");
+      if (to && (await tx.task.count({ where: { kindId: kind.id } }))) {
+        // Un tipo general oculto no puede recibir tareas de un proyecto que lo oculta (luego no se podrían editar ni duplicar).
+        const withTasks: Prisma.ProjectWhereInput = { tasks: { some: { kindId: kind.id } } };
+        if (await tx.projectHiddenKind.count({ where: { kindId: to, project: { AND: [withTasks, seen] } } })) throw new AppError("Ese tipo está oculto en un proyecto con tareas de este tipo: elige otro o actívalo antes en ese proyecto.");
+        if (general) await tx.projectHiddenKind.deleteMany({ where: { kindId: to, project: { AND: [withTasks, { NOT: seen }] } } });
+        // Sus tareas, en orden de id (sin cruzarse con las acciones en bloque, 40P01).
+        await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "kindId" = ${kind.id} ORDER BY "id" FOR NO KEY UPDATE`;
+        await tx.task.updateMany({ where: { kindId: kind.id }, data: { kindId: to } });
+      }
       await tx.taskKind.delete({ where: { id: kind.id } });
-      return res;
+      return { count };
     });
     if (moved.count === 0) describeAction("Borró el tipo «{name}»", { name: kind.name });
-    else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target.name, n: moved.count });
+    else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target?.name ?? "", n: moved.count });
     revalidate(kind.projectId);
   });
 }

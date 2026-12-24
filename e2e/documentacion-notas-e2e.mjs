@@ -275,6 +275,17 @@ if (only.includes("enlace") && noteId) {
     await U.dialog(page).waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     await L.eqEventually("ENLACE (aviso): al cerrarlo, otra vez sin ?doc=", async () => docParam(), null);
   }
+  // (Ronda 92) Con el teclado, el foco vuelve al lápiz al terminar de renombrar, con Intro o con Escape.
+  await page.locator(`[data-doc-open="${noteId}"]`).first().click();
+  const pencil = U.dialog(page).getByRole("button", { name: "Renombrar" });
+  for (const key of ["Escape", "Enter"]) {
+    await pencil.focus();
+    await page.keyboard.press("Enter");
+    await U.dialog(page).getByLabel("Nombre del documento").waitFor();
+    await page.keyboard.press(key);
+    await L.checkEventually(`FOCO: tras renombrar con ${key}, en el lápiz`, () => pencil.evaluate((el) => el === document.activeElement));
+  }
+  await closeViewer(page);
   // Un enlace a un documento que no existe: el aviso, y la dirección también lo pierde.
   await L.goto(page, `${DOCS}?doc=noexiste0000000000000000`);
   L.check("ENLACE: ?doc= de uno que no existe avisa", await page.getByText("Ese documento ya no está en la Documentación").first().waitFor({ timeout: 8000 }).then(() => true, () => false));

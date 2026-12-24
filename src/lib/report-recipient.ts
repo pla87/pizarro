@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { maskEmail } from "./mask-email";
+import { sameText } from "./same-text";
 
 /**
  * ¿Puede salir el informe de este proyecto hacia esta dirección? Sí si es de un usuario activo que ve el
@@ -11,7 +12,7 @@ export async function reportRecipientAllowed(projectId: string, recipient: strin
   const project = await db.project.findUnique({ where: { id: projectId }, select: { isPrivate: true } });
   if (!project) return false;
   const user = await db.user.findFirst({
-    where: { email: { equals: recipient, mode: "insensitive" } },
+    where: { email: sameText(recipient) },
     select: { active: true, role: true, memberships: { where: { projectId }, select: { userId: true } } },
   });
   if (user) {
@@ -64,7 +65,7 @@ export async function reportUnsubscribedView(
   const email = s.unsubscribedEmail;
   const lower = email.toLowerCase();
   const admin = viewer.role === "ADMIN";
-  const account = await db.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { name: true } });
+  const account = await db.user.findFirst({ where: { email: sameText(email) }, select: { name: true } });
   const person = people.find((p) => p.email.toLowerCase() === lower);
   return {
     who: account?.name ?? (admin ? email : maskEmail(email)),
@@ -83,6 +84,6 @@ export async function reportUnsubscribedView(
 export async function retargetReportSchedules(tx: Prisma.TransactionClient, oldEmail: string, newEmail: string): Promise<number> {
   if (oldEmail === newEmail) return 0;
   // La baja que dio con la dirección anterior sigue valiendo con la nueva (si no, cualquiera podía volver a activárselo).
-  await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: { equals: oldEmail, mode: "insensitive" } }, data: { unsubscribedEmail: newEmail } });
-  return (await tx.reportSchedule.updateMany({ where: { recipient: { equals: oldEmail, mode: "insensitive" } }, data: { recipient: newEmail } })).count;
+  await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(oldEmail) }, data: { unsubscribedEmail: newEmail } });
+  return (await tx.reportSchedule.updateMany({ where: { recipient: sameText(oldEmail) }, data: { recipient: newEmail } })).count;
 }

@@ -10,7 +10,7 @@ import { Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentInc
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
-import { ListDeleteFix } from "@/lib/editor-keys";
+import { CursorAfterPastedTable, ListDeleteFix, PASTED } from "@/lib/editor-keys";
 import { formatExtensions } from "@/lib/editor-extensions";
 
 // Para DescriptionField, que la recibe al cargar el editor (así no importa ProseMirror por su cuenta).
@@ -163,6 +163,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       ...formatExtensions(),
       Markdown,
       ListDeleteFix,
+      CursorAfterPastedTable,
       // Los refs solo se leen dentro de callbacks (nunca durante el render).
       // eslint-disable-next-line react-hooks/refs
       AttachAwareDropcursor.configure({ showFiles: (e) => handlers.current.imageDrops && draggingImages(e) }),
@@ -241,6 +242,9 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
     contentType: "markdown",
     editorProps: {
       handleClick: (view, _pos, event) => clickPastLineEnd(view, event),
+      // Ctrl/⌘+Intro guarda o crea (lo atiende este campo o el diálogo): en el texto no hace nada. TipTap lo toma por un salto
+      // de línea que sustituye a lo seleccionado, y guardar con todo seleccionado dejaba la descripción vacía.
+      handleKeyDown: (_view, event) => event.key === "Enter" && (event.ctrlKey || event.metaKey),
       // Un espacio escrito justo detrás del que va tras una mención sobra («@Ana  para»): no se escribe.
       handleTextInput: (view, from, to, text) => {
         if (text !== " " || from !== to) return false;
@@ -286,7 +290,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         const own = data.getData("text/html").includes(COPY_MARKER) ? data.getData("text/plain") : "";
         if (own) {
           try {
-            if (editorRef.current?.chain().focus().insertContent(own, { contentType: "markdown" }).run()) {
+            if (editorRef.current?.chain().focus().insertContent(own, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
               event.preventDefault();
               return true;
             }
@@ -297,7 +301,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         const text = markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
         if (!text) return false;
         try {
-          if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).run()) {
+          if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
             event.preventDefault();
             return true;
           }

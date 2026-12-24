@@ -1264,3 +1264,24 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 10. **Aviso de versión nueva** con un diálogo abierto (tras publicar): *Recargar* funciona.
 11. **Compartir fuera, comentario que no se puede guardar** (demasiados seguidos, por ejemplo): vuelve escrito, para copiarlo, y dice por qué.
 12. **Descripción con el teclado:** guarda con Ctrl+Intro y pulsa *Intro*: se vuelve a abrir sin una línea en blanco de más.
+
+## 41. Novedades de la v1.86.1 (ronda 92)
+
+1. **Editor con barra, Ctrl+Intro:** en la descripción de una tarea, selecciona una palabra (doble clic) y pulsa Ctrl+Intro: se guarda
+   entera. Repite con el cursor en medio de una frase y tras pegar una tabla de Excel: no falta ni sobra nada.
+2. **Dos ventanas, deshacer:** en una mueve la fecha de una tarea; en la otra, cámbiala otra vez; en la primera pulsa ↶ (o «Deshacer»
+   del aviso, o el del calendario): pregunta antes de quitar lo de la otra persona.
+3. **Deshacer un comentario con respuesta:** comenta, responde desde la otra ventana y deshaz el comentario: queda «Comentario borrado» y
+   la respuesta sigue debajo.
+4. **Mantener Intro** en *Archivadas*, sobre el primer «Restaurar»: solo se restaura esa tarjeta.
+5. **Nueva tarea al lado:** con una tarea abierta, pulsa Alt+N, escribe un título y recarga: el navegador pregunta.
+6. **Teléfono, teclado abierto:** en *Nueva tarea*, sin red, pulsa *Crear*: el aviso se ve por encima del teclado. En una nota de
+   *Documentación* se leen varias líneas mientras escribes.
+7. **Teléfono, gestos:** deslizar a la derecha en el tablero no vuelve a la página anterior, y un doble toque en *Crear tarea* no abre
+   otra. Gira el teléfono con *Filtrar* abierto: se cierra, sin quedarse en una esquina.
+8. **Teléfono con muesca, en horizontal:** ningún botón queda debajo de la muesca.
+9. **Letra grande** (150 % en los ajustes del teléfono): el título de la tarea y el nombre del proyecto se leen.
+10. **Alt+R** sin tarjetas en la columna de la próxima release: dice qué falta. En **?** salen también los atajos del calendario.
+11. **Vista Lista** con tareas vencidas: solo se desplaza la lista, no la página.
+12. **Instalación de prueba, variables:** pon `APP_URL` sin `https://` y mira el log al arrancar: dice cómo la lee, y los enlaces de los
+    emails funcionan. *Administración → Ajustes → Descargar diagnóstico* no debe traer avisos nuevos.

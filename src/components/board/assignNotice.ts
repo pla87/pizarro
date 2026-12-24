@@ -1,6 +1,8 @@
 import { undoEntry } from "@/actions/undo";
 import { assignedNoticeText } from "@/lib/column-assign-core";
+import type { useConfirm } from "../ui/ConfirmDialog";
 import { undoneText } from "../undo-text";
+import { undoAsking } from "../undoAsking";
 import type { T } from "@/i18n/shared";
 
 /** Lo que el servidor puso a las tarjetas que entraron en una columna «Asignación a persona» (AssignedPatch). */
@@ -12,6 +14,7 @@ interface NoticeContext {
   locale: string;
   t: T;
   toast: (message: string, kind?: "success" | "error" | "undo", action?: { label: string; onClick: () => void }) => void;
+  confirm: ReturnType<typeof useConfirm>;
   track: <R>(p: Promise<R>) => Promise<R>;
   refresh: () => void;
 }
@@ -29,7 +32,8 @@ export function showAssignedNotice(assigned: readonly Assigned[], undoId: string
   const undo = undoId
     ? {
         label: t("Deshacer"),
-        onClick: () => void ctx.track(undoEntry(undoId)).then((res) => {
+        onClick: () => void undoAsking((entryId) => ctx.track(undoEntry(undoId, !!entryId)), ctx.confirm).then((res) => {
+          if (!res) return;
           if (!res.ok) return ctx.toast(res.error, "error");
           ctx.toast(undoneText(t, res.data), "undo");
           ctx.refresh();

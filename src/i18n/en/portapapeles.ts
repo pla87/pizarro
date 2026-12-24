@@ -94,7 +94,7 @@ export const portapapeles: Record<string, string> = {
   "No se ha podido leer ninguna tarea: {reason}.": "No task could be read: {reason}.",
   "No hay ninguna tarea que importar.": "There are no tasks to import.",
   "Demasiadas importaciones seguidas. Espera un momento.": "Too many imports in a row. Wait a moment.",
-  "Demasiadas tareas importadas seguidas. Espera unos minutos.": "Too many tasks imported in a row. Wait a few minutes.",
+  "Demasiadas tareas importadas seguidas (como mucho {n} cada 10 minutos). Espera unos minutos.": "Too many tasks imported in a row ({n} at most every 10 minutes). Wait a few minutes.",
   "¿Tienes tareas en JSON? Importarlas": "Got tasks in JSON? Import them",
   "Esto parece JSON de tareas: importarlas con todos sus campos": "This looks like tasks in JSON: import them with all their fields",
   // Historial de la tarea, registro y etiqueta del deshacer.

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 const {
-  DOCUMENTED_ENV_VARS, configFlags, configWarnings, envPresence, groupLogCounts, migrationStatus, scrubDeep, scrubText, secretEnvValues,
+  DOCUMENTED_ENV_VARS, configFlags, configWarnings, envPresence, invalidFlags, groupLogCounts, migrationStatus, scrubDeep, scrubText, secretEnvValues,
 } = await import("../src/lib/doctor-core");
 
 const SECRET = "Zx9-very-secret-session-value-0123456789";
@@ -44,6 +44,13 @@ describe("presencia de variables", () => {
     assert.equal(envPresence({}).SMTP_ALLOW_PLAINTEXT, "unset");
   });
 
+  test("un interruptor que no es ni sí ni no se señala, y se avisa al arrancar", () => {
+    const env = { AUTH_GOOGLE_ONLY: "verdadero", COOKIE_SECURE: "TRUE", LANDING_AT_ROOT: "", CANONICAL_REDIRECT: "2" };
+    const p = envPresence(env);
+    assert.deepEqual([p.AUTH_GOOGLE_ONLY, p.COOKIE_SECURE, p.LANDING_AT_ROOT, p.CANONICAL_REDIRECT], ["invalid", "set", "unset", "invalid"]);
+    assert.deepEqual(invalidFlags(env), ["AUTH_GOOGLE_ONLY", "CANONICAL_REDIRECT"]);
+  });
+
   test("APP_TIMEZONE mal escrita: «invalid» (la app la ignora); bien escrita: «set»", () => {
     assert.equal(envPresence({ APP_TIMEZONE: "Europe/Madird" }).APP_TIMEZONE, "invalid");
     assert.equal(envPresence({ APP_TIMEZONE: "Europe/Madrid" }).APP_TIMEZONE, "set");
@@ -63,6 +70,9 @@ describe("presencia de variables", () => {
       const missing = [...new Set(names)].filter((n) => !listed.has(n) && !notApp.has(n));
       assert.deepEqual(missing, [], `${source} documenta variables que faltan en DOCUMENTED_ENV_VARS (src/lib/doctor-core.ts)`);
     }
+    // Y al revés: las que se pueden poner a mano según .env.example están en la tabla del README.
+    const readme = readFileSync("README.md", "utf8");
+    assert.deepEqual([...new Set(fromEnvFile(".env.example"))].filter((n) => !readme.includes(n)), [], "faltan en la tabla del README");
   });
 
   test("flags de configuración", () => {

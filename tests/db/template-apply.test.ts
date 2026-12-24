@@ -5,6 +5,8 @@ import { test } from "node:test";
 import pg from "pg";
 import { db, waitForLockWaiter, expectFail, expectOk, FORBIDDEN, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { getArchivedTasks, restoreTask } from "../../src/actions/tasks";
+import { placeColumn, renameColumn, setColumnRole, setColumnWipLimit } from "../../src/actions/columns";
+import { deleteLabel, setTaskFields } from "../../src/actions/projects";
 import { applyTemplateChange, listApplicableTemplates, previewTemplateChange, undoTemplateChange } from "../../src/actions/template-apply";
 import { subscribeProject } from "../../src/lib/realtime";
 import { undoTemplateChange as undoInLib } from "../../src/lib/template-apply";
@@ -451,4 +453,45 @@ test("la plantilla queda apuntada en el proyecto (Project.templateKey): cambiarl
   assert.equal(await key(), "casa-familia");
   expectOk(await applyTemplateChange(f.project.id, { source: "template", id: tpl.id }, "ADD"));
   assert.equal(await key(), "casa-familia");
+});
+
+test("deshacer el cambio de plantilla respeta lo que otra persona cambió después (nombre, límite, rol, orden, campos, etiqueta borrada)", async () => {
+  const [ana, berto] = [await makeUser({ role: "ADMIN" }), await makeUser({ role: "ADMIN" })];
+  const f = await makeProject({ members: [ana, berto] });
+  const old = await db.label.create({ data: { projectId: f.project.id, name: "Vieja", color: "#ef4444" } });
+  const used = await makeTask(f, { title: "Con etiqueta", columnId: f.columns.todo });
+  await db.taskLabel.create({ data: { taskId: used.id, labelId: old.id } });
+  const ref = { source: "template", id: (await makeTemplate()).id } as const;
+  await loginAs(ana);
+  expectOk(await applyTemplateChange(f.project.id, ref, "REPLACE", { columns: { [f.columns.todo]: "t:0", [f.columns.doing]: "t:1", [f.columns.done]: "t:3" } }));
+  await loginAs(berto);
+  expectOk(await renameColumn(f.columns.todo, "Pendientes (Berto)"));
+  expectOk(await setColumnWipLimit(f.columns.todo, 7));
+  expectOk(await setColumnRole(f.columns.doing, "WAITING"));
+  expectOk(await deleteLabel(old.id));
+  const fields = (await db.project.findUniqueOrThrow({ where: { id: f.project.id } })).taskFields;
+  expectOk(await setTaskFields(f.project.id, [...fields, "client"]));
+  await loginAs(ana);
+  expectOk(await undoTemplateChange(f.project.id));
+  const cols = Object.fromEntries((await db.column.findMany({ where: { projectId: f.project.id } })).map((c) => [c.id, c]));
+  assert.equal(cols[f.columns.todo]!.name, "Pendientes (Berto)");
+  assert.equal(cols[f.columns.todo]!.wipLimit, 7);
+  assert.equal(cols[f.columns.doing]!.name, "En curso", "el nombre no lo tocó nadie: vuelve");
+  assert.equal(cols[f.columns.doing]!.role, "WAITING");
+  assert.equal(cols[f.columns.done]!.name, "Hecho");
+  assert.equal(await db.label.count({ where: { projectId: f.project.id, name: "Vieja" } }), 0, "la borró otra persona: no reaparece");
+  assert.ok((await db.project.findUniqueOrThrow({ where: { id: f.project.id } })).taskFields.includes("client"));
+});
+
+test("deshacer el cambio de plantilla: con las columnas reordenadas después, se queda ese orden y las posiciones no se repiten", async () => {
+  const admin = await makeUser({ role: "ADMIN" });
+  const f = await makeProject();
+  const ref = { source: "template", id: (await makeTemplate()).id } as const;
+  await loginAs(admin);
+  expectOk(await applyTemplateChange(f.project.id, ref, "REPLACE", { columns: { [f.columns.todo]: "t:0", [f.columns.doing]: "t:1", [f.columns.done]: "t:3" } }));
+  expectOk(await placeColumn(f.columns.done, f.columns.todo));
+  expectOk(await undoTemplateChange(f.project.id));
+  const cols = await db.column.findMany({ where: { projectId: f.project.id }, orderBy: { position: "asc" } });
+  assert.deepEqual(cols.map((c) => c.id), [f.columns.done, f.columns.todo, f.columns.doing]);
+  assert.equal(new Set(cols.map((c) => c.position)).size, 3);
 });

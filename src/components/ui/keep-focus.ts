@@ -14,14 +14,25 @@ export function keepFocusNear(from: HTMLElement | null): void {
   const index = [...row.querySelectorAll<HTMLElement>("a[href], button")].indexOf(from);
   const next = row.nextElementSibling ?? row.previousElementSibling;
   const area = row.closest<HTMLElement>("[role=dialog], section, main") ?? document.body;
+  focusWhenGone(from, () => {
+    const same = next?.isConnected ? [...next.querySelectorAll<HTMLElement>("a[href], button")][index] : undefined;
+    return same && !same.hasAttribute("disabled") ? same : (next?.isConnected ? next.querySelector<HTMLElement>(FOCUSABLE) : null) ?? area.querySelector<HTMLElement>(FOCUSABLE);
+  });
+}
+
+/**
+ * `from` (el campo que se cierra, el botón de un diálogo que se quita) va a desaparecer: cuando ya no esté, el foco pasa a
+ * lo que diga `to`, salvo que la persona ya lo tenga en otro sitio (el panel de un diálogo, donde cae al cerrarse otro, no cuenta).
+ */
+export function focusWhenGone(from: Element | null, to: () => HTMLElement | null | undefined): void {
+  if (!from) return;
   let tries = 0;
   const wait = window.setInterval(() => {
-    if (++tries > 100) return window.clearInterval(wait);
+    if (++tries > 200) return window.clearInterval(wait);
     if (from.isConnected) return;
     window.clearInterval(wait);
-    if (document.activeElement && document.activeElement !== document.body) return;
-    const same = next?.isConnected ? [...next.querySelectorAll<HTMLElement>("a[href], button")][index] : undefined;
-    const target = same && !same.hasAttribute("disabled") ? same : (next?.isConnected ? next.querySelector<HTMLElement>(FOCUSABLE) : null) ?? area.querySelector<HTMLElement>(FOCUSABLE);
-    target?.focus();
-  }, 50);
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.matches("[role=dialog]")) return;
+    to()?.focus({ preventScroll: true });
+  }, 25);
 }

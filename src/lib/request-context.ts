@@ -1,6 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { clientIpOrNull } from "./request";
+import { withoutTypedText } from "./secret-path";
 
 /** IP del cliente y página desde la que se lanza la petición (para los logs). */
 export async function requestContext(): Promise<{ ip: string | null; path: string | null }> {
@@ -17,7 +18,7 @@ export async function requestContext(): Promise<{ ip: string | null; path: strin
         path = null;
       }
     }
-    return { ip, path };
+    return { ip, path: path && withoutTypedText(path) };
   } catch {
     return { ip: null, path: null };
   }

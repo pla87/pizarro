@@ -11,6 +11,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 import { getT } from "@/i18n/server";
+import { sameText } from "@/lib/same-text";
 
 /**
  * Activa o desactiva un tipo general en un proyecto. Al desactivarlo, sus tareas del proyecto
@@ -29,7 +30,7 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
     if (on) {
       // (Ronda 80) Un general con el nombre de un tipo propio del proyecto se ocultó al crearlo (kinds.ts): activarlo
       // dejaría dos tipos con el mismo nombre.
-      if (await db.taskKind.count({ where: { projectId: pid, name: { equals: kind.name, mode: "insensitive" } } })) {
+      if (await db.taskKind.count({ where: { projectId: pid, name: sameText(kind.name) } })) {
         throw new AppError("Este proyecto ya tiene un tipo con ese nombre: cámbiale el nombre antes de activar el general.");
       }
       await db.projectHiddenKind.deleteMany({ where: { projectId: pid, kindId: kid } });

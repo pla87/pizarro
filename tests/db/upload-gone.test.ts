@@ -10,6 +10,8 @@ import { describe, test } from "node:test";
 import type { Prisma } from "../../src/generated/prisma/client";
 import { db, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter } from "./helpers";
 import { POST as attachRoute } from "../../src/app/api/tasks/[taskId]/attachments/route";
+import { POST as importProjectRoute } from "../../src/app/api/projects/import/route";
+import { POST as importTasksRoute } from "../../src/app/api/projects/[projectId]/import-tasks/route";
 import { POST as documentsRoute } from "../../src/app/api/projects/[projectId]/documents/route";
 import { as, race } from "./races";
 import { removeProjectMember } from "../../src/actions/projects";
@@ -170,26 +172,47 @@ test("tarea archivada mientras llega el archivo: el adjunto no entra", async () 
 });
 
 describe("quien deja de tener acceso mientras llega el archivo", () => {
-  for (const how of ["sale del proyecto", "se desactiva"] as const) {
-    test(`${how}: ni adjunto ni documento, y nada en el disco`, async () => {
+  const status = { "sale del proyecto": 404, "se desactiva": 401, "le fuerzan el cambio de contraseña": 403 } as const;
+  for (const how of Object.keys(status) as (keyof typeof status)[]) {
+    test(`${how}: ni adjunto ni documento ni tareas importadas, y nada en el disco`, async () => {
       const { m, dir } = await setup();
       const f = await makeProject({ members: [m], visibility: "PRIVATE", owner: await makeUser() });
       const task = await makeTask(f);
       const leave = async () => {
         if (how === "sale del proyecto") await db.projectMember.deleteMany({ where: { projectId: f.project.id, userId: m.id } });
-        else await db.user.update({ where: { id: m.id }, data: { active: false } });
+        else await db.user.update({ where: { id: m.id }, data: how === "se desactiva" ? { active: false } : { mustChangePassword: true } });
+      };
+      const back = async () => {
+        await db.user.update({ where: { id: m.id }, data: { active: true, mustChangePassword: false } });
+        await db.projectMember.createMany({ data: [{ projectId: f.project.id, userId: m.id }], skipDuplicates: true });
+        await loginAs(m);
       };
       const a = await attachRoute(await streamedUpload(`${ORIGIN}/api/tasks/${task.id}/attachments`, "a.bin", leave), { params: Promise.resolve({ taskId: task.id }) });
-      assert.equal(a.status, how === "se desactiva" ? 401 : 404);
-      await db.user.update({ where: { id: m.id }, data: { active: true } });
-      await db.projectMember.createMany({ data: [{ projectId: f.project.id, userId: m.id }], skipDuplicates: true });
-      await loginAs(m);
+      assert.equal(a.status, status[how]);
+      await back();
       const d = await documentsRoute(await streamedUpload(`${ORIGIN}/api/projects/${f.project.id}/documents`, "d.txt", leave), { params: Promise.resolve({ projectId: f.project.id }) });
-      assert.equal(d.status, how === "se desactiva" ? 401 : 404);
-      assert.deepEqual([await db.taskAttachment.count({ where: { taskId: task.id } }), await db.projectDocument.count({ where: { projectId: f.project.id } })], [0, 0]);
+      assert.equal(d.status, status[how]);
+      await back();
+      const lines = await streamedUpload(`${ORIGIN}/api/projects/${f.project.id}/import-tasks`, "t.txt", leave);
+      const i = await importTasksRoute(lines, { params: Promise.resolve({ projectId: f.project.id }) });
+      assert.equal(i.status, status[how]);
+      assert.equal(((await i.json()) as { ok: boolean }).ok, false);
+      assert.deepEqual([await db.taskAttachment.count({ where: { taskId: task.id } }), await db.projectDocument.count({ where: { projectId: f.project.id } }), await db.task.count({ where: { projectId: f.project.id } })], [0, 0, 1]);
       assert.deepEqual(await filesIn(dir), []);
     });
   }
+});
+
+test("importar un proyecto: quien deja de ser administrador, o a quien fuerzan el cambio de contraseña, mientras sube el archivo no lo importa", async () => {
+  process.env.UPLOAD_DIR = await mkdtemp(path.join(tmpdir(), "pz-gone-"));
+  for (const [data, status] of [[{ role: "MEMBER" }, 403], [{ mustChangePassword: true }, 403], [{ active: false }, 401]] as const) {
+    const admin = await makeUser({ role: "ADMIN" });
+    await loginAs(admin);
+    const req = await streamedUpload(`${ORIGIN}/api/projects/import?name=tareas.csv`, "tareas.csv", async () => void (await db.user.update({ where: { id: admin.id }, data })));
+    assert.equal((await importProjectRoute(req)).status, status);
+    assert.equal(await db.projectTransferJob.count({ where: { userId: admin.id } }), 0);
+  }
+  assert.deepEqual(await filesIn(process.env.UPLOAD_DIR), []);
 });
 
 describe("subida cortada por el cliente", () => {

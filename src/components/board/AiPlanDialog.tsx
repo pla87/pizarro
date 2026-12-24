@@ -15,6 +15,7 @@ import { actionThrowResult } from "@/lib/stale-action";
 import { PRIORITY_LABEL } from "@/lib/task-fields";
 import type { BoardColumn, BoardTask, TemplateOption } from "@/lib/types";
 import { downloadText } from "../ui/clipboard";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { downloadAttachmentsZip } from "./attachments-zip";
@@ -55,6 +56,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const locale = useLocale();
   const intlLocale = useIntlLocale();
   const toast = useToast();
+  const confirm = useConfirm();
   const router = useRouter();
   const [tasks] = useState(() => columnTasks(board.getTasks(), column.id));
   const fixedIds = useMemo(() => tasks.filter((x) => x.evergreen).map((x) => x.id), [tasks]);
@@ -275,7 +277,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       if (moved.data.spawnNotice) toast(moved.data.spawnNotice, "error");
       for (const a of moved.data.assigned) board.patchTask(a.id, { assigneeId: a.assigneeId, dueDate: a.dueDate });
       // Columna «Asignación a persona»: a quién se han asignado, como en las demás formas de mover tarjetas.
-      showAssignedNotice(moved.data.assigned, moved.data.undo.id, { users: board.users, today: board.today, locale: intlLocale, t, toast, track: board.track, refresh: board.refresh }, moved.data.moved.length);
+      showAssignedNotice(moved.data.assigned, moved.data.undo.id, { users: board.users, today: board.today, locale: intlLocale, t, toast, confirm, track: board.track, refresh: board.refresh }, moved.data.moved.length);
     }
     setBusy(false);
     toast(t("Guardado en Documentación como «{name}».", { name }), "success", openDocs);

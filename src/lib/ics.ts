@@ -146,8 +146,12 @@ const HTML_TAG = /<\/?(?:a|abbr|b|big|blockquote|br|center|cite|code|dd|del|deta
 const ESCAPED = /\\([!-/:-@[-`{-~])/g;
 const PRIVATE = /[\uE000-\uE1FF]/g;
 
-/** Cada bloque de código («```», «~~~», con las marcas que sean), guardado con `keep` sin sus marcas. */
-function withoutFences(md: string, keep: (body: string) => string): string {
+const QUOTE = /^\s*> ?/;
+/** Citas dentro de citas que se miran: más no las escribe nadie. */
+const MAX_QUOTES = 8;
+
+/** Cada bloque de código («```», «~~~», con las marcas que sean), guardado con `keep` sin sus marcas. También los de una cita. */
+function withoutFences(md: string, keep: (body: string) => string, depth = 0): string {
   if (!md.includes("```") && !md.includes("~~~")) return md;
   const code = fenceTracker();
   const out: string[] = [];
@@ -157,11 +161,18 @@ function withoutFences(md: string, keep: (body: string) => string): string {
     if (body) out.push(`${prefix}${keep(body.length ? `${body.join("\n")}\n` : "")}`);
     body = null;
   };
-  for (const line of md.split("\n")) {
+  const lines = md.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
     const was = code.closing();
     const isCode = code.next(line);
     if (was === null || !isCode) end();
-    if (!isCode) out.push(line);
+    if (!isCode && depth < MAX_QUOTES && QUOTE.test(line)) {
+      // Una cita: su texto, sin los «>», aparte (sus vallas no se veían y dejaban marcas sueltas).
+      const inner = [line.replace(QUOTE, "")];
+      while (i + 1 < lines.length && QUOTE.test(lines[i + 1]!)) inner.push(lines[++i]!.replace(QUOTE, ""));
+      out.push(...withoutFences(inner.join("\n"), keep, depth + 1).split("\n").map((l) => `> ${l}`));
+    } else if (!isCode) out.push(line);
     else if (body === null) {
       body = [];
       prefix = /^[^`~]*/.exec(line)![0];

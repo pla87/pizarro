@@ -453,4 +453,15 @@ describe("ficheros de adjuntos retenidos por varias entradas de deshacer", () =>
     await discardEntries([stale]);
     assert.ok(await exists(attachmentPath(x.id, "file")), "el deshacer en curso aún lo necesita");
   });
+
+  test("«Cancelar» admite una tarea con más de 100 subtareas (deshacer un borrado puede pasarse del tope)", async () => {
+    const user = await makeUser();
+    const f = await makeProject();
+    await loginAs(user);
+    const task = await makeTask(f, { title: "Larga", subtasks: Array.from({ length: 101 }, (_, i) => `s${i}`) });
+    const snap = await snapshotOf(task.id);
+    expectOk(await updateTask(task.id, { title: "Larga 2" }));
+    expectOk(await restoreTaskSnapshot(task.id, snap));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Larga");
+  });
 });

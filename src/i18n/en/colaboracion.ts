@@ -79,6 +79,8 @@ export const colaboracion: Record<string, string> = {
   // Mis tareas: grupo de los 7 días siguientes a hoy
   "Próximos 7 días": "Next 7 days",
   // Emails de avisos, resumen e informe: pie, lote de asignaciones, periodo del resumen y organización (ronda 59)
+  // Código del idioma del propio texto: atributo lang de los emails (un lector de pantalla los lee con la voz de ese idioma).
+  "es": "en",
   "No respondas a este email: contesta en Pizarro.": "Don't reply to this email: reply in Pizarro.",
   "{actor} te ha asignado {n} tareas (entre ellas {task})": "{actor} assigned you {n} tasks (including {task})",
   "Hola, {name}: esto ha pasado en tus proyectos desde el último resumen.": "Hi {name}: here is what happened in your projects since the last summary.",

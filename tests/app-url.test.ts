@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { applyAppUrlFallback, resolveAppUrl } from "../src/lib/app-url";
+import { applyAppUrlFallback, normalizeAppUrl, resolveAppUrl } from "../src/lib/app-url";
+import { configWarnings } from "../src/lib/doctor-core";
 
 test("resolveAppUrl: la variable manda; sin ella, el dominio público de Railway; si no, ninguna", () => {
   assert.deepEqual(resolveAppUrl({ APP_URL: "https://pizarro.example.com", RAILWAY_PUBLIC_DOMAIN: "x.up.railway.app" }), { url: "https://pizarro.example.com", source: "env" });
@@ -70,4 +71,35 @@ test("APP_URL: el arranque, el enlace de /setup, los emails y los scripts usan l
   assert.match(readFileSync("src/lib/mail.ts", "utf8"), /resolveAppUrl\(\)\.url/);
   // El aviso de start.sh no sale si la plataforma (Railway, Render o Fly.io) da la dirección.
   assert.match(readFileSync("scripts/start.sh", "utf8"), /\[ -n "\$APP_URL" \] \|\| \[ -n "\$RAILWAY_PUBLIC_DOMAIN" \] \|\| \[ -n "\$RENDER_EXTERNAL_URL" \] \|\| \[ -n "\$FLY_APP_NAME" \] \|\| echo/);
+});
+
+test("APP_URL mal escrita: se arregla lo que se entiende; lo que no, no se usa", () => {
+  for (const [raw, url] of [
+    ["pizarro.example.com", "https://pizarro.example.com"], ["HTTPS://Pizarro.Example.com/", "https://pizarro.example.com"], [" https://pizarro.example.com ", "https://pizarro.example.com"],
+    ["https:/pizarro.example.com", "https://pizarro.example.com"], ['"https://pizarro.example.com"', "https://pizarro.example.com"], ["https://pizarro.example.com//tablero/?a=1", "https://pizarro.example.com"],
+    ["https://pizarro.example.com:8443", "https://pizarro.example.com:8443"], ["localhost:3000", "http://localhost:3000"], ["http://pizarro:3000", "http://pizarro:3000"], ["http://192.168.1.10:3000", "http://192.168.1.10:3000"],
+  ] as const) assert.equal(normalizeAppUrl(raw), url, raw);
+  for (const raw of [undefined, "", "  ", "ftp://pizarro.example.com", "mi pizarro", "pizarro", "https://"]) assert.equal(normalizeAppUrl(raw), null, String(raw));
+});
+
+test("applyAppUrlFallback: deja APP_URL arreglada para todo el proceso y lo dice; una que no se entiende se quita y la señala el diagnóstico", () => {
+  const lines: string[] = [];
+  const env: Record<string, string | undefined> = { APP_URL: "HTTPS://pizarro.example.com" };
+  assert.equal(applyAppUrlFallback(env, (m) => lines.push(m)), "env");
+  assert.equal(env.APP_URL, "https://pizarro.example.com");
+  assert.match(lines.join(), /APP_URL se lee como https:\/\/pizarro\.example\.com/);
+  // Una barra al final es lo normal al copiarla del navegador: se quita sin decir nada.
+  const slash: Record<string, string | undefined> = { APP_URL: "https://pizarro.example.com/" };
+  applyAppUrlFallback(slash, () => assert.fail("sin aviso"));
+  assert.equal(slash.APP_URL, "https://pizarro.example.com");
+
+  const bad: Record<string, string | undefined> = { APP_URL: "mi pizarro" };
+  lines.length = 0;
+  assert.equal(applyAppUrlFallback(bad, (m) => lines.push(m)), "none");
+  assert.equal(bad.APP_URL, undefined);
+  assert.match(lines.join(), /APP_URL no es una dirección válida/);
+  assert.ok(configWarnings(bad).some((w) => w.code === "app_url_invalid"));
+  assert.ok(configWarnings({ APP_URL: "mi pizarro" }).some((w) => w.code === "app_url_invalid"));
+  // Con la dirección de la plataforma, esa.
+  assert.equal(applyAppUrlFallback({ APP_URL: "mi pizarro", FLY_APP_NAME: "pizarro" }, () => {}), "fly");
 });

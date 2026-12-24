@@ -58,10 +58,11 @@ export async function lockColumnTaskRows(tx: Tx, columnId: string, { activeOnly 
  * Como lockTaskRows, pero antes de BORRAR esas tareas: FOR UPDATE, el bloqueo que necesita el DELETE. Con FOR NO KEY
  * UPDATE, una alta que apunta a la tarea (comentario, adjunto, historial: FOR KEY SHARE) podría colarse entre el
  * bloqueo y el DELETE, que tendría que subir el bloqueo fila a fila en el orden en que las recorre (y volver a
- * cruzarse con otra transacción, 40P01).
+ * cruzarse con otra transacción, 40P01). También las que dependen de ellas («bloqueada por», la siguiente de una serie):
+ * el DELETE les quita el enlace, y sin tenerlas ya se cruzaba con quien las movía en bloque.
  */
 export async function lockTaskRowsForDelete(tx: Tx, ids: string[]): Promise<void> {
-  if (ids.length) await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
+  if (ids.length) await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ANY(${ids}::text[]) OR "blockedById" = ANY(${ids}::text[]) OR "recurrenceFromId" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
 }
 
 /** Última posición de la columna (todas sus tareas, salvo `exclude`), o null si no hay ninguna. */
@@ -281,8 +282,8 @@ export async function resolveColumnPositionTies(projectId: string, returning: st
 
 /**
  * Bloquea (en orden de id, como lockTaskRows) las tarjetas de unas personas antes de quitarles el acceso y desasignarlas:
- * PRIMERO esto y después el proyecto o la persona. Quien mueve una de esas tarjetas la tiene ya bloqueada y pide después a
- * su persona (lockAssignable): al revés, cada uno esperaría al otro (40P01).
+ * el proyecto, si lo bloquea, va ANTES (como al desplegar o cambiar el rol de una columna), y la persona DESPUÉS: quien mueve
+ * una de esas tarjetas la tiene ya bloqueada y pide luego a su persona (lockAssignable). Al revés se cruzarían (40P01).
  */
 export async function lockTasksAssigned(tx: Tx, where: { projectId?: string; userId: string } | { projectId: string; notMembersNor: string }): Promise<void> {
   const cond = "userId" in where

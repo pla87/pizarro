@@ -36,6 +36,8 @@ export async function register() {
     const { installPeerIpHeader } = await import("@/lib/peer-ip");
     installPeerIpHeader();
     const { trustProxy, trustProxyInvalid } = await import("@/lib/client-ip");
+    const { invalidFlags } = await import("@/lib/doctor-core");
+    for (const name of invalidFlags()) if (name !== "TRUST_PROXY") console.warn(`[start] ${name} no se entiende y no se aplica: usa true o false.`);
     if (trustProxyInvalid()) console.warn(`[start] TRUST_PROXY no se entiende (usa 1 o 0); se usa el valor por defecto: ${trustProxy() ? "1" : "0"}.`);
   } catch (err) {
     console.error("[instrumentation] no se pudo anotar la IP de las conexiones", err);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ifNoneMatchHas } from "../src/lib/etag";
-import { maskSecretPaths, maskSecretsFor, secretOfPath, SECRET_PATH_PREFIXES } from "../src/lib/secret-path";
+import { maskSecretPaths, maskSecretsFor, secretOfPath, SECRET_PATH_PREFIXES, withoutTypedText } from "../src/lib/secret-path";
 
 const TOKEN = "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo";
 
@@ -66,4 +66,12 @@ test("«Compartir fuera»: /x/<token> y lo que cuelga (descargas, acciones) nunc
   assert.equal(maskSecretPaths(`GET /x/${token}/t/abc: fallo`), "GET /x/…: fallo");
   assert.equal(secretOfPath(`/x/${token}/a/att1`), token, "el secreto es el primer tramo");
   assert.ok(!maskSecretsFor(`no se pudo con ${token}`, `/x/${token}/a/att1`).includes(token));
+});
+
+test("withoutTypedText: la dirección se registra sin lo que escribió la persona (compartir desde el móvil, búsquedas), también dentro de next", () => {
+  assert.equal(withoutTypedText("/share?title=Nota&text=muy+personal&url=https%3A%2F%2Fexample.com&sesion=1"), "/share?title=…&text=…&url=…&sesion=1");
+  const login = withoutTypedText(`/login?next=${encodeURIComponent("/share?text=muy personal")}`);
+  assert.ok(login.startsWith("/login?next=%2Fshare") && !login.includes("personal"), login);
+  assert.equal(withoutTypedText("/p/abc/releases?q=despido&limit=50"), "/p/abc/releases?q=…&limit=50");
+  for (const same of ["/p/abc?task=1", "/login?next=%2Fp%2Fabc%3Ftask%3D1", "/my-tasks", "/p/abc/releases?q=&limit=50"]) assert.equal(withoutTypedText(same), same);
 });

@@ -142,6 +142,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) Las opciones del proyecto al crear tareas y la columna que ya no existe van en `useProjectForm` y `useLostColumn`,
   para «Nueva tarea» y «Varias tareas».
 - (Ronda 91) Los días que se enseñan en el tablero usan `formatDate`, en la zona horaria de la app.
+- (Ronda 92) Mover, archivar o borrar tarjetas por lotes bloquea primero las columnas (`lockColumns`) y después las tarjetas en
+  orden de id; al borrar, `lockTaskRowsForDelete` bloquea también las que dependen de ellas. Quitar a una persona, hacer privado o
+  borrar un proyecto sigue el mismo orden: proyecto, columnas, tarjetas, personas.
 
 ## Navegador e interfaz
 
@@ -235,6 +238,22 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) Si se rechaza un guardado y su campo ya está cerrado, `toastTypedNotSaved` («Copiar tu texto»). Una lista que no
   carga dice su error con «Reintentar», nunca «No hay…».
 - (Ronda 91) «Cambios sin guardar» de un diálogo: `useConfirmDiscard`. Anchos de pantalla: `useMediaQuery`.
+- (Ronda 92) Una acción de teclado que quita su propio botón lleva el foco a donde toque con `focusWhenGone` (`ui/keep-focus.ts`),
+  y una que se repite al mantener la tecla mira `event.repeat`: mantener Intro restauraba toda la lista de Archivadas.
+- (Ronda 92) En el editor visual, Ctrl+Intro se atiende en `handleKeyDown` antes que ProseMirror: si no, sustituye lo seleccionado
+  por un salto de línea. Tras pegar una tabla, el cursor queda detrás, no con la tabla seleccionada.
+- (Ronda 92) Teclado en pantalla: `--keyboard-inset` (`ui/keyboardInset.ts`) sube los avisos por encima en iOS, y `data-pz-short`
+  en `Modal` recoge lo prescindible del pie con poca altura. Un aviso fijo nuevo suma esa variable a su `bottom`.
+- (Ronda 92) Los botones flotantes del móvil no se desmontan al abrir un diálogo (se ocultan): así el foco vuelve a ellos, y no
+  responden hasta 400 ms después, para que un doble toque en «Crear» no abra otra tarea.
+- (Ronda 92) Zonas de toque de 40 px: dos iconos hermanos ya se reparten el hueco; si no son hermanos, su contenedor lleva
+  `data-tight-icons` (`globals.css`).
+- (Ronda 92) Contraste alto (`forced-colors`): lo elegido se marca con algo más que el fondo, y las muestras de color llevan
+  `forced-color-adjust: none`.
+- (Ronda 92) Los caracteres de un texto con límite se cuentan con `isTooLong` y `charCount` (`char-count.ts`), como el servidor:
+  un emoji es uno.
+- (Ronda 92) Dentro de `overflow-auto`, un texto `sr-only` necesita un antecesor `relative`: si no, alarga la página entera por
+  debajo de la lista.
 
 ## Logs
 
@@ -338,6 +357,9 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   `assertKindsInProject(…, tx)` (`kind-lock.ts`) dentro de la transacción.
 - (Ronda 91) `ProjectDocument.updatedAt` es la fecha del texto de la nota: las demás escrituras (renombrar, fijar, papelera) pasan
   `updatedAt: doc.updatedAt`.
+- (Ronda 92) Buscar un email o un nombre sin distinguir mayúsculas: siempre `sameText()` y, dentro de una búsqueda,
+  `likeLiteral()` (`src/lib/same-text.ts`). `mode: "insensitive"` de Prisma trata `_` y `%` como comodines; una prueba busca usos
+  sueltos.
 
 ## PDF y descargas
 
@@ -538,6 +560,12 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) Si falla la lectura de un ajuste que está en memoria, vale el último valor conocido: vaciarlo antes de leer paraba el
   bot de Telegram hasta reiniciar.
 - (Ronda 91) Los apartados del diagnóstico que leen la base usan `dbSection` (con plazo).
+- (Ronda 92) Un interruptor de entorno se lee con `envFlag` y un texto con `envText` (`src/lib/env-flag.ts`), nunca comparando con
+  `"true"`. Si es una variable nueva, va en `FLAGS` de `doctor-core.ts`, que avisa de las que no se entienden.
+- (Ronda 92) `APP_URL` se arregla una vez, al arrancar (`applyAppUrlFallback`, `normalizeAppUrl`): el resto del código puede leer
+  `process.env.APP_URL`. Lo que corra sin ese arranque usa `resolveAppUrl()`.
+- (Ronda 92) Las comprobaciones de arranque de `scripts/start.sh` (contenedor) y `scripts/start-local.mjs` (`npm start`) van a la
+  par: secretos, `DATABASE_URL` (`databaseUrlProblem`, en `migrate.mjs`) y `UPLOAD_DIR`.
 
 ## Seguridad y límites
 
@@ -559,6 +587,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) Volver a la entrada, siempre con `loginUrl(next, error)` (la ruta, de `x-pz-path`). Comparar secretos, con
   `equalConstantTime`; el origen, con `originMatches`; si un enlace de fuera está vivo, con `isLiveShare`.
 - (Ronda 91) Un campo cifrado nuevo se añade a `ENCRYPTED_FIELDS`: de ahí salen el cambio de clave y la comprobación al restaurar.
+- (Ronda 92) Una ruta que recibe un fichero o un texto largo vuelve a mirar la cuenta y el acceso al terminar de recibir
+  (`assertStillAllowed`, `src/lib/access.ts`), y un trabajo en cola, al hacerlo y al listarlo.
 
 ## Emails y mensajería
 
@@ -634,6 +664,7 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   Logs) y se envían con `deliverLater`.
 - (Ronda 91) El resumen diario busca en `[anterior, ahora)`, con el mismo «ahora» que se guarda: sin el límite de arriba, lo que
   pasa mientras se envía sale dos veces.
+- (Ronda 92) El HTML de un email empieza por un `<div lang>` con `t("es")` (el código del idioma del propio texto).
 
 ## Tareas de fondo y copias
 
@@ -732,6 +763,14 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   tarea borrada vuelve con su historial, sus seguidores y sus avisos; un dato nuevo que cuelgue de la tarea se añade a la instantánea.
 - (Ronda 91) Las filas de comentario, adjunto y enlace para deshacer salen de `commentRow`, `attachmentRow` y `linkRow`
   (`undo.ts`): un campo nuevo se añade ahí.
+- (Ronda 92) El valor «antes» de una entrada se lee dentro de la transacción, con la fila ya bloqueada (`lockActiveTask`,
+  `lockSubtask`, `lockColumnNow`): leído antes, Ctrl+Z pisaba lo que otra persona cambió a la vez.
+- (Ronda 92) Todo botón «Deshacer» pasa por `undoAsking` (`components/undoAsking.ts`): el servidor contesta si algo cambió después
+  y la pantalla pregunta. `undoEntry` no aplica nada sin `confirmed` si hay conflicto.
+- (Ronda 92) `applyUndo` anota en `UndoReport` lo que no ha vuelto y por qué (`UndoMiss`, `missNote`): el aviso no dice «Deshecho»
+  a secas si falta algo, y si no vuelve nada es un error y la entrada se descarta.
+- (Ronda 92) Deshacer un comentario con respuestas deja su marca de borrado (`removeComment`), y deshacer un cambio de plantilla
+  solo toca lo que sigue como lo dejó (`snap.after` en `template-apply.ts`).
 
 ## Pruebas y código sin uso
 

@@ -4,6 +4,7 @@ import { db } from "./db";
 import type { PersonDuties } from "./person-duties-text";
 import type { CurrentUser } from "./session";
 import { soloPrivateWhere } from "./user-delete";
+import { sameText } from "./same-text";
 
 /**
  * Columnas «Asignación a persona» e informes semanales activos que dependen de `userId` (de un proyecto o de todos). Los
@@ -19,7 +20,7 @@ export async function personDuties(viewer: CurrentUser, userId: string, projectI
     // Solo rol NONE: con otro rol la persona guardada no asigna (isAssignColumn).
     db.column.findMany({ where: { ...inScope, assigneeId: userId, role: "NONE" }, orderBy: [...byProject, { position: "asc" }], select: { name: true, projectId: true, project: { select: { name: true } } } }),
     db.reportSchedule.findMany({
-      where: { ...inScope, enabled: true, OR: [{ recipient: { equals: person.email, mode: "insensitive" } }, { createdById: userId }] },
+      where: { ...inScope, enabled: true, OR: [{ recipient: sameText(person.email) }, { createdById: userId }] },
       orderBy: byProject, select: { projectId: true, recipient: true, project: { select: { name: true } } },
     }),
     db.project.findMany({ where: visibleProjectsWhere(viewer), select: { id: true } }),

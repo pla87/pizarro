@@ -195,9 +195,9 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
             type="button"
             onClick={() => setSelectedMany(taskIds, !allSelected)}
             className={cn(
-              // Móvil: zona de toque de 36 px (pseudo-elemento invisible) sin cambiar el tamaño visible; cabe en el
+              // Móvil y tableta: zona de toque de 36 px (pseudo-elemento invisible) sin cambiar el tamaño visible; cabe en el
               // relleno de la cabecera y solo roza el nombre de la columna, que no es un botón.
-              "relative flex h-4 w-4 shrink-0 items-center justify-center rounded border max-md:after:absolute max-md:after:-inset-2.5 max-md:after:content-['']",
+              "relative flex h-4 w-4 shrink-0 items-center justify-center rounded border max-md:after:absolute max-md:after:-inset-2.5 max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']",
               allSelected || selectedHere ? "border-brand-600 bg-brand-600 text-on-brand" : "border-slate-300 dark:border-slate-600",
             )}
             aria-label={allSelected ? t("Quitar la selección de «{name}»", { name: column.name }) : t("Seleccionar todas las tareas de «{name}»", { name: column.name })}
@@ -265,7 +265,7 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
         )}
         {column.role === "BUDGET" && <BudgetTotal columnId={column.id} />}
         {share && <ShareBadge info={column.share} />}
-        <div className="ml-auto flex items-center">
+        <div className="ml-auto flex items-center" data-tight-icons>
           <button
             className={HEADER_BTN}
             onClick={() => openNewTask(column.id)}

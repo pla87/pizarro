@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MAIN_ID } from "../SkipToContent";
 import { cn } from "./cn";
 import { useEscapeClose } from "./useEscapeClose";
 
@@ -120,7 +121,11 @@ export function PopoverPanel({
     let frame = 0;
     const reposition = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => place(panel, anchor, align, gap, matchWidth));
+      frame = requestAnimationFrame(() => {
+        // Al girar el teléfono el botón que lo abrió puede dejar de verse (cambia la cabecera): sin él, saltaba a la esquina.
+        if (anchor.getClientRects().length === 0) live.current.onClose();
+        else place(panel, anchor, align, gap, matchWidth);
+      });
     };
     window.addEventListener("resize", reposition);
     // El scroll del propio panel (listas largas) no lo recoloca.
@@ -164,7 +169,11 @@ export function PopoverPanel({
     const panel = panelRef.current;
     return () => {
       const active = document.activeElement;
-      if (!active || active === document.body || panel?.contains(active)) live.current.returnFocus?.focus({ preventScroll: true });
+      if (active && active !== document.body && !panel?.contains(active)) return;
+      // Si su botón ya no se ve (el teléfono se ha girado), al contenido de la página: el foco no se pierde.
+      const back = live.current.returnFocus;
+      if (back && back.getClientRects().length === 0) document.getElementById(MAIN_ID)?.focus({ preventScroll: true });
+      else back?.focus({ preventScroll: true });
     };
   }, []);
 

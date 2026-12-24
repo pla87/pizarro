@@ -17,6 +17,7 @@ import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { Popover } from "@/components/ui/Popover";
 import { CalendarSubscribe } from "./CalendarSubscribe";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { useMidnightRefresh } from "@/components/useMidnightRefresh";
@@ -25,6 +26,7 @@ import type { RecurrenceRule } from "@/lib/recurrence-date";
 import { recurrenceLabel } from "@/components/board/recurrence-ui";
 import { actionThrowResult } from "@/lib/stale-action";
 import { undoneText } from "@/components/undo-text";
+import { undoAsking } from "@/components/undoAsking";
 
 export interface CalendarTask {
   id: string;
@@ -80,7 +82,7 @@ interface Preview {
 }
 
 /** Último cambio hecho desde el calendario (el que deshace Ctrl+Z). */
-type Last = { kind: "task"; taskId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string };
+type Last = { kind: "task"; taskId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string; to: string };
 
 interface BandDrag {
   kind: "task" | "del";
@@ -215,6 +217,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   // A medianoche (zona de la app) cambian «Hoy», las vencidas y, sin ?month, el mes mostrado: se pide la página de nuevo.
   useMidnightRefresh(today, safeRefresh);
   const toast = useToast();
+  const confirm = useConfirm();
   const [navigating, startNav] = useTransition();
   // Fechas cambiadas aquí y aún no reflejadas en los datos del servidor (cambio optimista).
   const [overrides, setOverrides] = useState<Record<string, TaskDates>>({});
@@ -434,7 +437,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         toast(res.error, "error");
         return;
       }
-      setLast({ kind: "deliverable", id: d.id, from });
+      setLast({ kind: "deliverable", id: d.id, from, to });
       toast(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }));
       safeRefresh();
     },
@@ -446,7 +449,13 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     setUndoing(true);
     try {
       if (last.kind === "deliverable") {
-        const res = await moveDeliverable(last.id, last.from).catch((e) => actionThrowResult(e, t));
+        let res = await moveDeliverable(last.id, last.from, last.to).catch((e) => actionThrowResult(e, t));
+        // Alguien le puso otra fecha después: se pregunta antes de pisarla (con lo que se ve puesto al día detrás).
+        if (res.ok && res.data.changed) {
+          safeRefresh();
+          if (!(await confirm({ title: t("Ha cambiado después"), message: t("Esto ha cambiado después.") + " " + t("¿Deshacer igualmente?"), confirmLabel: t("Deshacer igualmente") }))) return;
+          res = await moveDeliverable(last.id, last.from).catch((e) => actionThrowResult(e, t));
+        }
         if (!res.ok) return toast(res.error, "error");
         setDelOverrides((o) => ({ ...o, [last.id]: last.from }));
         setLast(null);
@@ -454,7 +463,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         safeRefresh();
         return;
       }
-      const res = await undoEntry(last.undo).catch((e) => actionThrowResult(e, t));
+      const res = await undoAsking((entryId) => undoEntry(last.undo, !!entryId).catch((e) => actionThrowResult(e, t)), confirm);
+      if (!res) return;
       if (!res.ok) {
         // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar.
         if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return toast(res.error, "error");
@@ -468,7 +478,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     } finally {
       setUndoing(false);
     }
-  }, [last, undoing, toast, t, safeRefresh, today, locale]);
+  }, [last, undoing, toast, t, confirm, safeRefresh, today, locale]);
 
   // Ctrl/⌘+Z deshace el último cambio de fecha hecho desde el calendario.
   useEffect(() => {
