@@ -107,6 +107,7 @@ function mailer(c: MailConfig): Transport {
     port: c.port,
     secure: c.secure,
     requireTLS: c.requireTLS,
+    ...(c.anyCert ? { tls: { rejectUnauthorized: false } } : {}),
     auth: c.user ? { user: c.user, pass: c.pass } : undefined,
     connectionTimeout: 10_000,
     socketTimeout: 15_000,

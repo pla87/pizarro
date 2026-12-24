@@ -136,6 +136,11 @@ export interface MailConfig {
   secure: boolean;
   /** Solo STARTTLS: no seguir si el servidor no lo ofrece (lo guardado en Administración nunca baja a texto plano). */
   requireTLS: boolean;
+  /**
+   * Vale cualquier certificado: solo con el servidor en la propia máquina, adonde se puede enviar incluso sin cifrar. El
+   * suyo suele ser autofirmado y, sin esto, ofrecer cifrado era peor que no ofrecerlo (no salía ningún email).
+   */
+  anyCert?: boolean;
   user: string;
   pass: string;
   from: string;
@@ -173,8 +178,9 @@ export function envMailConfig(env: Env = process.env): MailConfig | null {
   if (!env.SMTP_HOST || !env.SMTP_FROM) return null;
   const port = smtpPort(env);
   const secure = port === 465;
-  const requireTLS = !secure && !isLocalSmtpHost(env.SMTP_HOST) && !smtpPlaintextAllowed(env);
-  return { source: "env", host: env.SMTP_HOST, port, secure, requireTLS, user: env.SMTP_USER ?? "", pass: env.SMTP_PASS ?? "", from: env.SMTP_FROM };
+  const local = isLocalSmtpHost(env.SMTP_HOST);
+  const requireTLS = !secure && !local && !smtpPlaintextAllowed(env);
+  return { source: "env", host: env.SMTP_HOST, port, secure, requireTLS, ...(local ? { anyCert: true } : {}), user: env.SMTP_USER ?? "", pass: env.SMTP_PASS ?? "", from: env.SMTP_FROM };
 }
 
 /** Precedencia: si hay SMTP_* en el servidor mandan; si no, lo guardado (con su contraseña ya descifrada). */
