@@ -919,7 +919,7 @@ if (only.includes("pegado")) {
     const box = d.locator('textarea[aria-label="Nuevo comentario"]');
     await box.fill("Horario:\n9:00 Ana\n11:30 Pepe");
     await box.press("Control+Enter");
-    await L.eqEventually("COMENTARIO: se ve con sus saltos de línea", async () => (await d.locator("[data-comment] .prose-md, .prose-md").filter({ hasText: "Horario:" }).last().innerText()).trim().split(/\n+/), ["Horario:", "9:00 Ana", "11:30 Pepe"]);
+    await L.eqEventually("COMENTARIO: se ve con sus saltos de línea", async () => (await d.locator("[data-comment-id] .prose-md").filter({ hasText: "Horario:" }).last().innerText()).trim().split(/\n+/), ["Horario:", "9:00 Ana", "11:30 Pepe"]);
     await U.closeDialog(s.page);
   }
 
