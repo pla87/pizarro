@@ -70,7 +70,9 @@ describe("aviso de copia de seguridad atrasada por email", () => {
       await makeUser({ role: "ADMIN" });
       await makeUser({ role: "ADMIN", active: false });
       const active = await db.user.count({ where: { role: "ADMIN", active: true } });
-      const now = Date.now();
+      // Recién arrancado, la primera copia aún no llega tarde: nada. Tres horas después sí.
+      assert.equal(await notifyBackupAlertIfDue(Date.now()), 0);
+      const now = Date.now() + 3 * 3600_000;
       assert.equal(await notifyBackupAlertIfDue(now), active);
       // Casi enseguida y 23 h después: nada.
       assert.equal(await notifyBackupAlertIfDue(now + 1000), 0);

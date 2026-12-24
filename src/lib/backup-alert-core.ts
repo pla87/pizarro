@@ -3,6 +3,8 @@ import type { T } from "@/i18n/shared";
 
 /** Si la última copia correcta es más antigua que esto, se avisa. */
 export const BACKUP_STALE_MS = 48 * 60 * 60 * 1000;
+/** Margen tras arrancar: la primera copia (y su subida) se hacen solas en los primeros minutos; aún no llegan tarde. */
+export const BACKUP_FIRST_COPY_MS = 60 * 60 * 1000;
 /** Como mucho un email de aviso a los administradores cada 24 h. */
 const BACKUP_ALERT_MAIL_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -54,18 +56,19 @@ export const isPastTime = (t: number, now: number): boolean => Number.isFinite(t
  * ¿Hay que avisar? Solo con BACKUP_KEY válida (sin clave las copias están desactivadas a propósito y ya se avisa aparte).
  * `lastOkAt` es la fecha de la última copia correcta (la más reciente entre el estado y los ficheros), o null.
  * `external`: si hay destino externo configurado, la fecha de la última subida correcta (la más antigua entre los destinos).
+ * `waiting` y `external.waiting`: Pizarro acaba de arrancar y no ha fallado ningún intento; que no haya copia aún es normal.
  * `shrink`: la última copia local es mucho menor que la última buena (null o ausente si no).
  * Primero cuenta que la copia local exista y esté al día; después, que no sea sospechosamente pequeña; después, la externa.
  */
-export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; now: number; external?: { configured: boolean; lastOkAt: number | null }; shrink?: BackupShrinkInfo | null }): BackupAlert {
+export function backupAlertFor(opts: { keyOk: boolean; lastOkAt: number | null; now: number; waiting?: boolean; external?: { configured: boolean; lastOkAt: number | null; waiting?: boolean }; shrink?: BackupShrinkInfo | null }): BackupAlert {
   const lastAt = iso(opts.lastOkAt);
   if (!opts.keyOk) return { active: false, reason: null, lastAt };
-  if (lastAt === null) return { active: true, reason: "none", lastAt: null };
+  if (lastAt === null) return { active: !opts.waiting, reason: opts.waiting ? null : "none", lastAt: null };
   if (opts.now - opts.lastOkAt! > BACKUP_STALE_MS) return { active: true, reason: "stale", lastAt };
   if (opts.shrink) return { active: true, reason: "shrunk", lastAt, shrink: opts.shrink };
   if (opts.external?.configured) {
     const extAt = iso(opts.external.lastOkAt);
-    if (extAt === null) return { active: true, reason: "externalNone", lastAt: null };
+    if (extAt === null) return opts.external.waiting ? { active: false, reason: null, lastAt } : { active: true, reason: "externalNone", lastAt: null };
     if (opts.now - opts.external.lastOkAt! > BACKUP_STALE_MS) return { active: true, reason: "externalStale", lastAt: extAt };
   }
   return { active: false, reason: null, lastAt };

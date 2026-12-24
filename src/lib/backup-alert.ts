@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { sendBackupAlertMail } from "./auth-mail";
-import { backupAlertFor, isPastTime, backupAlertMailDue, type BackupAlert } from "./backup-alert-core";
+import { BACKUP_FIRST_COPY_MS, backupAlertFor, isPastTime, backupAlertMailDue, type BackupAlert } from "./backup-alert-core";
 import { BACKUP_ALERT_MEMO, backupDestinationsInfo, backupKeyState, externalCopyRunning, latestBackupTime, readStatus } from "./backup";
 import { stemDate } from "./backup-dest";
 import { db } from "./db";
@@ -16,6 +16,8 @@ const MAIL_STATE_KEY = "backupAlertMailAt";
  * Estado actual del aviso de copias (lee status.json y los nombres de la carpeta de copias, sin un stat por copia; barato).
  */
 export async function computeBackupAlert(now: number = Date.now()): Promise<BackupAlert> {
+  const up = now - (Date.now() - process.uptime() * 1000);
+  const justStarted = up >= 0 && up < BACKUP_FIRST_COPY_MS;
   const keyOk = backupKeyState() === "ok";
   if (!keyOk) return backupAlertFor({ keyOk, lastOkAt: null, now });
   const [status, latest] = await Promise.all([readStatus(), latestBackupTime(now)]);
@@ -28,7 +30,11 @@ export async function computeBackupAlert(now: number = Date.now()): Promise<Back
   const sh = status.shrink;
   const day = (stem: string) => stemDate(stem)?.toISOString() ?? null;
   const shrink = sh ? { what: sh.what, local: sh.local, remote: sh.remote, stem: sh.stem, goodStem: sh.goodStem, at: day(sh.stem), goodAt: day(sh.goodStem) } : null;
-  return backupAlertFor({ keyOk, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, external: { configured, lastOkAt: extLast }, shrink });
+  return backupAlertFor({
+    keyOk, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, shrink,
+    waiting: justStarted && status.lastBackup?.ok !== false,
+    external: { configured, lastOkAt: extLast, waiting: justStarted && ext.errors.length === 0 && ext.external.every((d) => status.external?.[d.id]?.last?.ok !== false) },
+  });
 }
 
 /**

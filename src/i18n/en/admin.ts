@@ -148,6 +148,7 @@ export const admin: Record<string, string> = {
   "Se borrará su cuenta para siempre; sus tareas y comentarios se quedan, sin autor. Para quitarle solo el acceso, desactívalo.": "Their account will be deleted forever; their tasks and comments stay, without an author. To only remove their access, deactivate them.",
   "Copia creada: {file}": "Backup created: {file}",
   "Aún no se ha hecho ninguna copia.": "No backup has been made yet.",
+  "Aún no se ha hecho ninguna copia. La primera se hace sola unos minutos después de arrancar.": "No backup has been made yet. The first one runs on its own a few minutes after starting.",
   "Aún no se ha hecho ninguna prueba de restauración.": "No restore test has been run yet.",
   "Correcta": "Successful",
   "Con error": "Failed",
