@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bot, CalendarDays, CalendarRange, Check, CheckCircle2, ClipboardCheck, FileDown, Flag, Gauge, Globe, GraduationCap, Hourglass, ListChecks, Minus, MoreHorizontal, Pencil, Plus, Repeat, Rocket, Shapes, Tag, Trash2, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bot, CalendarDays, CalendarRange, Check, CheckCircle2, ClipboardCheck, FileDown, Flag, Gauge, Globe, GraduationCap, Hourglass, ListChecks, Loader2, Minus, MoreHorizontal, Pencil, Plus, Repeat, Rocket, Shapes, Tag, Trash2, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { deleteColumn, moveColumn, renameColumn, setColumnDefaultKind, setColumnDone, setColumnRole, setColumnRoutineTarget, setColumnWaitingDays, setColumnWipLimit } from "@/actions/columns";
 import { COLUMN_ROLE_HINT, COLUMN_ROLE_LABEL, DEFAULT_WAITING_DAYS, hasEvergreenTasks, isUniqueColumnRole, MAX_WAITING_DAYS, type ColumnRoleValue } from "@/lib/constants";
 import { currentRoleChoice, splitRoleChoices, type ColumnRoleChoice } from "@/lib/column-role-choices";
@@ -22,6 +22,7 @@ import { usePrompt } from "../ui/PromptDialog";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { Menu, MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
+import { isSessionExpiredMessage } from "../ui/session-expired";
 import { ColumnActionButton, ColumnActionMenu } from "./ColumnActionButton";
 import { AssignDialog, AssignHeader, AssignPlanButton, useAssignPlan } from "./AssignColumn";
 import { ShareBadge, ShareFooter, useShareRole } from "./ShareColumn";
@@ -856,7 +857,8 @@ function RoleItem({ choice, current, onPick, more }: { choice: ColumnRoleChoice 
 
 /**
  * Diálogo de una columna con un solo desplegable. `change`: lo que cambia en la columna y cómo se guarda (null si queda
- * igual); se pinta al momento y, si no se guarda, vuelve a lo de antes y avisa.
+ * igual). Se cierra cuando el servidor lo ha guardado; si falla, sigue abierto con lo elegido y el motivo dentro, como
+ * «Asignación a persona» (AssignColumn.tsx).
  */
 function ColumnSelectDialog({ column, onClose, title, text, label, initial, options, change }: {
   column: BoardColumn;
@@ -866,44 +868,61 @@ function ColumnSelectDialog({ column, onClose, title, text, label, initial, opti
   label: string;
   initial: string;
   options: { id: string; name: string }[];
-  change: (value: string) => { patch: Partial<BoardColumn>; before: Partial<BoardColumn>; save: () => Promise<{ ok: true } | { ok: false; error: string }> } | null;
+  change: (value: string) => { patch: Partial<BoardColumn>; save: () => Promise<{ ok: true } | { ok: false; error: string }> } | null;
 }) {
-  const { setColumns, track, refresh } = useBoard();
+  const { setColumns, track } = useBoard();
   const toast = useToast();
   const t = useT();
   const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  // `busy`, al momento: un segundo Intro llega antes de que `saving` se dibuje.
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const close = () => {
+    if (busy.current) return false;
+    onClose();
+  };
 
   const save = async () => {
-    onClose();
+    if (busy.current) return;
     const next = change(value);
-    if (!next) return;
-    const apply = (patch: Partial<BoardColumn>) => setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, ...patch } : c)));
-    apply(next.patch);
+    if (!next) return onClose();
+    busy.current = true;
+    setSaving(true);
+    setError(null);
     const res = await track(next.save());
+    busy.current = false;
+    setSaving(false);
     if (!res.ok) {
-      apply(next.before);
-      toast(res.error, "error");
-      refresh();
+      setError(res.error);
+      // El de sesión caducada, también como aviso: lleva «Iniciar sesión».
+      if (isSessionExpiredMessage(res.error, t)) toast(res.error, "error");
+      return;
     }
+    setColumns((cols) => cols.map((c) => (c.id === column.id ? { ...c, ...next.patch } : c)));
+    onClose();
   };
 
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={close}
       size="sm"
       title={title}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
-          <button className="btn-primary" onClick={save}>{t("Guardar")}</button>
+          <button className="btn-secondary" onClick={close} disabled={saving}>{t("Cancelar")}</button>
+          <button className="btn-primary aria-busy:cursor-progress" onClick={save} aria-busy={saving || undefined}>
+            {saving && <Loader2 size={15} className="animate-spin" aria-hidden />} {t("Guardar")}
+          </button>
         </>
       }
     >
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">{text}</p>
-      <select className="input w-full" value={value} onChange={(e) => setValue(e.target.value)} aria-label={label}>
+      <select className="input w-full" value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} aria-label={label}>
         {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select>
+      {error && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
     </Modal>
   );
 }
@@ -928,7 +947,7 @@ function DefaultKindDialog({ column, onClose }: { column: BoardColumn; onClose: 
       change={(value) => {
         const defaultKindId = value || null;
         if (defaultKindId === (current || null)) return null;
-        return { patch: { defaultKindId }, before: { defaultKindId: column.defaultKindId }, save: () => setColumnDefaultKind(column.id, defaultKindId) };
+        return { patch: { defaultKindId }, save: () => setColumnDefaultKind(column.id, defaultKindId) };
       }}
     />
   );
@@ -950,7 +969,7 @@ function RoutineTargetDialog({ column, onClose }: { column: BoardColumn; onClose
       change={(value) => {
         const routineTargetColumnId = value === column.id ? null : value;
         if (routineTargetColumnId === column.routineTargetColumnId) return null;
-        return { patch: { routineTargetColumnId }, before: { routineTargetColumnId: column.routineTargetColumnId }, save: () => setColumnRoutineTarget(column.id, routineTargetColumnId) };
+        return { patch: { routineTargetColumnId }, save: () => setColumnRoutineTarget(column.id, routineTargetColumnId) };
       }}
     />
   );

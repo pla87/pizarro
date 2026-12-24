@@ -384,6 +384,19 @@ try {
     await L.eqEventually("TIPO: con «Ninguno» vuelve el último usado", checked, KINDS[0][1]);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached", timeout: 5000 });
+    // Un tipo que han borrado mientras tanto (ronda 93): el diálogo no se cierra, con el motivo dentro y lo elegido.
+    await L.q(`INSERT INTO "TaskKind"(id,name,color,position,"projectId") VALUES ('asig64_k9','Se borra A64','#2563eb',9,$1)`, [P]);
+    await openBoard(page);
+    await columnMenu(page);
+    await page.getByRole("menuitem", { name: /^Tipo por defecto/ }).click();
+    await kd.getByLabel("Tipo por defecto").selectOption({ label: "Se borra A64" });
+    await L.q(`DELETE FROM "TaskKind" WHERE id='asig64_k9'`);
+    await kd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await kd.getByRole("alert").waitFor({ timeout: 8000 }).catch(() => {});
+    L.eq("TIPO: si no se puede guardar, sigue abierto con lo elegido y el motivo", [(await kd.getByRole("alert").innerText().catch(() => "")).length > 0, await kd.getByLabel("Tipo por defecto").inputValue()], [true, "asig64_k9"]);
+    await kd.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await kd.waitFor({ state: "detached", timeout: 5000 });
+    L.eq("TIPO: y la columna queda como estaba", (await colRow()).defaultKindId, null);
   }
 
   // --- rutinas: «Destino de la siguiente aparición…» --------------------------------------------------------------------
@@ -405,6 +418,20 @@ try {
     await rd.getByLabel("Columna destino").selectOption({ label: "Backlog (esta columna)" });
     await rd.getByRole("button", { name: "Guardar", exact: true }).click();
     await L.eqEventually("RUTINAS: «esta columna» lo quita", target, null);
+    // Con el servidor lento (ronda 93), el diálogo espera a que se guarde.
+    let release = () => {};
+    const held = new Promise((r) => { release = r; });
+    const holdAction = async (route) => { if (route.request().method() === "POST" && route.request().headers()["next-action"]) await held; await route.continue(); };
+    await openTarget("esta columna");
+    await rd.getByLabel("Columna destino").selectOption({ label: ANA_COL });
+    await page.route("**/*", holdAction);
+    await rd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually("RUTINAS: mientras se guarda, sigue abierto y ocupado", async () => [await rd.count(), await rd.getByRole("button", { name: "Guardar", exact: true }).getAttribute("aria-busy")], [1, "true"]);
+    await page.keyboard.press("Escape");
+    L.eq("RUTINAS: y Escape no lo cierra a medias", await rd.count(), 1);
+    release();
+    await L.eqEventually("RUTINAS: guardado, se cierra", async () => [await rd.count(), await target()], [0, COL.ana]);
+    await page.unroute("**/*", holdAction);
     await L.q(`UPDATE "Column" SET role='NONE' WHERE id=$1`, [COL.back]);
   }
 
