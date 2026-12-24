@@ -324,6 +324,8 @@ export function startMaintenance(): void {
   const g = globalThis as unknown as { __pzMaintenance?: boolean };
   if (g.__pzMaintenance) return;
   g.__pzMaintenance = true;
+  // Saltos del reloj del servidor: antes de que el mantenimiento anote su primera pasada (clock-watch.ts).
+  void import("@/lib/clock-watch").then((m) => m.startClockWatch()).catch((err) => console.error("[maintenance] reloj", err));
   // Avisos a la espera (fecha límite, asignaciones): se revisan cada minuto (notice-scheduler.ts).
   void import("@/lib/notice-scheduler").then((m) => m.startNoticeScheduler()).catch((err) => console.error("[maintenance] avisos a la espera", err));
   // Exportaciones e importaciones de proyectos en segundo plano: cola propia y recuperación de las interrumpidas.

@@ -77,6 +77,8 @@ interface Props {
   updateAvailable?: boolean;
   /** Disco de las subidas casi lleno (por debajo de HEALTH_MIN_FREE_MB): punto de aviso junto a «Administración» (solo admins). */
   diskLow?: boolean;
+  /** El reloj del servidor ha dado un salto (solo administradores). */
+  clockJumped?: boolean;
   /** Recordatorio de licencia para este administrador: destino de «Comprar» (null: no se muestra). */
   licenseNudge?: string | null;
   /** «Informar de un error o enviar una sugerencia» (null: no es una build oficial sin modificar y no hay botón). */
@@ -99,7 +101,7 @@ export function AppShell(props: Props) {
   );
 }
 
-function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, licenseNudge = null, feedback = null, children }: Props) {
+function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, clockJumped = false, licenseNudge = null, feedback = null, children }: Props) {
   useFocusRingScroll();
   useServerReleaseNav(releaseNav);
   const t = useT();
@@ -159,7 +161,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   if (licenseNudge && licenseNudge !== nudgeHref) setNudgeHref(licenseNudge);
 
   const sidebar = (
-    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} accessRequests={accessRequests} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} releaseNav={releaseNav} />
+    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} accessRequests={accessRequests} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} clockJumped={clockJumped} releaseNav={releaseNav} />
   );
 
   return (
@@ -364,13 +366,14 @@ function AccessRequestsBubble({ count, className }: { count: number; className?:
   );
 }
 
-function Sidebar({ user, projects, current, version, pathname, unread, accessRequests, backupAlert, updateAvailable, diskLow, releaseNav }: {
+function Sidebar({ user, projects, current, version, pathname, unread, accessRequests, backupAlert, updateAvailable, diskLow, clockJumped, releaseNav }: {
   releaseNav: Props["releaseNav"];
   unread: number;
   accessRequests: number;
   backupAlert: boolean | "shrunk";
   updateAvailable: boolean;
   diskLow: boolean;
+  clockJumped: boolean;
   user: CurrentUser;
   projects: ShellProject[];
   current: ShellProject | null;
@@ -429,6 +432,7 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
             />
           )}
           {diskLow && <span className="h-2 w-2 rounded-full bg-red-500" role="img" aria-label={t("El disco del servidor está casi lleno")} title={t("El disco del servidor está casi lleno")} />}
+          {clockJumped && <span className="h-2 w-2 rounded-full bg-amber-500" role="img" aria-label={t("El reloj del servidor ha dado un salto")} title={t("El reloj del servidor ha dado un salto")} />}
           {updateAvailable && <span className="h-2 w-2 rounded-full bg-sky-500" role="img" aria-label={t("Hay una versión nueva de Pizarro")} title={t("Hay una versión nueva de Pizarro")} />}
         </NavLink>}
         <InstallApp />
