@@ -768,14 +768,14 @@ function wrappedTasks(v: Record<string, unknown>): unknown[] | null {
  * Asana o un CSV con cabecera: lib/foreign-import/tasks.ts), con `source` y sus avisos traducidos con `opts.t` (la zona,
  * para pasar a día una fecha con hora). Las fechas con barras se leen todas en el mismo orden, decidido para todo el texto
  * (decideDayOrder; con todas ambiguas, el de `opts.locale`, el idioma de quien importa); si las hay incompatibles entre sí,
- * `dateWarning` (también en `warnings`). No lanza.
+ * `dateWarning` (también en `warnings`). `isDoneColumn`: ver ReadOptions en lib/foreign-import/tasks.ts. No lanza.
  */
-export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; locale?: Locale } = {}): TasksTextParse {
+export function parseTasksText(raw: string, opts: { t?: T; timeZone?: string; locale?: Locale; isDoneColumn?: (name: string) => boolean } = {}): TasksTextParse {
   const out: TasksTextParse = { tasks: [], failed: [], total: 0, tooMany: false, tooLong: false, warnings: [] };
   if (typeof raw !== "string") return out;
   if (raw.length > TASKS_TEXT_MAX_CHARS) return { ...out, tooLong: true };
   const t = opts.t ?? esT;
-  const foreign = readForeignTasks(raw, { t, timeZone: opts.timeZone, locale: opts.locale });
+  const foreign = readForeignTasks(raw, { ...opts, t });
   if (foreign) {
     out.source = foreign.source;
     out.warnings = foreign.warnings;
@@ -826,6 +826,7 @@ export function readOneTask(raw: string, opts: { t: T; timeZone?: string; locale
   if (read.error) return { error: read.error };
   if (read.tasks.length > 1 || read.tooMany) return { error: severalTasksText(read, t) };
   const task = read.tasks[0];
+  if (!task && read.warnings.length) return { error: t("No hay ninguna tarea que importar: {reason}", { reason: read.warnings.join(" ") }) };
   if (!task) return { error: read.total || read.tooLong ? t("El JSON de la tarea no es válido.") : t("No hay ninguna tarea en JSON.") };
   return { task, dateWarning: read.dateWarning };
 }

@@ -119,4 +119,7 @@ export const importar: Record<string, string> = {
   // CSV: la fecha de una fila que pasa a subtarea
   "1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).": "1 due date belonged to a subtask and has not been imported (subtasks have no date).",
   "{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).": "{n} due dates belonged to subtasks and have not been imported (subtasks have no date).",
+  // CSV: tareas que ya venían completadas al crear un proyecto
+  "1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala.": "1 task was already completed and has gone into a column of pending tasks. Please check it.",
+  "{n} tareas ya estaban completadas y han entrado en una columna de pendientes. Revísalas.": "{n} tasks were already completed and have gone into a column of pending tasks. Please check them.",
 };

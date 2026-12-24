@@ -11,6 +11,7 @@
 //   - GitHub Issues: el JSON de la API (una incidencia o una lista) o de `gh issue list --json title,body,labels,state,…`.
 //     Las cerradas y las pull requests no se importan.
 //   - Asana: el JSON de la API (`{ "data": [ … ] }` con `gid` y `name`). Las completadas no se importan.
+//     También las del CSV de Asana y de Linear (withoutCompleted).
 //   - CSV (o separado por «;» o tabuladores, también lo copiado de una hoja de cálculo) con cabecera: el lector CSV de la
 //     importación de proyectos (lib/foreign-import/csv.ts), con unos retoques para lo que exporta cada herramienta
 //     (normalizeCsv). La primera línea debe tener una columna de título reconocible; si no, no es un CSV.
@@ -19,7 +20,7 @@ import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
 import { labelKey } from "../name-spaces";
-import { foreignPriority, mapHeaders, parseCsv, openQuoteText, parseCsvRows, sepLine } from "./csv";
+import { foreignPriority, isDoneCell, mapHeaders, parseCsv, openQuoteText, parseCsvRows, sepLine } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -48,6 +49,8 @@ interface ReadOptions {
   timeZone?: string;
   /** Idioma de quien importa: desempata el orden día/mes de las fechas con barras de un CSV (decideDayOrder). */
   locale?: Locale;
+  /** ¿La columna del proyecto con ese nombre cuenta como terminada? Una tarea completada que va a una de ellas sí se importa (CSV de Asana y Linear). */
+  isDoneColumn?: (name: string) => boolean;
 }
 
 /** Etiquetas de una lista de nombres u objetos con `name`: limpias y sin repetir (las de más, las corta el importador). */
@@ -401,15 +404,18 @@ function readForeignJson(data: unknown, opts: ReadOptions): ForeignTasksRead | n
  */
 const JIRA_CSV_HEADERS = ["issue key", "issue id", "issue type", "clave de incidencia", "id de la incidencia", "tipo de incidencia"];
 
+const isAsanaCsv = (h: Set<string>) => h.has("section column") || (h.has("task id") && h.has("assignee email"));
+const isLinearCsv = (h: Set<string>) => h.has("team") && ["cycle name", "cycle number", "project milestone"].some((n) => h.has(n));
+
 /** Herramienta que ha exportado un CSV, por su cabecera (ya plegada con fold): solo para decir de dónde viene. */
 function csvTool(h: Set<string>, t: T): string {
   const has = (...names: string[]) => names.some((n) => h.has(n));
   if (h.has("type") && h.has("content") && h.has("indent")) return t("CSV de Todoist");
   if (has(...JIRA_CSV_HEADERS)) return t("CSV de Jira");
   if (has("card name", "card id") && has("list name", "list id")) return t("CSV de Trello");
-  if (h.has("section column") || (h.has("task id") && h.has("assignee email"))) return t("CSV de Asana");
+  if (isAsanaCsv(h)) return t("CSV de Asana");
   if (h.has("task content") || (h.has("task id") && h.has("task name") && has("date created", "parent id"))) return t("CSV de ClickUp");
-  if (h.has("team") && has("cycle name", "cycle number", "project milestone")) return t("CSV de Linear");
+  if (isLinearCsv(h)) return t("CSV de Linear");
   if (h.has("linked pull requests") || (h.has("title") && h.has("repository"))) return t("CSV de GitHub Projects");
   if (h.has("bucket name")) return t("CSV de Microsoft Planner");
   if (h.has("swimlane")) return t("CSV de Kanboard");
@@ -438,11 +444,10 @@ const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lim
  * vacía y el CSV de Todoist (filas de sección, sangría para las subtareas, prioridad 1 = la más alta, @etiquetas en el
  * texto) pasado a columnas normales. Devuelve también los avisos de lo que no se importa.
  */
-function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: string[]; parentRows?: (number | null)[] } {
+function normalizeCsv(input: string[][], t: T, isDoneColumn?: ReadOptions["isDoneColumn"]): { rows: string[][]; warnings: string[]; parentRows?: (number | null)[] } {
   const header = input[0]!.map(fold);
   if (header.includes("type") && header.includes("content") && header.includes("indent")) return todoist(input, header, t);
-  const jira = jiraUnresolved(input, header, t);
-  const rows = jira.rows;
+  const { rows, warnings } = JIRA_CSV_HEADERS.some((h) => header.includes(h)) ? jiraUnresolved(input, header, t) : withoutCompleted(input, header, t, isDoneColumn);
   const out = rows.map((r) => [...r]);
   const head = out[0]!;
   const present = new Set(header);
@@ -482,7 +487,7 @@ function normalizeCsv(input: string[][], t: T): { rows: string[][]; warnings: st
     if (dueAt >= 0 && dueTextAt >= 0 && row[dueTextAt]?.trim() && !parseDay(row[dueAt] ?? "")) row[dueAt] = row[dueTextAt]!;
     if (priorityAt >= 0 && NO_PRIORITY.has(fold(row[priorityAt] ?? ""))) row[priorityAt] = "";
   }
-  return { rows: out, warnings: jira.warnings };
+  return { rows: out, warnings };
 }
 
 /**
@@ -496,12 +501,46 @@ const READ_HEADERS = new Set(["due date text", "status category", "categoria de 
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 
 /**
- * CSV de Jira: las incidencias resueltas («Resolution» rellena o «Status Category» terminada) no se importan, como en el
- * JSON. Una subtarea resuelta de una incidencia que sí se importa se queda (entra como subtarea hecha); si su incidencia
- * madre no se importa, tampoco ella (si no, saldría como tarea pendiente).
+ * Las filas sin las ya terminadas. Una subtarea terminada de una tarea que sí se importa se queda (entra como subtarea
+ * hecha); si su tarea madre no se importa, tampoco ella (si no, saldría como tarea pendiente). `title` y `parent`: índice
+ * de esas columnas (-1 si no están).
  */
+function dropDone(rows: string[][], title: number, parent: number, isDone: (row: string[]) => boolean): { rows: string[][]; skipped: string[][] } {
+  const parentOf = (row: string[]) => (parent >= 0 ? fold(cleanTitle(row[parent] ?? "")) : "");
+  // Títulos de las tareas de primer nivel que se importan (las subtareas terminadas solo se quedan bajo una de ellas).
+  const kept = new Set(rows.slice(1).filter((r) => !parentOf(r) && !isDone(r)).map((r) => (title >= 0 ? fold(cleanTitle(r[title] ?? "")) : "")));
+  const skipped: string[][] = [];
+  const out = [rows[0]!];
+  for (const row of rows.slice(1)) (isDone(row) && !(parentOf(row) && kept.has(parentOf(row))) ? skipped : out).push(row);
+  return { rows: out, skipped };
+}
+
+/**
+ * CSV de Asana y de Linear: las completadas («Completed At», «Completed») y las canceladas de Linear no se importan, como
+ * en el JSON de Asana (entraban como pendientes). Las de una columna que aquí cuenta como terminada, sí.
+ */
+function withoutCompleted(rows: string[][], header: string[], t: T, isDoneColumn?: ReadOptions["isDoneColumn"]): { rows: string[][]; warnings: string[] } {
+  const h = new Set(header);
+  const linear = !isAsanaCsv(h) && isLinearCsv(h);
+  const completed = header.indexOf(linear ? "completed" : "completed at");
+  const canceled = linear ? header.findIndex((x) => x === "canceled" || x === "cancelled") : -1;
+  if ((!linear && !isAsanaCsv(h)) || (completed < 0 && canceled < 0)) return { rows, warnings: [] };
+  const state = header.indexOf(linear ? "status" : "section column");
+  const said = (row: string[], i: number) => i >= 0 && isDoneCell(row[i] ?? "", "");
+  const { rows: out, skipped } = dropDone(rows, header.indexOf(linear ? "title" : "name"), header.indexOf("parent task"),
+    (row) => (said(row, completed) || said(row, canceled)) && !(state >= 0 && row[state]?.trim() && isDoneColumn?.(row[state])));
+  const n = skipped.filter((row) => said(row, completed)).length;
+  return {
+    rows: out,
+    warnings: [
+      ...counted(n, t("1 tarea completada no se importa."), t("{n} tareas completadas no se importan.", { n })),
+      ...counted(skipped.length - n, t("1 tarea cancelada no se importa."), t("{n} tareas canceladas no se importan.", { n: skipped.length - n })),
+    ],
+  };
+}
+
+/** CSV de Jira: las incidencias resueltas («Resolution» rellena o «Status Category» terminada) no se importan, como en el JSON. */
 function jiraUnresolved(rows: string[][], header: string[], t: T): { rows: string[][]; warnings: string[] } {
-  if (!JIRA_CSV_HEADERS.some((h) => header.includes(h))) return { rows, warnings: [] };
   const resolution = header.findIndex((h) => h === "resolution" || h === "resolucion");
   const category = header.findIndex((h) => h === "status category" || h === "categoria de estado");
   if (resolution < 0 && category < 0) return { rows, warnings: [] };
@@ -509,19 +548,8 @@ function jiraUnresolved(rows: string[][], header: string[], t: T): { rows: strin
   const parent = header.findIndex((h) => h === "parent summary" || h === "parent task");
   const isResolved = (row: string[]) =>
     (resolution >= 0 && !JIRA_UNRESOLVED.has(fold(row[resolution] ?? ""))) || (category >= 0 && JIRA_DONE_CATEGORY.has(fold(row[category] ?? "")));
-  const parentOf = (row: string[]) => (parent >= 0 ? fold(cleanTitle(row[parent] ?? "")) : "");
-  // Títulos de las incidencias de primer nivel que se importan (las subtareas resueltas solo se quedan bajo una de ellas).
-  const kept = new Set(rows.slice(1).filter((r) => !parentOf(r) && !isResolved(r)).map((r) => (title >= 0 ? fold(cleanTitle(r[title] ?? "")) : "")));
-  let skipped = 0;
-  const out = [rows[0]!];
-  for (const row of rows.slice(1)) {
-    if (isResolved(row) && !(parentOf(row) && kept.has(parentOf(row)))) {
-      skipped++;
-      continue;
-    }
-    out.push(row);
-  }
-  return { rows: out, warnings: counted(skipped, t("1 incidencia resuelta no se importa."), t("{n} incidencias resueltas no se importan.", { n: skipped })) };
+  const { rows: out, skipped } = dropDone(rows, title, parent, isResolved);
+  return { rows: out, warnings: counted(skipped.length, t("1 incidencia resuelta no se importa."), t("{n} incidencias resueltas no se importan.", { n: skipped.length })) };
 }
 
 /** Prioridad de Todoist en su CSV (1 = la más alta, 4 = sin prioridad) → la del lector CSV. */
@@ -598,7 +626,9 @@ function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRe
   const { t } = opts;
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
-    const norm = normalizeCsv(rows, t);
+    const norm = normalizeCsv(rows, t, opts.isDoneColumn);
+    // Todas estaban terminadas: lo dice su aviso, no un «El CSV no tiene filas».
+    if (norm.rows.length < 2 && norm.warnings.length) return { source, tasks: [], warnings: norm.warnings };
     const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: READ_HEADERS, parentRows: norm.parentRows });
     const { tasks, warnings } = fromBoard(board, t, { skipArchived: true });
     return { source, tasks, warnings: [...norm.warnings, ...warnings], ...(board.dateWarning ? { dateWarning: board.dateWarning } : {}) };

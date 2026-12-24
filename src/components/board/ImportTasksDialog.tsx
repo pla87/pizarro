@@ -11,6 +11,7 @@ import { useLocale, useT } from "@/i18n/client";
 import { appTimeZone } from "@/lib/format";
 import { actionThrowResult } from "@/lib/stale-action";
 import { isOfflineMessage } from "@/lib/connection";
+import { isDoneColumnOf } from "@/lib/closest-name";
 import { retryKeys } from "@/lib/retry-key";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "@/lib/task-json";
 import { importDiscardQuestion, importPreview } from "@/lib/task-json-form";
@@ -71,7 +72,8 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const forced = columns.some((c) => c.id === picked) ? picked : "";
   // Con textos grandes, la vista previa va un paso por detrás de lo que se escribe.
   const shown = useDeferredValue(text);
-  const read = useMemo(() => parseTasksText(shown, { t, timeZone: appTimeZone(), locale }), [shown, t, locale]);
+  const isDoneColumn = useMemo(() => isDoneColumnOf(columns), [columns]);
+  const read = useMemo(() => parseTasksText(shown, { t, timeZone: appTimeZone(), locale, isDoneColumn }), [shown, t, locale, isDoneColumn]);
   const rows = useMemo(() => read.tasks.map((x) => ({ n: x.n, title: x.task.title ?? null, ...importPreview(x.task, { columns, kinds: board.kinds }, forced || null, t) })), [read, columns, board.kinds, forced, t]);
   const ready = rows.filter((r) => r.title);
   const unreadable = read.failed.length + rows.length - ready.length;
@@ -122,7 +124,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
       if (confirming.current) return false;
       confirming.current = true;
       // Si la vista previa va por detrás de lo escrito (useDeferredValue), se lee el texto de ahora para no preguntar mal.
-      const readable = shown === text ? ready.length : parseTasksText(text, { t, timeZone: appTimeZone(), locale }).tasks.filter((x) => x.task.title).length;
+      const readable = shown === text ? ready.length : parseTasksText(text, { t, timeZone: appTimeZone(), locale, isDoneColumn }).tasks.filter((x) => x.task.title).length;
       const ok = await confirm(importDiscardQuestion(readable, t)).catch(() => false);
       confirming.current = false;
       if (!ok) return false;

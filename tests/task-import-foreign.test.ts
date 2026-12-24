@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { makeT } from "../src/i18n/core";
 import { compactTrelloBoard, readForeignTasks } from "../src/lib/foreign-import/tasks";
+import { isDoneColumnOf } from "../src/lib/closest-name";
 import { foreignPriority } from "../src/lib/foreign-import/csv";
 import { decodeText } from "../src/lib/foreign-import/text";
 import { parseTasksText, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, type TaskJsonInput } from "../src/lib/task-json";
@@ -220,6 +221,28 @@ describe("CSV", () => {
     const planner = read("Task ID,Task Name,Bucket Name,Priority,Assigned To,Due date,Description,Labels\np1,Pedir sala,Pendiente,Important,,20/01/2027,,\n");
     assert.equal(planner.source, "CSV de Microsoft Planner");
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
+  });
+
+  test("Asana y Linear: las que ya venían completadas no se importan (como en el JSON de Asana), salvo las de una columna que aquí cuenta como terminada", () => {
+    const isDoneColumn = isDoneColumnOf([{ name: "Por hacer", isDone: false }, { name: "Hecho", isDone: true }]);
+    const from = (raw: string) => { const r = parseTasksText(raw, { t, isDoneColumn }); return [r.source, r.tasks.map((x) => [x.task.title, x.task.column, x.task.subtasks?.map((s) => s.done)]), r.warnings]; };
+    const asana = "Task ID,Completed At,Name,Section/Column,Parent task\n" +
+      "1,,Diseñar,Por hacer,\n2,2026-11-02,Moodboard,,Diseñar\n3,2026-11-03,Vieja,Por hacer,\n4,2026-11-03,De la vieja,,Vieja\n5,2026-11-04,Entregada,hecho,\n";
+    assert.deepEqual(from(asana), ["CSV de Asana", [["Diseñar", "Por hacer", [true]], ["Entregada", "hecho", undefined]], ["2 tareas completadas no se importan."]]);
+    // Sin saber las columnas del proyecto, todas las completadas.
+    assert.deepEqual(titles(asana), ["Diseñar"]);
+    const linear = "ID,Team,Title,Status,Cycle Name,Created,Completed,Canceled\n" +
+      "E-1,Eng,Migrar,Backlog,,2026-11-01,,\nE-2,Eng,Cerrada,Done,,2026-11-01,2026-11-05T10:00:00Z,\nE-3,Eng,Descartada,Canceled,,2026-11-01,,2026-11-06T10:00:00Z\nE-4,Eng,Publicada,Hecho,,2026-11-01,2026-11-05T10:00:00Z,\n";
+    assert.deepEqual(from(linear).slice(0, 2), ["CSV de Linear", [["Migrar", "Backlog", undefined], ["Publicada", "Hecho", undefined]]]);
+    assert.deepEqual((from(linear)[2] as string[]).filter((w) => w.includes("no se importa")), ["1 tarea completada no se importa.", "1 tarea cancelada no se importa."]);
+    // Si estaban todas completadas (también en Jira), lo dice ese aviso y no un «no tiene filas».
+    for (const raw of ["Name,Section/Column,Completed At\nUna,Por hacer,2026-11-02\n", "Summary,Issue key,Resolution\nUna,W-1,Done\n"]) {
+      const r = read(raw);
+      assert.deepEqual([r.error, r.tasks.length, r.warnings.length], [undefined, 0, 1], raw);
+    }
+    // Miles de completadas con su sección: no cuesta.
+    const many = "Name,Section/Column,Completed At\n" + "Una,Por hacer,2026-11-02\n".repeat(5000);
+    assertFast(1500, () => parseTasksText(many, { t, isDoneColumn }));
   });
 
   test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {

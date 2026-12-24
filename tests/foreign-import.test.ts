@@ -390,6 +390,14 @@ describe("CSV: tablero", () => {
     assert.deepEqual(csv("título,fecha límite,tarea principal\nA,10/02/2027,\nB,,A\n").warnings, []);
   });
 
+  test("tareas que ya venían completadas: entran, y se dice cuántas quedan en una columna de pendientes", () => {
+    const own = (text: string) => csv(text).warnings.filter((w) => w.includes("completada"));
+    const rows = "Name,Section/Column,Completed At,Parent task\nA,Por hacer,,\nB,,2026-11-02,A\nC,Hecho,2026-11-02,\n";
+    assert.deepEqual(own(rows), []);
+    assert.deepEqual(own(`${rows}D,Por hacer,2026-11-02,\n`), ["1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala."]);
+    assert.deepEqual(own("Name,Completed At\nA,2026-11-02\nB,2026-11-02\nC,\n"), ["2 tareas ya estaban completadas y han entrado en una columna de pendientes. Revísalas."]);
+  });
+
   test("columna «archivada»", () => {
     const b = csv("title,archived\nA,true\nB,no\nC,");
     assert.deepEqual(b.tasks.map((x) => x.archived), [true, false, false]);

@@ -264,6 +264,8 @@ interface CsvOptions {
   handled?: ReadonlySet<string>;
   /** Fila de la tarea madre de cada fila de datos (Todoist, que lo dice con la sangría); sin ella se busca por el título. */
   parentRows?: readonly (number | null)[];
+  /** Avisar de las tareas que ya venían completadas y entran en una columna de pendientes (al crear un proyecto no se aparta ninguna). */
+  warnCompleted?: boolean;
 }
 
 const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
@@ -278,7 +280,7 @@ export function assertCsvHeader(head: string): void {
 export const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
 
 export function parseCsvBoard(text: string, opts: CsvOptions): ForeignBoard {
-  return parseCsvRows(parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)), opts); // + la cabecera
+  return parseCsvRows(parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)), { ...opts, warnCompleted: true }); // + la cabecera
 }
 
 /** Como parseCsvBoard, con las filas ya separadas (la primera es la cabecera): la importación de tareas las retoca antes. */
@@ -293,6 +295,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const clipped = { n: 0 };
   let badDates = 0;
   let subDates = 0;
+  let completed = 0;
   let badPriorities = 0;
   let noTitle = 0;
   let extraLabels = 0;
@@ -387,6 +390,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
       title: r.title, description, column: columnFor(row), archived: columns.archived ? TRUE_RE.test(cell(row, "archived").trim()) : false,
       due, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
     };
+    if (opts.warnCompleted && !task.archived && isDoneCell(cell(row, "completed"), "") && !isDoneName(cell(row, "column"))) completed++;
     taskAt.set(i, task);
     tasks.push(task);
   });
@@ -405,6 +409,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   if (dateWarning) warnings.push(dateWarning);
   if (badDates) warnings.push(badDates === 1 ? t("1 fecha límite no se pudo interpretar y se ha ignorado.") : t("{n} fechas límite no se pudieron interpretar y se han ignorado.", { n: badDates }));
   if (subDates) warnings.push(subDates === 1 ? t("1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).") : t("{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).", { n: subDates }));
+  if (completed) warnings.push(completed === 1 ? t("1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala.") : t("{n} tareas ya estaban completadas y han entrado en una columna de pendientes. Revísalas.", { n: completed }));
   if (badPriorities) warnings.push(badPriorities === 1 ? t("1 prioridad no se reconoció y se ha ignorado.") : t("{n} prioridades no se reconocieron y se han ignorado.", { n: badPriorities }));
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
   if (extraSubtasks) warnings.push(extraSubtasks === 1 ? t("1 subtarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.subtasksPerTask }) : t("{n} subtareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraSubtasks, max: FOREIGN_LIMITS.subtasksPerTask }));

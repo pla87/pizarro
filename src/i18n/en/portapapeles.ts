@@ -147,6 +147,8 @@ export const portapapeles: Record<string, string> = {
   "{n} pull requests no se importan.": "{n} pull requests are not imported.",
   "1 tarea completada no se importa.": "1 completed task is not imported.",
   "{n} tareas completadas no se importan.": "{n} completed tasks are not imported.",
+  "1 tarea cancelada no se importa.": "1 canceled task is not imported.",
+  "{n} tareas canceladas no se importan.": "{n} canceled tasks are not imported.",
   "1 comentario de Todoist no se importa.": "1 Todoist comment is not imported.",
   "{n} comentarios de Todoist no se importan.": "{n} Todoist comments are not imported.",
   // Importar en «Nueva tarea»: etiquetas que no existen en el proyecto

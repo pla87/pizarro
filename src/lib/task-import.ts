@@ -33,7 +33,7 @@ import { fieldData, pickTaskFields, type taskFieldSchema } from "./task-field-in
 import { mentionsToPlain } from "./mentions";
 import { getLocale, getT } from "@/i18n/server";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "./task-json";
-import { withoutHash } from "./closest-name";
+import { isDoneColumnOf, withoutHash } from "./closest-name";
 import { checkPastedTask, foldName, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, type PastedTask, type ResolvedFields } from "./task-json-resolve";
 import type { BoardTask } from "./types";
 
@@ -141,11 +141,11 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     const already = await earlier();
     if (already) return repeated(already);
     if (!rateLimit(`import-tasks:${user.id}`, 10, 60_000)) throw new AppError("Demasiadas importaciones seguidas. Espera un momento.");
-    const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
-    if (read.error) throw new AppError(read.error);
-    if (read.tooMany) throw new AppError(tooManyTasksText(read, t));
     const r = new TaskJsonResolver(user, pid, t, locale);
     const [columns, kinds] = await Promise.all([r.columns(), r.kinds()]);
+    const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale, isDoneColumn: isDoneColumnOf(columns) });
+    if (read.error) throw new AppError(read.error);
+    if (read.tooMany) throw new AppError(tooManyTasksText(read, t));
     if (!columns.length || !kinds.length) throw new AppError("La columna no existe.");
     const forced = o.columnId ? columns.find((c) => c.id === o.columnId) : undefined;
     if (o.columnId && !forced) throw new AppError("La columna no existe.");
