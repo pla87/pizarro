@@ -2,11 +2,11 @@
 // (Administración, Mi perfil) y botones desactivados cuando no harían nada (guardar sin cambios, «Limpiar» los logs sin
 // filtros, «Todas»/«Ninguna» al generar una release, «Partir del texto por defecto» con ese texto ya puesto).
 // Una nota «i» dentro de un diálogo se cierra con Escape sin cerrar el diálogo. Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-textos-e2e.mjs      # PART=admin,profile,release
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-textos-e2e.mjs      # PART=admin,profile,release,traductor
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,profile,release").split(",");
+const only = (process.env.PART || "admin,profile,release,traductor").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -139,8 +139,24 @@ if (only.includes("admin")) {
       await google.getByRole("button", { name: "Desactivar el acceso con Google" }).click();
       await ask.getByRole("button", { name: "Desactivar", exact: true }).click();
       await L.eqEventually("INTEGRATIONS: al confirmar se apaga y se borra el secreto", () => stateOf("google.clientSecretEnc"), undefined);
+
+      // Otro bot de Telegram desconecta a todo el mundo y no tiene vuelta atrás: con alguien conectado, se pregunta antes.
+      for (const [key, value] of [["tokenEnc", "no-descifrable"], ["tokenLast4", "abcd"], ["botId", "111111111"], ["botUsername", "bot_e2e"], ["enabled", "false"]]) await setState(`telegram.${key}`, value);
+      await L.q(`INSERT INTO "UserChannel"(id, "userId", channel, address, "verifiedAt", "updatedAt") SELECT 'e2e-tg', id, 'TELEGRAM', '5550001', NOW(), NOW() FROM "User" WHERE email=$1`, [L.ADMIN]);
+      await page.reload();
+      const telegram = page.getByTestId("telegram-admin");
+      await telegram.getByRole("button", { name: "Reemplazar" }).click();
+      await telegram.locator("#tg-token").fill("222222222:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0");
+      await telegram.getByRole("button", { name: "Guardar y activar" }).click();
+      const other = page.getByRole("dialog", { name: "Cambiar de bot" });
+      await other.waitFor({ timeout: 10000 });
+      L.check("INTEGRATIONS: cambiar de bot con alguien conectado pregunta y dice a quién afecta", (await other.innerText()).includes("@bot_e2e dejará de recibir avisos"));
+      await other.getByRole("button", { name: "Cancelar" }).click();
+      await L.eqEventually("INTEGRATIONS: …al cancelar se cierra", () => other.count(), 0);
+      L.eq("INTEGRATIONS: …y el bot sigue siendo el mismo", await stateOf("telegram.botId"), "111111111");
     } finally {
-      await L.q(`DELETE FROM "AppState" WHERE key LIKE 'google.%' OR key LIKE 'mail.%'`);
+      await L.q(`DELETE FROM "UserChannel" WHERE id='e2e-tg'`);
+      await L.q(`DELETE FROM "AppState" WHERE key LIKE 'google.%' OR key LIKE 'mail.%' OR key LIKE 'telegram.%'`);
       if (contactBefore !== undefined) await setState("google.publicContactEmail", contactBefore);
       // La página relee la configuración: el servidor deja de creer que hay email y Google.
       await page.reload();
@@ -262,6 +278,42 @@ if (only.includes("release")) {
   L.assertNoErrors("RELEASE", [s]);
   await s.ctx.close();
   await L.cleanBoard();
+}
+
+// El traductor del navegador mete cada texto en un <font>: con React, la pantalla se caía al cambiar ese texto. Se imita
+// respetando translate="no" (como Chrome, Edge, Firefox y Safari) y se cuenta lo que se habría traducido.
+if (only.includes("traductor")) {
+  L.scenario("traductor: el del navegador no toca la aplicación; las páginas que solo se leen, sí se dejan traducir");
+  const ctx = await (await L.getBrowser()).newContext({ locale: "es-ES" });
+  const page = await ctx.newPage();
+  const translate = () => page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement;
+      if (walker.currentNode.data.trim() && !el.closest("script,style") && el.closest("[translate]")?.getAttribute("translate") !== "no") nodes.push(walker.currentNode);
+    }
+    for (const n of nodes) {
+      const font = document.createElement("font");
+      n.replaceWith(font);
+      font.append(Object.assign(document.createElement("font"), { textContent: n.data }));
+    }
+    return nodes.length;
+  });
+  await page.goto(`${L.BASE}/login`);
+  await page.getByLabel("Email").waitFor({ timeout: 20000 });
+  L.eq("TRADUCTOR: en el acceso no traduce nada", await translate(), 0);
+  await page.getByLabel("Email").fill("nadie.traductor@example.com");
+  await page.getByLabel("Contraseña", { exact: true }).fill("no-es-esta-clave-1");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await L.checkEventually("TRADUCTOR: entrar con una contraseña mala da su mensaje (la pantalla no se cae)", async () => { const text = await bodyText(page); return [/incorrect/i.test(text) && !text.includes("Algo ha fallado"), text.slice(0, 200)]; });
+  for (const path of ["/privacy", "/terms", "/licencia", "/presentacion"]) {
+    await page.goto(`${L.BASE}${path}`);
+    await page.locator("[translate=yes]").first().waitFor({ timeout: 20000 });
+    const n = await translate();
+    L.check(`TRADUCTOR: ${path} sí se puede traducir`, n > 5, String(n));
+  }
+  await ctx.close();
 }
 
 await L.closeBrowser(); await L.closeDb();

@@ -823,7 +823,7 @@ a 390 px. *Ajustes* e *Integraciones* son dos pestañas (ronda 57): el email, Go
 muestra «Avisos en este dispositivo» (push, v1.78) con su interruptor o, sin permiso, con la explicación. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-textos-e2e.mjs   # PART=admin,profile,release
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-textos-e2e.mjs   # PART=admin,profile,release,traductor
 ```
 
 ### Auditoría de escritorio y móvil (ronda 56)
