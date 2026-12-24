@@ -64,6 +64,8 @@ export const common: Record<string, string> = {
   "El informe está listo.": "The report is ready.",
   "Descargar": "Download",
   "Abrir": "Open",
+  "1 ya no existía": "1 no longer existed",
+  "{n} ya no existían": "{n} no longer existed",
   "Deshecho: {label} (parte ya no existía)": "Undone: {label} (part of it no longer existed)",
   "Deshecho: {label}": "Undone: {label}",
   "Ha cambiado después": "It changed afterwards",

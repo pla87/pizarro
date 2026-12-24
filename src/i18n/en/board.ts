@@ -334,6 +334,8 @@ export const board: Record<string, string> = {
   "Rehacer igualmente": "Redo anyway",
   "El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa.": "The Cost field will be turned off for the whole project, and 1 task already uses it.",
   "El campo Coste se apagará en todo el proyecto, y {n} tareas ya lo usan.": "The Cost field will be turned off for the whole project, and {n} tasks already use it.",
+  "1 de ellas ya no existe y no volverá.": "1 of them no longer exists and will not come back.",
+  "{n} de ellas ya no existen y no volverán.": "{n} of them no longer exist and will not come back.",
   "La columna «{name}» dejará de ser «{role}».": "The column “{name}” will no longer be “{role}”.",
   "{name} cambió esta tarea después.": "{name} changed this task afterwards.",
   "{name} cambió {n} de estas tareas después.": "{name} changed {n} of these tasks afterwards.",

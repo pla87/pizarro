@@ -7,6 +7,8 @@ import { createColumn, deleteColumn, placeColumn, renameColumn, setColumnRole, s
 import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
 import { deleteLabel, moveDeliverable } from "../../src/actions/projects";
 import { redoChecked, undoChecked, undoEntry, undoLast } from "../../src/actions/undo";
+import { undoneText } from "../../src/components/undo-text";
+import { makeT } from "../../src/i18n/core";
 import { fingerprintOps, isObsoleteFingerprint } from "../../src/lib/undo";
 
 async function team() {
@@ -157,6 +159,29 @@ describe("deshacer con cambios ajenos posteriores", () => {
     if (again.conflict) expectOk(await redoChecked(f.project.id, null, again.conflict.entryId));
     expectOk(await restoreTask(two.id));
     assert.equal(await restored(two.id), f.columns.doing);
+  });
+
+  test("deshacer mover varias cuando otra persona borró alguna: el aviso cuenta las que vuelven, y la pregunta dice las que no", async () => {
+    const { me, ana, f } = await team();
+    const ids = (await Promise.all([1, 2, 3, 4, 5].map((i) => makeTask(f, { title: `G${i}`, position: i * 1000 })))).map((t) => t.id);
+    await loginAs(me);
+    expectOk(await moveTasks(ids, f.columns.doing));
+    await loginAs(ana);
+    expectOk(await deleteTasks(ids.slice(0, 2)));
+    await loginAs(me);
+    // Borrarlas no se pregunta: no hay nada que pisar.
+    const { applied } = expectOk(await undoChecked(f.project.id));
+    assert.equal(undoneText(makeT("es"), applied!), "Deshecho: 3 tareas vuelven a su columna (2 ya no existían)");
+    const redone = expectOk(await redoChecked(f.project.id)).applied!;
+    assert.equal(undoneText(makeT("es"), redone, true), "Rehecho: 3 tareas movidas a «En curso»");
+    // Con otro cambio suyo sí se pregunta, y entonces se dice cuántas ya no están.
+    await loginAs(ana);
+    expectOk(await deleteTasks([ids[2]!]));
+    expectOk(await updateTask(ids[3]!, { title: "G4 (Ana)" }));
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id)).conflict!;
+    assert.match(ask.message, /^Ana Pruebas cambió 1 de estas tareas después\..* 1 de ellas ya no existe y no volverá\. ¿Deshacer igualmente\?$/);
+    assert.equal(undoneText(makeT("es"), expectOk(await undoChecked(f.project.id, null, ask.entryId)).applied!), "Deshecho: 2 tareas vuelven a su columna (1 ya no existía)");
   });
 
   test("un comentario ajeno no cuenta como conflicto al devolver campos (no se pisa nada)", async () => {

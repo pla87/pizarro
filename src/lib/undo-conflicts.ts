@@ -20,6 +20,8 @@ export interface UndoConflicts {
   tasks: number;
   /** Cuántas tareas toca la entrada (para decir «esta tarea» o «N de estas tareas»). */
   affected: number;
+  /** De esas, cuántas ya no existen (las borró alguien después): no volverán. Solo si la entrada toca varias. */
+  missing: number;
   /** Lo que otros añadieron a tareas que la entrada va a quitar (se borraría con ellas). */
   added: { subtasks: number; comments: number; attachments: number; links: number };
   /** La huella de la entrada cambió pero el historial no dice quién (cambios que no dejan historial). */
@@ -172,7 +174,8 @@ export async function findUndoConflicts(
   const affected = all.length;
   const { changed, shareLink, roleFrom } = await columnConflicts(ops, userId, projectId, since);
   const costTasks = await costConflicts(ops, projectId, since);
-  const found = { affected, added, shareLink, roleFrom, costTasks };
+  const missing = affected > 1 && fieldTasks.size ? fieldTasks.size - (await db.task.count({ where: { id: { in: [...fieldTasks] }, projectId } })) : 0;
+  const found = { affected, missing, added, shareLink, roleFrom, costTasks };
   if (hit.size) return { ...found, names, tasks: hit.size, generic: false };
   if (changed || shareLink || roleFrom || costTasks || (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint)) {
     return { ...found, names: [], tasks: 0, generic: true };

@@ -23,8 +23,9 @@ import * as v from "@/lib/validation";
 
 /**
  * `note`: por qué parte no ha vuelto, si tiene un motivo propio (missNote); con `skipped` y sin nota, «parte ya no existía».
+ * `gone`: si lo que no ha vuelto son solo tareas que ya no existen, cuántas.
  * `done`: el texto entero del aviso («Deshecho el cambio de tipo de «X»»), si la acción tiene uno propio (undoneLabel). */
-type Result = { label: string; done?: string; note?: string; remaining: number; skipped: number; redoable: number };
+type Result = { label: string; done?: string; note?: string; gone?: number; remaining: number; skipped: number; redoable: number };
 
 /** Lo que devuelve undoChecked/redoChecked: lo aplicado o, si otra persona cambió lo mismo después, qué preguntar. */
 type CheckedResult =
@@ -93,6 +94,7 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const question = redo ? t("¿Rehacer igualmente?") : t("¿Deshacer igualmente?");
   const several = c.affected > 1;
   const names = c.names.length > 3 ? `${c.names.slice(0, 3).join(", ")}…` : c.names.join(", ");
+  const missing = !c.missing ? "" : ` ${c.missing === 1 ? t("1 de ellas ya no existe y no volverá.") : t("{n} de ellas ya no existen y no volverán.", { n: c.missing })}`;
   const what = c.generic
     ? t("Esto ha cambiado después.")
     : c.names.length === 1
@@ -104,7 +106,7 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
   const role = c.roleFrom ? ` ${t("La columna «{name}» dejará de ser «{role}».", { name: c.roleFrom.column, role: t(COLUMN_ROLE_LABEL[c.roleFrom.role]) })}` : "";
   const cost = c.costTasks ? ` ${c.costTasks === 1 ? t("El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa.") : t("El campo Coste se apagará en todo el proyecto, y {n} tareas ya lo usan.", { n: c.costTasks })}` : "";
-  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${missing}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
 }
 
 /** Por qué no ha vuelto todo, en el idioma de quien deshace; null si no hay un motivo propio («parte ya no existía»). */
@@ -209,7 +211,7 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const intact = siblings.filter((s, i) => prints[i] === s.fingerprint);
   let counter: UndoOp[];
   let skipped: number;
-  const report: UndoReport = { why: new Set(), partial: 0 };
+  const report: UndoReport = { why: new Set(), partial: 0, gone: new Set() };
   try {
     // Antes de aplicar, el estado actual de lo que se va a tocar: es lo que hace la entrada contraria.
     counter = await mirrorOps(pid, ops);
@@ -267,8 +269,11 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   );
   const t = await getT();
   const decoded = decodeLabel(entry.label);
-  const natural = decoded ? undoneLabel(decoded, !undo) : null;
-  return { label: renderStoredLabel(entry.label, t), ...(natural ? { done: renderLabel(natural, t) } : {}), ...(note && skipped ? { note } : {}), remaining, skipped, redoable };
+  // Las que ya no existen (las borró otra persona) no han vuelto a ninguna parte: «3 tareas vuelven a su columna (2 ya no existían)».
+  const goneMoved = new Set(ops.flatMap((op) => (op.t === "task.set" && op.data.columnId !== undefined && report.gone.has(op.id) ? [op.id] : []))).size;
+  const natural = decoded ? undoneLabel(decoded, !undo, goneMoved) : null;
+  const gone = skipped === report.gone.size ? report.gone.size : 0;
+  return { label: renderStoredLabel(entry.label, t), ...(natural ? { done: renderLabel(natural, t) } : {}), ...(note && skipped ? { note } : {}), ...(gone ? { gone } : {}), remaining, skipped, redoable };
 }
 
 /**

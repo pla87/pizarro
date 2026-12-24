@@ -1005,8 +1005,11 @@ function batchesOf<T extends UndoOp>(run: T[], idOf: (op: T) => string, alone: (
 
 /** Por qué algo no ha vuelto, para decirlo en el aviso (undoneText); sin motivo propio, «parte ya no existía». */
 export type UndoMiss = "columnInUse" | "columnLimit" | "labelLimit" | "noAccess" | "block";
-/** `partial`: de lo no aplicado, cuánto era solo una parte de una operación que sí se aplicó (su columna, su tipo…). */
-export interface UndoReport { why: Set<UndoMiss>; partial: number }
+/**
+ * `partial`: de lo no aplicado, cuánto era solo una parte de una operación que sí se aplicó (su columna, su tipo…).
+ * `gone`: las tareas que había que devolver a como estaban y ya no existen.
+ */
+export interface UndoReport { why: Set<UndoMiss>; partial: number; gone: Set<string> }
 
 /**
  * Aplica las operaciones inversas (de la última a la primera). Lo que ya no existe se salta;
@@ -1023,7 +1026,7 @@ export interface UndoReport { why: Set<UndoMiss>; partial: number }
  */
 export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFiles?: boolean; batch?: boolean; report?: UndoReport } = {}): Promise<number> {
   let skipped = 0;
-  const report = opts.report ?? { why: new Set<UndoMiss>(), partial: 0 };
+  const report = opts.report ?? { why: new Set<UndoMiss>(), partial: 0, gone: new Set<string>() };
   /** Una parte de una operación que se aplica no vuelve: se cuenta (el aviso lo dice), con su motivo si lo tiene. */
   const lost = (why?: UndoMiss): number => {
     report.partial++;
@@ -1123,7 +1126,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         case "task.set": {
           const exists = await db.task.count({ where: { id: op.id, projectId } });
           // Un enlace que devolver a una tarea que ya no está no es una parte perdida: no había nada que deshacer en ella.
-          if (!exists) { if (!op.relink) miss++; break; }
+          if (!exists) { if (!op.relink) { miss++; report.gone.add(op.id); } break; }
           if (op.relink) {
             // La siguiente aparición vuelve a colgar de la tarea que vuelve: solo si sigue sin origen y ninguna otra es ya
             // la siguiente de esa tarea (recurrenceFromId es único).
@@ -1489,7 +1492,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     // Por juego de campos (los que quedan tras las comprobaciones) y si lleva etiquetas: cada grupo, una sentencia.
     const groups = new Map<string, { keys: TaskField[]; withLabels: boolean; rows: { op: TaskSetOp; data: TaskData; labelIds: string[]; person: string | null; gone: number }[] }>();
     for (const op of run) {
-      if (!presentIds.has(op.id)) { s++; continue; }
+      if (!presentIds.has(op.id)) { s++; report.gone.add(op.id); continue; }
       const data = { ...op.data };
       if ("blockedById" in data && awaitingBlocker.size) blockSettled(op.id);
       let gone = 0; // las partes que no vuelven cuentan como no deshechas, como en applyOne
