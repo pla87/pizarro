@@ -12,6 +12,7 @@ import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } f
 import { MentionTextarea, type MentionCommand } from "./MentionTextarea";
 import { applyTextareaEdit } from "./textarea-edit";
 import { tablesOnlyMarkdown } from "@/lib/paste-table";
+import { wordListMarkdown } from "@/lib/paste-word-list";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { anchorFromTextarea, placeEditorAt, placeTextareaAt } from "./editAnchorDom";
 import { attachablePasteFiles, claimDrop, claimPaste, pasteClaimed, recoverEmptyImages } from "./pasteFiles";
@@ -286,13 +287,15 @@ export function DescriptionField({ id, mode, value, onValueChange, users, placeh
         placeholder={placeholder}
         autoFocus={autoFocus && !startAt}
         onPaste={(e) => {
-          // Una tabla copiada de Excel, Google Sheets, Word o una web entra como tabla Markdown (no como texto con tabuladores).
-          const md = tablesOnlyMarkdown(e.clipboardData.getData("text/html"));
+          // Una tabla copiada de Excel, Google Sheets, Word o una web entra como tabla Markdown (no como texto con tabuladores),
+          // y una lista de Word, como lista («- Uno» y no «·», un tabulador y «Uno»).
+          const html = e.clipboardData.getData("text/html");
+          const md = tablesOnlyMarkdown(html) ?? wordListMarkdown(e.clipboardData.getData("text/plain").trimEnd(), html);
           if (!md) return;
           e.preventDefault();
           const el = e.currentTarget;
           const start = el.selectionStart, end = el.selectionEnd;
-          // La tabla necesita una línea en blanco antes y después para leerse como tabla.
+          // La tabla (o la lista) necesita una línea en blanco antes y después para leerse como tal.
           const before = el.value.slice(0, start), after = el.value.slice(end);
           const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
           const trail = !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";

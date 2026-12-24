@@ -18,7 +18,7 @@ export const MAX_TABLE_CELLS = 50_000;
 /** Tope del HTML pegado que se mira en busca de tablas: más grande, se pega como antes, sin convertir nada. */
 export const MAX_TABLE_HTML = 2 * 1024 * 1024;
 
-type Token =
+export type Token =
   | { kind: "open"; name: string; attrs: Record<string, string>; selfClosing: boolean; start: number; end: number }
   | { kind: "close"; name: string; start: number; end: number }
   | { kind: "text"; text: string; start: number; end: number };
@@ -55,7 +55,7 @@ function parseAttrs(src: string): Record<string, string> {
 const TAG = /<(\/?)([a-zA-Z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)>/y;
 
 /** Etiquetas, textos y sus posiciones. Sin comentarios ni contenido de <style>/<script>. */
-function tokenize(html: string): Token[] {
+export function tokenize(html: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   let text = 0;
