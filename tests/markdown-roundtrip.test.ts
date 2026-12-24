@@ -237,6 +237,19 @@ test("copiada y pegada dentro del editor, la imagen conserva su enlace; con otra
   for (const bad of ["[![c](/a)](javascript:alert(1))", "[![c](/a)](https://example.com) @[Ana](user:1)", "[clic](https://example.com)", "[![c](/a) texto](https://example.com)"]) assert.equal(raw(bad), "", bad);
 });
 
+test("una entidad con nombre escrita a mano se lee como su carácter, no como «&amp;copy;»", () => {
+  assert.equal(editorMarkdown("&copy; 2026 caf&eacute; &euro;5 &hellip; **&ntilde;**"), "© 2026 café €5 … **ñ**");
+  // En código, tal cual; la que se escribió escapada sigue siendo el texto «&copy;»; la que no existe, también.
+  assert.equal(editorMarkdown("`&copy;` y &amp;copy;"), "`&copy;` y &amp;copy;");
+  assert.equal(editorMarkdown("&nada;"), "&amp;nada;");
+  assert.equal(editorMarkdown("A&B; a & b"), "A&amp;B; a & b");
+  // Un párrafo vacío (así lo guarda TipTap) sigue siéndolo.
+  assert.equal(editorMarkdown("a\n\n&nbsp;\n\nb"), "a\n\n\n\nb");
+  // Se ve lo mismo antes y después de editar.
+  const show = (md: string) => markdownToHtml(md).replace(/&copy;/g, "©").replace(/&eacute;/g, "é");
+  assert.equal(show(editorMarkdown("&copy; caf&eacute;")), show("&copy; caf&eacute;"));
+});
+
 test("insertImageBlocks: la imagen pegada va en su propio párrafo (partiendo el texto) y el cursor queda debajo", () => {
   const img = () => schema.nodes.markdownImage!.create({ raw: "![a](/api/attachments/x1)", src: "/api/attachments/x1", alt: "a" });
   // Cursor en la posición `at` (dentro del texto) del primer párrafo de `md`.

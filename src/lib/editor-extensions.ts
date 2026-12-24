@@ -5,6 +5,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import { ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import StarterKit from "@tiptap/starter-kit";
 import { isAttachmentSrc } from "./attachment-refs";
+import { namedEntityAt } from "./markdown-entities";
 import { isMarkdownTable, tableRows } from "./paste-table";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -370,6 +371,24 @@ const LiteralHtml = Extension.create({
 });
 
 /**
+ * Entidades con nombre escritas a mano («&copy;», «&eacute;»): el editor enseña su carácter, como la descripción guardada.
+ * TipTap solo conoce las del Markdown: las demás se veían tal cual y al guardar quedaban en «&amp;copy;».
+ */
+const NamedEntities = Extension.create({
+  name: "namedEntities",
+  markdownTokenizer: {
+    name: "namedEntity",
+    level: "inline",
+    start: (src: string) => src.indexOf("&"),
+    tokenize: (src: string) => {
+      const hit = namedEntityAt(src);
+      // Como texto normal: así un «&nbsp;» solo en su línea sigue siendo un párrafo vacío (los guarda así TipTap).
+      return hit ? { type: "text", raw: hit.raw, text: hit.char } : undefined;
+    },
+  },
+});
+
+/**
  * Formato del editor con barra (TipTap), sin las menciones: StarterKit (títulos, listas, cita, código, regla, enlace,
  * subrayado…) más listas de tareas («- [ ] x»), y tablas e imágenes de Markdown conservadas tal cual. Vive aparte para
  * que los tests comprueben la ida y vuelta con Markdown.
@@ -382,6 +401,7 @@ export function formatExtensions() {
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
     FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
+    NamedEntities,
     HeadingListItem,
     TrimmedCodeBlock,
     CommonMarkOrderedList,

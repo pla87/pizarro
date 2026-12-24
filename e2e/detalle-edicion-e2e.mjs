@@ -844,6 +844,19 @@ if (only.includes("literal")) {
     await L.eqEventually(`LITERAL ${name}: se conserva`, async () => (await row(id)).description.replaceAll("&lt;", "<"), `baseX\n\n${md}`);
     await U.closeDialog(s.page);
   }
+  const [id] = await L.seedTasks(COL.backlog, ["Entidades"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, "base\n\n&copy; caf&eacute; y `&copy;`"]);
+  await L.reload(s.page);
+  await U.openTask(s.page, "Entidades");
+  const d = U.dialog(s.page);
+  await openDesc(d);
+  L.check("ENTIDADES: el editor enseña su carácter", (await editor(d).innerText()).includes("© café y &copy;"), await editor(d).innerText());
+  await editor(d).locator("p", { hasText: "base" }).first().click();
+  await s.page.keyboard.press("End");
+  await s.page.keyboard.type("X");
+  await saveDesc(d).click();
+  await L.eqEventually("ENTIDADES: y se guarda así (en código, tal cual)", async () => (await row(id)).description, "baseX\n\n© café y `&copy;`");
+  await U.closeDialog(s.page);
   L.assertNoErrors("LITERAL", [s]);
   await s.ctx.close();
 }
