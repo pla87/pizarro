@@ -9,7 +9,8 @@
 // abrirla otra vez, lo escrito sigue ahí (caza de bugs 52; antes se perdía). Partes:
 // Subidas sin red (subidas): un documento y un PDF pegado a una tarea esperan, dicen cuáles son, avisan al recargar y suben
 // al volver la red, sin repetirse.
-// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas. Misma base y servidor que tablero-e2e.mjs (por
+// La red cae con la página ya pedida (envuelo): se espera y se repite. «Atrás» (atras) trae la lista al día.
+// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras. Misma base y servidor que tablero-e2e.mjs (por
 // HTTP, sin TLS):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs
 import fs from "node:fs";
@@ -18,7 +19,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas").split(",");
+const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras").split(",");
 
 await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`); // de una pasada anterior interrumpida
 await L.prepareUsers();
@@ -755,6 +756,81 @@ if (only.includes("subidas")) try {
   await L.cleanBoard();
 } catch (e) {
   L.check("SUBIDAS: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
+}
+
+// --- La red cae mientras llega la página que se había pedido (el sondeo de antes de pedirla no lo evita) ------------------
+if (only.includes("envuelo")) try {
+  L.scenario("envuelo: la red cae con la página ya pedida");
+  await L.cleanBoard();
+  await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('bh48b_col',$1,'Temporal',99999)`, [p.id]);
+  await L.seedTasks(L.COL.backlog, ["En vuelo"]);
+  const a = await L.session();
+  const b = await L.session({ email: L.USER2 });
+  const { page, ctx } = a;
+  const isPage = (req) => req.headers()["rsc"] === "1" && !Object.keys(req.headers()).some((k) => /^next-router-(segment-)?prefetch/.test(k));
+  await L.liveOpen(page);
+  await page.getByRole("button", { name: "Varias tareas" }).first().click();
+  await U.dialog(page).locator("textarea").first().fill("línea uno\nlínea dos");
+  // La siguiente petición de página se pierde: la red cae con ella en camino.
+  let cut = 0;
+  await page.route("**/*", async (route) => {
+    if (cut || !isPage(route.request())) return route.fallback();
+    cut++;
+    await ctx.setOffline(true);
+    await route.abort("connectionfailed").catch(() => {});
+  });
+  // B borra una columna: el tablero de A se pide entero.
+  await L.colLoc(b.page, "Temporal").getByRole("button", { name: "Opciones de columna" }).click();
+  await b.page.getByRole("menuitem", { name: /Borrar/ }).click();
+  await b.page.getByRole("dialog").getByRole("button", { name: /Borrar|Eliminar/ }).last().click().catch(() => {});
+  await L.eqEventually("ENVUELO: se pierde una petición de página", () => cut, 1, { timeout: 25000 });
+  await L.eqEventually("ENVUELO: sale el aviso «Sin conexión»", () => page.locator("[data-connection=offline]").count().catch(() => 0), 1, { timeout: 10000 });
+  L.check("ENVUELO: la página no se cambia por la de error del navegador", inApp(page), page.url());
+  L.eq("ENVUELO: lo escrito sigue", await U.dialog(page).locator("textarea").first().inputValue({ timeout: 3000 }).catch(() => null), "línea uno\nlínea dos");
+  await ctx.setOffline(false);
+  await L.eqEventually("ENVUELO: al volver la red llega lo que se había pedido", () => page.locator('[aria-label="Temporal"]').count(), 0, { timeout: 40000 });
+  L.eq("ENVUELO: … y lo escrito sigue", await U.dialog(page).locator("textarea").first().inputValue({ timeout: 3000 }).catch(() => null), "línea uno\nlínea dos");
+  a.errors = a.errors.filter((e) => !/Failed to fetch|Failed to load resource|ERR_|net::/i.test(e));
+  L.assertNoErrors("ENVUELO", [a, b]);
+  await ctx.close();
+  await b.ctx.close();
+  await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`);
+  await L.cleanBoard();
+} catch (e) {
+  L.check("ENVUELO: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
+}
+
+// --- «Atrás» del navegador después de cambiar algo: la lista no se queda como estaba ----------------------------------------
+if (only.includes("atras")) try {
+  L.scenario("atras: volver a Mis tareas y al Calendario tras cambiar la tarea");
+  await L.cleanBoard();
+  const [id] = await L.seedTasks(L.COL.backlog, ["Informe de antes"]);
+  await L.q(`UPDATE "Task" SET "assigneeId"=(SELECT id FROM "User" WHERE email=$1), "dueDate"=CURRENT_DATE WHERE id=$2`, [L.ADMIN, id]);
+  const s = await L.session();
+  const { page } = s;
+  let now = "Informe de antes";
+  for (const path of ["/my-tasks", "/calendar"]) {
+    await L.goto(page, L.BASE + path);
+    await page.locator("main").getByText(now).first().click();
+    await U.dialog(page).waitFor({ timeout: 15000 });
+    const next = `Informe tras ${path.slice(1)}`;
+    await titleField(page).fill(next);
+    await page.keyboard.press("Tab");
+    await L.eqEventually(`ATRÁS ${path}: el título se guarda`, async () => (await L.q(`SELECT title FROM "Task" WHERE id=$1`, [id]))[0].title, next);
+    for (let i = 0; i < 4 && !page.url().includes(path); i++) {
+      await page.goBack().catch(() => {});
+      await sleep(700);
+    }
+    L.check(`ATRÁS ${path}: se vuelve a la página`, page.url().includes(path), page.url());
+    await L.checkEventually(`ATRÁS ${path}: la lista enseña el título nuevo`, async () => (await page.locator("main").innerText()).includes(next), { timeout: 8000 });
+    now = next;
+  }
+  L.assertNoErrors("ATRÁS", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+} catch (e) {
+  L.check("ATRÁS: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
 }
 
 await L.closeBrowser();

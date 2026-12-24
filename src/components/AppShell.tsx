@@ -49,8 +49,9 @@ import { ToastProvider, useToast } from "./ui/Toast";
 import { useEscapeClose } from "./ui/useEscapeClose";
 import { useBackToClose } from "./ui/useBackToClose";
 import { useFocusTrap } from "./ui/focusTrap";
+import { useRefreshOnBack } from "@/components/useRefreshOnBack";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
-import { loadWhenOnline } from "@/lib/connection";
+import { installPageRetry, loadWhenOnline } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
 import { newRetryKey } from "@/lib/retry-key";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -154,6 +155,8 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
   useEffect(() => installKeyboardInset(), []);
+  useEffect(() => installPageRetry(), []);
+  useRefreshOnBack(pathname);
 
   useEffect(() => {
     // Recuerda el último proyecto para abrirlo directamente en la próxima visita.
