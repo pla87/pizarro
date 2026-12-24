@@ -335,6 +335,9 @@ export function mixedDayOrderWarning(t: T, order: DayOrder): string {
 export function parseDay(raw: string, timeZone = "UTC", order: DayOrder = "dmy"): string | null {
   const s = raw.trim();
   if (!s || s.length > 100) return null;
+  // Un intervalo («15 dic 2026 → 20 dic 2026», Notion): vale el final; si ahí solo hay una hora, el comienzo.
+  const range = s.split(/\s*(?:→|->)\s*/);
+  if (range.length === 2) return parseDay(range[1]!, timeZone, order) ?? parseDay(range[0]!, timeZone, order);
   if (/^\d{13}$/.test(s)) return instantDay(new Date(+s), timeZone);
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
   if (m) {

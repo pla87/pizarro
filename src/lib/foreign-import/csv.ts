@@ -25,7 +25,7 @@ import { labelKey } from "../name-spaces";
 import { decimalMark, isBlankNumber, parseAmount, parseHours } from "./numbers";
 import { priorityByName, type TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
-import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay } from "./text";
+import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay, parseInstant } from "./text";
 
 /** Separador de campos: el que más aparece en la primera línea (fuera de comillas) entre «,», «;» y tabulador. */
 export function detectDelimiter(text: string): "," | ";" | "\t" {
@@ -167,6 +167,10 @@ const HEADERS: Record<Field, string[]> = {
 /** Campos que juntan las columnas de todos los nombres de su lista que aparezcan (el resto se queda con la primera). */
 const MULTI: Field[] = ["labels", "assignee", "assigneeEmail"];
 
+/** Aviso de las etiquetas que no caben enteras. */
+export const longLabelsWarning = (n: number, t: T): string =>
+  n === 1 ? t("1 etiqueta tenía un nombre de más de {max} letras y se ha recortado.", { max: FOREIGN_LIMITS.labelName }) : t("{n} etiquetas tenían un nombre de más de {max} letras y se han recortado: si quedan iguales, son la misma.", { n, max: FOREIGN_LIMITS.labelName });
+
 interface CsvMapping {
   /** Índices de las columnas del archivo que alimentan cada campo. */
   columns: Partial<Record<Field, number[]>>;
@@ -228,6 +232,11 @@ export function foreignPriority(raw: string): TaskPriorityValue | null {
 const SUBTASK_LOSES: Field[] = ["due", "description", "assignee", "assigneeEmail", "labels", "priority", "cost", "estimatedHours", "actualHours"];
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
+/** ¿Está archivada la fila? «Sí», «true»… o la fecha en que se archivó (Linear). */
+const isArchivedCell = (raw: string): boolean => {
+  const said = raw.trim();
+  return TRUE_RE.test(said) || parseDay(said) !== null || parseInstant(said) !== null;
+};
 /** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
 const NOT_DONE_RE = /^(?:false|falso|n|0|\d{1,2}(?:[ ,]\d+)? ?%|unresolved|unstarted|uncompleted|incomplet[eoa]|open|new|nuev[oa]|abiert[oa]|reopened|reabiert[oa]|pending|pendiente|doing|started|empezad[oa]|to ?do|por hacer|backlog|waiting|blocked|bloquead[oa]|(?:no|not|sin|en|in)(?: .*)?)$/;
 /** ¿Está hecha la fila? Lo dice la columna de completada o, si va vacía («-», «N/A»), el estado. */
@@ -267,7 +276,7 @@ function people(cell: string, emailCell: string): ForeignPerson[] {
   return out;
 }
 
-interface CsvOptions {
+export interface CsvOptions {
   t: T;
   timeZone?: string;
   /** Idioma de quien importa: desempata el orden día/mes cuando todas las fechas con barras son ambiguas. */
@@ -282,22 +291,12 @@ interface CsvOptions {
   warnCompleted?: boolean;
 }
 
-const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
-
-/** Comprobación barata de la subida: con los primeros bytes del archivo basta para ver si hay una cabecera con título. */
-export function assertCsvHeader(head: string): void {
-  const first = parseCsv(head)[0];
-  if (!first || !mapHeaders(first).columns.title) throw new AppError(NO_TITLE_COLUMN);
-}
+export const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
 
 /** Texto del error de unas comillas sin cerrar, para parseCsv. */
 export const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
 
-export function parseCsvBoard(text: string, opts: CsvOptions): ForeignBoard {
-  return parseCsvRows(parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)), { ...opts, warnCompleted: true }); // + la cabecera
-}
-
-/** Como parseCsvBoard, con las filas ya separadas (la primera es la cabecera): la importación de tareas las retoca antes. */
+/** Las filas de un CSV ya separadas (la primera es la cabecera) y con los retoques de cada herramienta (normalizeCsv, tasks.ts). */
 export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const { t } = opts;
   if (rows.length < 2) throw new AppError("El CSV no tiene filas de tareas (solo cabecera o está vacío).");
@@ -318,6 +317,8 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   let badPriorities = 0;
   let noTitle = 0;
   let extraLabels = 0;
+  /** Etiquetas de nombre demasiado largo: recortadas, dos que solo cambian al final pasan a ser la misma. */
+  const longLabels = new Set<string>();
 
   type Row = { title: string; row: string[]; parent: string; index: number };
   const data: Row[] = [];
@@ -409,6 +410,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     const seen = new Set<string>();
     for (const raw of cell(row, "labels").split(/[,;\n]/)) {
       const name = cleanName(raw, FOREIGN_LIMITS.labelName);
+      if (raw.trim().length > FOREIGN_LIMITS.labelName) longLabels.add(raw.trim());
       if (!name || seen.has(labelKey(name))) continue;
       seen.add(labelKey(name));
       if (labels.length >= FOREIGN_LIMITS.labelsPerTask) extraLabels++; else labels.push({ name, color: null });
@@ -423,7 +425,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     if (prCell) { priority = foreignPriority(prCell); if (!priority) badPriorities++; }
 
     const task: ForeignTask = {
-      title: r.title, description, column: columnFor(row), archived: columns.archived ? TRUE_RE.test(cell(row, "archived").trim()) : false,
+      title: r.title, description, column: columnFor(row), archived: isArchivedCell(cell(row, "archived")),
       due, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
       cost: numberCell(row, "cost"), estimatedHours: numberCell(row, "estimatedHours"), actualHours: numberCell(row, "actualHours"),
     };
@@ -459,6 +461,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   if (badHours) warnings.push(badHours === 1 ? t("1 cifra de horas no se pudo interpretar y se ha ignorado.") : t("{n} cifras de horas no se pudieron interpretar y se han ignorado.", { n: badHours }));
   if (foreignCosts) warnings.push(foreignCosts === 1 ? t("1 coste venía en otra moneda y ha entrado con la misma cifra, en euros. Revísalo.") : t("{n} costes venían en otra moneda y han entrado con la misma cifra, en euros. Revísalos.", { n: foreignCosts }));
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
+  if (longLabels.size) warnings.push(longLabelsWarning(longLabels.size, t));
   if (extraSubtasks) warnings.push(extraSubtasks === 1 ? t("1 subtarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.subtasksPerTask }) : t("{n} subtareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraSubtasks, max: FOREIGN_LIMITS.subtasksPerTask }));
   if (!tasks.length) throw new AppError("El CSV no tiene ninguna fila con título.");
 

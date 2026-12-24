@@ -20,7 +20,7 @@ import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
 import { labelKey } from "../name-spaces";
-import { foreignPriority, isDoneCell, mapHeaders, parseCsv, openQuoteText, parseCsvRows, sepLine } from "./csv";
+import { foreignPriority, isDoneCell, mapHeaders, NO_TITLE_COLUMN, parseCsv, openQuoteText, parseCsvRows, sepLine, type CsvOptions } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -143,7 +143,7 @@ function cardsAsBoard(cards: Obj[]): Obj {
 }
 
 function readTrello(data: Obj, t: T, timeZone: string | undefined, kind: "board" | "cards"): ForeignTasksRead {
-  const board = parseTrello(data, { t, timeZone });
+  const board = parseTrello(data, { t, timeZone, withoutComments: true });
   const { tasks, warnings } = fromBoard(board, t, { skipArchived: kind === "board" });
   return { source: kind === "board" ? t("Trello (tablero)") : tasks.length === 1 ? t("Trello (tarjeta)") : t("Trello (tarjetas)"), tasks, warnings };
 }
@@ -455,10 +455,11 @@ const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lim
  * vacía y el CSV de Todoist (filas de sección, sangría para las subtareas, prioridad 1 = la más alta, @etiquetas en el
  * texto) pasado a columnas normales. Devuelve también los avisos de lo que no se importa.
  */
-function normalizeCsv(input: string[][], t: T, isDoneColumn?: ReadOptions["isDoneColumn"]): { rows: string[][]; warnings: string[]; parentRows?: (number | null)[] } {
+function normalizeCsv(input: string[][], t: T, opts: { isDoneColumn?: ReadOptions["isDoneColumn"]; /** Sin apartar las terminadas (al crear un proyecto entran todas). */ keepDone?: boolean } = {}): { rows: string[][]; warnings: string[]; parentRows?: (number | null)[] } {
   const header = input[0]!.map(fold);
   if (header.includes("type") && header.includes("content") && header.includes("indent")) return todoist(input, header, t);
-  const { rows, warnings } = JIRA_CSV_HEADERS.some((h) => header.includes(h)) ? jiraUnresolved(input, header, t) : withoutCompleted(input, header, t, isDoneColumn);
+  const { rows, warnings } = opts.keepDone ? { rows: input, warnings: [] }
+    : JIRA_CSV_HEADERS.some((h) => header.includes(h)) ? jiraUnresolved(input, header, t) : withoutCompleted(input, header, t, opts.isDoneColumn);
   const out = rows.map((r) => [...r]);
   const head = out[0]!;
   const present = new Set(header);
@@ -640,12 +641,26 @@ function readForeignCsv(raw: string, opts: ReadOptions): ForeignTasksRead | null
   return readForeignCsvRows(s, opts, csvTool(new Set(folded), t));
 }
 
+/** Comprobación barata de la subida: con los primeros bytes del archivo basta para ver si hay una cabecera con título. */
+export function assertCsvHeader(head: string): void {
+  const first = parseCsv(head)[0];
+  if (!first || !mapHeaders(normalizeCsv([first], (text) => text).rows[0]!).columns.title) throw new AppError(NO_TITLE_COLUMN);
+}
+
+/** Un CSV de otro Kanban para crear un proyecto con él: con los mismos retoques de cada herramienta, y también las tareas terminadas. */
+export function parseCsvBoard(text: string, opts: Pick<CsvOptions, "t" | "timeZone" | "locale" | "fileName">): ForeignBoard {
+  const rows = parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)); // + la cabecera
+  const norm = rows.length ? normalizeCsv(rows, opts.t, { keepDone: true }) : { rows, warnings: [] };
+  const board = parseCsvRows(norm.rows, { ...opts, handled: READ_HEADERS, parentRows: norm.parentRows, warnCompleted: true });
+  return { ...board, warnings: [...norm.warnings, ...board.warnings] };
+}
+
 /** Lee todas las filas de un CSV con cabecera ya reconocida. */
 function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRead["source"]): ForeignTasksRead {
   const { t } = opts;
   try {
     const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
-    const norm = normalizeCsv(rows, t, opts.isDoneColumn);
+    const norm = normalizeCsv(rows, t, { isDoneColumn: opts.isDoneColumn });
     // Todas estaban terminadas: lo dice su aviso, no un «El CSV no tiene filas».
     if (norm.rows.length < 2 && norm.warnings.length) return { source, tasks: [], warnings: norm.warnings };
     const board = parseCsvRows(norm.rows, { t, timeZone: opts.timeZone, locale: opts.locale, handled: READ_HEADERS, parentRows: norm.parentRows });

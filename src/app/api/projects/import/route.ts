@@ -9,7 +9,7 @@ import { assertDiskRoom } from "@/lib/disk-space";
 import { ArchiveError, zipDetail } from "@/lib/project-export/errors";
 import { assertStillAllowed } from "@/lib/access";
 import { logError, logEvent } from "@/lib/log";
-import { assertCsvHeader } from "@/lib/foreign-import/csv";
+import { assertCsvHeader } from "@/lib/foreign-import/tasks";
 import { decodeText, foreignMaxBytes, sniffFormat } from "@/lib/foreign-import/parse";
 import { importMaxBytes } from "@/lib/project-export/config";
 import { peekProjectArchive } from "@/lib/project-export/read";

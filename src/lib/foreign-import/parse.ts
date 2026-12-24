@@ -2,7 +2,7 @@
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import { importMaxBytes } from "../project-export/config";
-import { parseCsvBoard } from "./csv";
+import { parseCsvBoard } from "./tasks";
 import { decodeText } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignFormat } from "./types";
