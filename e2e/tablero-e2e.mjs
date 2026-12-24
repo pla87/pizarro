@@ -760,7 +760,7 @@ if (only.includes("det")) {
   const subGone = p.locator("[data-toasts] > *").filter({ hasText: "Subtarea borrada" });
   await subGone.getByRole("button", { name: "Deshacer" }).click({ timeout: 5000 }).catch(() => {});
   await L.eqEventually("R91: «Subtarea borrada · Deshacer» la devuelve en su sitio", subs, ["Primera", "Segunda", "Tercera"]);
-  L.eq("R91: … y se ve en el detalle", await d.locator("li span[tabindex='0']", { hasText: "Segunda" }).count(), 1);
+  await L.eqEventually("R91: … y se ve en el detalle", () => d.locator("li span[tabindex='0']", { hasText: "Segunda" }).count(), 1);
   await pasteInto(newSub, "Una sola línea\n");
   L.eq("R43: una sola línea se pega en el campo", await newSub.inputValue(), "Una sola línea");
   await newSub.fill("");
