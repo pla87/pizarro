@@ -23,6 +23,7 @@ import { TypeSelector } from "./TaskDialog";
 import { ColumnAssignsNote, columnDefaultKind, columnPerson } from "./NewTaskDialog";
 import { ProjectPicker } from "./ProjectPicker";
 import { useTypedText } from "./typedText";
+import { bulkDraftKey, storedRetryKeys, useDraftAutosave, type BulkTaskDraft } from "./drafts";
 import { MAX_TASK_LABELS, MAX_TITLE } from "@/lib/constants";
 import { LabelToggles } from "./LabelToggles";
 import { MAX_CLIENT, PRIORITY_LABEL, TASK_PRIORITIES } from "@/lib/task-fields";
@@ -35,11 +36,14 @@ interface Props {
   side?: "left" | "right" | "center";
   /** Muestra el selector de proyecto (el diálogo abierto al lado de otro): las tareas se crean en el elegido. */
   pickProject?: boolean;
+  /** Borrador recuperado y si se guarda (el diálogo abierto al lado de otro, no). */
+  draft?: BulkTaskDraft;
+  autosave?: boolean;
   /** Abre «Importar tareas» (JSON) en su lugar, con el texto pegado si lo que se pegó era JSON de tareas. */
   onImport?: (text: string) => void;
 }
 
-export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = false, onImport }: Props) {
+export function BulkTaskDialog({ initialColumnId, onClose: close, side, pickProject = false, draft, autosave = false, onImport }: Props) {
   const board = useBoard();
   const toast = useToast();
   const t = useT();
@@ -47,26 +51,40 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const router = useRouter();
   const { projectId, form, loading, boardForm, selectProject, refreshForm } = useProjectForm();
   const kindById = useMemo(() => new Map(form.kinds.map((k) => [k.id, k])), [form.kinds]);
-  const [columnId, setColumnId] = useState(initialColumnId ?? board.columns[0]?.id ?? "");
+  const [columnId, setColumnId] = useState(draft?.columnId || (initialColumnId ?? board.columns[0]?.id ?? ""));
   /** Tipo inicial: el tipo por defecto de la columna (como en «Nueva tarea») o, si no hay alternativa, el único. */
   const startKind = (f: Pick<ProjectFormData, "columns" | "kinds">, colId: string) => columnDefaultKind(f, colId) ?? (f.kinds.length === 1 ? f.kinds[0]!.id : "");
   // Se eligió el tipo a mano: cambiar de columna ya no lo sustituye por el tipo por defecto de la columna.
-  const kindPicked = useRef(false);
-  const [text, setText] = useState("");
+  const kindPicked = useRef(draft?.kindPicked ?? false);
+  const [text, setText] = useState(draft?.text ?? "");
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Hay que elegir el tipo; se preselecciona el de la columna o, si no hay alternativa, el único.
-  const [kindId, setKindId] = useState(() => startKind(boardForm, columnId));
+  const [kindId, setKindId] = useState(() => draft?.kindId ?? startKind(boardForm, columnId));
   // Tipo distinto para líneas concretas (por título y número de aparición: dos líneas iguales tienen cada una el suyo).
-  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [overrides, setOverrides] = useState<Record<string, string>>(draft?.overrides ?? {});
   // Columna «Asignación a persona»: el servidor asigna las tareas a su persona; se propone como responsable (como en «Nueva tarea»).
-  const [assigneeId, setAssigneeId] = useState(() => columnPerson(boardForm, columnId)?.id ?? "");
-  const [dueDate, setDueDate] = useState("");
-  const [deliverableId, setDeliverableId] = useState("");
-  const [labelIds, setLabelIds] = useState<string[]>([]);
-  const [withSubtasks, setWithSubtasks] = useState(false);
-  const [priority, setPriority] = useState("");
-  const [client, setClient] = useState("");
+  const [assigneeId, setAssigneeId] = useState(() => draft?.assigneeId ?? columnPerson(boardForm, columnId)?.id ?? "");
+  const [dueDate, setDueDate] = useState(draft?.dueDate ?? "");
+  const [deliverableId, setDeliverableId] = useState(draft?.deliverableId ?? "");
+  const [labelIds, setLabelIds] = useState<string[]>(draft?.labelIds ?? []);
+  const [withSubtasks, setWithSubtasks] = useState(draft?.withSubtasks ?? false);
+  const [priority, setPriority] = useState(draft?.priority ?? "");
+  const [client, setClient] = useState(draft?.client ?? "");
   const [busy, setBusy] = useState(false);
+  // Borrador, como en «Nueva tarea»: si caduca la sesión, se recarga o se cierra la página, la lista vuelve. Crear o descartar
+  // lo borra.
+  const draftKey = bulkDraftKey(board.currentUserId, board.project.id);
+  const discardDraft = useDraftAutosave(draftKey, draft, () =>
+    !autosave ? undefined : !text.trim() ? null : ({ text, columnId, kindId, kindPicked: kindPicked.current, overrides, assigneeId, dueDate, deliverableId, labelIds, withSubtasks, priority, client } satisfies BulkTaskDraft));
+  // Clave de reintento: si la conexión se cortó después de guardar, volver a pulsar (también tras recargar) no crea la lista otra vez.
+  const [retry] = useState(() => (autosave ? storedRetryKeys(draftKey) : retryKeys()));
+  const onClose = () => {
+    if (autosave) {
+      discardDraft();
+      retry.done();
+    }
+    close();
+  };
 
   /** Ajusta las opciones al proyecto de `f`: la columna, el tipo, etc. del proyecto anterior no valen. */
   const applyForm = (f: ProjectFormData) => {
@@ -128,7 +146,6 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
   const clientOn = form.project.taskFields.includes("client");
   const extras = [assigneeId, dueDate, deliverableId, priorityOn && priority, clientOn && client.trim()].filter(Boolean).length + (labelIds.length ? 1 : 0);
 
-  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || loading || !lines.length || tooMany || missingKind || !columnId) return;
@@ -145,7 +162,6 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
       ...(priorityOn && priority ? { priority: priority as (typeof TASK_PRIORITIES)[number] } : {}),
       ...(clientOn && client.trim() ? { client: client.trim() } : {}),
     };
-    // Si la conexión se cortó después de guardar, volver a pulsar no crea la lista otra vez.
     const res = await board.track(createTasks(payload, retry.keyFor(payload))).catch((e) => actionThrowResult(e, t));
     if (!res.ok) {
       setBusy(false);
@@ -250,7 +266,11 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
           />
           {/* Tareas en JSON (exportadas o de una IA): se importan con todos sus campos, no como una lista de títulos. */}
           {onImport && (
-            <button type="button" className={cn("mt-1 text-xs underline-offset-2 hover:underline", looksJson ? "font-medium text-brand-700 dark:text-brand-300" : "text-slate-500")} onClick={() => onImport(looksJson ? text : "")} data-bulk-import>
+            <button type="button" className={cn("mt-1 text-xs underline-offset-2 hover:underline", looksJson ? "font-medium text-brand-700 dark:text-brand-300" : "text-slate-500")} onClick={() => {
+              // El JSON pasa al otro diálogo; una lista a medias se queda en su borrador.
+              if (looksJson && autosave) discardDraft();
+              onImport(looksJson ? text : "");
+            }} data-bulk-import>
               {looksJson ? t("Esto parece JSON de tareas: importarlas con todos sus campos") : t("¿Tienes tareas en JSON? Importarlas")}
             </button>
           )}

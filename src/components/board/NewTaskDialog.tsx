@@ -54,7 +54,7 @@ import { subtaskLines } from "@/lib/subtask-lines";
 import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
-import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
+import { newDraftKey, storedRetryKeys, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage } from "@/lib/connection";
 import { subtasksDidNotFit } from "./count-texts";
@@ -342,6 +342,9 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
         ? null
         : ({ title, kindId, description, columnId, assigneeId, dueDate, deliverableId, evergreen, subtasks, subtaskDraft, projectId, fields: loading ? fieldsForm : fieldsForDraft(fieldsForm, form.project.taskFields), recurrence, recurrenceDay, recurrenceDayPicked: dayPicked.current, labelIds, color, linkUrl } satisfies NewTaskDraft),
   );
+  // Clave de reintento: el mismo envío tras un fallo de red lleva la misma clave (con el borrador, también tras recargar); si
+  // cambia algo, otra.
+  const [retry] = useState(() => (autosave ? storedRetryKeys(newDraftKey(board.currentUserId, board.project.id)) : retryKeys()));
   // Si el diálogo ya no está montado (cierre del padre, navegación), una subida tardía no cierra ni descarta nada ajeno.
   const alive = useRef(true);
   useEffect(() => {
@@ -352,7 +355,10 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   }, []);
   const onClose = () => {
     if (!alive.current) return;
-    if (autosave) discardDraft();
+    if (autosave) {
+      discardDraft();
+      retry.done();
+    }
     close(projectId);
   };
   // Aviso de los archivos de entrada omitidos (una sola vez al abrir).
@@ -473,8 +479,6 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setSubtaskDraft("");
   };
 
-  // Clave de reintento: el mismo envío tras un fallo de red lleva la misma clave; si cambia algo, otra.
-  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || busyRef.current || loading || !title.trim() || !columnId) return;

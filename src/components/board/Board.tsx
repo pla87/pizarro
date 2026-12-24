@@ -77,7 +77,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { latestEditDraft, newDraftKey, readDraft, readEditDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -391,7 +391,9 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);
   const [secondNew, setSecondNew] = useState<{ columnId?: string } | null>(null);
-  const [bulk, setBulk] = useState<{ columnId?: string } | null>(null);
+  const [bulk, setBulk] = useState<{ columnId?: string; draft?: BulkTaskDraft } | null>(null);
+  /** «Varias tareas», con la lista que se quedó a medias si la hay. */
+  const openBulk = (columnId?: string) => setBulk({ columnId, draft: readBulkDraft(data.currentUserId, data.project.id) ?? undefined });
   // «Importar tareas» (JSON): con el texto ya puesto si se abrió con Ctrl+V en el tablero.
   const [importing, setImporting] = useState<{ text: string } | null>(null);
   // «Varias tareas» en el hueco del segundo diálogo (a la derecha, con selector de proyecto).
@@ -496,6 +498,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       }
       const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
+      // Con una tarea que reabrir, la lista espera a la próxima vez que se abra «Varias tareas».
+      else if (!edit && !initialTaskId && readBulkDraft(data.currentUserId, data.project.id)) openBulk();
     });
     return () => cancelAnimationFrame(frame);
     // Solo al abrir el tablero.
@@ -2005,7 +2009,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         if (primaryOpen && !secondOpen && window.matchMedia("(min-width: 1024px)").matches) addSecondBulk();
         return;
       }
-      setBulk({});
+      openBulk();
     },
     search: () => {
       // El buscador de escritorio, o el de móvil/tableta si es el visible.
@@ -2231,7 +2235,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
               <Archive size={16} /> <span className={HEADER_LABEL}>{t("Archivadas")}</span>
             </button>
             <TransferButton onImport={() => setImporting({ text: "" })} />
-            <button ref={bulkBtnRef} className="btn-secondary" onClick={() => setBulk({})} aria-label={t("Varias tareas")} title={`${t("Crear varias tareas pegando una lista")} (${sc("Alt+Shift+N")})`}>
+            <button ref={bulkBtnRef} className="btn-secondary" onClick={() => openBulk()} aria-label={t("Varias tareas")} title={`${t("Crear varias tareas pegando una lista")} (${sc("Alt+Shift+N")})`}>
               <PlusStack size={16} /> <span className={HEADER_LABEL}>{t("Varias tareas")}</span>
             </button>
           </div>
@@ -2422,7 +2426,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           // Con un diálogo de tarea abierto no se pintan: el diálogo ya tiene sus propios accesos y los flotantes no deben
           // quedar nunca encima de su pie («Crear tarea», «Guardar»).
           hidden={primaryOpen}
-          onBulk={() => setBulk({ columnId: activeMobileColumn })}
+          onBulk={() => openBulk(activeMobileColumn)}
           onNew={() => setNewTask({ columnId: activeMobileColumn })}
           fullReason={mobileColumnFull}
           onFull={(reason) => toast(reason, "error")}
@@ -2493,6 +2497,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         {bulk && (
           <BulkTaskDialog
             initialColumnId={bulk.columnId}
+            draft={bulk.draft}
+            autosave
             onClose={() => setBulk(null)}
             onImport={(text) => {
               setBulk(null);

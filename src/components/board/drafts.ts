@@ -8,9 +8,10 @@ import { draftSlot, type DraftSlot } from "./draft-storage";
 // Almacenamiento (sin React, compartido con los borradores de comentarios): ver draft-storage.ts.
 export { clearDraftsOnLogout, editDraftKey, latestEditDraft, readDraft, readEditDraft, type EditTaskDraft } from "./draft-storage";
 export { purgeExpiredCommentDrafts, readCommentDraft, saveCommentDraft, type CommentDraft } from "./draft-storage";
+export { bulkDraftKey, commentDraftKey, readBulkDraft, storedRetryKeys, subtaskDraftKey, type BulkTaskDraft } from "./draft-storage";
 export { readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, type CommentEditDraft } from "./draft-storage";
 
-// Borradores locales de las tareas que se están creando o editando: se guardan cada 5 s en el
+// Borradores locales de las tareas que se están creando (una o varias) o editando: se guardan cada 5 s en el
 // navegador (la nueva, una por usuario y proyecto; en edición, una por tarea). Si la página se cierra sin cancelar ni guardar, al volver
 // al tablero se reabre el modal con lo escrito. Cerrar el modal (cancelar o guardar) los borra.
 

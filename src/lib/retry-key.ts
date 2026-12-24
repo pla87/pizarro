@@ -13,7 +13,7 @@ export function newRetryKey(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-type RetryKeys = {
+export type RetryKeys = {
   /** La clave del envío con este contenido: la misma mientras `content` no cambie y no se haya llamado a `done`. */
   keyFor: (content: unknown) => string;
   /** El envío acabó bien: el siguiente lleva clave nueva. */

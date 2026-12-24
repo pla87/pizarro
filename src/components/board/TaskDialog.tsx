@@ -75,7 +75,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, storedRetryKeys, subtaskDraftKey, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
@@ -2371,7 +2371,7 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
   const update = (fn: (list: SubtaskInfo[]) => SubtaskInfo[]) =>
     setDetail((d) => (d ? { ...d, subtasks: fn(d.subtasks) } : d));
 
-  const [retry] = useState(retryKeys);
+  const [retry] = useState(() => storedRetryKeys(subtaskDraftKey(board.currentUserId, taskId)));
   const addNow = async (): Promise<boolean> => {
     const title = newTitle.trim();
     if (!title) return true;
@@ -2562,7 +2562,10 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
         </SortableContext>
       </DndContext>
       <form onSubmit={add} className="mt-1 flex gap-2">
-        <input className="input py-1.5" placeholder={t("Añadir subtarea…")} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} onPaste={pasteMany} maxLength={MAX_TITLE} disabled={!detail} />
+        <input className="input py-1.5" placeholder={t("Añadir subtarea…")} value={newTitle} onChange={(e) => {
+          if (!e.target.value.trim()) retry.done();
+          setNewTitle(e.target.value);
+        }} onPaste={pasteMany} maxLength={MAX_TITLE} disabled={!detail} />
         <button className="btn-secondary touch-target py-1.5" disabled={!newTitle.trim()} aria-label={t("Añadir subtarea")}><Plus size={15} /></button>
       </form>
     </section>

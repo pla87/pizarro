@@ -75,6 +75,7 @@ if (only.includes("assign")) {
   await ask.waitFor({ timeout: 10000 });
   L.check("ASSIGN: «Quitar» pregunta antes y dice qué pasa", (await ask.innerText()).includes(`¿Quitar a ${second.name} de los miembros de «${TEAM_NAME}»? Como es administrador, lo sigue viendo y conserva sus tarjetas.`), await ask.innerText());
   await L.eqEventually("ASSIGN: el foco empieza en «Cancelar»", () => page.evaluate(() => document.activeElement?.textContent?.trim()), "Cancelar");
+  await L.sleep(600); // dos Intros seguidos serían un doble clic (components/ui/doubleTap.ts)
   await page.keyboard.press("Enter");
   await ask.waitFor({ state: "detached" });
   L.check("ASSIGN: al cancelar, el foco vuelve al botón", await removeBtn.evaluate((el) => el === document.activeElement));

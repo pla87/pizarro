@@ -14,7 +14,7 @@ import { MentionTextarea, type MentionCommand } from "../ui/MentionTextarea";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useBoard } from "./context";
-import { purgeExpiredCommentDrafts, readCommentDraft, readCommentEditDraft, saveCommentDraft, saveCommentEditDraft, type CommentDraft, type CommentEditDraft } from "./drafts";
+import { commentDraftKey, purgeExpiredCommentDrafts, readCommentDraft, readCommentEditDraft, saveCommentDraft, saveCommentEditDraft, storedRetryKeys, type CommentDraft, type CommentEditDraft } from "./drafts";
 import { REMOTE_CHANGE_EVENT, touchesComments, type RemoteChange } from "./remoteChange";
 import { actionThrowResult } from "@/lib/stale-action";
 import { isBefore, mergeComments } from "./comment-list";
@@ -24,7 +24,6 @@ import { textHash } from "@/lib/text-version";
 import { CopyMine, NOTICE_BOX, VersionChoiceNotice } from "../ui/EditConflictNotice";
 import { focusWhenGone } from "../ui/keep-focus";
 import { cutText } from "@/lib/graphemes";
-import { retryKeys } from "@/lib/retry-key";
 
 /** Igual que en el servidor (tasks.ts): el texto guardado, con las menciones completas. */
 const MAX_COMMENT = 10_000;
@@ -33,6 +32,10 @@ const LIVE_DELAY_MS = 250;
 
 type ReplyTarget = NonNullable<CommentDraft["replyTo"]>;
 const replyTargetOf = (c: CommentInfo): ReplyTarget => ({ id: c.id, authorName: c.authorName, body: c.body });
+
+/** Caja de comentario a la vista de cada tarea: le llega el texto ya enviado, para vaciarse. */
+type OpenBox = (sentBody: string) => void;
+const openBoxes = new Map<string, OpenBox>();
 
 // Una vez por carga de la página: fuera los borradores de comentario caducados de cualquier tarea.
 let purged = false;
@@ -111,11 +114,15 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
   const roots = comments.filter((c) => !c.parentId || !ids.has(c.parentId));
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
 
+  // Clave de reintento: el mismo envío (mismo texto y respuesta) tras un fallo de red lleva la misma clave, también al volver a
+  // abrir la tarea o recargar con el borrador.
+  const [retry] = useState(() => storedRetryKeys(commentDraftKey(me, taskId)));
   // Cada cambio se guarda al momento: recargar o cerrar el detalle justo después no lo pierde.
   const draftRef = useRef<CommentDraft>({ text, replyTo });
   const persist = (next: CommentDraft) => {
     draftRef.current = next;
     saveCommentDraft(me, taskId, next);
+    if (!next.text.trim()) retry.done();
   };
   const setText = (v: string | ((prev: string) => string)) => {
     const value = typeof v === "function" ? v(draftRef.current.text) : v;
@@ -208,8 +215,28 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setDetail((d) => (d ? { ...d, comments: mergeComments(res.data.comments, d.comments), olderComments: res.data.olderComments } : d));
   };
 
-  // Clave de reintento: el mismo envío (mismo texto y respuesta) tras un fallo de red lleva la misma clave.
-  const [retry] = useState(retryKeys);
+  /** Quita de la caja el texto que ya se ha enviado. */
+  const takeSent = (body: string) => {
+    // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
+    // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
+    const current = draftRef.current.text.trimStart();
+    if (!current.startsWith(body)) return;
+    const rest = current.slice(body.length).trimStart();
+    persist({ text: rest, replyTo: null });
+    setTextState(rest);
+    setReplyToState(null);
+  };
+  // Con la tarea cerrada y vuelta a abrir antes de la respuesta, la caja que se ve es otra: es ella la que se vacía.
+  useEffect(() => {
+    const box: OpenBox = (body) => {
+      takeSent(body);
+      requestRefresh.current(0);
+    };
+    openBoxes.set(taskId, box);
+    return () => {
+      if (openBoxes.get(taskId) === box) openBoxes.delete(taskId);
+    };
+  });
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -223,19 +250,13 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     // Si falla, el texto (y su borrador) se quedan para reintentar.
     if (!res.ok) return toast(res.error, "error");
     retry.done();
-    // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
-    // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
-    const current = draftRef.current.text.trimStart();
-    if (current.startsWith(body)) {
-      const rest = current.slice(body.length).trimStart();
-      persist({ text: rest, replyTo: null });
-      setTextState(rest);
-      setReplyToState(null);
-    }
-    unlisted.current.add(res.data.id);
+    (openBoxes.get(taskId) ?? takeSent)(body);
+    // Reenviado tras perderse la respuesta, puede estar ya en la lista.
+    const more = detailRef.current?.comments.some((c) => c.id === res.data.id) ? 0 : 1;
+    if (more) unlisted.current.add(res.data.id);
     // En su sitio por fecha (no al final): puede haber comentarios de otras personas posteriores que ya llegaron.
-    setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + 1 } : d));
-    board.patchTask(taskId, (t) => ({ commentCount: t.commentCount + 1 }));
+    setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + more } : d));
+    board.patchTask(taskId, (t) => ({ commentCount: t.commentCount + more }));
     requestRefresh.current(0);
   };
 

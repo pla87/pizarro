@@ -194,6 +194,39 @@ describe("borradores de comentarios", () => {
     }
   });
 
+  test("clave de reintento junto al borrador: sobrevive a una recarga con el mismo contenido, y no a vaciarlo, enviarlo o un día", async () => {
+    const { clearDraftsOnLogout, commentDraftKey, purgeExpiredCommentDrafts, storedRetryKeys, subtaskDraftKey } = await import("../src/components/board/draft-storage");
+    const K = commentDraftKey("u1", "t1");
+    const keys = () => storedRetryKeys(K); // cada llamada, otra carga de la página
+    const first = keys().keyFor({ body: "hola" });
+    assert.equal(keys().keyFor({ body: "hola" }), first, "tras recargar, el mismo envío");
+    assert.notEqual(storedRetryKeys(subtaskDraftKey("u1", "t1")).keyFor({ body: "hola" }), first, "otra caja, otra clave");
+    assert.ok(![...store.values()].some((v) => v.includes("hola")), "se guarda una huella, no el texto");
+    const edited = keys().keyFor({ body: "hola a todos" });
+    assert.notEqual(edited, first);
+    keys().done();
+    const after = keys().keyFor({ body: "hola a todos" });
+    assert.notEqual(after, edited, "enviado o vaciado: lo mismo otra vez es otro envío");
+    clearDraftsOnLogout(false);
+    assert.deepEqual([...store.keys()], [], "y al cerrar sesión no queda ninguna");
+    keys().keyFor({ body: "hola" });
+    purgeExpiredCommentDrafts(Date.now() + 25 * 60 * 60 * 1000);
+    assert.deepEqual([...store.keys()], []);
+  });
+
+  test("la lista de «Varias tareas»: vuelve entera, y lo guardado a medias o de otra forma no rompe nada", async () => {
+    const { bulkDraftKey, readBulkDraft, writeDraft } = await import("../src/components/board/draft-storage");
+    const draft = { text: "uno\ndos", columnId: "c", kindId: "k", kindPicked: true, overrides: { uno: "k2" }, assigneeId: "u", dueDate: "2027-05-05", deliverableId: "", labelIds: ["l"], withSubtasks: true, priority: "HIGH", client: "Acme" };
+    writeDraft(bulkDraftKey("u1", "p1"), draft);
+    assert.deepEqual(readBulkDraft("u1", "p1"), draft);
+    assert.equal(readBulkDraft("u1", "p2"), null);
+    writeDraft(bulkDraftKey("u1", "p1"), { text: "uno", labelIds: "no", overrides: 3 });
+    assert.deepEqual(readBulkDraft("u1", "p1"), { text: "uno", columnId: "", kindId: "", kindPicked: false, overrides: {}, assigneeId: "", dueDate: "", deliverableId: "", labelIds: [], withSubtasks: false, priority: "", client: "" });
+    writeDraft(bulkDraftKey("u1", "p1"), { text: "  " });
+    assert.equal(readBulkDraft("u1", "p1"), null);
+    store.clear();
+  });
+
   test("el comentario en edición y la subtarea nueva: por persona y tarea, y sin texto se borran", async () => {
     const { commentEditDraftKey, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, subtaskDraftKey, writeDraft } = await import("../src/components/board/draft-storage");
     const edit = { id: "c1", createdAt: "2027-01-01T00:00:00.000Z", text: `Hola ${juan}`, base: "abc" };

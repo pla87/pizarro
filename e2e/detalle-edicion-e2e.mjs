@@ -1317,7 +1317,7 @@ if (only.includes("focos")) {
   const [a, b, c, d] = await L.seedTasks(COL.backlog, ["Foco A", "Foco B", "Foco C", "Foco D"]);
   const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
   for (const [i, body] of ["primero", "segundo", "tercero"].entries()) {
-    await L.q(`INSERT INTO "Comment"(id,"taskId","authorId",body,"createdAt") VALUES ($1,$2,$3,$4,now() - ($5 || ' minutes')::interval)`, [`foco94_${i}`, a, me.id, body, String(10 - i)]);
+    await L.q(`INSERT INTO "TaskComment"(id,"taskId","authorId",body,"createdAt") VALUES ($1,$2,$3,$4,now() - ($5 || ' minutes')::interval)`, [`foco94_${i}`, a, me.id, body, String(10 - i)]);
   }
   const s = await L.session({ viewport: { width: 1400, height: 900 } });
   const p = s.page;
