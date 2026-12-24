@@ -116,4 +116,7 @@ export const importar: Record<string, string> = {
   // Aviso de la importación: el informe semanal pasa a quien importa
   "El informe semanal te llegará a ti: el archivo no guarda a quién iba. Si era para otra persona, cámbialo en Ajustes del proyecto → Informes.":
     "The weekly report will come to you: the file doesn't say who it went to. If it was meant for someone else, change it in Project settings → Reports.",
+  // CSV: la fecha de una fila que pasa a subtarea
+  "1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).": "1 due date belonged to a subtask and has not been imported (subtasks have no date).",
+  "{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).": "{n} due dates belonged to subtasks and have not been imported (subtasks have no date).",
 };

@@ -217,7 +217,7 @@ const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
 /** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
 const NOT_DONE_RE = /^(?:false|falso|n|0|\d{1,2}(?:[ ,]\d+)? ?%|unresolved|unstarted|uncompleted|incomplet[eoa]|open|new|nuev[oa]|abiert[oa]|reopened|reabiert[oa]|pending|pendiente|doing|started|empezad[oa]|to ?do|por hacer|backlog|waiting|blocked|bloquead[oa]|(?:no|not|sin|en|in)(?: .*)?)$/;
 /** ¿Está hecha la fila? Lo dice la columna de completada o, si va vacía («-», «N/A»), el estado. */
-const isDoneCell = (completed: string, state: string): boolean => {
+export const isDoneCell = (completed: string, state: string): boolean => {
   const said = fold(completed);
   return said && said !== "n a" ? !NOT_DONE_RE.test(said) : isDoneName(state);
 };
@@ -292,6 +292,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const warnings: string[] = [];
   const clipped = { n: 0 };
   let badDates = 0;
+  let subDates = 0;
   let badPriorities = 0;
   let noTitle = 0;
   let extraLabels = 0;
@@ -356,6 +357,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
       // Sin valor en la columna de completada, lo dice el estado de la fila.
       list.push({ title: r.title, done: isDoneCell(cell(row, "completed"), cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
+      if (cell(row, "due")) subDates++;
       return;
     }
     const extra: string[] = [];
@@ -402,6 +404,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const dateWarning = dates.mixed ? mixedDayOrderWarning(t, dates.order) : undefined;
   if (dateWarning) warnings.push(dateWarning);
   if (badDates) warnings.push(badDates === 1 ? t("1 fecha límite no se pudo interpretar y se ha ignorado.") : t("{n} fechas límite no se pudieron interpretar y se han ignorado.", { n: badDates }));
+  if (subDates) warnings.push(subDates === 1 ? t("1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha).") : t("{n} fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha).", { n: subDates }));
   if (badPriorities) warnings.push(badPriorities === 1 ? t("1 prioridad no se reconoció y se ha ignorado.") : t("{n} prioridades no se reconocieron y se han ignorado.", { n: badPriorities }));
   if (extraLabels) warnings.push(extraLabels === 1 ? t("1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.labelsPerTask }) : t("{n} etiquetas de tareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraLabels, max: FOREIGN_LIMITS.labelsPerTask }));
   if (extraSubtasks) warnings.push(extraSubtasks === 1 ? t("1 subtarea sobraba (máximo {max} por tarea) y no se ha importado.", { max: FOREIGN_LIMITS.subtasksPerTask }) : t("{n} subtareas sobraban (máximo {max} por tarea) y no se han importado.", { n: extraSubtasks, max: FOREIGN_LIMITS.subtasksPerTask }));

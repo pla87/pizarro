@@ -381,6 +381,15 @@ describe("CSV: tablero", () => {
     assert.ok(b.warnings.includes("1 fila no tenía título y se ha ignorado."), b.warnings.join(" | "));
   });
 
+  test("la fecha límite de una fila que pasa a subtarea no se importa y se dice (la de su tarea sí)", () => {
+    const own = (w: string[]) => w.filter((x) => x.includes("subtarea"));
+    const b = csv("título,fecha límite,tarea principal\nA,10/02/2027,\nB,15/02/2027,A\nC,,A\nSuelta,16/02/2027,No está\n");
+    assert.deepEqual(b.tasks.map((x) => [x.title, x.due, x.subtasks.length]), [["A", "2027-02-10", 2], ["Suelta", "2027-02-16", 0]]);
+    assert.deepEqual(own(b.warnings), ["1 fecha límite era de una subtarea y no se ha importado (las subtareas no llevan fecha)."]);
+    assert.deepEqual(own(csv("título,fecha límite,tarea principal\nA,,\nB,15/02/2027,A\nC,16/02/2027,A\n").warnings), ["2 fechas límite eran de subtareas y no se han importado (las subtareas no llevan fecha)."]);
+    assert.deepEqual(csv("título,fecha límite,tarea principal\nA,10/02/2027,\nB,,A\n").warnings, []);
+  });
+
   test("columna «archivada»", () => {
     const b = csv("title,archived\nA,true\nB,no\nC,");
     assert.deepEqual(b.tasks.map((x) => x.archived), [true, false, false]);
