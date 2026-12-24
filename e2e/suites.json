@@ -700,6 +700,8 @@
       "src/components/AppShell.tsx",
       "src/components/ConnectionNotice.tsx",
       "src/components/VersionWatcher.tsx",
+      "src/components/ui/Lightbox.tsx",
+      "src/app/(app)/p/[projectId]/settings/ProjectSettings.tsx",
       "src/components/board/Board.tsx",
       "src/components/board/ListView.tsx",
       "src/components/board/NewTaskDialog.tsx",
