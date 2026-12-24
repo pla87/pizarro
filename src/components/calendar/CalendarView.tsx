@@ -220,9 +220,10 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const toast = useToast();
   const confirm = useConfirm();
   const [navigating, startNav] = useTransition();
-  // Fechas cambiadas aquí y aún no reflejadas en los datos del servidor (cambio optimista).
-  const [overrides, setOverrides] = useState<Record<string, TaskDates>>({});
-  const [delOverrides, setDelOverrides] = useState<Record<string, string>>({});
+  // Fechas cambiadas aquí y aún no reflejadas en los datos del servidor (cambio optimista). `null`: al moverla se ha visto
+  // que ya no está (la ha borrado o archivado otra persona) y no se dibuja.
+  const [overrides, setOverrides] = useState<Record<string, TaskDates | null>>({});
+  const [delOverrides, setDelOverrides] = useState<Record<string, string | null>>({});
   // Datos nuevos del servidor (ya con el cambio, o con el de otra persona): las fechas optimistas sobran.
   const [seenTasks, setSeenTasks] = useState(tasks);
   if (seenTasks !== tasks) {
@@ -259,6 +260,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     };
   }, [kbMoved]);
   const prevMonthRef = useRef<HTMLAnchorElement>(null);
+  const todayRef = useRef<HTMLAnchorElement>(null);
   const nextMonthRef = useRef<HTMLAnchorElement>(null);
 
 
@@ -278,9 +280,9 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
 
   const items = useMemo(
     () =>
-      tasks.map((x) => {
+      tasks.flatMap((x) => {
         const o = preview?.kind === "task" && preview.id === x.id ? preview : overrides[x.id];
-        return o ? { ...x, start: o.start, due: o.due } : x;
+        return o === null ? [] : [o ? { ...x, start: o.start, due: o.due } : x];
       }),
     [tasks, overrides, preview],
   );
@@ -308,6 +310,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const dels = useMemo(
     () =>
       deliverables
+        .filter((x) => delOverrides[x.id] !== null)
         .map((x) => {
           const d = { ...x, due: preview?.kind === "del" && preview.id === x.id ? preview.due : (delOverrides[x.id] ?? x.due) };
           return { ...d, status: deliverableStatus(d.total, d.done, daysBetween(today, d.due)), pct: progressPct(d.done, d.total) };
@@ -396,6 +399,27 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const projectLabel =
     filters.project.length === 0 ? t("Todos los proyectos") : filters.project.length === 1 ? (projects.find((p) => p.id === filters.project[0])?.name ?? t("1 proyecto")) : t("{n} proyectos", { n: filters.project.length });
 
+  /**
+   * El cambio de fecha no se ha guardado: lo movido vuelve a su día o, si `gone`, desaparece. En los dos casos se dibuja de
+   * nuevo y el foco caía en <body>: pasa a lo mismo o a lo de al lado (o a «Hoy»), salvo que la persona lo tenga ya en otro sitio.
+   */
+  const keepFocusOn = useCallback((id: string, gone: boolean) => {
+    const own = `[data-chip="${CSS.escape(id)}"], [data-band="${CSS.escape(id)}"]`;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches(own)) return;
+    if (!gone) {
+      focusAfter.current = id;
+      return;
+    }
+    const all = [...document.querySelectorAll<HTMLElement>("[data-chip], [data-band]")];
+    const at = all.findIndex((el) => el.matches(own));
+    const next = all.slice(at + 1).find((el) => !el.matches(own)) ?? all.slice(0, Math.max(0, at)).findLast((el) => !el.matches(own));
+    if (next) focusAfter.current = next.dataset.chip ?? next.dataset.band ?? null;
+    else todayRef.current?.focus();
+  }, []);
+  /** ¿El servidor dice que ya no está? (borrada, archivada o de un proyecto al que ya no se tiene acceso). */
+  const isGone = useCallback((error: string) => error === t("No encontrado o sin acceso.") || error === t("La tarea está archivada. Restáurala para modificarla."), [t]);
+
   // Guarda las fechas nuevas de una tarea en una sola actualización (con deshacer en el servidor).
   const saveTask = useCallback(
     async (task: CalendarTask, next: TaskDates) => {
@@ -406,9 +430,12 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       // quedaba en el día nuevo sin haberse guardado y sin ningún aviso).
       const res = await updateTask(task.id, { ...(next.start !== from.start ? { startDate: next.start } : {}), dueDate: next.due }).catch((e) => actionThrowResult(e, t));
       if (!res.ok) {
-        // Vuelve a las fechas anteriores.
-        setOverrides((o) => ({ ...o, [task.id]: from }));
+        // Vuelve a las fechas anteriores o, si ya no está, desaparece (y se pone al día lo demás).
+        const gone = isGone(res.error);
+        keepFocusOn(task.id, gone);
+        setOverrides((o) => ({ ...o, [task.id]: gone ? null : from }));
         toast(res.error, "error");
+        if (gone) safeRefresh();
         return;
       }
       // Sin entrada, la fecha ya era esa: no hay nada que deshacer.
@@ -416,7 +443,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       toast(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }));
       safeRefresh();
     },
-    [overrides, toast, t, today, locale, safeRefresh],
+    [overrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
   // Un chip (sin rango) se mueve entero: el inicio, si lo tiene, acompaña a la fecha límite.
   const moveTask = useCallback(
@@ -434,15 +461,18 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       setDelOverrides((o) => ({ ...o, [d.id]: to }));
       const res = await moveDeliverable(d.id, to).catch((e) => actionThrowResult(e, t));
       if (!res.ok) {
-        setDelOverrides((o) => ({ ...o, [d.id]: from }));
+        const gone = isGone(res.error);
+        keepFocusOn(d.id, gone);
+        setDelOverrides((o) => ({ ...o, [d.id]: gone ? null : from }));
         toast(res.error, "error");
+        if (gone) safeRefresh();
         return;
       }
       setLast({ kind: "deliverable", id: d.id, from, to });
       toast(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }));
       safeRefresh();
     },
-    [delOverrides, toast, t, today, locale, safeRefresh],
+    [delOverrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
 
   const undo = useCallback(async () => {
@@ -776,7 +806,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
             <ChevronLeft size={16} aria-hidden />
             <LinkSpinner />
           </Link>
-          <Link href={href({ month: null })} className={navBtn}>
+          <Link ref={todayRef} href={href({ month: null })} className={navBtn}>
             {t("Hoy")}
             <LinkSpinner />
           </Link>
