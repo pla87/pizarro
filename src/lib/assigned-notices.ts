@@ -128,7 +128,6 @@ async function notifyBatch(rows: ClaimedRow[], now: Date, notify: Notify): Promi
       immediate: true,
     });
     sent += recipients.length;
-    publishUnread(recipients);
   }
   return sent;
 }

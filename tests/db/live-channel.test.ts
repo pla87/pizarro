@@ -10,7 +10,8 @@ import { assignedDone, db, expectOk, inRequest, loginAs, logout, makeProject, ma
 import { GET as eventsRoute } from "../../src/app/api/projects/[projectId]/events/route";
 import { GET as boardTasksRoute } from "../../src/app/api/projects/[projectId]/board-tasks/route";
 import { DELETE as viewersDelete, GET as viewersGet } from "../../src/app/api/tasks/[taskId]/viewers/route";
-import { duplicateTask, moveTask, moveTasks, updateTask } from "../../src/actions/tasks";
+import { markNotificationRead } from "../../src/actions/notifications";
+import { addComment, duplicateTask, moveTask, moveTasks, updateTask } from "../../src/actions/tasks";
 import { LIVE_PATCH_MAX } from "../../src/components/board/livePatch";
 import { accessStreamCount, MAX_STREAMS_PER_USER, openStreamCount, subscribeProject } from "../../src/lib/realtime";
 import { revokeProject, revokeUser } from "../../src/lib/revoke";
@@ -83,7 +84,7 @@ describe("canal en vivo: avisos sin leer", () => {
     await loginAs(me);
     expectOk(await updateTask(task.id, { assigneeId: ana.id }));
     await until(/event: change/);
-    assert.doesNotMatch(text, /event: unread/, "aún no: espera sus segundos");
+    assert.doesNotMatch(text, /"count":1/, "aún no: espera sus segundos");
     await assignedDone();
     await until(/event: unread\ndata: \{"count":1\}\n/);
     ac.abort();
@@ -302,9 +303,19 @@ describe("canal de acceso de las demás páginas (api/access-events)", () => {
     const res = await accessEventsRoute(new Request("http://localhost/api/access-events", { signal: ac.signal }));
     const reader = res.body!.getReader();
     let text = "";
+    const unread = () => [...text.matchAll(/event: unread\ndata: (.+)\n\n/g)].map((m) => (JSON.parse(m[1]!) as { count: number }).count);
     const lists = () => [...text.matchAll(/event: projects\ndata: (.+)\n\n/g)].map((m) => (JSON.parse(m[1]!) as { ids: string[] }).ids);
     return {
       lists,
+      /** Espera a que el último número de avisos sin leer sea `n`. */
+      untilUnread: async (n: number) => {
+        while (unread().at(-1) !== n) {
+          const r = await reader.read();
+          if (r.done) return null;
+          text += new TextDecoder().decode(r.value);
+        }
+        return n;
+      },
       /** Espera a que haya `n` avisos (o a que se cierre el canal: null). */
       until: async (n: number) => {
         while (lists().length < n) {
@@ -337,6 +348,23 @@ describe("canal de acceso de las demás páginas (api/access-events)", () => {
     assert.deepEqual(await live.until(3), []);
     await live.stop();
     assert.equal(accessStreamCount(me.id), 0);
+  });
+
+  test("el número de avisos sin leer: al abrirse, con una mención y al leerlo desde otro sitio", { timeout: 10_000 }, async () => {
+    const [me, ana] = [await makeUser({ name: "Mar Avisos" }), await makeUser()];
+    const f = await makeProject({ members: [me, ana] });
+    const task = await makeTask(f);
+    await loginAs(me);
+    const live = await listen();
+    assert.equal(await live.untilUnread(0), 0);
+    await loginAs(ana);
+    await inRequest(async () => expectOk(await addComment(task.id, `Mira esto @[Mar Avisos](user:${me.id})`)));
+    assert.equal(await live.untilUnread(1), 1);
+    await loginAs(me);
+    const [notice] = await db.notification.findMany({ where: { userId: me.id } });
+    expectOk(await markNotificationRead(notice!.id));
+    assert.equal(await live.untilUnread(0), 0);
+    await live.stop();
   });
 
   test("al quitarle las sesiones se corta; sin sesión, 401; con demasiados, «busy» y no se registra", async () => {

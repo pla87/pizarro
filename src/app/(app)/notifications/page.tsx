@@ -8,6 +8,7 @@ import { mentionsToPlain } from "@/lib/mentions";
 import { requireUserPage } from "@/lib/session";
 import { getT } from "@/i18n/server";
 import { approvableRequestsWhere } from "@/lib/access-requests";
+import { AccessWatch } from "@/components/project/AccessWatch";
 import { NotificationList } from "./NotificationList";
 
 export async function generateMetadata() {
@@ -52,6 +53,8 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   db.projectAccessRequest.findMany({ where: approvableRequestsWhere(user), orderBy: { createdAt: "asc" }, take: 50, select: { id: true, createdAt: true, user: { select: { id: true, name: true } }, project: { select: { id: true, name: true } } } })]);
   const hasMore = rows.length > limit;
   return (
+    <>
+    <AccessWatch projects={[]} />
     <NotificationList
       moreHref={hasMore ? `?limit=${limit + PAGE_STEP}` : null}
       unreadTotal={unreadTotal}
@@ -75,5 +78,6 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         doc: !n.task && n.document ? { id: n.document.id, name: n.document.name, projectId: n.document.project.id, projectName: n.document.project.name } : null,
       }))}
     />
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
-import { registerAccessStream } from "@/lib/realtime";
+import { countUnread } from "@/lib/notification-access";
+import { registerAccessStream, subscribeUnread } from "@/lib/realtime";
 import { currentSessionId, getCurrentUser } from "@/lib/session";
 import { getT } from "@/i18n/server";
 import { isShuttingDown } from "@/lib/shutdown";
@@ -32,7 +33,8 @@ async function visibleIds(sessionId: string): Promise<string[] | null> {
 /**
  * Canal (Server-Sent Events) de las páginas de un proyecto que no son el tablero (Releases, Documentación, Ajustes) y del
  * calendario: dice a qué proyectos tiene acceso la persona, al abrirse y cada vez que pierde alguno. La página que enseña uno
- * que ya no está avisa y se recarga (components/project/AccessWatch.tsx). No cuenta como tener el tablero abierto ni ocupa
+ * que ya no está avisa y se recarga (components/project/AccessWatch.tsx). También lleva el número de avisos sin leer, para la
+ * cabecera (por eso lo abren «Mis tareas» y «Avisos»). No cuenta como tener el tablero abierto ni ocupa
  * uno de sus canales. No se registra en los logs.
  */
 export async function GET(req: Request) {
@@ -82,6 +84,12 @@ export async function GET(req: Request) {
         return;
       }
       send("retry: 3000\n\n");
+      // El contador de «Avisos» de la cabecera, como en el canal del tablero.
+      const sendUnread = () => {
+        countUnread(user.id, user.role).then((count) => send(`event: unread\ndata: ${JSON.stringify({ count })}\n\n`), () => {});
+      };
+      const unsubscribeUnread = subscribeUnread(user.id, sendUnread);
+      sendUnread();
       const ping = setInterval(() => send("event: ping\ndata: {}\n\n"), PING_MS);
       const recheck = setInterval(() => void check(), RECHECK_MS);
       cleanup = () => {
@@ -90,6 +98,7 @@ export async function GET(req: Request) {
         clearInterval(ping);
         clearInterval(recheck);
         if (settle) clearTimeout(settle);
+        unsubscribeUnread();
         unregister();
         try {
           controller.close();

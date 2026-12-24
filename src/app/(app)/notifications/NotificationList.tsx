@@ -12,7 +12,7 @@ import { useIntlLocale, useT } from "@/i18n/client";
 import { formatDate } from "@/lib/format";
 import { bucketAnchor } from "@/lib/my-tasks";
 import { assignedBatchCount, noticeActorName, notificationBody, notificationHeadline, isProjectNotice, projectNoticeActor, projectNoticePath, quotesWriting, type NotificationKind } from "@/lib/notification-text";
-import { announceUnreadCount, latestOnly, restoreUnread } from "@/lib/unread-core";
+import { announceUnreadCount, latestOnly, onUnreadCount, restoreUnread } from "@/lib/unread-core";
 import { useToast } from "@/components/ui/Toast";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -56,6 +56,9 @@ const ICONS: Record<NotificationKind, typeof AtSign> = {
  */
 const readHere = new Set<string>();
 
+/** Tras leer un aviso en esta lista, cuánto se espera antes de creer que otro número viene de otro sitio. */
+const OWN_READ_MS = 5_000;
+
 /**
  * `unreadTotal`: sin leer de verdad (contados en el servidor con tope `unreadCap`), no solo los cargados. A partir del
  * tope se dice «Más de 99 sin leer», como la insignia de la cabecera («99+»).
@@ -98,6 +101,22 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
   const unread = counted ?? (allRead ? 0 : outside + items.filter((i) => !i.read).length);
   const many = counted !== null ? counted >= unreadCap : !allRead && unreadTotal >= unreadCap;
 
+  // El número que llega por el canal en vivo no es el de esta lista: ha llegado un aviso o se han leído en otra pestaña o en
+  // el móvil. Se pide la lista otra vez (salvo si se acaba de leer alguno aquí: ese número lo trae ya la respuesta).
+  // `touched`: se ha leído alguno aquí y su número aún no ha llegado.
+  const shown = useRef({ count: unread, touched: false });
+  useEffect(() => {
+    shown.current.count = unread;
+  }, [unread]);
+  useEffect(() => {
+    let own = 0;
+    return onUnreadCount((count) => {
+      if (shown.current.touched) own = performance.now() + OWN_READ_MS;
+      shown.current.touched = false;
+      if (count !== Math.min(shown.current.count, unreadCap) && performance.now() > own) safeRefresh();
+    });
+  }, [safeRefresh, unreadCap]);
+
   /** Pone en la lista y en la cabecera (`pz:unread`, AppShell) el número del servidor, si es la respuesta más reciente. */
   const applyCount = (seq: number, count: number) => {
     if (!gate.isLatest(seq)) return;
@@ -110,6 +129,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
   // tablero entero.
   const markRead = (item: Item) => {
     readHere.add(item.id);
+    shown.current.touched = true;
     setItems((list) => list.map((x) => (x.id === item.id ? { ...x, read: true } : x)));
     const seq = gate.next();
     // Si no se ha guardado (o no ha llegado al servidor), el aviso vuelve a estar sin leer.
@@ -137,6 +157,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
 
   const markAll = () =>
     start(async () => {
+      shown.current.touched = true;
       const wasUnread = new Set(items.filter((x) => !x.read).map((x) => x.id));
       setItems((list) => list.map((x) => ({ ...x, read: true })));
       setAllRead(true);

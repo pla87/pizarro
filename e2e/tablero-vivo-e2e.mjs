@@ -20,13 +20,15 @@
 // la página se queda como está (con lo escrito) en vez de acabar en la de error del navegador.
 // Ronda 93: asignar una tarea avisa a la otra persona a los 20 s, en su contador y sin recargar su tablero; deshacer lo
 // quita. Si se deshace antes, no se entera.
+// Ronda 94: el contador de «Avisos» sube con cualquier aviso (un comentario) en el escritorio y en el móvil, también fuera del
+// tablero, y baja en un dispositivo al leerlo en el otro.
 // Ronda 93: con la misma tarea abierta por dos personas, las subtareas que añade, marca, renombra, reordena o borra una le
 // llegan al momento a la otra, sin tocar lo que está escribiendo ni quitarle el foco; y a quien le quitan el acceso al
 // proyecto (o se lo borran) con el tablero abierto se le dice al momento, deja de ver el tablero y puede copiar lo escrito; un
 // corte de red o un error del servidor no lo provocan.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs
-//   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
+//   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,avisos,subtareas,acceso
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -34,7 +36,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep, COL } = L;
-const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso").split(",");
+const only = (process.env.PART || "ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,avisos,subtareas,acceso").split(",");
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const MOBILE = { viewport: { width: 390, height: 844 }, mobile: true };
@@ -357,6 +359,39 @@ if (only.includes("avisado")) {
   L.assertNoErrors("avisado", [me, other]);
   await other.ctx.close();
   await me.ctx.close();
+}
+
+// --- El contador de «Avisos» en dos dispositivos, con cualquier aviso y al leerlo en uno -----------------------------------
+if (only.includes("avisos")) {
+  L.scenario("avisos: un comentario sube el contador en el escritorio y en el móvil, y leerlo en uno lo baja en el otro");
+  await L.cleanBoard();
+  const [id] = await L.seedTasks(COL.backlog, ["Aviso C"]);
+  await L.q(`UPDATE "Task" SET "assigneeId"=$2 WHERE id=$1`, [id, admin.id]);
+  await L.q(`DELETE FROM "Notification" WHERE "userId"=$1`, [admin.id]);
+  const [desk, phone, other] = [await L.session(), await L.session(MOBILE), await L.session({ email: L.USER2 })];
+  await L.goto(phone.page, `${L.BASE}/my-tasks`);
+  await L.liveOpen(desk.page);
+  const badge = async (s) => (await s.page.locator("a[href='/notifications']:visible").allTextContents()).join().match(/\d+/)?.[0] ?? "";
+  const comment = async (text) => {
+    await U.openTask(other.page, "Aviso C");
+    await U.dialog(other.page).getByLabel("Nuevo comentario").fill(text);
+    await U.dialog(other.page).getByRole("button", { name: "Comentar", exact: true }).click();
+    await L.eqEventually("AVISOS: el comentario se guarda", async () => (await L.q(`SELECT count(*)::int n FROM "TaskComment" WHERE "taskId"=$1 AND body=$2`, [id, text]))[0].n, 1);
+    await U.closeDialog(other.page);
+  };
+  await comment("primero");
+  await L.eqEventually("AVISOS: llega al contador del escritorio, sin recargar", () => badge(desk), "1", { timeout: 8000 });
+  await L.eqEventually("AVISOS: y al del móvil, en «Mis tareas»", () => badge(phone), "1", { timeout: 8000 });
+  await L.goto(phone.page, `${L.BASE}/notifications`);
+  await phone.page.getByText("1 sin leer", { exact: true }).first().waitFor({ timeout: 15000 });
+  await L.goto(desk.page, `${L.BASE}/notifications`);
+  await desk.page.getByRole("button", { name: "Marcar como leído", exact: true }).first().click();
+  await L.eqEventually("AVISOS: leído en el escritorio, el móvil baja el suyo", () => badge(phone), "", { timeout: 8000 });
+  await L.checkEventually("AVISOS: y su lista se pone al día", async () => (await phone.page.locator("main").innerText()).includes("Estás al día."));
+  await comment("segundo");
+  await L.checkEventually("AVISOS: con «Avisos» abierto, el nuevo sale en la lista", async () => (await phone.page.locator("main").innerText()).includes("segundo"));
+  L.assertNoErrors("avisos", [desk, phone, other]);
+  await Promise.all([desk, phone, other].map((s) => s.ctx.close()));
 }
 
 // --- Móvil: columna nueva a la vista, última columna recordada, pestañas con degradado ----------------------------------
