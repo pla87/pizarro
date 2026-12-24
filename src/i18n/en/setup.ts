@@ -37,7 +37,7 @@ export const setup: Record<string, string> = {
   "No se pudo enviar el email de prueba. Revisa las variables SMTP_* y los logs del contenedor.": "The test email could not be sent. Check the SMTP_* variables and the container logs.",
   "Escribe el nombre de la organización (hasta 80 caracteres).": "Enter the organization name (up to 80 characters).",
   "Idioma no válido.": "Invalid language.",
-  "Zona horaria no válida.": "Invalid time zone.",
+  "Zona horaria no válida. Elige una de la lista o escríbela como Europe/Madrid.": "Invalid time zone. Choose one from the list or type it like Europe/Madrid.",
   "Escribe tu nombre (hasta 100 caracteres).": "Enter your name (up to 100 characters).",
   "Contraseña no válida.": "Invalid password.",
   // Ajustes → Instalación: dirección pública (APP_URL) y de dónde sale

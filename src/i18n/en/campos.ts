@@ -33,8 +33,8 @@ export const campos: Record<string, string> = {
   "Coste (pendiente de pago)": "Cost (payment pending)",
   "La fecha de inicio no puede ser posterior a la fecha límite.": "The start date cannot be after the due date.",
   // Errores del servidor
-  "El coste debe ser un importe entre 0 y 9.999.999.999,99.": "Cost must be an amount between 0 and 9,999,999,999.99.",
-  "Las horas deben ser un número entre 0 y 99.999,99.": "Hours must be a number between 0 and 99,999.99.",
+  "El coste debe ser un importe entre 0 y 9.999.999.999,99, sin símbolos. Por ejemplo: 1234,56.": "Cost must be an amount between 0 and 9,999,999,999.99, without symbols. For example: 1234.56.",
+  "Las horas deben ser un número entre 0 y 99.999,99. Por ejemplo: 7,5.": "Hours must be a number between 0 and 99,999.99. For example: 7.5.",
   "El cliente admite como máximo 120 caracteres.": "The client allows at most 120 characters.",
   "El campo «{field}» no está activado en este proyecto.": "The “{field}” field is not turned on in this project.",
   // Historial

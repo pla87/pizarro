@@ -90,8 +90,8 @@ function decimalField(max: number, message: string) {
       return Number(raw).toFixed(2);
     });
 }
-export const taskCost = decimalField(MAX_COST, "El coste debe ser un importe entre 0 y 9.999.999.999,99.");
-export const taskHours = decimalField(MAX_HOURS, "Las horas deben ser un número entre 0 y 99.999,99.");
+export const taskCost = decimalField(MAX_COST, "El coste debe ser un importe entre 0 y 9.999.999.999,99, sin símbolos. Por ejemplo: 1234,56.");
+export const taskHours = decimalField(MAX_HOURS, "Las horas deben ser un número entre 0 y 99.999,99. Por ejemplo: 7,5.");
 export const taskPriority = z.enum(TASK_PRIORITIES).nullable();
 export const taskClient = z
   .string()

@@ -50,7 +50,7 @@ export async function saveInstanceSettings(
   if (input.locale !== "es" && input.locale !== "en") throw new AppError("Idioma no válido.");
   // Una APP_TIMEZONE mal escrita no cuenta (appTimeZone la ignora): la zona se puede elegir aquí.
   const zoneLocked = envTimeZone(env) !== null;
-  if (!zoneLocked && !validTimeZone(String(input.timeZone ?? ""))) throw new AppError("Zona horaria no válida.");
+  if (!zoneLocked && !validTimeZone(String(input.timeZone ?? ""))) throw new AppError("Zona horaria no válida. Elige una de la lista o escríbela como Europe/Madrid.");
   const keys = [INSTANCE_ORG_KEY, INSTANCE_LOCALE_KEY, INSTANCE_TZ_KEY];
   const before = parseInstance(await db.appState.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } }));
   const entries: [string, string][] = [[INSTANCE_ORG_KEY, orgName], [INSTANCE_LOCALE_KEY, input.locale]];
