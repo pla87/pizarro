@@ -182,9 +182,11 @@ demasiados y, al cerrar uno, vuelve a estar en vivo solo.
 Desde la ronda 89: `juntos` (en el móvil, cerrar una tarea deja la columna recordada; dos personas con la misma «Lista
 consolidada» abierta; borrar la columna elegida en «Varias tareas» pasa a otra y lo dice) y `corte` (la red cae justo tras
 el aviso de un cambio ajeno: la página y lo escrito siguen).
+Desde la ronda 93 (`avisado`): asignar una tarea avisa a los 20 s y el contador de la otra persona sube sin recargar; deshacerlo
+antes no avisa, y deshacerlo después retira el aviso sin leer y baja el contador.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado
 ```
 
 ### Compartir con Pizarro (ronda 57)
