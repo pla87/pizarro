@@ -5,6 +5,7 @@ import { COLUMN_ROLE_LABEL } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { searchReleaseIds } from "@/lib/release-search";
 import { requireUserPage } from "@/lib/session";
+import { FocusRefresh } from "@/components/FocusRefresh";
 import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
@@ -84,6 +85,7 @@ export default async function ReleasesPage({
 
   return (
     <div className="mx-auto max-w-4xl p-4 md:p-6">
+      <FocusRefresh />
       <h1 className="mb-1 text-xl font-semibold">{t("Releases")}</h1>
       <p className="mb-6 text-sm text-slate-500">{t("Histórico de despliegues de «{name}».", { name: project.name })}</p>
       {project._count.releases === 0 ? (
