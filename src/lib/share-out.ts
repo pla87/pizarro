@@ -15,7 +15,7 @@ import { AppError } from "./errors";
 import { getInstanceSettings } from "./instance";
 import { logEvent } from "./log";
 import { appUrl } from "./mail";
-import { excerpt as makeExcerpt, mentionRegex, mentionsToPlain } from "./mentions";
+import { excerpt as makeExcerpt, mentionsToPlain, withoutMentions } from "./mentions";
 import { hasVisibleChar } from "./name-spaces";
 import { dueChangeExcerpt, externalExcerpt } from "./notification-text";
 import { notifyTask, taskFollowerIds } from "./notify";
@@ -365,7 +365,7 @@ async function sideEffect(what: string, fn: () => Promise<unknown>): Promise<voi
 }
 
 /** Sin menciones de verdad: lo de fuera no puede avisar a nadie escribiendo `@[Nombre](user:id)`. */
-const plainMentions = (text: string): string => text.replace(mentionRegex(), (_m, name: string) => `@${name}`);
+const plainMentions = withoutMentions;
 
 /**
  * Hace un cambio desde la página y devuelve el aviso que enseñará. Solo tareas publicadas y vivas (si no, `gone`). Topes:
