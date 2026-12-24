@@ -116,10 +116,15 @@ export function useBackToClose(
     let pushed = false;
     let closedByBack = false;
     let alive = true;
+    // La página entera se está yendo (`location.assign`, recargar): un «atrás» ahora anularía esa navegación.
+    let leaving = false;
+    const onLeave = () => {
+      leaving = true;
+    };
     // Un refresco (un cambio en vivo) reescribe el estado de la entrada y se lleva la marca; si la dirección y el largo del
     // historial son los mismos, sigue siendo la nuestra.
     const retire = () => {
-      if (!pushed || closedByBack || !(inState() || here() === entries.get(token))) return;
+      if (!pushed || closedByBack || !(inState() || (!leaving && here() === entries.get(token)))) return;
       pushed = false;
       entries.delete(token);
       silentBack();
@@ -158,12 +163,14 @@ export function useBackToClose(
       }
     };
     window.addEventListener("popstate", onPop);
+    window.addEventListener("beforeunload", onLeave);
     if (links) linkPanels.add(retire);
     return () => {
       alive = false;
       linkPanels.delete(retire);
       clearTimeout(timer);
       window.removeEventListener("popstate", onPop);
+      window.removeEventListener("beforeunload", onLeave);
       // Cerrado sin el botón atrás: quitar nuestra entrada (si no se ha navegado a otra página).
       retire();
       entries.delete(token);
