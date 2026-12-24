@@ -204,9 +204,9 @@ if (only.includes("repdraft")) {
   const today = await appToday(page);
   const weekday = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay() || 7;
   // Tras recargar con el borrador a medias, «Nueva tarea» se vuelve a abrir sola con él.
-  const open = async () => {
+  const open = async (reopened = false) => {
     const dlg = U.dialog(page);
-    if (!(await dlg.count())) await page.getByRole("button", { name: "Nueva tarea", exact: true }).first().click();
+    if (!reopened) await page.getByRole("button", { name: "Nueva tarea", exact: true }).first().click();
     await dlg.getByLabel("Repetir", { exact: true }).waitFor();
     return dlg;
   };
@@ -216,7 +216,7 @@ if (only.includes("repdraft")) {
   L.eq("REPDRAFT: sin fecha, el día es el de hoy", Number(await dlg.getByLabel("Día de la semana").inputValue()), weekday(today));
   // Se recarga la página con el diálogo abierto (el borrador se guarda al salir).
   await L.reload(page);
-  dlg = await open();
+  dlg = await open(true);
   L.eq("REPDRAFT: el borrador se recupera con «Cada semana»", await dlg.getByLabel("Repetir", { exact: true }).inputValue(), "WEEKLY");
   const due = addDays(today, 2);
   await dlg.getByLabel("Fecha límite", { exact: true }).fill(due);
@@ -225,7 +225,7 @@ if (only.includes("repdraft")) {
   const picked = weekday(addDays(today, 4));
   await dlg.getByLabel("Día de la semana").selectOption(String(picked));
   await L.reload(page);
-  dlg = await open();
+  dlg = await open(true);
   await dlg.getByLabel("Fecha límite", { exact: true }).fill(addDays(today, 5));
   L.eq("REPDRAFT: un día elegido a mano no cambia al poner otra fecha", Number(await dlg.getByLabel("Día de la semana").inputValue()), picked);
   await page.keyboard.press("Escape");
