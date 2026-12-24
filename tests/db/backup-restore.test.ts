@@ -12,7 +12,7 @@ import { after, before, describe, test } from "node:test";
 import { db, makeProject, makeTask, makeUser } from "./helpers";
 import { startFakeS3, type FakeS3 } from "../fake-s3";
 
-const { createBackup, monthlyRestoreTestJob, readStatus, runRestoreTest, syncExternal } = await import("../../src/lib/backup");
+const { createBackup, monthlyRestoreTestJob, readStatus, restoreTestDbPrefix, runRestoreTest, syncExternal } = await import("../../src/lib/backup");
 const { computeBackupAlert } = await import("../../src/lib/backup-alert");
 const { applyMigrations, listMigrations, parseSource, restoreBackup } = await import("../../src/lib/backup-restore");
 const { connectPg, withDatabase } = await import("../../src/lib/backup-pg");
@@ -54,6 +54,13 @@ async function fingerprint(url: string): Promise<Record<string, string>> {
   } finally {
     await sql.end();
   }
+}
+
+/** Bases temporales de esta instalación (otros ficheros de prueba pueden tener la suya a la vez). */
+async function ownTempDatabases(): Promise<number> {
+  const [me] = await db.$queryRawUnsafe<{ n: string }[]>("SELECT current_database() AS n");
+  const [row] = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM pg_database WHERE starts_with(datname, '${restoreTestDbPrefix(me!.n)}')`);
+  return row!.n;
 }
 
 before(async () => {
@@ -257,8 +264,7 @@ describe("copias completas", () => {
       if (saved === undefined) delete process.env.DISK_MIN_FREE_MB;
       else process.env.DISK_MIN_FREE_MB = saved;
     }
-    const left = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'pizarro_restoretest_%'`);
-    assert.equal(left[0]!.n, 0);
+    assert.equal(await ownTempDatabases(), 0);
     // Con disco de sobra vuelve a restaurar de verdad.
     assert.equal((await runRestoreTest()).mode, "database");
   });
@@ -268,8 +274,7 @@ describe("copias completas", () => {
     assert.equal(run.ok, true, run.error);
     assert.equal(run.mode, "database");
     assert.ok((run.objectsChecked ?? 0) >= 6);
-    const left = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'pizarro_restoretest_%'`);
-    assert.equal(left[0]!.n, 0);
+    assert.equal(await ownTempDatabases(), 0);
     // Si falta un objeto en el destino externo, la prueba falla.
     const victim = [...s3.objects.keys()].find((k) => k.includes("/files/"))!;
     s3.objects.delete(victim);
@@ -280,6 +285,30 @@ describe("copias completas", () => {
     await assert.rejects(monthlyRestoreTestJob(Date.now() + 2 * 24 * 3600 * 1000), /Faltan 1 de/);
     // Tras un fallo, la pasada de una hora después no la repite (lo hará al día siguiente) y lo dice.
     assert.deepEqual(await monthlyRestoreTestJob(Date.now() + 3600_000), { skipped: "retryTomorrow" });
+  });
+
+  test("ronda 92: la prueba mensual no borra la base temporal de otra instalación del mismo PostgreSQL", async () => {
+    const mine = (await db.$queryRawUnsafe<{ n: string }[]>("SELECT current_database() AS n"))[0]!.n;
+    const hex = () => randomBytes(6).toString("hex");
+    // La de otra instalación (con su huella), la de una versión anterior (sin huella), en uso las dos, y un resto nuestro.
+    const other = `${restoreTestDbPrefix(`${mine}_otra`)}${hex()}`;
+    const oldInUse = `pizarro_restoretest_${hex()}`;
+    const ours = `${restoreTestDbPrefix(mine)}${hex()}`;
+    const url = (name: string) => Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).toString();
+    for (const name of [other, oldInUse, ours]) {
+      await db.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
+      created.push(name);
+    }
+    const open = [await connectPg(url(other)), await connectPg(url(oldInUse))];
+    try {
+      const run = await runRestoreTest();
+      assert.equal(run.mode ?? run.error?.slice(0, 8), "Faltan 1"); // el objeto que quitó la prueba anterior: la base sí se restauró
+      for (const c of open) assert.deepEqual(await c.$queryRawUnsafe("SELECT 1 AS n"), [{ n: 1 }]);
+      const left = await db.$queryRawUnsafe<{ n: string }[]>(`SELECT datname AS n FROM pg_database WHERE datname IN ('${other}', '${oldInUse}') OR starts_with(datname, '${restoreTestDbPrefix(mine)}')`);
+      assert.deepEqual(left.map((x) => x.n).sort(), [other, oldInUse].sort());
+    } finally {
+      for (const c of open) await c.end();
+    }
   });
 
   test("aviso: destino externo configurado sin ninguna subida correcta", async () => {
