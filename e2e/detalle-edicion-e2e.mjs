@@ -102,6 +102,17 @@ if (only.includes("foco")) {
   const s = await L.session({ viewport: { width: 1500, height: 700 } });
   await U.openTask(s.page, "Foco al guardar");
   const d = U.dialog(s.page);
+  // El título guardado con Intro: el foco queda detrás de él y el siguiente Tab sigue por ahí (antes, desde el principio).
+  await d.locator("textarea[aria-label='Título']").first().click();
+  await s.page.keyboard.press("End"); await s.page.keyboard.type(" editado"); await s.page.keyboard.press("Enter");
+  await L.eqEventually("FOCO: el título se guarda con Intro", async () => (await row(id)).title.endsWith(" editado"), true);
+  const fromTitle = () => s.page.evaluate(() => {
+    const [title, el] = [document.querySelector("[role=dialog] textarea[aria-label='Título']"), document.activeElement];
+    return el === document.body ? "página" : el === title ? "título" : title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING ? "detrás del título" : "antes del título";
+  });
+  L.eq("FOCO: tras Intro en el título, el foco queda detrás de él", await fromTitle(), "detrás del título");
+  await s.page.keyboard.press("Tab");
+  L.eq("FOCO: y Tab sigue desde ahí", await fromTitle(), "detrás del título");
   // Doble clic en un párrafo de en medio (la columna se desplaza hasta él) y se escribe al final de su línea.
   await d.getByRole("group", { name: "Descripción" }).getByText("Párrafo 20 de una descripción larga.", { exact: true }).dblclick();
   await saveDesc(d).waitFor();
