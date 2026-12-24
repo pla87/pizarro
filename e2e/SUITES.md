@@ -856,15 +856,17 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-auditoria
 
 `interfaz-movil-e2e.mjs`. **lista**: con 40 tareas vencidas, la vista «Lista» se desplaza sola, sin que la página baje con ella, a 390 y
 1280 px. **toque**: ningún punto del «+» de una columna, ni de *Archivar*, *Duplicar* y *Borrar* en el detalle, activa al botón de al
-lado. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar de lado no hace el
-«atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge
-(Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**:
-un menú abierto se cierra si su botón deja de verse. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un fallo
-el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los colores
-se distinguen.
+lado. **atras**: «atrás» cierra el desplegable abierto (opciones de columna, filtros, calendario, el menú de una tarea) y se queda en la
+página; cerrarlo de otra forma, girar, recargar o un cambio en vivo no dejan entradas de más; elegir otro proyecto o un filtro del
+calendario navega; la lista de «@» no toca el historial, y con ratón «atrás» cambia de página. **flotantes**: al cerrar «Nueva tarea» el
+foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar de lado no hace el «atrás» del navegador. **teclado**: con la zona
+visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge (Android); los campos miden 16 px también en
+horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**: un menú abierto se cierra si su botón deja
+de verse. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un fallo el foco va a la contraseña, y «Recuperar
+contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los colores se distinguen.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,atras,teclado,letra,girar,version,acceso,contraste
 ```
 
 ## Accesibilidad

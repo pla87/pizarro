@@ -1582,10 +1582,15 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // --- Columna visible en móvil e historial -----------------------------------
   // Cada cambio de columna añade una entrada al historial (hasta MAX_COLUMN_HISTORY seguidas):
   // el botón atrás devuelve a la columna anterior antes de salir del tablero.
+  // El salto automático al filtrar no deja entrada: si «atrás» solo cierra algo abierto encima (el panel de filtros, una
+  // tarea), se sigue en la columna del salto y no en la que decía el historial, que se quedó sin resultados.
+  const filterJump = useRef<{ from: string | null; to: string } | null>(null);
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
-      const col = (e.state as { pzColumn?: string } | null)?.pzColumn;
-      setMobileColumn(col ?? null);
+      const col = (e.state as { pzColumn?: string } | null)?.pzColumn ?? null;
+      const jump = filterJump.current;
+      if (jump && jump.from !== col) filterJump.current = null;
+      setMobileColumn(filterJump.current?.to ?? col);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1624,6 +1629,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const next = { ...state, pzColumn: columnId, pzDepth: Math.min(depth + 1, MAX_COLUMN_HISTORY) };
     if (depth < MAX_COLUMN_HISTORY) window.history.pushState(next, "");
     else window.history.replaceState(next, "");
+    filterJump.current = null;
     setMobileColumn(columnId);
     rememberMobileColumn(columnId);
   };
@@ -1638,7 +1644,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (has(activeMobileColumn)) return;
     const target = sortedColumns.find((c) => has(c.id));
     if (!target) return;
-    const frame = requestAnimationFrame(() => setMobileColumn(target.id));
+    const frame = requestAnimationFrame(() => {
+      filterJump.current = { from: (window.history.state as { pzColumn?: string } | null)?.pzColumn ?? null, to: target.id };
+      setMobileColumn(target.id);
+    });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchKey]);

@@ -16,6 +16,7 @@ import { isTypingTarget } from "@/components/board/shortcuts";
 import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { Popover } from "@/components/ui/Popover";
+import { afterModalHistory } from "@/components/ui/useBackToClose";
 import { CalendarSubscribe } from "./CalendarSubscribe";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -361,7 +362,10 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     },
     [filters, month, today],
   );
-  const go = (over: Partial<Filters>) => startNav(() => router.push(href(over)));
+  // En pantallas táctiles, un desplegable al cerrarse retira su entrada del historial, y ese «atrás» anularía la navegación.
+  const go = (over: Partial<Filters>) => afterModalHistory(() => startNav(() => router.push(href(over))));
+  /** Al cerrar el propio desplegable: el «atrás» empieza justo después. */
+  const goOnceClosed = (over: Partial<Filters>) => setTimeout(() => go(over), 0);
 
   const dayLabel = useCallback((iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }), [locale]);
   const monthTitle = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
@@ -373,14 +377,14 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const toggleProject = (id: string) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
   const applyProjects = () => {
     const same = draft.length === filters.project.length && draft.every((id) => filters.project.includes(id));
-    if (!same) go({ project: draft });
+    if (!same) goOnceClosed({ project: draft });
   };
   // Selector de personas: igual que el de proyectos. Primero las opciones generales, luego el usuario actual y el resto.
   const [draftPeople, setDraftPeople] = useState<string[]>(filters.person);
   const togglePerson = (id: string) => setDraftPeople((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
   const applyPeople = () => {
     const same = draftPeople.length === filters.person.length && draftPeople.every((id) => filters.person.includes(id));
-    if (!same) go({ person: draftPeople });
+    if (!same) goOnceClosed({ person: draftPeople });
   };
   const personOptions = useMemo(() => {
     const me = people.find((p) => p.id === meId);
