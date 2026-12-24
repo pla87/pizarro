@@ -39,6 +39,18 @@ describe("contadores de adjuntos de la tarea", () => {
     assert.deepEqual(await attachmentTotals(task.id), { imageCount: 0, fileCount: 0, attachBytes: 0 });
   });
 
+  test("borrar un adjunto dice si la descripción o un comentario aún lo citan", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const task = await makeTask(f);
+    const [inText, inComment, loose] = [await db.taskAttachment.create({ data: row(task.id, MB, true) }), await db.taskAttachment.create({ data: row(task.id, MB, true) }), await db.taskAttachment.create({ data: row(task.id, MB) })];
+    await db.task.update({ where: { id: task.id }, data: { description: `Mira:\n\n![](/api/attachments/${inText!.id})` } });
+    await db.taskComment.create({ data: { taskId: task.id, authorId: user.id, body: `![](/api/attachments/${inComment!.id})` } });
+    const cited = async (id: string) => expectOk(await deleteAttachment(id)).citedIn;
+    assert.deepEqual([await cited(inText!.id), await cited(inComment!.id), await cited(loose!.id)], ["description", "comment", null]);
+  });
+
   test("«Cancelar» (restoreTaskSnapshot) deja los contadores de la tarea como al abrir", async () => {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });

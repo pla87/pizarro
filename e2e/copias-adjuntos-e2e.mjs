@@ -125,6 +125,18 @@ if (only.includes("dup")) {
   await U.undoKey(page, "Control+z");
   await L.eqEventually("DUP: deshacer devuelve el adjunto a la original", async () => (await attachmentsOf("Original")).length, 2);
 
+  // Borrar el que la descripción cita (ronda 93): el aviso dice que ahí queda un hueco; el que no se cita, el de siempre.
+  const quoted = await attachmentsOf("Original");
+  await L.q(`UPDATE "Task" SET description=$1 WHERE title='Original'`, [`Mira esto:\n\n[notas](/api/attachments/${quoted.find((x) => x.originalName === "notas.txt").id})`]);
+  await L.reload(page);
+  await U.openTask(page, "Original");
+  const delOf = (name) => U.dialog(page).locator("li, figure, div").filter({ hasText: name }).getByRole("button", { name: "Borrar adjunto" }).last();
+  await delOf("notas.txt").click({ force: true });
+  await L.checkEventually("DUP: borrar un adjunto citado en la descripción lo dice", async () => (await page.getByText("Adjunto borrado, pero la descripción aún lo cita: ahí se verá un hueco.").count()) > 0);
+  await U.closeDialog(page);
+  await U.undoKey(page, "Control+z");
+  await L.eqEventually("DUP: y deshacer lo devuelve", async () => (await attachmentsOf("Original")).length, 2);
+
   // Deshacer el duplicado quita la copia (y rehacer la devuelve con sus adjuntos).
   await U.undoKey(page, "Control+z");
   await L.eqEventually("DUP: deshacer quita la copia", () => countTitle("Original (copia)"), 0);

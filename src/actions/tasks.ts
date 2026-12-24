@@ -52,7 +52,7 @@ import type { ArchivedTask, BoardTask, CommentInfo, ProjectFormData, SubtaskInfo
 import { getLocale, getT } from "@/i18n/server";
 import { intlLocale } from "@/i18n/core";
 import { copyTaskAttachments, type AttachmentCopyResult } from "@/lib/attachment-copy";
-import { remapAttachmentRefs } from "@/lib/attachment-refs";
+import { attachmentRefIds, remapAttachmentRefs } from "@/lib/attachment-refs";
 import { mbNumber, quotaError } from "@/lib/quota-message";
 import { parseTasksText, severalTasksText, stringifyTaskJson, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { checkPastedTask, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, taskJsonObjects } from "@/lib/task-json-resolve";
@@ -1671,7 +1671,7 @@ export async function deleteAttachment(attachmentId: string) {
     const user = await requireUser();
     const found = await db.taskAttachment.findFirst({
       where: { id: v.id.parse(attachmentId), task: { project: visibleProjectsWhere(user) } },
-      include: { task: { select: { projectId: true } } },
+      include: { task: { select: { projectId: true, description: true } } },
     });
     if (!found) throw notFound();
     // El proyecto viene con el adjunto (sin otra consulta); la fila que guarda el deshacer va sin la relación.
@@ -1687,8 +1687,12 @@ export async function deleteAttachment(attachmentId: string) {
       await tx.taskAttachment.delete({ where: { id: att.id } });
     });
     forgetAttachments([att.id]);
+    // ¿Queda un hueco donde se citaba? (la imagen de una descripción, o de un comentario): el aviso lo dice.
+    const citedIn = attachmentRefIds(task.description).includes(att.id)
+      ? "description" as const
+      : (await db.taskComment.findFirst({ where: { taskId: att.taskId, body: { contains: `/api/attachments/${att.id}` } }, select: { id: true } })) ? "comment" as const : null;
     // Id de la entrada de deshacer, para que el aviso «Deshacer» deshaga justo este borrado; y los contadores reales de la tarea.
-    return { undo: trackUndoEntry(), totals: await attachmentTotals(att.taskId) };
+    return { undo: trackUndoEntry(), totals: await attachmentTotals(att.taskId), citedIn };
   });
 }
 

@@ -60,6 +60,7 @@ import { TitleField } from "./TitleField";
 import { BlockerPicker } from "./BlockerPicker";
 import { createAndOpenGoogleFile, shareWarning } from "./google";
 import { AttachLimitHint } from "./AttachLimitHint";
+import { attachmentRefIds } from "@/lib/attachment-refs";
 import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
 import { FileButtons } from "./FileButtons";
@@ -867,8 +868,12 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     uploadedHere.current.delete(id);
     setDetail((d) => (d ? { ...d, attachments: d.attachments.filter((x) => x.id !== id) } : d));
     setTotalRejected(false);
+    // Si se citaba en algún texto (también en la descripción a medio escribir), ahí queda un hueco: se dice.
+    const inDescription = descLive.current !== null ? attachmentRefIds(descLive.current).includes(id) : res.data.citedIn === "description";
+    const text = inDescription ? t("Adjunto borrado, pero la descripción aún lo cita: ahí se verá un hueco.")
+      : res.data.citedIn === "comment" ? t("Adjunto borrado, pero un comentario aún lo cita: ahí se verá un hueco.") : t("Adjunto borrado");
     // `independent`: el servidor deshace un borrado de adjuntos aunque no sea lo último (undoEntry).
-    toast(t("Adjunto borrado"), "undo", { label: t("Deshacer"), onClick: () => void undoLastChange(res.data.undo.id), independent: true });
+    toast(text, "undo", { label: t("Deshacer"), onClick: () => void undoLastChange(res.data.undo.id), independent: true });
   };
 
   /**

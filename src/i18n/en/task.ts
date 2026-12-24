@@ -30,6 +30,8 @@ export const task: Record<string, string> = {
   "Ver {name}": "View {name}",
   "Borrar adjunto": "Delete attachment",
   "Adjunto borrado": "Attachment deleted",
+  "Adjunto borrado, pero la descripción aún lo cita: ahí se verá un hueco.": "Attachment deleted, but the description still refers to it: there will be a gap there.",
+  "Adjunto borrado, pero un comentario aún lo cita: ahí se verá un hueco.": "Attachment deleted, but a comment still refers to it: there will be a gap there.",
   "Subtarea borrada": "Subtask deleted",
   "Cambios descartados": "Changes discarded",
   "Deshace los cambios hechos desde que abriste la tarea y la cierra": "Undoes the changes made since you opened the task and closes it",
