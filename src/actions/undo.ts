@@ -103,7 +103,8 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const loses = items ? ` ${t("También se borrará lo que añadieron: {items}.", { items })}` : "";
   const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
   const role = c.roleFrom ? ` ${t("La columna «{name}» dejará de ser «{role}».", { name: c.roleFrom.column, role: t(COLUMN_ROLE_LABEL[c.roleFrom.role]) })}` : "";
-  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${loses}${role}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+  const cost = c.costTasks ? ` ${c.costTasks === 1 ? t("El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa.") : t("El campo Coste se apagará en todo el proyecto, y {n} tareas ya lo usan.", { n: c.costTasks })}` : "";
+  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
 }
 
 /** Por qué no ha vuelto todo, en el idioma de quien deshace; null si no hay un motivo propio («parte ya no existía»). */

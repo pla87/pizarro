@@ -566,6 +566,31 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     assert.equal(await due(), "2026-12-10");
   });
 
+  test("deshacer el rol «Presupuesto» que activó el campo Coste: pregunta si ya hay tareas con coste en cualquier columna", async () => {
+    const { me, ana, f } = await team();
+    const on = async () => (await db.project.findUniqueOrThrow({ where: { id: f.project.id } })).taskFields.includes("cost");
+    const old = await makeTask(f, { title: "Con un coste de antes" });
+    await db.task.update({ where: { id: old.id }, data: { cost: 5 } });
+    const t = await makeTask(f, { title: "En otra columna" });
+    await loginAs(me);
+    // Sin que nadie lo haya usado, se apaga sin preguntar: el proyecto queda como estaba.
+    expectOk(await setColumnRole(f.columns.done, "BUDGET"));
+    assert.equal(await on(), true);
+    assert.equal(expectOk(await undoChecked(f.project.id)).conflict, undefined);
+    assert.equal(await on(), false);
+    expectOk(await setColumnRole(f.columns.done, "BUDGET"));
+    await loginAs(ana);
+    expectOk(await updateTask(t.id, { cost: 120 }));
+    await loginAs(me);
+    const ask = expectOk(await undoChecked(f.project.id));
+    assert.equal(ask.conflict?.message, "Esto ha cambiado después. El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa. ¿Deshacer igualmente?");
+    assert.equal(await on(), true, "no se ha tocado nada");
+    // Con otra columna de presupuesto el campo no se apaga: no hay nada que preguntar.
+    await db.column.update({ where: { id: f.columns.todo }, data: { role: "BUDGET" } });
+    assert.equal(expectOk(await undoChecked(f.project.id)).conflict, undefined);
+    assert.equal(await on(), true);
+  });
+
   test("deshacer un rol único que ahora tiene otra columna pregunta, dice cuál lo pierde, y rehacer se lo devuelve", async () => {
     const { me, ana, f } = await team();
     const role = async (id: string) => (await db.column.findUniqueOrThrow({ where: { id } })).role;

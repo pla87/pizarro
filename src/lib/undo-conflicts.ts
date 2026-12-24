@@ -26,6 +26,8 @@ export interface UndoConflicts {
   generic: boolean;
   /** Un rol que solo tiene una columna («Siguiente salto», «En producción») lo tiene ahora otra, que lo perdería. */
   roleFrom: { column: string; role: ColumnRoleValue } | null;
+  /** Tareas a las que se les ha puesto un coste desde que la acción activó el campo Coste, que se apagaría para todos. */
+  costTasks: number;
   /** Otra persona generó después la web de «Compartir fuera» de una columna que dejaría de serlo: su enlace se perdería. */
   shareLink: boolean;
 }
@@ -47,6 +49,17 @@ async function columnConflicts(ops: UndoOp[], userId: string, projectId: string,
   const wanted = columnOps.flatMap((op) => (op.t === "column.set" && op.data.role && isUniqueColumnRole(op.data.role) ? [op.data.role as "NEXT_RELEASE" | "IN_PRODUCTION"] : []));
   const holder = wanted.length ? await db.column.findFirst({ where: { projectId, role: { in: wanted }, id: { notIn: [...own] } }, select: { name: true, role: true } }) : null;
   return { changed, shareLink, roleFrom: holder ? { column: holder.name, role: holder.role as ColumnRoleValue } : null };
+}
+
+/**
+ * Quitar el rol «Presupuesto» a la columna que activó el campo Coste (`costOff`) lo apaga en todo el proyecto si no queda otra
+ * de presupuesto (dropCostField): cuántas tareas tienen ya un coste puesto desde entonces, en cualquier columna.
+ */
+async function costConflicts(ops: UndoOp[], projectId: string, since: Date): Promise<number> {
+  const off = ops.flatMap((op) => (op.t === "column.set" && op.costOff ? [op.id] : []));
+  if (!off.length || !(await db.project.count({ where: { id: projectId, taskFields: { has: "cost" } } }))) return 0;
+  if (await db.column.count({ where: { projectId, role: "BUDGET", id: { notIn: off } } })) return 0;
+  return db.task.count({ where: { projectId, updatedAt: { gt: since }, OR: [{ cost: { not: null } }, { costPaid: true }] } });
 }
 
 /** Subtareas que añadió esa línea del historial: el nombre de una suelta o cuántas se pegaron; null si no añadió ninguna. */
@@ -157,11 +170,12 @@ export async function findUndoConflicts(
     links: links.length,
   };
   const affected = all.length;
-  const columns = await columnConflicts(ops, userId, projectId, since);
-  if (hit.size) return { names, tasks: hit.size, affected, added, generic: false, shareLink: columns.shareLink, roleFrom: columns.roleFrom };
-  if (columns.changed || columns.shareLink || columns.roleFrom) return { names: [], tasks: 0, affected, added, generic: true, shareLink: columns.shareLink, roleFrom: columns.roleFrom };
-  if (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint) {
-    return { names: [], tasks: 0, affected, added, generic: true, shareLink: false, roleFrom: null };
+  const { changed, shareLink, roleFrom } = await columnConflicts(ops, userId, projectId, since);
+  const costTasks = await costConflicts(ops, projectId, since);
+  const found = { affected, added, shareLink, roleFrom, costTasks };
+  if (hit.size) return { ...found, names, tasks: hit.size, generic: false };
+  if (changed || shareLink || roleFrom || costTasks || (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint)) {
+    return { ...found, names: [], tasks: 0, generic: true };
   }
   return null;
 }
