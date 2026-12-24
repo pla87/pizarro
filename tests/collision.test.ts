@@ -113,6 +113,23 @@ test("en el hueco entre dos tarjetas manda la más cercana (no la columna); por 
   assert.equal(boardCollisionDetection({ ...own, pointerCoordinates: { x: 50, y: 500 } })[0]?.id, "t1");
 });
 
+test("la tarjeta de la propia columna, soltada sobre el título: manda la primera (y se pone la primera); la de otra columna va al final", () => {
+  const rects = { "col:a": rect(0, 0, 100, 600), t1: rect(5, 100, 90, 60), t2: rect(5, 170, 90, 60), t3: rect(5, 240, 90, 60) };
+  const card = (id: string) => ({ id, key: id, data: { current: id.startsWith("t") ? { sortable: { containerId: "col:a", index: 0 } } : undefined }, disabled: false, node: { current: null }, rect: { current: null } });
+  const over = (containerId: string, y: number) =>
+    boardCollisionDetection({
+      active: { id: "t3", data: { current: { sortable: { containerId } } }, rect: { current: { initial: null, translated: null } } },
+      collisionRect: rect(5, y, 90, 60),
+      droppableRects: new Map(Object.entries(rects)),
+      droppableContainers: Object.keys(rects).map(card),
+      pointerCoordinates: { x: 50, y },
+    } as unknown as Args)[0]?.id;
+  assert.equal(over("col:a", 20), "t1");
+  assert.equal(over("col:a", 400), "t3", "bajo la última, la última");
+  assert.equal(over("col:b", 20), "col:a");
+  assert.equal(over("col:b", 400), "col:a");
+});
+
 test("cada medida se lee una vez por detección y solo las de la columna bajo el puntero", () => {
   // Como las de dnd-kit: top/left/bottom/right son getters que consultan el scroll en cada lectura.
   const reads = new Map<string, number>();
