@@ -510,7 +510,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           }}
         />
       </div>
-      <p className="mb-4 text-sm text-slate-500">
+      <p className="mb-4 text-sm break-words text-slate-500">
         {t("Archivos de «{name}»: {count} de {max} · máximo {mb} MB por archivo.", { name: projectName, count: documents.length, max: maxCount, mb: fileMaxMb })}
       </p>
 

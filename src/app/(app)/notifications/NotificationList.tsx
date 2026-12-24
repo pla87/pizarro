@@ -233,7 +233,7 @@ export function NotificationList({ items: initial, moreHref, unreadTotal, unread
                     )}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm">
+                    <p className="text-sm break-words">
                       {n.project
                         // Aviso de proyecto: la cuenta borrada (o quien se dio de baja del informe) va en el extracto y el
                         // proyecto en lugar de la tarea.

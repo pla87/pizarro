@@ -1,6 +1,7 @@
 "use client";
 
 import { copyText } from "@/components/ui/clipboard";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useToast } from "@/components/ui/Toast";
 import { Copy, Download, Loader2, Mail, Smartphone } from "lucide-react";
 import { useState } from "react";
@@ -156,7 +157,8 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
   };
   return (
     <div className="space-y-3">
-      <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+      {/* Sustituyen al formulario: con el foco se ven (en el móvil quedaban por encima de la pantalla) y el lector los lee. */}
+      <p ref={focusOnMount} tabIndex={-1} className="scroll-mt-20 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 outline-none dark:bg-amber-500/10 dark:text-amber-300">
         {t("Guarda estos códigos en un sitio seguro. Cada uno sirve una sola vez si pierdes el acceso a tu app o a tu email, y no volverán a mostrarse.")}
       </p>
       <ul className="mx-auto grid grid-cols-2 justify-items-center gap-1 rounded-lg bg-slate-100 p-3 text-center font-mono text-sm dark:bg-slate-800" data-testid="recovery-codes" data-pz-no-capture="">

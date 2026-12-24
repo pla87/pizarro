@@ -400,7 +400,7 @@ export const TaskCard = memo(function TaskCard({ task, overlay = false, lazy = f
       {taskLabels.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {taskLabels.map((l) => (
-            <span key={l.id} className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", isWhite(l.color) && "ring-1 ring-inset ring-slate-300")} style={{ backgroundColor: l.color, color: onColor(l.color) }}>
+            <span key={l.id} className={cn("max-w-full rounded px-1.5 py-0.5 text-[10px] font-medium break-words", isWhite(l.color) && "ring-1 ring-inset ring-slate-300")} style={{ backgroundColor: l.color, color: onColor(l.color) }}>
               {l.name}
             </span>
           ))}
