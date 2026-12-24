@@ -7,7 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
 import { Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Minus, Pilcrow, Quote, Strikethrough, Underline, Unlink, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
 import { CursorAfterPastedTable, ListDeleteFix, PASTED } from "@/lib/editor-keys";
@@ -32,7 +32,7 @@ import { DictationButton, insertIntoEditor } from "./DictationButton";
 import { registerDragEditor } from "./dragMove";
 import { pastedFiles } from "./pasteFiles";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
-import { SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
+import { suggestionsAria, SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
 import type { MentionCommand } from "./MentionTextarea";
 
 interface Popup {
@@ -157,6 +157,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
   // Espejo síncrono del popup para el manejo de teclado y clic. Sigue aquí si la lista se esconde al salir del editor.
   const popupRef = useRef<{ popup: Popup; run: (o: MentionOption) => void; rect: () => DOMRect | null } | null>(null);
   const { style: listStyle, listRef } = useSuggestionsStyle(!!popup, popup?.items ?? NO_OPTIONS, () => popupRef.current?.rect());
+  const listId = useId();
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -332,6 +333,16 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
     return editor ? registerDragEditor(editor) : undefined;
   }, [editor]);
 
+  // La lista de «@» y «/», dicha en el propio texto editable (lo hace MentionTextarea en los demás campos).
+  const popupActive = popup && listStyle ? popup.active : null;
+  useEffect(() => {
+    const aria = suggestionsAria(listId, popupActive);
+    if (editor) for (const [k, v] of Object.entries(aria)) editor.view.dom.setAttribute(k, v);
+    return () => {
+      if (editor && !editor.isDestroyed) for (const k of Object.keys(aria)) editor.view.dom.removeAttribute(k);
+    };
+  }, [editor, listId, popupActive]);
+
   // Antes de pintar: quien cambia `value` y enfoca el editor en la misma pasada (el campo provisional) ya lo encuentra
   // con el texto nuevo, y el cursor al final no se mueve después.
   useLayoutEffect(() => {
@@ -475,6 +486,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       {popup && listStyle && typeof document !== "undefined" &&
         createPortal(
           <SuggestionsList
+            id={listId}
             listRef={listRef}
             style={listStyle}
             options={popup.items}

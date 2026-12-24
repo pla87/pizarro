@@ -302,6 +302,8 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
             // de la barra de selección y, sin ella, de los botones flotantes. Es el mismo haya o no selección: la barra
             // flota encima sin cambiar el alto ni el contenido de la columna, y el scroll no salta al aparecer.
             "pb-40 md:pb-32 lg:pb-6",
+            // Al llegar a una tarjeta con el teclado queda por encima de la barra de selección (con zoom la tapaba entera).
+            "scroll-pb-[calc(var(--selection-bar-space,-1.5rem)+1.5rem)]",
             // Con ratón, el hueco de la barra de scroll (6 px, globals.css) está siempre reservado: el texto de las tarjetas es
             // un pelín más estrecho sin barra y, al aparecer, no cambia de línea. El margen derecho se queda: el anillo de foco
             // de las tarjetas lo necesita (el hueco de la barra no cuenta, recorta igual).

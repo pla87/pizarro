@@ -23,6 +23,7 @@ export const wip: Record<string, string> = {
   "Marcar como bloqueada por otra tarea": "Mark as blocked by another task",
   "Cambiar…": "Change…",
   "Elegir tarea…": "Choose task…",
+  "Intro elige «{title}». Coinciden: {n}": "Enter picks “{title}”. Matches: {n}",
   "Buscar tarea del proyecto…": "Search project tasks…",
   "Ninguna tarea coincide.": "No task matches.",
   "y {n} más: sigue escribiendo": "and {n} more: keep typing",

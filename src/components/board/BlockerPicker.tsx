@@ -109,6 +109,10 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
             aria-controls={listId}
             maxLength={100}
           />
+          {/* Lo que ve quien mira la lista: cuántas hay y cuál elige Intro. */}
+          <p className="sr-only" role="status">
+            {candidates[0] && t("Intro elige «{title}». Coinciden: {n}", { title: mentionsToPlain(candidates[0].title), n: candidates.length + more })}
+          </p>
           <ul id={listId} className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white text-sm dark:border-slate-700 dark:bg-slate-900">
             {candidates.length === 0 && <li className="px-2.5 py-1.5 text-xs text-slate-500">{t("Ninguna tarea coincide.")}</li>}
             {candidates.map((x) => (
