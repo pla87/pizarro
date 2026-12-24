@@ -487,14 +487,15 @@ export interface CopyShrink extends ShrinkProblem {
  * es mucho menor que la última buena anterior (el mismo criterio que la subida al destino externo, backupShrink: menos de
  * la mitad de personas, proyectos y tareas, o de ficheros, con mínimos para las instalaciones pequeñas). Las copias
  * anteriores a `accepted` (una reducción que el administrador confirmó como intencionada) no cuentan: desde ella se
- * vuelve a empezar. Devuelve la última buena y, si la más reciente no lo es, en qué se redujo.
+ * vuelve a empezar. Tampoco `acceptedOver` (la buena con la que se comparó) ni las de antes: si la confirmada se hizo con el
+ * reloj adelantado, al corregirlo pasa a ser la más antigua (byAge) y se volvía a comparar con la que ya se dio por superada. Devuelve la última buena y, si la más reciente no lo es, en qué se redujo.
  *
  * Tras perder la base de datos o el volumen, las copias nuevas (casi vacías) nunca son buenas, así que la buena sigue
  * siendo la de antes de la pérdida aunque la retención de 14 días ya la hubiera borrado.
  */
-export function lastGoodCopy(copies: CopySummary[], accepted?: string | null, now: number = Date.now()): { good: string | null; shrink: CopyShrink | null } {
+export function lastGoodCopy(copies: CopySummary[], accepted?: string | null, now: number = Date.now(), acceptedOver?: string | null): { good: string | null; shrink: CopyShrink | null } {
   const older = byAge(now);
-  const ordered = [...copies].filter((c) => !accepted || older(c.stem, accepted) >= 0).sort((a, b) => older(a.stem, b.stem));
+  const ordered = [...copies].filter((c) => !accepted || c.stem === accepted || (older(c.stem, accepted) > 0 && !(acceptedOver && older(c.stem, acceptedOver) <= 0))).sort((a, b) => older(a.stem, b.stem));
   let good: CopySummary | null = null;
   let shrink: CopyShrink | null = null;
   for (const c of ordered) {

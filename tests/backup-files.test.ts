@@ -500,6 +500,11 @@ test("fichero de la copia cortado (apagón): la prueba mensual lo ve siempre y l
   for (let i = 0; i < 40; i++) await writeFile(path.join(root, `f${i}.bin`), randomBytes(100 + i));
   const dest = new DirDestination("dir", await tmp(), true);
   const sync = async (at: string) => {
+  // Reducción confirmada en una copia hecha con el reloj adelantado: al corregirlo, la buena de antes no vuelve a contar.
+  const [big, ahead, today] = [c("20261220", 1000), c("20270320", 10), c("20261223", 11)];
+  assert.equal(lastGoodCopy([big, ahead, today], ahead.stem, now).shrink?.goodStem, big.stem, "sin saber con cuál se comparó");
+  assert.deepEqual(lastGoodCopy([big, ahead, today], ahead.stem, now, big.stem), { good: today.stem, shrink: null });
+  assert.equal(lastGoodCopy([big, c("20270320", 1000), today], c("20270320", 0).stem, now, big.stem).shrink?.local, 11, "y una pérdida de después se sigue avisando");
     const b = await makeBackup(root, path.join(root, "backups"), new Date(at));
     return { b, r: await syncBackup(dest, b.manifest, b.bytes, dumpOf(b.manifest, b.dumpFile), { key, uploadRoot: root }) };
   };

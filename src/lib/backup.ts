@@ -107,6 +107,8 @@ export interface BackupStatus {
   shrink?: CopyShrink & { at: string };
   /** Copia desde la que el administrador confirmó que la reducción era intencionada (las anteriores ya no cuentan). */
   shrinkAccepted?: string;
+  /** La copia buena que había entonces: ni ella ni las anteriores vuelven a compararse (ver lastGoodCopy). */
+  shrinkAcceptedOver?: string;
 }
 
 export interface BackupFileInfo {
@@ -452,7 +454,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     // se calcula de nuevo desde la copia que aceptó (con el de antes, el aviso ya confirmado volvía una vez).
     const shrink = s.shrinkAccepted === prevStatus.shrinkAccepted
       ? health.shrink
-      : lastGoodCopy(Object.entries(known).map(([stem, c]) => ({ stem, ...c })), s.shrinkAccepted).shrink;
+      : lastGoodCopy(Object.entries(known).map(([stem, c]) => ({ stem, ...c })), s.shrinkAccepted, undefined, s.shrinkAcceptedOver).shrink;
     return { ...s, lastBackup: run, copies: known, shrink: shrink ? { ...shrink, at } : undefined };
   });
   return run;
@@ -495,7 +497,7 @@ async function localCopyHealth(local: DirDestination, key: Buffer, current: Copy
     copies[stem] = rest;
     summaries.push(sum);
   }
-  const { good, shrink } = lastGoodCopy(summaries, status.shrinkAccepted);
+  const { good, shrink } = lastGoodCopy(summaries, status.shrinkAccepted, undefined, status.shrinkAcceptedOver);
   return { good, shrink, copies };
 }
 
@@ -526,7 +528,7 @@ export async function acceptBackupShrink(by?: { id: string; name: string }, seen
       return s;
     }
     out.shrink = s.shrink;
-    return { ...s, shrink: undefined, shrinkAccepted: s.shrink.stem };
+    return { ...s, shrink: undefined, shrinkAccepted: s.shrink.stem, shrinkAcceptedOver: s.shrink.goodStem };
   });
   if (out.changed) {
     // Lo que se ve tras el error debe ser ya el aviso de la copia nueva (sin esperar a que caduque la memoria).
