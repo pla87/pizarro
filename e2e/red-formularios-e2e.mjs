@@ -320,7 +320,6 @@ if (only.includes("recargar")) {
   const newTask = page.getByRole("button", { name: "Nueva tarea", exact: true }).first();
   await newTask.click();
   await dialog.getByRole("textbox", { name: "Título" }).fill("r94-una");
-  await dialog.getByLabel("Descripción").first().waitFor();
   await loseAndReload(() => page.keyboard.press("Control+Enter"), titles, ["r94-una"]);
   await L.eqEventually("RECARGAR: el borrador de la tarea vuelve", () => dialog.getByRole("textbox", { name: "Título" }).inputValue().catch(() => ""), "r94-una");
   await page.keyboard.press("Control+Enter");

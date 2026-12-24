@@ -23,7 +23,7 @@ import { LOGIN_ACCOUNT_LIMIT, LOGIN_ACCOUNT_LIMIT_TRUSTED, loginRateKeys, rateIp
 import { clientIp } from "@/lib/request";
 import { retargetReportSchedules } from "@/lib/report-recipient";
 import { safeNextPath } from "@/lib/redirect";
-import { createSession, destroySession, getCurrentUser, requirePendingUser } from "@/lib/session";
+import { createSession, destroySession, endCurrentSession, getCurrentUser, requirePendingUser } from "@/lib/session";
 import { isKnownDevice, knownDeviceCheck } from "@/lib/devices";
 import { lockUserIf } from "@/lib/user-lock";
 import { secondStepFor, sendEmailCode, startChallenge } from "@/lib/two-factor";
@@ -227,7 +227,8 @@ export async function resetPassword(token: string, password: string) {
     const other = await getCurrentUser().catch(() => null);
     if (other && other.id !== row.userId) {
       logEvent({ category: "auth", action: "auth.logout", label: { k: "{name} ha cerrado sesión", p: { name: other.name } }, userId: other.id, userName: other.name, ip });
-      await destroySession();
+      // La cookie se queda (ya no vale): cambiarla aquí repinta la página, con el enlace ya gastado.
+      await endCurrentSession();
     }
     // Quien demuestra que controla su email sale del bloqueo por intentos fallidos (si no, seguía sin poder entrar).
     resetRateLimit(loginRateKeys(ip, row.user.email).account);

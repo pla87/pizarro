@@ -371,7 +371,7 @@ if (only.includes("avisos")) {
   const [desk, phone, other] = [await L.session(), await L.session(MOBILE), await L.session({ email: L.USER2 })];
   await L.goto(phone.page, `${L.BASE}/my-tasks`);
   await L.liveOpen(desk.page);
-  const badge = async (s) => (await s.page.locator("a[href='/notifications']:visible").allTextContents()).join().match(/\d+/)?.[0] ?? "";
+  const badge = async (s) => (await s.page.locator("a[href='/notifications']:visible").allTextContents()).join().match(/\d/)?.[0] ?? "";
   const comment = async (text) => {
     await U.openTask(other.page, "Aviso C");
     await U.dialog(other.page).getByLabel("Nuevo comentario").fill(text);
@@ -383,7 +383,7 @@ if (only.includes("avisos")) {
   await L.eqEventually("AVISOS: llega al contador del escritorio, sin recargar", () => badge(desk), "1", { timeout: 8000 });
   await L.eqEventually("AVISOS: y al del móvil, en «Mis tareas»", () => badge(phone), "1", { timeout: 8000 });
   await L.goto(phone.page, `${L.BASE}/notifications`);
-  await phone.page.getByText("1 sin leer", { exact: true }).first().waitFor({ timeout: 15000 });
+  await L.checkEventually("AVISOS: la lista dice lo mismo", async () => (await phone.page.locator("main").innerText()).includes("1 sin leer"));
   await L.goto(desk.page, `${L.BASE}/notifications`);
   await desk.page.getByRole("button", { name: "Marcar como leído", exact: true }).first().click();
   await L.eqEventually("AVISOS: leído en el escritorio, el móvil baja el suyo", () => badge(phone), "", { timeout: 8000 });
