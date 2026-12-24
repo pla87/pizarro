@@ -278,4 +278,11 @@ export const proyectos: Record<string, string> = {
   "Borró el entregable «{name}»": "Deleted the deliverable “{name}”",
   // v1.76: quién mantiene el acceso al pasar un proyecto a privado
   "tú": "you",
+  // Ronda 93: dos personas cambian a la vez el nombre o la descripción del proyecto
+  "Otra persona ha cambiado lo mismo mientras lo editabas. Lo tuyo aún no se ha guardado.": "Someone else changed the same thing while you were editing. Yours hasn't been saved yet.",
+  "El nombre que ha guardado la otra persona:": "The name the other person saved:",
+  "La descripción que ha guardado la otra persona:": "The description the other person saved:",
+  "La otra versión:": "The other version:",
+  "Sin texto": "No text",
+  "No guardó los cambios del proyecto «{name}»: otra persona había cambiado lo mismo": "Didn't save the changes to the project “{name}”: someone else had changed the same thing",
 };

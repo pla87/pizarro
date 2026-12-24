@@ -5,11 +5,11 @@ import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, T
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
-import { keepFocusNear } from "@/components/ui/keep-focus";
+import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
 import { cleanName, sameName } from "@/lib/name-spaces";
-import { useDraft, useServerState, useToggleDraft } from "@/components/useDraft";
+import { useDraft, useServerState, useTextDraft, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
 import {
   createDeliverable, createLabel, deleteDeliverable, deleteLabel, addProjectMember, deleteProject, removeProjectMember, setProjectVisibility, setAttachmentLimits, setGoogleShareMode, setTaskFields, updateDeliverable, updateLabel, updateProject,
@@ -46,6 +46,8 @@ import { confirmRemoveMember, personDutiesWarning } from "@/components/personDut
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
 import { copyText } from "@/components/ui/clipboard";
 import { actionThrowResult } from "@/lib/stale-action";
+import { textHash } from "@/lib/text-version";
+import { VersionChoiceNotice } from "@/components/ui/EditConflictNotice";
 
 interface Props {
   isAdmin: boolean;
@@ -114,8 +116,14 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const toast = useToast();
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
-  const name = useDraft(project.name);
-  const description = useDraft(project.description);
+  const name = useTextDraft(project.name);
+  const description = useTextDraft(project.description);
+  // Lo que ha guardado otra persona en un campo que también se ha cambiado aquí: no se guarda nada hasta elegir.
+  const [clash, setClash] = useState<{ field: "name" | "description"; label: string; text: string }[] | null>(null);
+  const clashBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (clash) clashBox.current?.focus();
+  }, [clash]);
   const zipMb = useDraft(String(project.releaseZipMaxMb));
   const taskMb = useDraft(String(project.taskAttachMaxMb));
   const shareMode = useDraft(project.googleShareMode);
@@ -144,6 +152,44 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
       after?.();
     });
 
+  /** Guarda el nombre y la descripción que se han cambiado. `choice`: qué se queda de lo que chocaba (el aviso). */
+  const saveTexts = (choice?: "mine" | "theirs") => {
+    const theirs = choice ? Object.fromEntries((clash ?? []).map((c) => [c.field, c.text])) : {};
+    // El nombre, como lo guarda el servidor (sin espacios de más): si no, seguía contando como cambiado después de guardar.
+    const mine = { name: cleanName(name.value) || name.value, description: description.value, ...(choice === "theirs" ? theirs : {}) };
+    const base = { name: name.base, description: description.base, ...theirs };
+    name.set(mine.name);
+    name.rebase(base.name);
+    description.set(mine.description);
+    description.rebase(base.description);
+    const input = changedFields(mine, base);
+    // «Usar la otra» y nada más que guardar.
+    if (choice === "theirs" && !Object.keys(input).length) {
+      setClash(null);
+      return router.refresh();
+    }
+    start(async () => {
+      const res = await updateProject(project.id, input, { name: textHash(base.name), description: textHash(base.description) });
+      if (!res.ok) return toast(res.error, "error");
+      const { conflict } = res.data;
+      if (conflict) {
+        return setClash([
+          ...(conflict.name !== undefined ? [{ field: "name" as const, label: t("El nombre que ha guardado la otra persona:"), text: conflict.name }] : []),
+          ...(conflict.description !== undefined ? [{ field: "description" as const, label: t("La descripción que ha guardado la otra persona:"), text: conflict.description }] : []),
+        ]);
+      }
+      setClash(null);
+      name.rebase(mine.name);
+      description.rebase(mine.description);
+      toast(t("Proyecto actualizado"));
+    });
+  };
+  const chooseTexts = (choice: "mine" | "theirs") => (e: React.MouseEvent<HTMLButtonElement>) => {
+    const id = clash?.[0]?.field === "name" ? "p-name" : "p-desc";
+    focusWhenGone(e.currentTarget, () => document.getElementById(id));
+    saveTexts(choice);
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -161,10 +207,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              // Como lo guarda el servidor (sin espacios de más): si no, el campo seguía contando como cambiado después de guardar.
-              const clean = cleanName(name.value) || name.value;
-              name.set(clean);
-              run(async () => updateProject(project.id, { ...(name.changed && clean !== project.name ? { name: clean } : {}), ...(description.changed ? { description: description.value } : {}) }), t("Proyecto actualizado"));
+              saveTexts();
             }}
           >
             <div>
@@ -175,6 +218,17 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               <label className="label" htmlFor="p-desc">{t("Descripción")}</label>
               <textarea id="p-desc" className="input" rows={2} value={description.value} onChange={(e) => description.set(e.target.value)} maxLength={2000} />
             </div>
+            {clash && (
+              <VersionChoiceNotice
+                ref={clashBox}
+                message={t("Otra persona ha cambiado lo mismo mientras lo editabas. Lo tuyo aún no se ha guardado.")}
+                theirs={clash}
+                mine={clash.map((c) => (c.field === "name" ? name : description).value).join("\n\n")}
+                busy={pending}
+                onKeepMine={chooseTexts("mine")}
+                onUseTheirs={chooseTexts("theirs")}
+              />
+            )}
             <button className="btn-primary" disabled={pending}>{t("Guardar")}</button>
           </form>
         </Section>

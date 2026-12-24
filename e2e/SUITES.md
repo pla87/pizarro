@@ -899,11 +899,12 @@ start`), unas cabeceras `X-Real-IP` / `X-Forwarded-For` inventadas no llegan a l
 condiciones y licencia llegan pintadas sin JavaScript. Desde la ronda 90: `reintento` (la respuesta de un alta se pierde y
 al repetir no se crea dos veces) y `ajustes` (guardar una etiqueta no pisa el color que puso otra persona, el foco al
 editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Desde la
-ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no).
+ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no) y
+`choque` (dos administradores cambian la misma descripción del proyecto: el aviso, «Quedarme con la mía» y «Usar la otra»).
 Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,ajustes
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,ajustes,choque
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)

@@ -5,7 +5,7 @@ import { addMemberToProject } from "@/lib/project-member-add";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import { actionContext, describeAction, noteProject } from "@/lib/action-context";
+import { actionContext, describeAction, noteProject, skipPublish } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { runAction } from "@/lib/action";
 import { assertProjectAccess, findManageableProject, lockProjectFor, visibleProjectsWhere } from "@/lib/access";
@@ -29,6 +29,7 @@ import { personDuties } from "@/lib/person-duties";
 import { mergeToggles, onlySent } from "@/lib/changed-fields";
 import { inTurn } from "@/lib/in-turn";
 import { sameName } from "@/lib/name-spaces";
+import { textHash } from "@/lib/text-version";
 import * as v from "@/lib/validation";
 import { dateToIso, isoToDate } from "@/lib/dates";
 import type { LabelOption } from "@/lib/types";
@@ -147,19 +148,40 @@ export async function createProject(name: string, options?: { templateId?: strin
   });
 }
 
-/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. */
-export async function updateProject(projectId: string, input: { name?: string; description?: string }) {
-  return runAction({ name: "projects.updateProject", args: [projectId, input] }, async () => {
+const PROJECT_TEXTS = ["name", "description"] as const;
+type ProjectTexts = Partial<Record<(typeof PROJECT_TEXTS)[number], string>>;
+
+/**
+ * Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. `since`: huellas (`textHash`) de los
+ * valores sobre los que se escribió. Si otra persona ha cambiado entretanto uno de los que vienen, no se guarda nada y
+ * `conflict` trae lo que hay ahora; sin huella, no se compara.
+ */
+export async function updateProject(projectId: string, input: ProjectTexts, since?: ProjectTexts) {
+  return runAction({ name: "projects.updateProject", args: [projectId, input] }, async (): Promise<{ conflict: ProjectTexts | null }> => {
     const user = await requireUser();
     const data = z.object({ name: v.name, description: z.string().max(2000) }).partial().parse(input);
-    await findManageableProject(user, projectId);
-    const before = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, description: true } });
-    const { name, description } = await db.project.update({ where: { id: projectId }, data, select: { name: true, description: true } });
+    const seen = z.object({ name: z.string().max(16), description: z.string().max(16) }).partial().parse(since ?? {});
+    const { id } = await findManageableProject(user, projectId);
+    const { before, after, clash } = await db.$transaction(async (tx) => {
+      // Con el proyecto bloqueado: de dos guardados a la vez del mismo campo, el segundo ya ve lo que puso el primero.
+      await lockProjectFor(tx, user, id, { manage: true });
+      const select = { name: true, description: true } as const;
+      const before = await tx.project.findUniqueOrThrow({ where: { id }, select });
+      const clash = PROJECT_TEXTS.filter((f) => data[f] !== undefined && data[f] !== before[f] && seen[f] !== undefined && seen[f] !== textHash(before[f]));
+      return { before, clash, after: clash.length ? null : await tx.project.update({ where: { id }, data, select }) };
+    });
+    if (!after) {
+      describeAction("No guardó los cambios del proyecto «{name}»: otra persona había cambiado lo mismo", { name: before.name });
+      skipPublish();
+      return { conflict: Object.fromEntries(clash.map((f) => [f, before[f]])) };
+    }
+    const { name, description } = after;
     const p = { from: before.name, name };
     if (name !== before.name && description !== before.description) describeAction("Cambió el nombre del proyecto «{from}» a «{name}» y su descripción", p);
     else if (name !== before.name) describeAction("Cambió el nombre del proyecto «{from}» a «{name}»", p);
     else if (description !== before.description) describeAction("Cambió la descripción del proyecto «{name}»", { name });
     revalidatePath("/", "layout");
+    return { conflict: null };
   });
 }
 

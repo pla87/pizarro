@@ -17,6 +17,7 @@ import { createUser, forcePasswordChange, updateUser } from "../../src/actions/u
 import { PALETTE } from "../../src/lib/constants";
 import { appStateVersion } from "../../src/lib/edit-conflict";
 import { getLicense, getPersonalUse } from "../../src/lib/license-registry";
+import { textHash } from "../../src/lib/text-version";
 
 const uniq = () => Math.random().toString(36).slice(2, 9);
 
@@ -50,6 +51,35 @@ describe("guardar solo lo que se ha tocado", () => {
     const own = await db.releaseTemplate.create({ data: { userId: admin.id, kind: "HEADER", name: "A", content: "la de la otra ventana", position: 1 } });
     expectOk(await updateReleaseTemplate(own.id, { name: "B" }));
     assert.equal((await db.releaseTemplate.findUniqueOrThrow({ where: { id: own.id } })).content, "la de la otra ventana");
+  });
+
+  test("nombre y descripción del proyecto: si otra persona ha cambiado lo mismo, no se pisa y se devuelve lo suyo", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const { project } = await makeProject();
+    await loginAs(admin);
+    const row = async () => { const p = await db.project.findUniqueOrThrow({ where: { id: project.id } }); return [p.name, p.description]; };
+    await db.project.update({ where: { id: project.id }, data: { name: "Web", description: "Al abrir" } });
+    const since = { name: textHash("Web"), description: textHash("Al abrir") };
+    // Otra persona cambia la descripción: el nombre se guarda, la descripción no, y con los dos no se guarda ninguno.
+    await db.project.update({ where: { id: project.id }, data: { description: "La de otra persona" } });
+    assert.deepEqual(expectOk(await updateProject(project.id, { name: "Web nueva" }, since)), { conflict: null });
+    assert.deepEqual(expectOk(await updateProject(project.id, { description: "La mía" }, since)), { conflict: { description: "La de otra persona" } });
+    assert.deepEqual(expectOk(await updateProject(project.id, { name: "Web mía", description: "La mía" }, since)), { conflict: { name: "Web nueva", description: "La de otra persona" } });
+    assert.deepEqual(await row(), ["Web nueva", "La de otra persona"]);
+    // El mismo texto que ya hay no es un choque; «Quedarme con la mía» guarda sobre lo que se ha visto.
+    assert.deepEqual(expectOk(await updateProject(project.id, { description: "La de otra persona" }, since)), { conflict: null });
+    assert.deepEqual(expectOk(await updateProject(project.id, { description: "La mía" }, { description: textHash("La de otra persona") })), { conflict: null });
+    assert.deepEqual(await row(), ["Web nueva", "La mía"]);
+
+    // A la vez: la otra persona guarda mientras esta espera el candado del proyecto.
+    let doing: ReturnType<typeof updateProject>;
+    await db.$transaction(async (tx) => {
+      await tx.project.update({ where: { id: project.id }, data: { description: "Justo antes" } });
+      doing = updateProject(project.id, { description: "Justo después" }, { description: textHash("La mía") });
+      await waitForLockWaiter();
+    }, { timeout: 15_000 });
+    assert.deepEqual(expectOk(await doing!), { conflict: { description: "Justo antes" } });
+    assert.deepEqual(await row(), ["Web nueva", "Justo antes"]);
   });
 
   test("campos opcionales y proyectos en los que trabajo: se aplica la diferencia con lo que se veía", async () => {
