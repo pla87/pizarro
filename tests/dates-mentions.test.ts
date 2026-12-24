@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDaysIso, daysBetween, dueStatus, formatDay, isoInZone, msUntilNextDay, todayIso } from "../src/lib/dates";
+import { addDaysIso, daysBetween, dueStatus, formatDay, fullYear, isoInZone, msUntilNextDay, todayIso } from "../src/lib/dates";
 import { excerpt, extractMentionIds, mentionToken, mentionsToMarkdown, mentionsToPlain } from "../src/lib/mentions";
 
 test("estado de plazo", () => {
@@ -13,6 +13,12 @@ test("estado de plazo", () => {
   assert.equal(dueStatus("2026-10-30", false, today), "ok");
   assert.equal(daysBetween("2026-10-30", "2026-11-02"), 3);
   assert.match(formatDay("2026-11-02", "2026-10-18"), /2 nov/);
+});
+
+test("una fecha tecleada con el año en dos cifras es de este siglo", () => {
+  assert.equal(fullYear("0027-12-31"), "2027-12-31");
+  assert.equal(fullYear("0000-01-02"), "2000-01-02");
+  for (const same of ["2027-12-31", "0202-01-01", "1999-01-01", ""]) assert.equal(fullYear(same), same);
 });
 
 test("menciones", () => {

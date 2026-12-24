@@ -14,7 +14,7 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useIntlLocale, useLocale, useT } from "@/i18n/client";
-import { dueStatus } from "@/lib/dates";
+import { dueStatus, fullYear } from "@/lib/dates";
 import { mentionsToPlain } from "@/lib/mentions";
 import { defaultRecurrenceDay, type RecurrenceRule } from "@/lib/recurrence-date";
 import { COLOR_NAME, hasEvergreenTasks, kindBadgeStyle, MAX_SUBTASKS, MAX_TITLE, swatchBorder } from "@/lib/constants";
@@ -41,6 +41,7 @@ import { actionTextFits, readOneTask, strictJsonFormat, TASK_JSON_MAX_CHARS } fr
 import { acceptsPastedText, copyTextLater, eventIsFor, hasTextSelection, isCopyKey } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
 import { isSessionExpiredMessage, useToast } from "../ui/Toast";
+import { BAD_DATE } from "../ui/typedDate";
 import { isOfflineMessage, loadWhenOnline } from "@/lib/connection";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { textHash, type TextSince } from "@/lib/text-version";
@@ -895,10 +896,16 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // Fecha límite a medio escribir (ver su campo): se guarda al salir, con Intro o al elegirla en el calendario.
   const [dueDraft, setDueDraft] = useState<string | null>(null);
   const dueKey = useRef(0);
-  const commitDue = (v: string) => {
+  const commitDue = (el: HTMLInputElement) => {
+    // El año en dos cifras («31/12/27») es 2027. A medias (sin día, mes o año) el campo está «vacío» para el navegador: se
+    // queda la que había, con un aviso; antes la borraba sin decir nada.
+    const v = fullYear(el.value);
     setDueDraft(null);
-    // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida (o vacía), y si cambia.
-    if ((v === "" || v.slice(0, 4) >= "1900") && v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
+    if (el.validity.badInput || (v !== "" && v.slice(0, 4) < "1900")) {
+      el.value = task.dueDate ?? "";
+      return toast(t(BAD_DATE), "error");
+    }
+    if (v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
   };
   const dropping = useFileDrop((files) => void upload(files), dropAnchor);
   // El arrastre va sobre la descripción en edición con alguna imagen (ver el aviso de soltar).
@@ -1587,7 +1594,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    commitDue(e.currentTarget.value);
+                    commitDue(e.currentTarget);
                   } else {
                     dueKey.current = Date.now();
                   }
@@ -1598,9 +1605,9 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   // Elegida en el calendario del navegador (o borrada con su botón), al momento.
                   const v = e.target.value;
                   setDueDraft(v);
-                  if (Date.now() - dueKey.current > 300) commitDue(v);
+                  if (Date.now() - dueKey.current > 300 && (v === "" || v.slice(0, 4) >= "1900")) commitDue(e.target);
                 }}
-                onBlur={(e) => commitDue(e.currentTarget.value)}
+                onBlur={(e) => commitDue(e.currentTarget)}
               />
             )}
           </Field>

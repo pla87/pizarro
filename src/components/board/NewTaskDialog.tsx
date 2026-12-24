@@ -18,6 +18,7 @@ import { Lightbox } from "../ui/Lightbox";
 import { Modal } from "../ui/Modal";
 import { useShortcut } from "./shortcuts";
 import { useToast } from "../ui/Toast";
+import { typedDateProps } from "../ui/typedDate";
 import { useDropGone } from "./useDropGone";
 import { useBoard } from "./context";
 import { useLostColumn, useProjectForm } from "./useProjectForm";
@@ -756,7 +757,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
           </div>
           <div className="min-w-0">
             <label className="label truncate" htmlFor={`${uid}-due`}>{t("Fecha límite")}</label>
-            <input id={`${uid}-due`} type="date" min="1900-01-01" max="2999-12-31" className="input" value={dueDate} onChange={(e) => changeDue(e.target.value)} />
+            <input id={`${uid}-due`} type="date" min="1900-01-01" max="2999-12-31" className="input" value={dueDate} onChange={(e) => changeDue(e.target.value)} {...typedDateProps(changeDue)} />
           </div>
           <div className="col-span-2 min-w-0">
             <label className="label" htmlFor={`${uid}-repeat`}>{t("Repetir")}</label>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { addDaysIso, nextWeekdayIso } from "@/lib/dates";
+import { addDaysIso, fullYear, nextWeekdayIso } from "@/lib/dates";
 import { useT } from "@/i18n/client";
 import { PopoverPanel } from "../ui/Popover";
 
@@ -25,6 +25,8 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   const lastKey = useRef(0);
   // Al teclear el año, Chrome emite 0002, 0020… : solo vale una fecha completa y válida.
   const valid = (v: string) => !!v && v.slice(0, 4) >= "1900";
+  // Lo escrito, al guardarlo: «31/12/27» es 2027.
+  const typed = fullYear(draft);
   /**
    * Guarda `day` si es distinta de la que tenía; si es la misma, solo cierra (sin llamar al servidor: elegir «Mañana» en
    * una tarea que ya vencía mañana no es un cambio, ni en Logs ni en deshacer).
@@ -35,7 +37,7 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
   };
   /** Al salir: guarda la fecha escrita si es válida y distinta; si no, solo cierra. */
   const commitOrClose = () => {
-    if (valid(draft)) pick(draft);
+    if (valid(typed)) pick(typed);
     else onClose();
   };
   const quick: { label: string; day: string | null }[] = [
@@ -71,7 +73,7 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (valid(draft)) pick(draft);
+            if (valid(typed)) pick(typed);
           } else {
             lastKey.current = Date.now();
           }
@@ -79,7 +81,7 @@ export function DueDatePopover({ anchor, value, today, onPick, onClose }: {
         onBlur={(e) => {
           // A un atajo del propio panel (Hoy, Mañana…): ese ya guarda lo suyo.
           if (e.relatedTarget instanceof Node && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
-          if (valid(draft) && draft !== (value ?? "")) onPick(draft);
+          if (valid(typed) && typed !== (value ?? "")) onPick(typed);
         }}
         onChange={(e) => {
           const v = e.target.value;
