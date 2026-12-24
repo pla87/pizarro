@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
-import { addComment, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, moveTasks, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
+import { addComment, addSubtask, addSubtasks, archiveTasks, createTask, deleteAttachment, deleteSubtask, deleteTasks, deleteTaskLink, editComment, moveTask, moveTasks, restoreTask, updateSubtask, updateTask } from "../../src/actions/tasks";
 import { createColumn, deleteColumn, placeColumn, renameColumn, setColumnRole, setColumnShareOut, setColumnWipLimit } from "../../src/actions/columns";
 import { generateShareWeb, setProjectShareOut } from "../../src/actions/share-out";
 import { deleteLabel, moveDeliverable } from "../../src/actions/projects";
@@ -76,6 +76,24 @@ describe("deshacer con cambios ajenos posteriores", () => {
     const done = expectOk(await undoChecked(f.project.id, null, res.conflict.entryId));
     assert.ok(done.applied);
     assert.equal(await db.task.count({ where: { id: created.id } }), 0);
+  });
+
+  test("deshacer la creación: cuenta también las subtareas de otras personas, no las propias ni las que ya no están", async () => {
+    const { me, ana, f } = await team();
+    await loginAs(me);
+    const created = expectOk(await createTask({ projectId: f.project.id, columnId: f.columns.todo, title: "Mudanza", kindId: f.kindId, subtasks: ["Cajas"] }));
+    await loginAs(ana);
+    const largo = "x".repeat(190);
+    for (const title of ["Furgoneta", largo, "Me la quitan"]) expectOk(await addSubtask(created.id, title));
+    expectOk(await addSubtasks(created.id, ["Luz", "Agua", "Gas"]));
+    const rows = await db.subtask.findMany({ where: { taskId: created.id }, select: { id: true, title: true } });
+    await loginAs(me);
+    expectOk(await deleteSubtask(rows.find((s) => s.title === "Me la quitan")!.id));
+    await db.undoEntry.deleteMany({ where: { projectId: f.project.id, taskId: created.id, label: { contains: "Borró" } } });
+    const res = expectOk(await undoChecked(f.project.id));
+    assert.ok(res.conflict, "debe pedir confirmación");
+    assert.match(res.conflict.message, /También se borrará lo que añadieron: 5 subtareas\. ¿Deshacer igualmente\?$/);
+    assert.equal(res.conflict.danger, true);
   });
 
   test("un comentario de «Compartir fuera» (sin usuario) en una tarea que se borraría también avisa, con su nombre", async () => {

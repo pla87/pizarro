@@ -81,6 +81,7 @@ async function applyLast(kind: UndoKind, projectId: string, taskId?: string | nu
 /** Lista legible de lo que otros añadieron a una tarea que se va a quitar («2 comentarios, 1 adjunto»). */
 function addedItems(a: UndoConflicts["added"], t: T): string {
   const parts: string[] = [];
+  if (a.subtasks) parts.push(a.subtasks === 1 ? t("1 subtarea") : t("{n} subtareas", { n: a.subtasks }));
   if (a.comments) parts.push(a.comments === 1 ? t("1 comentario") : t("{n} comentarios", { n: a.comments }));
   if (a.attachments) parts.push(a.attachments === 1 ? t("1 adjunto") : t("{n} adjuntos", { n: a.attachments }));
   if (a.links) parts.push(a.links === 1 ? t("1 enlace") : t("{n} enlaces", { n: a.links }));

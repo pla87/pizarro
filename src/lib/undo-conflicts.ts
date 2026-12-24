@@ -2,10 +2,12 @@ import "server-only";
 import { isUniqueColumnRole, type ColumnRoleValue } from "./constants";
 import { db } from "./db";
 import { COLUMN_LEFT_KEYS, fingerprintOps, type UndoOp } from "./undo";
+import { decodeLabel, type Label } from "./undo-label";
 
 // Antes de deshacer (o rehacer) se mira si otra persona cambió después lo que la entrada va a tocar: su historial
 // (TaskEvent) en esas tareas desde que se creó la entrada y, si la entrada quita una tarea entera (deshacer su
-// creación o rehacer su borrado), lo que otros le añadieron (comentarios, adjuntos, enlaces), que se iría con ella.
+// creación o rehacer su borrado), lo que otros le añadieron (subtareas, comentarios, adjuntos, enlaces), que se iría con
+// ella.
 // No se aplica nada: quien llama pide confirmación y, si la persona acepta, aplica la entrada (ver actions/undo.ts).
 
 /** Códigos del historial que son de las filas hijas, no de los campos de la tarjeta. */
@@ -19,7 +21,7 @@ export interface UndoConflicts {
   /** Cuántas tareas toca la entrada (para decir «esta tarea» o «N de estas tareas»). */
   affected: number;
   /** Lo que otros añadieron a tareas que la entrada va a quitar (se borraría con ellas). */
-  added: { comments: number; attachments: number; links: number };
+  added: { subtasks: number; comments: number; attachments: number; links: number };
   /** La huella de la entrada cambió pero el historial no dice quién (cambios que no dejan historial). */
   generic: boolean;
   /** Un rol que solo tiene una columna («Siguiente salto», «En producción») lo tiene ahora otra, que lo perdería. */
@@ -45,6 +47,46 @@ async function columnConflicts(ops: UndoOp[], userId: string, projectId: string,
   const wanted = columnOps.flatMap((op) => (op.t === "column.set" && op.data.role && isUniqueColumnRole(op.data.role) ? [op.data.role as "NEXT_RELEASE" | "IN_PRODUCTION"] : []));
   const holder = wanted.length ? await db.column.findFirst({ where: { projectId, role: { in: wanted }, id: { notIn: [...own] } }, select: { name: true, role: true } }) : null;
   return { changed, shareLink, roleFrom: holder ? { column: holder.name, role: holder.role as ColumnRoleValue } : null };
+}
+
+/** Subtareas que añadió esa línea del historial: el nombre de una suelta o cuántas se pegaron; null si no añadió ninguna. */
+function subtasksAdded(label: Label | null): string | number | null {
+  if (!label?.p) return null;
+  if (label.k === "Añadió la subtarea «{subtask}» en «{task}»") return String(label.p.subtask);
+  if (label.k !== "Añadió {subs} en «{task}»" && label.k !== "Sustituyó las subtareas por las pegadas ({subs})") return null;
+  const subs = label.p.subs as Label; // subtasksN
+  return Number(subs.p?.n ?? 1);
+}
+
+/**
+ * Cuántas subtareas de esas tareas las pusieron otras personas. Una subtarea no guarda quién la añadió: se cuentan las del
+ * historial (`events`, los de otros) que siguen ahí. Las sueltas, por su nombre; las pegadas de una vez, por cuántas eran.
+ * Nunca más de las que tiene la tarea.
+ */
+async function foreignSubtasks(events: readonly { taskId: string; label: string }[]): Promise<number> {
+  if (!events.length) return 0;
+  const left = new Map<string, string[]>();
+  for (const s of await db.subtask.findMany({ where: { taskId: { in: [...new Set(events.map((e) => e.taskId))] } }, select: { taskId: true, title: true } })) {
+    (left.get(s.taskId) ?? left.set(s.taskId, []).get(s.taskId)!).push(s.title);
+  }
+  let total = 0;
+  const pasted: { taskId: string; n: number }[] = [];
+  for (const e of events) {
+    const change = subtasksAdded(decodeLabel(e.label));
+    const titles = left.get(e.taskId);
+    if (!change || !titles) continue;
+    if (typeof change === "number") {
+      pasted.push({ taskId: e.taskId, n: change });
+      continue;
+    }
+    // El historial recorta los nombres muy largos (encodeLabel): vale el que empieza igual.
+    const at = titles.findIndex((x) => x === change || (change.endsWith("…") && x.startsWith(change.slice(0, -1))));
+    if (at < 0) continue; // ya la borraron o la renombraron
+    titles.splice(at, 1);
+    total++;
+  }
+  for (const { taskId, n } of pasted) total += left.get(taskId)!.splice(0, n).length;
+  return total;
 }
 
 /**
@@ -80,7 +122,7 @@ export async function findUndoConflicts(
         db.taskEvent.findMany({
           where: { taskId: { in: all }, projectId, createdAt: { gt: since }, OR: [{ userId: null }, { userId: { not: userId } }] },
           orderBy: { createdAt: "asc" },
-          select: { taskId: true, userName: true, code: true },
+          select: { taskId: true, userName: true, code: true, label: true },
         }),
         removedTasks.size
           ? db.taskComment.findMany({ where: { taskId: { in: [...removedTasks] }, createdAt: { gt: since }, deletedAt: null, OR: [{ authorId: null }, { authorId: { not: userId } }] }, select: { taskId: true, authorName: true, author: { select: { name: true } } } })
@@ -108,7 +150,12 @@ export async function findUndoConflicts(
   for (const c of comments) note(c.taskId, c.author?.name ?? c.authorName);
   for (const a of attachments) note(a.taskId, a.createdBy?.name);
   for (const l of links) note(l.taskId, l.createdBy?.name);
-  const added = { comments: comments.length, attachments: attachments.length, links: links.length };
+  const added = {
+    subtasks: removedTasks.size ? await foreignSubtasks(events.filter((e) => e.code === "subtask" && removedTasks.has(e.taskId))) : 0,
+    comments: comments.length,
+    attachments: attachments.length,
+    links: links.length,
+  };
   const affected = all.length;
   const columns = await columnConflicts(ops, userId, projectId, since);
   if (hit.size) return { names, tasks: hit.size, affected, added, generic: false, shareLink: columns.shareLink, roleFrom: columns.roleFrom };
