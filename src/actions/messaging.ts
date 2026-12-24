@@ -9,6 +9,7 @@ import { describeAction } from "@/lib/action-context";
 import { onlySent } from "@/lib/changed-fields";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { inTurn } from "@/lib/in-turn";
 import { appUrl } from "@/lib/mail";
 import { getMyChannels } from "@/lib/messaging";
 import { clearTelegram, loadMessagingConfig, saveTelegramToken, saveWhatsappSettings as persistWhatsapp, setTelegramEnabled, setWhatsappCodeTemplateError, setWhatsappEnabled, whatsappSettingsVersion } from "@/lib/messaging-config";
@@ -147,7 +148,7 @@ interface WhatsappForm extends WhatsappSettingsInput {
 }
 
 export async function saveWhatsappSettings(form: WhatsappForm) {
-  return runAction({ name: "settings.saveWhatsapp" }, async () => {
+  return runAction({ name: "settings.saveWhatsapp" }, () => inTurn("whatsapp-settings", async () => {
     await requireAdmin();
     const checked = validateWhatsappSettings(form);
     if (!checked.ok) throw new AppError(checked.error);
@@ -171,7 +172,7 @@ export async function saveWhatsappSettings(form: WhatsappForm) {
     });
     revalidatePath("/admin/integrations");
     return { complete: cfg.complete, active: cfg.active, version: whatsappSettingsVersion(whatsappSettings) };
-  });
+  }));
 }
 
 export async function setWhatsappActive(enabled: boolean) {

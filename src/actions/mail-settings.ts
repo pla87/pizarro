@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { AppError } from "@/lib/errors";
+import { inTurn } from "@/lib/in-turn";
 import { logEvent, logText } from "@/lib/log";
 import { loadMailConfig, saveMailSettings as persist } from "@/lib/mail-config";
 import { sendMail } from "@/lib/mail";
@@ -26,7 +27,7 @@ interface MailSettingsForm extends MailSettingsInput {
 }
 
 export async function saveMailSettings(form: MailSettingsForm) {
-  return runAction({ name: "settings.saveMail" }, async () => {
+  return runAction({ name: "settings.saveMail" }, () => inTurn("mail-settings", async () => {
     await requireAdmin();
     if (envMailConfig()) throw new AppError("El envío de emails está configurado en el servidor (variables SMTP_*) y no se puede cambiar aquí.");
     const checked = validateMailSettings(form);
@@ -47,7 +48,7 @@ export async function saveMailSettings(form: MailSettingsForm) {
     });
     revalidatePath("/admin/integrations");
     return { settings: after };
-  });
+  }));
 }
 
 /** Envía un email de prueba al propio administrador con la configuración guardada; si falla, devuelve el error del servidor SMTP (sin secretos). */
