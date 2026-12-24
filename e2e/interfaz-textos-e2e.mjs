@@ -95,9 +95,14 @@ if (only.includes("admin")) {
       await L.eqEventually("INTEGRATIONS: al cancelar se cierra…", () => ask.count(), 0);
       L.eq("INTEGRATIONS: …y el secreto sigue guardado", await stateOf("google.clientSecretEnc"), "no-descifrable");
       const mail = page.locator("section#avisos-email");
+      await L.q(`UPDATE "User" SET "twoFactorMethod"='EMAIL' WHERE email=$1`, [L.ADMIN]);
+      await page.reload();
+      await mail.waitFor({ timeout: 20000 });
       const askMail = page.getByRole("dialog", { name: "Desactivar el envío de emails" });
       await mail.getByRole("button", { name: "Desactivar el envío de emails" }).click();
       await askMail.waitFor({ timeout: 10000 });
+      L.check("INTEGRATIONS: …y dice quién se quedaría fuera (entra con un código por email)", (await askMail.innerText()).includes("no podrás volver a entrar"), await askMail.innerText());
+      await L.q(`UPDATE "User" SET "twoFactorMethod"=NULL WHERE email=$1`, [L.ADMIN]);
       await askMail.getByRole("button", { name: "Cancelar" }).click();
       await L.eqEventually("INTEGRATIONS: «Desactivar el envío de emails» pregunta; al cancelar se cierra…", () => askMail.count(), 0);
       L.eq("INTEGRATIONS: …y el servidor sigue guardado", await stateOf("mail.host"), "smtp.example.com");

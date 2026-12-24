@@ -2,6 +2,7 @@
 // preajustes y la regla de precedencia (las variables SMTP_* del servidor ganan a lo guardado en Administración).
 // La usan el cliente (preajuste de Gmail), el servidor y el script de rotación de claves.
 
+import type { T } from "@/i18n/shared";
 import { editVersion } from "./edit-conflict-core";
 import { envText } from "./env-flag";
 
@@ -218,6 +219,20 @@ export function validateMailSettings(input: MailSettingsInput): { ok: true; valu
   if (!isEmailAddress(fromAddress)) return { ok: false, error: "El email del remitente no es válido." };
   const mode = parseMailMode(String(input.mode ?? ""), host, { user, fromName, fromAddress });
   return { ok: true, value: { host, port, secure: Boolean(input.secure), user, fromName, fromAddress, mode } };
+}
+
+/**
+ * Quién se queda fuera al desactivar el email: las personas activas que entran con un código que les llega por ahí (`me`: también
+ * quien lo desactiva). Podía ser toda la administración y la pregunta no lo decía.
+ */
+export function emailCodeWarning(users: { count: number; me: boolean }, t: T): string {
+  const { count, me } = users;
+  if (!count) return "";
+  const who =
+    count === 1
+      ? me ? t("Tú entras con un código que te llega por email: si sales, no podrás volver a entrar.") : t("1 persona entra con un código que le llega por email y no podrá volver a entrar.")
+      : me ? t("{n} personas, y tú entre ellas, entran con un código que les llega por email y no podrán volver a entrar.", { n: count }) : t("{n} personas entran con un código que les llega por email y no podrán volver a entrar.", { n: count });
+  return `${who} ${t("Antes hay que cambiar a la app de autenticación en Mi perfil → Verificación en dos pasos.")}`;
 }
 
 /** Qué revisar en los fallos de conexión más comunes (el texto del sistema sale en inglés y no lo dice); null si no es uno de ellos. */
