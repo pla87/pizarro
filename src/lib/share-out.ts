@@ -19,7 +19,7 @@ import { excerpt as makeExcerpt, mentionRegex, mentionsToPlain } from "./mention
 import { hasVisibleChar } from "./name-spaces";
 import { dueChangeExcerpt, externalExcerpt } from "./notification-text";
 import { notifyTask, taskFollowerIds } from "./notify";
-import { rateLimit, rateIp, releaseRateLimit } from "./rate-limit";
+import { rateLimit, rateIp, releaseRateLimit, reserveRateLimit } from "./rate-limit";
 import { publishChange } from "./realtime";
 import { spawnRecurrences } from "./recurrence";
 import {
@@ -219,15 +219,12 @@ export const shareDownloadAllowed = (share: ActiveShare): boolean => rateLimit(s
 export const releaseShareDownload = (share: ActiveShare): void => releaseRateLimit(shareDownloadKey(share));
 
 /**
- * Tope de bytes servidos por enlace y hora: suma el tamaño de lo que se va a servir (la miniatura, el suyo, no el del
- * original). Si no cabe, no se cuenta (el siguiente, más pequeño, aún puede pasar).
+ * Tope de bytes servidos por enlace y hora: reserva el tamaño entero de lo que se va a servir (la miniatura, el suyo, no el
+ * del original), para que muchas descargas a la vez no pasen juntas del tope. null si no cabe (y no se cuenta: el
+ * siguiente, más pequeño, aún puede pasar); si cabe, la función que devuelve los bytes que al final no se enviaron.
  */
-export function shareBytesAllowed(share: ActiveShare, size: number): boolean {
-  const key = `share-out:bytes:${share.key}`;
-  if (rateLimit(key, SHARE_LIMITS.bytes.limit, SHARE_LIMITS.bytes.windowMs, size)) return true;
-  releaseRateLimit(key, size);
-  return false;
-}
+export const reserveShareBytes = (share: ActiveShare, size: number): ((unsent: number) => void) | null =>
+  reserveRateLimit(`share-out:bytes:${share.key}`, SHARE_LIMITS.bytes.limit, SHARE_LIMITS.bytes.windowMs, size);
 
 /** Idioma de la página: el de la instalación (no hay nadie identificado). */
 export async function shareLocale(): Promise<{ locale: Locale; t: T }> {

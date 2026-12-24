@@ -5,11 +5,11 @@ import { CalendarClock, Check, EyeOff, Link2, Loader2, MailPlus, Pencil, Plus, T
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
-import { keepFocusNear } from "@/components/ui/keep-focus";
+import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
 import { cleanName, sameName } from "@/lib/name-spaces";
-import { useDraft, useServerState, useToggleDraft } from "@/components/useDraft";
+import { useDraft, useServerState, useTextDraft, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
 import {
   createDeliverable, createLabel, deleteDeliverable, deleteLabel, addProjectMember, deleteProject, removeProjectMember, setProjectVisibility, setAttachmentLimits, setGoogleShareMode, setTaskFields, updateDeliverable, updateLabel, updateProject,
@@ -42,10 +42,14 @@ import type { ProjectSettingsTab } from "./project-settings-tabs";
 import { KindsManager, type KindRow } from "@/components/kinds/KindsManager";
 import { setGeneralKindEnabled } from "@/actions/project-kinds";
 import { useActionTransition } from "@/components/useActionTransition";
-import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { useTypedText } from "@/components/board/typedText";
+import { whileLeaving } from "@/components/project/AccessWatch";
+import { confirmRemoveMember, personDutiesWarning } from "@/components/personDutiesWarning";
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
 import { copyText } from "@/components/ui/clipboard";
 import { actionThrowResult } from "@/lib/stale-action";
+import { textHash } from "@/lib/text-version";
+import { VersionChoiceNotice } from "@/components/ui/EditConflictNotice";
 
 interface Props {
   isAdmin: boolean;
@@ -114,8 +118,14 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
   const toast = useToast();
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
-  const name = useDraft(project.name);
-  const description = useDraft(project.description);
+  const name = useTextDraft(project.name);
+  const description = useTextDraft(project.description);
+  // Lo que ha guardado otra persona en un campo que también se ha cambiado aquí: no se guarda nada hasta elegir.
+  const [clash, setClash] = useState<{ field: "name" | "description"; label: string; text: string }[] | null>(null);
+  const clashBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (clash) clashBox.current?.focus();
+  }, [clash]);
   const zipMb = useDraft(String(project.releaseZipMaxMb));
   const taskMb = useDraft(String(project.taskAttachMaxMb));
   const shareMode = useDraft(project.googleShareMode);
@@ -130,6 +140,8 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
     () => name.changed || description.changed || fileMb.changed || taskMb.changed || zipMb.changed,
     () => confirm({ title: t("Cambios sin guardar"), message: t("Has cambiado los ajustes del proyecto y no los has guardado. ¿Salir y descartar los cambios?"), confirmLabel: t("Descartar cambios"), cancelLabel: t("Seguir editando"), danger: true }),
   );
+  // Si pierde el acceso con esto a medias, el aviso lo da para copiarlo (AccessWatch).
+  useTypedText(() => [name.changed && name.value, description.changed && description.value]);
   // Los miembros de un proyecto privado lo gestionan aunque no sean administradores.
   const isPrivateProject = project.visibility === "PRIVATE";
   // Al pasar a privado siguen con acceso los asignados (quien lo creó, entre ellos) y quien lo cambia: lo dice la confirmación.
@@ -143,6 +155,44 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
       toast(success);
       after?.();
     });
+
+  /** Guarda el nombre y la descripción que se han cambiado. `choice`: qué se queda de lo que chocaba (el aviso). */
+  const saveTexts = (choice?: "mine" | "theirs") => {
+    const theirs = choice ? Object.fromEntries((clash ?? []).map((c) => [c.field, c.text])) : {};
+    // El nombre, como lo guarda el servidor (sin espacios de más): si no, seguía contando como cambiado después de guardar.
+    const mine = { name: cleanName(name.value) || name.value, description: description.value, ...(choice === "theirs" ? theirs : {}) };
+    const base = { name: name.base, description: description.base, ...theirs };
+    name.set(mine.name);
+    name.rebase(base.name);
+    description.set(mine.description);
+    description.rebase(base.description);
+    const input = changedFields(mine, base);
+    // «Usar la otra» y nada más que guardar.
+    if (choice === "theirs" && !Object.keys(input).length) {
+      setClash(null);
+      return router.refresh();
+    }
+    start(async () => {
+      const res = await updateProject(project.id, input, { name: textHash(base.name), description: textHash(base.description) });
+      if (!res.ok) return toast(res.error, "error");
+      const { conflict } = res.data;
+      if (conflict) {
+        return setClash([
+          ...(conflict.name !== undefined ? [{ field: "name" as const, label: t("El nombre que ha guardado la otra persona:"), text: conflict.name }] : []),
+          ...(conflict.description !== undefined ? [{ field: "description" as const, label: t("La descripción que ha guardado la otra persona:"), text: conflict.description }] : []),
+        ]);
+      }
+      setClash(null);
+      name.rebase(mine.name);
+      description.rebase(mine.description);
+      toast(t("Proyecto actualizado"));
+    });
+  };
+  const chooseTexts = (choice: "mine" | "theirs") => (e: React.MouseEvent<HTMLButtonElement>) => {
+    const id = clash?.[0]?.field === "name" ? "p-name" : "p-desc";
+    focusWhenGone(e.currentTarget, () => document.getElementById(id));
+    saveTexts(choice);
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-6">
@@ -161,10 +211,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              // Como lo guarda el servidor (sin espacios de más): si no, el campo seguía contando como cambiado después de guardar.
-              const clean = cleanName(name.value) || name.value;
-              name.set(clean);
-              run(async () => updateProject(project.id, { ...(name.changed && clean !== project.name ? { name: clean } : {}), ...(description.changed ? { description: description.value } : {}) }), t("Proyecto actualizado"));
+              saveTexts();
             }}
           >
             <div>
@@ -175,6 +222,17 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
               <label className="label" htmlFor="p-desc">{t("Descripción")}</label>
               <textarea id="p-desc" className="input" rows={2} value={description.value} onChange={(e) => description.set(e.target.value)} maxLength={2000} />
             </div>
+            {clash && (
+              <VersionChoiceNotice
+                ref={clashBox}
+                message={t("Otra persona ha cambiado lo mismo mientras lo editabas. Lo tuyo aún no se ha guardado.")}
+                theirs={clash}
+                mine={clash.map((c) => (c.field === "name" ? name : description).value).join("\n\n")}
+                busy={pending}
+                onKeepMine={chooseTexts("mine")}
+                onUseTheirs={chooseTexts("theirs")}
+              />
+            )}
             <button className="btn-primary" disabled={pending}>{t("Guardar")}</button>
           </form>
         </Section>
@@ -182,7 +240,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
 
       {!isAdmin && isPrivateProject && (
         <Section id="members" title="Visibilidad" description="Privado: solo lo ven sus miembros (tampoco los administradores). Cualquiera de ellos añade o quita miembros.">
-          <MemberManager projectId={project.id} currentUserId={currentUserId} members={project.members} users={users} isPrivate />
+          <MemberManager projectId={project.id} projectName={project.name} currentUserId={currentUserId} members={project.members} users={users} isPrivate />
         </Section>
       )}
 
@@ -212,7 +270,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
                 {t("Miembros")}
                 {!isPrivateProject && <InfoTip topic={t("Miembros")}>{t("Los administradores ven todos los proyectos de equipo. Si añades a uno como miembro, el proyecto le sale en sus selectores y cuenta como miembro, igual que el resto.")}</InfoTip>}
               </div>
-              <MemberManager projectId={project.id} currentUserId={currentUserId} members={project.members} users={users} isPrivate={isPrivateProject} canInvite canResend={emailAvailable} />
+              <MemberManager projectId={project.id} projectName={project.name} currentUserId={currentUserId} members={project.members} users={users} isPrivate={isPrivateProject} canInvite canResend={emailAvailable} />
             </div>
           )}
           {visibility.changed && (
@@ -281,7 +339,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
             <button
               className="btn-danger"
               disabled={pending || !sameName(confirmName, project.name)}
-              onClick={() => run(() => deleteProject(project.id, confirmName), t("Proyecto borrado"), () => { router.push("/"); router.refresh(); })}
+              onClick={() => run(() => whileLeaving(project.id, () => deleteProject(project.id, confirmName)), t("Proyecto borrado"), () => { router.push("/"); router.refresh(); })}
             >
               <Trash2 size={15} /> {t("Borrar proyecto")}
             </button>
@@ -491,8 +549,9 @@ type MemberRow = {
  * confirmación). Tras añadir, invitar, reenviar o generar el
  * enlace queda a la vista para pasárselo («Copiar enlace»).
  */
-function MemberManager({ projectId, currentUserId, members, users, isPrivate, canInvite = false, canResend = false }: {
+function MemberManager({ projectId, projectName, currentUserId, members, users, isPrivate, canInvite = false, canResend = false }: {
   projectId: string;
+  projectName: string;
   currentUserId: string;
   members: MemberRow[];
   users: { id: string; name: string }[];
@@ -625,15 +684,17 @@ function MemberManager({ projectId, currentUserId, members, users, isPrivate, ca
                   const button = e.currentTarget;
                   if (asking.current) return;
                   asking.current = true;
-                  const warning = await personDutiesWarning(t, m.id, projectId, isMe);
-                  asking.current = false;
+                  let ok: boolean;
                   if (isMe) {
+                    const warning = await personDutiesWarning(t, m.id, projectId, true);
                     const question = t("¿Salir del proyecto? Dejarás de verlo salvo que otro miembro te vuelva a añadir.");
-                    if (!(await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true }))) return;
-                  } else if (warning && !(await confirm({ title: t("Quitar a {name}", { name: m.name }), message: warning, confirmLabel: t("Quitar"), danger: true }))) return;
+                    ok = await confirm({ title: t("Salir del proyecto"), message: warning ? `${question}\n\n${warning}` : question, confirmLabel: t("Salir"), danger: true });
+                  } else ok = await confirmRemoveMember(t, confirm, m, { id: projectId, name: projectName });
+                  asking.current = false;
+                  if (!ok) return;
                   if (!isMe) keepFocusNear(button);
                   run(
-                    () => removeProjectMember(projectId, m.id),
+                    () => (isMe ? whileLeaving(projectId, () => removeProjectMember(projectId, m.id)) : removeProjectMember(projectId, m.id)),
                     isMe ? t("Has salido del proyecto") : t("Miembro quitado"),
                     isMe
                       ? () => router.push("/")

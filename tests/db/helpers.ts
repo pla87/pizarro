@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { after } from "node:test";
+import { inflateRawSync } from "node:zlib";
 
 process.env.SESSION_SECRET ??= "x".repeat(48);
 process.env.COOKIE_SECURE ??= "false";
@@ -161,6 +162,9 @@ export async function makeTask(f: Fixture, opts: { title?: string; columnId?: st
 /** Exportar un proyecto como un administrador (con los emails de todas las personas citadas). */
 export const ADMIN_EXPORT = { userId: "", isAdmin: true };
 
+/** Contenido de una entrada en memoria del archivo de un proyecto (manifest.json, project.json), que va comprimida. */
+export const zipContent = (e: { body: unknown; deflatedSize?: number }): Buffer => (e.deflatedSize === undefined ? (e.body as Buffer) : inflateRawSync(e.body as Buffer));
+
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 /** La acción debe terminar bien; devuelve sus datos. */
@@ -202,6 +206,13 @@ export async function nowAfter(): Promise<Date> {
 export async function afterDone(): Promise<void> {
   const g = globalThis as unknown as { __pzAfter?: Promise<unknown>[] };
   while (g.__pzAfter?.length) await Promise.all(g.__pzAfter.splice(0));
+}
+
+/** Crea ya los avisos de asignación que esperan sus segundos (assigned-notices.ts), como si hubieran pasado. */
+export async function assignedDone(): Promise<void> {
+  await afterDone();
+  const { ASSIGN_NOTICE_DELAY_MS, deliverAssignedNotices } = await import("../../src/lib/assigned-notices");
+  await deliverAssignedNotices(new Date(Date.now() + ASSIGN_NOTICE_DELAY_MS + 1_000));
 }
 
 /** Espera a que alguna conexión de la base quede bloqueada esperando un candado (la acción ya llegó a la transacción y

@@ -1,4 +1,4 @@
-import { Marked } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 import { escapeHtml } from "./html-escape";
 import { formatDate } from "./format";
 import { formatSize } from "./format-size";
@@ -83,6 +83,7 @@ function internalHref(href: string, appOrigin: string | null): boolean {
  */
 export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null }): string {
   const marked = new Marked({ gfm: true, breaks: true });
+  const lines = new Map<Token, Token[]>();
   const own = (href: string): string | null => {
     const m = ATTACHMENT_SRC.exec(href.trim());
     return m && opts.attachments.has(m[1]!) ? m[1]! : null;
@@ -90,8 +91,20 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   // Dentro de un enlace, la imagen va sin el suyo propio (un <a> dentro de otro no es válido y el navegador lo parte).
   let inLink = 0;
   marked.use({
+    // Lo que sigue a cada casilla en su línea, para su nombre (sin él, el lector de pantalla no decía de qué era).
+    walkTokens: (token) => {
+      if (token.type !== "list_item" || !token.task) return;
+      const [first, second] = (token as Tokens.ListItem).tokens;
+      if (first?.type === "checkbox") lines.set(first, second?.type === "text" ? ((second as Tokens.Text).tokens ?? []) : []);
+      else if (first?.type === "paragraph" && first.tokens?.[0]?.type === "checkbox") lines.set(first.tokens[0], first.tokens.slice(1));
+    },
     renderer: {
       html: ({ text }) => escapeHtml(text),
+      checkbox(token) {
+        // Ya escapado (también las comillas): se quitan las etiquetas y queda texto que vale dentro de un atributo.
+        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(/\s+/g, " ").trim();
+        return `<input ${token.checked ? 'checked="" ' : ""}disabled="" type="checkbox"${label ? ` aria-label="${label}"` : ""}> `;
+      },
       link({ href, tokens }) {
         inLink++;
         let inner: string;

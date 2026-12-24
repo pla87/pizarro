@@ -21,6 +21,7 @@ import { useLostColumn, useProjectForm } from "./useProjectForm";
 import { TypeSelector } from "./TaskDialog";
 import { ColumnAssignsNote, columnDefaultKind, columnPerson } from "./NewTaskDialog";
 import { ProjectPicker } from "./ProjectPicker";
+import { useTypedText } from "./typedText";
 import { MAX_TASK_LABELS, MAX_TITLE } from "@/lib/constants";
 import { LabelToggles } from "./LabelToggles";
 import { MAX_CLIENT, PRIORITY_LABEL, TASK_PRIORITIES } from "@/lib/task-fields";
@@ -181,6 +182,7 @@ export function BulkTaskDialog({ initialColumnId, onClose, side, pickProject = f
     return true;
   };
   useUnsavedChangesGuard(!!text.trim(), () => !!text.trim(), requestClose);
+  useTypedText(() => [text]);
 
   const label = !lines.length
     ? t("Crear tareas")

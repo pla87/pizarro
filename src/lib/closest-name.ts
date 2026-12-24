@@ -15,6 +15,9 @@ export function sameNamed<T>(list: readonly T[], nameOf: (x: T) => string, name:
   return list.filter((x) => foldName(nameOf(x)) === want);
 }
 
+/** ¿Cuenta como terminada la columna que se llama así? (Para leer un CSV con tareas ya completadas: lib/foreign-import/tasks.ts.) */
+export const isDoneColumnOf = (columns: readonly { name: string; isDone: boolean }[]) => (name: string): boolean => sameNamed(columns, (c) => c.name, name)[0]?.isDone ?? false;
+
 /**
  * Etiqueta con ese nombre: tal cual o, si no la hay, sin la almohadilla de delante («#urgente»). Entre las que solo se
  * parecen, antes la que cambia solo en mayúsculas que la que cambia en tildes.

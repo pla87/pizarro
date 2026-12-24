@@ -1,4 +1,4 @@
-// «Aplicar plantilla» en Ajustes del proyecto → Tablero, en tres tandas (antes tres suites; juntas, un solo servidor):
+// «Aplicar plantilla» en Ajustes del proyecto → Tablero, en cuatro tandas (juntas, un solo servidor):
 //
 // - Ronda 50 (add, replace, perm, mobile): «Añadir lo que falte» (resumen antes de aplicar, no toca lo que hay) y
 //   «Cambiar a esta plantilla» (emparejar columnas y tipos con la sugerencia puesta, resumen, aplicar); otra persona con
@@ -14,18 +14,20 @@
 //   oculto con tareas, «Conservar (volverá a verse)», en español y en inglés; y una tarea archivada de una columna que el
 //   cambio une a otra sale en «Archivadas» como de esa columna y vuelve a ella al recuperarla (antes: «columna borrada» y
 //   a la primera columna).
+// - Ronda 93 (guardar): en Administración → Plantillas, guardar una plantilla creada desde un proyecto con más tipos de los
+//   que caben dice cuántos sobran, y con un tipo o una etiqueta repetidos, cuál, con el foco en su nombre.
 //
 // Límite de «Aplicar plantilla» (en la memoria del servidor): 5 cambios (aplicar o deshacer) por proyecto cada 10 minutos
 // y 20 por persona y hora. Cada escenario usa un proyecto con un id nuevo, así que la suite se puede repetir seguida con el
 // mismo servidor; el administrador gasta 8 cambios por pasada (add 2, replace 2, generales 2, paso2 1, archivada 1) y la
 // segunda persona, 5 (limite): dos pasadas por hora caben. Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-aplicar-e2e.mjs
-//   # PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada
+//   # PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada,guardar
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const PARTS = ["add", "replace", "perm", "mobile", "estilo", "fijas", "generales", "limite", "paso2", "en", "archivada"];
+const PARTS = ["add", "replace", "perm", "mobile", "estilo", "fijas", "generales", "limite", "paso2", "en", "archivada", "guardar"];
 const only = (process.env.PART || PARTS.join(",")).split(",");
 const unknown = only.filter((p) => !PARTS.includes(p));
 if (unknown.length) throw new Error(`PART desconocida: ${unknown.join(",")} (son ${PARTS.join(",")})`);
@@ -34,7 +36,7 @@ await L.prepareUsers();
 const [adm] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
 const [usr2] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.USER2]);
 // Prefijos de los proyectos de la suite: se borran al empezar cada escenario que los usa y al terminar.
-const PREFIXES = ["r50_tpl_project", "r51_tpl_", "bh50a_project"];
+const PREFIXES = ["r50_tpl_project", "r51_tpl_", "bh50a_project", "r93_tpl_"];
 const RUN = Date.now().toString(36);
 let seeds = 0;
 /** Id nuevo de proyecto (el límite por proyecto cuenta por id: así una pasada no gasta el de la siguiente). */
@@ -568,6 +570,58 @@ if (only.includes("archivada")) {
   // El aviso sale cuando llega la respuesta, que puede ser un poco después de que la base ya lo tenga: se espera.
   L.check("ARCH: el aviso dice «Materiales»", await page.getByText("Tarea restaurada en «Materiales»").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
   L.assertNoErrors("ARCH", [s]);
+  await s.ctx.close();
+}
+
+// --- Guardar una plantilla con tipos de más o repetidos ----------------------------------------------------------------
+if (only.includes("guardar")) {
+  L.scenario("guardar: una plantilla con tipos de más o repetidos dice cuántos sobran o cuál se repite");
+  await L.q(`DELETE FROM "Project" WHERE id LIKE 'r93_tpl_%'`);
+  await L.q(`DELETE FROM "ProjectTemplate" WHERE name='Plantilla r93'`);
+  const id = freshId("r93_tpl");
+  await L.q(`INSERT INTO "Project"(id,name,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ($1,'Zeta plantilla r93',true,$2,999995,NOW())`, [id, adm.id]);
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,$2)`, [id, adm.id]);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position,"isDone") VALUES ($1,$2,'Pendiente',1000,false)`, [`${id}_c`, id]);
+  await L.q(`INSERT INTO "TaskKind"(id,name,color,position,"projectId") SELECT $1 || '_k' || n, 'Tipo ' || n, '#64748b', n * 1000, $1 FROM generate_series(1, 32) n`, [id]);
+  await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ($1 || '_l1',$1,'Alta','#ef4444'),($1 || '_l2',$1,'Baja','#0ea5e9')`, [id]);
+  const s = await L.session();
+  const { page } = s;
+  // Administrador ya con la sesión abierta (al entrar, su cuenta pediría el segundo factor).
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE id=$1`, [adm.id]);
+  await page.goto(`${L.BASE}/admin/templates`);
+  await page.getByRole("button", { name: "Crear desde un proyecto…" }).click();
+  const pick = page.getByRole("dialog", { name: "Crear desde un proyecto" });
+  await pick.getByLabel("Proyecto").selectOption(id);
+  await pick.getByRole("button", { name: "Continuar" }).click();
+  const ed = page.getByRole("dialog", { name: "Nueva plantilla" });
+  await ed.waitFor();
+  await ed.locator("#tpl-name").fill("Plantilla r93");
+  const save = ed.getByRole("button", { name: "Guardar", exact: true });
+  const toast = (text) => page.locator("[data-toasts]").getByText(text, { exact: true }).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  await save.click();
+  L.check("GUARDAR: dice cuántos tipos sobran, cuántos hay y cuántos caben", await toast("Sobran 2 tipos propios: hay 32 y caben 30."), await page.locator("[data-toasts]").innerText().catch(() => ""));
+  await page.screenshot({ path: `${SHOTS}/r93-plantilla-sobran.png` });
+  await ed.getByRole("button", { name: "Quitar el tipo 32" }).click();
+  await ed.getByRole("button", { name: "Quitar el tipo 31" }).click();
+  // Con los que caben, uno repetido: dice cuál y deja el foco en su nombre.
+  const second = ed.getByRole("textbox", { name: "Nombre del tipo 2", exact: true });
+  await second.fill("Tipo 1");
+  await save.click();
+  L.check("GUARDAR: dice qué tipo se repite", await toast("El tipo «Tipo 1» está repetido: cambia el nombre de uno o quítalo."), await page.locator("[data-toasts]").innerText().catch(() => ""));
+  L.eq("GUARDAR: el foco va al nombre repetido, marcado", await second.evaluate((el) => [el === document.activeElement, el.getAttribute("aria-invalid")]), [true, "true"]);
+  await page.screenshot({ path: `${SHOTS}/r93-plantilla-repetido.png` });
+  await second.fill("Tipo 2");
+  const label = ed.getByRole("textbox", { name: "Nombre de la etiqueta 2", exact: true });
+  await label.fill("Alta");
+  await save.click();
+  L.check("GUARDAR: dice qué etiqueta se repite", await toast("La etiqueta «Alta» está repetida: cambia el nombre de una o quítala."), await page.locator("[data-toasts]").innerText().catch(() => ""));
+  await label.fill("Baja");
+  await save.click();
+  await ed.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("GUARDAR: corregida, se guarda con sus 30 tipos", (await L.q(`SELECT jsonb_array_length(kinds) n FROM "ProjectTemplate" WHERE name='Plantilla r93'`))[0]?.n, 30);
+  await L.q(`DELETE FROM "ProjectTemplate" WHERE name='Plantilla r93'`);
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE id=$1`, [adm.id]);
+  L.assertNoErrors("GUARDAR", [s]);
   await s.ctx.close();
 }
 

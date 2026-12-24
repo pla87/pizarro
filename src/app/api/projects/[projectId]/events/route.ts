@@ -1,7 +1,8 @@
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { closePresenceStream, openPresenceStream, presenceJson, subscribePresence } from "@/lib/presence";
-import { liveCursor, MAX_STREAMS_PER_USER, openStreamCount, registerStream, subscribeProject } from "@/lib/realtime";
+import { countUnread } from "@/lib/notification-access";
+import { liveCursor, MAX_STREAMS_PER_USER, openStreamCount, registerStream, subscribeProject, subscribeUnread } from "@/lib/realtime";
 import { currentSessionId, getCurrentUser, type CurrentUser } from "@/lib/session";
 import { getT } from "@/i18n/server";
 import { isShuttingDown } from "@/lib/shutdown";
@@ -104,6 +105,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
       // Estado completo de la presencia al conectar; después, solo cuando cambia.
       sendPresence(presenceJson(project.id));
       const unsubscribePresence = subscribePresence(project.id, sendPresence);
+      // Avisos creados o retirados fuera de una acción: el número de sin leer, para el contador de la cabecera.
+      const unsubscribeUnread = subscribeUnread(user.id, () => {
+        countUnread(user.id, user.role).then((count) => send(`event: unread\ndata: ${JSON.stringify({ count })}\n\n`), () => {});
+      });
       // Evento periódico con nombre (no un comentario: el navegador no los ve): mantiene viva la conexión a través de
       // proxies y le dice a la pestaña que el canal está sano (con él, el respaldo del tablero se espacia: Board.tsx).
       // Lleva también la posición del proyecto (`boot` y `seq`, como el saludo): la pestaña ve así si se perdió algún aviso
@@ -129,6 +134,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
         clearInterval(recheck);
         unsubscribe();
         unsubscribePresence();
+        unsubscribeUnread();
         closePresenceStream(streamId);
         unregister();
         try {

@@ -11,7 +11,7 @@ import { mapMentions } from "../src/lib/project-export/mentions";
 import { EXPORT_FORMAT, EXPORT_FORMAT_VERSION, type ExportManifest } from "../src/lib/project-export/types";
 import { assertSupportedVersion, upgrade } from "../src/lib/project-export/upgrade";
 import { isSafeEntryName, ZipFile, ZipReadError } from "../src/lib/zip-read";
-import { streamZip, streamZipSize, type StreamZipEntry } from "../src/lib/zip-stream";
+import { deflatedEntry, streamZip, streamZipSize, type StreamZipEntry } from "../src/lib/zip-stream";
 import { personLine } from "../src/lib/person-line";
 import { assertFast } from "./timing";
 
@@ -48,6 +48,42 @@ test("el ZIP en flujo mide lo anunciado y lo abren unzip y el lector propio", as
   } finally {
     await z.close();
   }
+});
+
+test("una entrada comprimida se abre igual, ocupa menos y conserva su tamaño y su CRC", async () => {
+  const data = Buffer.from(JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ ref: `t${i}`, title: `Tarea ${i * 7919}` }))));
+  const packed = await deflatedEntry("project.json", data);
+  assert.deepEqual([packed.size, packed.crc], [data.length, crc32(data)]);
+  assert.ok(packed.deflatedSize! < data.length / 3, String(packed.deflatedSize));
+  const entries = [buf("uno"), packed, buf("dos")];
+  const zip = await collect(entries);
+  assert.equal(zip.length, streamZipSize(entries));
+  const file = path.join(dir, "comprimida.zip");
+  writeFileSync(file, zip);
+  assert.match(execFileSync("unzip", ["-t", file]).toString(), /No errors detected/);
+  const z = await ZipFile.open(file);
+  try {
+    const e = z.find("project.json")!;
+    assert.deepEqual([e.method, e.size, e.compressedSize, z.find("f/dos.txt")!.method], [8, data.length, packed.deflatedSize, 0]);
+    assert.ok((await z.readAll(e, 1e7)).equals(data));
+    assert.equal((await z.readAll(z.find("f/dos.txt")!, 100)).toString(), "dos");
+    // El tope de quien la lee cuenta lo descomprimido, no lo que ocupa.
+    await assert.rejects(z.readAll(e, packed.deflatedSize! + 1), /demasiado grande/);
+  } finally {
+    await z.close();
+  }
+  await assert.rejects(collect([{ ...packed, deflatedSize: packed.deflatedSize! + 1 }]), /ha cambiado/);
+});
+
+test("lo que no ganaría nada, o se comprime tanto que el lector lo tomaría por una bomba, va sin comprimir", async () => {
+  const tiny = await deflatedEntry("a", Buffer.from("x"));
+  const same = await deflatedEntry("b", Buffer.alloc(20_000_000, "a"));
+  assert.deepEqual([tiny.deflatedSize, same.deflatedSize], [undefined, undefined]);
+  const file = path.join(dir, "bomba-no.zip");
+  writeFileSync(file, await collect([tiny, same, await deflatedEntry("c", Buffer.alloc(0))]));
+  const z = await ZipFile.open(file);
+  assert.deepEqual(z.entries.map((e) => [e.name, e.size]), [["a", 1], ["b", 20_000_000], ["c", 0]]);
+  await z.close();
 });
 
 test("una entrada que no cuadra con lo declarado corta el flujo", async () => {

@@ -5,6 +5,7 @@ import { projectPlanTemplates } from "@/lib/ai-plan-templates";
 import { dateToIso } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { requireUserPage } from "@/lib/session";
+import { AccessWatch } from "@/components/project/AccessWatch";
 import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
 import { projectSectionMetadata } from "../project-title";
@@ -111,6 +112,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
 
   return (
     <>
+      <AccessWatch projects={[{ id: project.id }]} />
       {asked.kind === "alias" && <CanonicalTabParam tab={tab} />}
       <ProjectSettings
         // Aplicar o deshacer una plantilla cambia etiquetas y campos, que el formulario guarda en su estado: se vuelve a montar.

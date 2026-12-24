@@ -15,13 +15,11 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { lockAssignable, projectUsersWhere } from "./access";
 import { recordTaskEvent } from "./action-context";
+import { queueAssignedNotices, type AssigneeChange } from "./assigned-notices";
 import { db } from "./db";
 import { assignedDueDate } from "./column-assign-core";
 import { dateToIso, isoToDate, todayIso } from "./dates";
 import { appTimeZone } from "./format";
-import { excerpt as makeExcerpt } from "./mentions";
-import { assignedBatchExcerpt } from "./notification-text";
-import { notifyTask } from "./notify";
 import { addUndo, type UndoOp } from "./undo";
 
 type Tx = Prisma.TransactionClient;
@@ -150,17 +148,17 @@ export async function finishAssignOnEnter(res: AssignOnEnterResult | null, actor
   const name = opts.personName ?? (await db.user.findUnique({ where: { id: res.rule.assigneeId }, select: { name: true } }))?.name ?? "?";
   for (const id of res.newlyAssigned) recordTaskEvent(id, "update", { k: "Asignó la tarea a {name}", p: { name } });
   for (const id of res.dated) recordTaskEvent(id, "update", { k: "Puso la fecha límite el {date}", p: { date: res.dueDate! } });
-  await notifyAssigned(res.rule, res.newlyAssigned, actorId, res.before);
+  const assigned = new Set(res.newlyAssigned);
+  await notifyAssigned(res.rule, res.before.filter((b) => assigned.has(b.id)).map((b) => ({ taskId: b.id, from: b.assigneeId })), actorId);
 }
 
-/** Aviso «te han asignado» a la persona de la columna: uno por lote. También descarta los avisos de fecha pendientes de otros. */
-export async function notifyAssigned(rule: { projectId: string; assigneeId: string }, taskIds: readonly string[], actorId: string | null, rows: readonly { id: string; title: string }[]): Promise<void> {
-  if (!taskIds.length) return;
+/**
+ * Aviso «te han asignado» a la persona de la columna, tras unos segundos (assigned-notices.ts): uno por lote. También
+ * descarta los avisos de fecha pendientes de otros.
+ */
+export async function notifyAssigned(rule: { assigneeId: string }, changes: readonly AssigneeChange[], actorId: string | null): Promise<void> {
+  if (!changes.length) return;
   // Como dropPendingDueChanges (updateTask), de una vez para todo el lote.
-  await db.pendingDueNotice.deleteMany({ where: { taskId: { in: [...taskIds] }, recipientId: { not: rule.assigneeId } } });
-  const first = rows.find((r) => r.id === taskIds[0]);
-  await notifyTask({
-    type: "ASSIGNED", actorId, taskId: taskIds[0]!, projectId: rule.projectId, recipientIds: [rule.assigneeId],
-    excerpt: taskIds.length === 1 && first ? makeExcerpt(first.title) : assignedBatchExcerpt(taskIds.length),
-  });
+  await db.pendingDueNotice.deleteMany({ where: { taskId: { in: changes.map((c) => c.taskId) }, recipientId: { not: rule.assigneeId } } });
+  await queueAssignedNotices(changes, actorId);
 }

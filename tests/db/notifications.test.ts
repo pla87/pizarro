@@ -1,10 +1,10 @@
 // Avisos (menciones, asignaciones) y quién los recibe según la visibilidad del proyecto, contra PostgreSQL real.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
+import { assignedDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
 import { addComment, createTask, createTasks, updateTask } from "../../src/actions/tasks";
 import { mentionToken } from "../../src/lib/mentions";
-import { deliver, mentionEmail } from "../../src/lib/notify";
+import { deliver, mentionEmail, retryNoticeEmails } from "../../src/lib/notify";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -198,6 +198,7 @@ describe("avisos de asignación en lote", () => {
     const f = await makeProject({ members: [actor, assignee] });
     await loginAs(actor);
     const made = expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: [{ title: "Uno", kindId: f.kindId }, { title: "Dos", kindId: f.kindId }] }));
+    await assignedDone();
     const notes = await db.notification.findMany({ where: { userId: assignee.id, type: "ASSIGNED" } });
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.taskId, made[0]!.id);
@@ -212,6 +213,7 @@ describe("avisos de asignación en lote", () => {
     const f = await makeProject({ members: [actor, assignee] });
     await loginAs(actor);
     expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: ["a", "b", "c"].map((title) => ({ title, kindId: f.kindId })) }));
+    await assignedDone();
     const n = await db.notification.findFirstOrThrow({ where: { userId: assignee.id, type: "ASSIGNED" } });
     const en = makeT("en");
     assert.equal(notificationBody("ASSIGNED", n.excerpt, en, "en-US"), "3 tasks");
@@ -240,6 +242,7 @@ describe("avisos de asignación en lote", () => {
     }
     // Una sola tarea: el extracto sigue siendo su título.
     expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: [{ title: "Sola", kindId: f.kindId }] }));
+    await assignedDone();
     const one = await db.notification.findFirstOrThrow({ where: { userId: assignee.id, type: "ASSIGNED", excerpt: { not: n.excerpt } } });
     assert.equal(notificationBody("ASSIGNED", one.excerpt, en, "en-US"), "Sola");
   });
@@ -332,7 +335,7 @@ describe("reintento del email de un aviso", () => {
   };
 
   /** Un aviso de mención entregado contra un SMTP que responde `faults` (un fallo por intento). */
-  async function deliverWith(faults: SmtpFault[]) {
+  async function deliverWith(faults: SmtpFault[], delayMs = 100) {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });
     const task = await makeTask(f);
@@ -343,8 +346,8 @@ describe("reintento del email de un aviso", () => {
     const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     delete process.env.MAIL_OUTBOX_DIR;
     Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_FROM: "pizarro@example.com" });
-    mailRetry.delayMs = 100;
-    const row = () => db.notification.findUniqueOrThrow({ where: { id: n.id }, select: { emailSentAt: true, deliveryError: true } });
+    mailRetry.delayMs = delayMs;
+    const row = () => db.notification.findUniqueOrThrow({ where: { id: n.id }, select: { emailSentAt: true, emailRetryAt: true, deliveryError: true } });
     const logs = async (action: string) => {
       await flushLogs();
       return db.appLog.count({ where: { action, userId: user.id } });
@@ -360,7 +363,7 @@ describe("reintento del email de un aviso", () => {
       await new Promise<void>((r) => smtp.server.close(() => r()));
     };
     await deliver([n.id]);
-    return { row, logs, close, smtp };
+    return { row, logs, close, smtp, user, f, id: n.id };
   }
 
   test("un 451 que a la segunda sale queda como enviado, sin ningún fallo en Logs", async () => {
@@ -386,6 +389,62 @@ describe("reintento del email de un aviso", () => {
       assert.equal(d.smtp.attempts, 2);
     } finally {
       await d.close();
+    }
+  });
+
+  // Con la espera de verdad (un minuto) y sin temporizador: lo que queda es la fila, como tras un reinicio.
+  const inMinutes = (n: number) => new Date(Date.now() + n * 60_000);
+
+  test("el reintento queda en la base: tras un reinicio lo recoge la siguiente pasada, una sola vez", async () => {
+    const d = await deliverWith(["451"], 60_000);
+    try {
+      const waiting = await d.row();
+      assert.ok(waiting.emailRetryAt, "guardado para reintentarlo");
+      assert.deepEqual([waiting.emailSentAt, waiting.deliveryError], [null, null], "aún no se da por fallido");
+      assert.equal(await retryNoticeEmails(), 0, "todavía no le toca");
+      const tried = await Promise.all([retryNoticeEmails(inMinutes(2)), retryNoticeEmails(inMinutes(2))]);
+      assert.equal(tried[0]! + tried[1]!, 1, "dos pasadas a la vez no lo mandan dos veces");
+      const row = await d.row();
+      assert.ok(row.emailSentAt);
+      assert.equal(row.emailRetryAt, null);
+      assert.equal(d.smtp.attempts, 2);
+      assert.equal(await retryNoticeEmails(inMinutes(30)), 0);
+    } finally {
+      await d.close();
+    }
+  });
+
+  test("si el reintento falla, se suma a los fallos de los demás canales y no hay un tercero", async () => {
+    const d = await deliverWith(["451", "451"], 60_000);
+    try {
+      await db.notification.update({ where: { id: d.id }, data: { deliveryError: "telegram: caído" } });
+      assert.equal(await retryNoticeEmails(inMinutes(2)), 1);
+      const row = await d.row();
+      assert.match(row.deliveryError!, /^email: .*451.* \| telegram: caído$/s);
+      assert.equal(row.emailRetryAt, null);
+      assert.equal(await retryNoticeEmails(inMinutes(30)), 0);
+      assert.equal(d.smtp.attempts, 2);
+    } finally {
+      await d.close();
+    }
+  });
+
+  test("al reintentar se vuelve a mirar todo: sin acceso, sin querer esos emails o un día después, no sale", async () => {
+    const cases: [string, (d: Awaited<ReturnType<typeof deliverWith>>) => Promise<unknown>, number][] = [
+      ["sin acceso", (d) => db.user.update({ where: { id: d.user.id }, data: { active: false } }), 1],
+      ["sin querer emails", (d) => db.user.update({ where: { id: d.user.id }, data: { emailNotices: false } }), 1],
+      ["un día después", (d) => db.notification.update({ where: { id: d.id }, data: { createdAt: inMinutes(-25 * 60) } }), 0],
+    ];
+    for (const [name, change, tried] of cases) {
+      const d = await deliverWith(["451"], 60_000);
+      try {
+        await change(d);
+        assert.equal(await retryNoticeEmails(inMinutes(2)), tried, name);
+        const row = await d.row();
+        assert.deepEqual([row.emailSentAt, row.emailRetryAt, d.smtp.attempts], [null, null, 1], name);
+      } finally {
+        await d.close();
+      }
     }
   });
 });

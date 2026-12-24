@@ -252,6 +252,21 @@ try {
   await p.screenshot({ path: path.join(SHOTS, "paste-table-detail.png") });
   await U.closeDialog(p);
 
+  // Listas de Word: llegan como párrafos con la viñeta escrita y entran como listas, con sus niveles y su formato.
+  const wordItem = (text, marker, level) => `<p class=MsoListParagraphCxSpMiddle style='margin-left:${36 * level}.0pt;text-indent:-18.0pt;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${marker}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>${text}<o:p></o:p></p>`;
+  const wordHtml = `<html><head><style>p.MsoNormal{margin:0}</style></head><body><!--StartFragment--><p class=MsoNormal>Compra:<o:p></o:p></p>\r\n${wordItem("Pan", "·", 1)}\r\n${wordItem("Con <b>semillas</b>", "o", 2)}\r\n${wordItem("Leche", "·", 1)}\r\n<p class=MsoNormal>Pasos:<o:p></o:p></p>\r\n${wordItem("Ir", "1.", 1)}\r\n${wordItem("Volver", "2.", 1)}<!--EndFragment--></body></html>`;
+  const wordText = "Compra:\r\n·\tPan\r\no\tCon semillas\r\n·\tLeche\r\nPasos:\r\n1.\tIr\r\n2.\tVolver\r\n";
+  await openNew();
+  await p.locator('input[id$="-title"]').first().fill("Lista de Word");
+  await U.dialog(p).locator("[contenteditable=true]").first().click();
+  await pasteSynthetic({ bytes: null, html: wordHtml, text: wordText });
+  await sleep(500);
+  L.eq("WORD: la lista entra como lista, con su nivel de dentro", await U.dialog(p).locator("[contenteditable=true]").first().evaluate((el) => [el.querySelectorAll(":scope > ul > li").length, el.querySelectorAll("ul ul > li").length, el.querySelectorAll(":scope > ol > li").length, /[·§]/.test(el.textContent)]), [2, 1, 2, false]);
+  await p.screenshot({ path: path.join(SHOTS, "r93-lista-word.png") });
+  await p.keyboard.press("Alt+s");
+  await L.eqEventually("WORD: y se guarda como lista de Markdown", async () => ((await desc("Lista de Word")) ?? "").replace(/\n+/g, "\n").replace(/^ +/gm, "  "), "Compra:\n- Pan\n  - Con **semillas**\n- Leche\nPasos:\n1. Ir\n2. Volver");
+  await sleep(500);
+
   // Con el portapapeles real (Chrome limpia el HTML al escribirlo): una tabla de una web y Markdown en texto plano.
   await openNew();
   await p.locator('input[id$="-title"]').first().fill("Tabla real");
@@ -289,6 +304,10 @@ try {
   await sleep(500);
   L.eq("MARKDOWN: la tabla de la hoja entra como tabla Markdown", await ta.inputValue(), "Ventas:\n\n| Mes | Total |\n| --- | --- |\n| Enero | 1.200 |");
   L.eq("MARKDOWN: sin adjuntar la imagen de la hoja", await thumbs(), 0);
+  await p.keyboard.press("Control+a");
+  await pasteSynthetic({ bytes: null, html: wordHtml, text: wordText });
+  await L.eqEventually("MARKDOWN: una lista de Word entra con «- » y «1.»", () => ta.inputValue(), "Compra:\n- Pan\n    - Con semillas\n- Leche\nPasos:\n1. Ir\n2. Volver");
+  await p.keyboard.press("Control+z");
   await p.keyboard.press("Alt+s");
   await L.eqEventually("MARKDOWN: se guarda", () => desc("Hoja en Markdown"), "Ventas:\n\n| Mes | Total |\n| --- | --- |\n| Enero | 1.200 |");
   await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);

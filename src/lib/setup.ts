@@ -79,7 +79,7 @@ function validateSetupInput(i: Omit<SetupInput, "code">): { orgName: string; adm
   const orgName = i.orgName.trim();
   if (!orgName || orgName.length > 80) throw new AppError("Escribe el nombre de la organización (hasta 80 caracteres).");
   if (i.locale !== "es" && i.locale !== "en") throw new AppError("Idioma no válido.");
-  if (!validTimeZone(i.timeZone)) throw new AppError("Zona horaria no válida.");
+  if (!validTimeZone(i.timeZone)) throw new AppError("Zona horaria no válida. Elige una de la lista o escríbela como Europe/Madrid.");
   const adminName = i.adminName.trim();
   if (!adminName || adminName.length > 100) throw new AppError("Escribe tu nombre (hasta 100 caracteres).");
   // «Administrador» sí vale (ver reserved-names.ts); «Pizarro», «Soporte», «Sistema»… no.

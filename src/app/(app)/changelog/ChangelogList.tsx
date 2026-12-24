@@ -125,7 +125,7 @@ export function ChangelogList({ initial, total: initialTotal, currentVersion }: 
         {shown.map(({ v, changes }) => (
           <li key={v.id} id={versionAnchor(v.version)} tabIndex={-1} className="relative scroll-mt-4 outline-none">
             <span className="absolute top-1.5 -left-[31px] h-3 w-3 rounded-full border-2 border-white bg-brand-600 dark:border-slate-950" />
-            <div className="card p-5">
+            <div className="card p-5 break-words">
               <div className="flex flex-wrap items-baseline gap-x-3">
                 <h2 className="font-mono text-lg font-semibold">
                   <a href={`#${versionAnchor(v.version)}`} className="hover:underline"><Highlight text={`v${v.version}`} query={query} /></a>

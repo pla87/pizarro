@@ -9,7 +9,7 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import sharp from "sharp";
-import { ADMIN_EXPORT, db, loginAs, logout, makeKind, makeProject, makeTask, makeUser } from "./helpers";
+import { ADMIN_EXPORT, db, loginAs, logout, makeKind, makeProject, makeTask, makeUser, zipContent } from "./helpers";
 import { buildProjectExport, estimateProjectExport, exportFileName, projectSlug, type ProjectExport } from "../../src/lib/project-export/export";
 import { freeProjectName, importProjectFile, safeFileName, threadComments, type ImportUser } from "../../src/lib/project-export/import";
 import { clampTitle } from "../../src/lib/title-clamp";
@@ -52,10 +52,10 @@ async function zipTo(entries: StreamZipEntry[], name = `x${++seq}.zip`): Promise
   return file;
 }
 const entry = (name: string, b: Buffer): StreamZipEntry => ({ name, size: b.length, crc: crc32(b), body: b });
-const json = (b: StreamZipEntry["body"]) => JSON.parse((b as Buffer).toString("utf8"));
+const json = (e: StreamZipEntry) => JSON.parse(zipContent(e).toString("utf8"));
 
 const writeExport = (build: ProjectExport) => zipTo(build.entries, `exp${++seq}.zip`);
-const projectJsonOf = (build: ProjectExport): ProjectExportData => json(build.entries[1]!.body);
+const projectJsonOf = (build: ProjectExport): ProjectExportData => json(build.entries[1]!);
 
 /** Un archivo válido hecho a mano a partir de datos (para probar entradas manipuladas). */
 async function craft(data: unknown, files: Buffer[] = [], manifest: Partial<ExportManifest> & Record<string, unknown> = {}): Promise<string> {
@@ -645,11 +645,38 @@ describe("importación cortada por un reinicio", () => {
   });
 });
 
+describe("archivo comprimido", () => {
+  test("los datos van comprimidos y los adjuntos tal cual; se importa igual que uno sin comprimir (versiones anteriores)", async () => {
+    const { admin, projectId } = await richProject();
+    const built = await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT);
+    const file = await writeExport(built);
+    assert.equal((await stat(file)).size, built.size);
+    const archive = await openProjectArchive(file);
+    const methods = new Map(archive.zip.entries.map((e) => [e.name, e.method]));
+    const [pj] = archive.zip.entries.filter((e) => e.name === "project.json");
+    await archive.zip.close();
+    assert.deepEqual([methods.get("manifest.json"), methods.get("project.json")], [8, 8]);
+    assert.ok([...methods].filter(([n]) => n.startsWith("files/")).every(([, m]) => m === 0) && methods.size > 2);
+    assert.ok(pj!.compressedSize < pj!.size / 2, `${pj!.compressedSize} de ${pj!.size}`);
+    // El mismo archivo como lo escribían las versiones anteriores: sin comprimir.
+    const old = await zipTo([...built.entries.slice(0, 2).map((e) => entry(e.name, zipContent(e))), ...built.entries.slice(2)]);
+    assert.ok((await stat(old)).size > built.size);
+    const a = await importProjectFile(file, asImporter(admin), { isPrivate: false });
+    const b = await importProjectFile(old, asImporter(admin), { isPrivate: false });
+    assert.deepEqual(a.counts, b.counts);
+    const again = async (id: string) => {
+      const { project, ...rest } = projectJsonOf(await buildProjectExport(id, { attachments: true, scope: "all" }, ADMIN_EXPORT));
+      return { ...rest, project: { ...project, name: "" } };
+    };
+    assert.deepEqual((await again(a.projectId)).tasks.map((t) => [t.title, t.description.length, t.comments.length, t.attachments.map((x) => x.file)]), (await again(b.projectId)).tasks.map((t) => [t.title, t.description.length, t.comments.length, t.attachments.map((x) => x.file)]));
+  });
+});
+
 describe("importar: validación del archivo", () => {
   test("una versión del formato posterior se rechaza, y otro formato también", async () => {
     const { admin, projectId } = await richProject();
     const built = await buildProjectExport(projectId, { attachments: false, scope: "board" }, ADMIN_EXPORT);
-    const withManifest = (patch: Record<string, unknown>) => [entry("manifest.json", Buffer.from(JSON.stringify({ ...json(built.entries[0]!.body), ...patch }))), ...built.entries.slice(1)];
+    const withManifest = (patch: Record<string, unknown>) => [entry("manifest.json", Buffer.from(JSON.stringify({ ...json(built.entries[0]!), ...patch }))), ...built.entries.slice(1)];
     await assert.rejects(importProjectFile(await zipTo(withManifest({ formatVersion: 2 })), asImporter(admin), { isPrivate: false }), /más reciente/);
     await assert.rejects(importProjectFile(await zipTo(withManifest({ formatVersion: 0 })), asImporter(admin), { isPrivate: false }), /no es válida/);
     await assert.rejects(importProjectFile(await zipTo(withManifest({ format: "otra-cosa" })), asImporter(admin), { isPrivate: false }), /No es un archivo de proyecto de Pizarro/);
@@ -666,7 +693,7 @@ describe("importar: validación del archivo", () => {
       assert.rejects(importProjectFile(await zipTo(entries), asImporter(admin), { isPrivate: false }), re);
 
     // project.json cambiado a mano.
-    const pj = (built.entries[1]!.body as Buffer).toString().replace("Tarea completa", "Tarea cambiada");
+    const pj = zipContent(built.entries[1]!).toString().replace("Tarea completa", "Tarea cambiada");
     await reject([built.entries[0]!, entry("project.json", Buffer.from(pj)), ...built.entries.slice(2)], /SHA-256/);
     // Un fichero con el contenido cambiado (mismo nombre).
     const fileEntry = built.entries[2]!;
@@ -1100,9 +1127,20 @@ describe("piezas del exportador", () => {
       const est = await estimateProjectExport(f.project.id, options);
       const built = await buildProjectExport(f.project.id, options, ADMIN_EXPORT);
       const total = est.bytes + est.dataBytes;
+      const raw = built.entries.reduce((n, e) => n + e.size, 0);
       // La estimación no lee nada: basta con que acierte el orden de magnitud (±35 %).
-      assert.ok(total > built.size * 0.65 && total < built.size * 1.35, `${options.scope}: estimado ${total} B, real ${built.size} B`);
+      assert.ok(total > raw * 0.65 && total < raw * 1.35, `${options.scope}: estimado ${total} B, real ${raw} B`);
     }
+    // El archivo lleva esos datos comprimidos, y eso es lo que anuncia el diálogo. Con textos distintos en cada tarjeta
+    // (como los de verdad), el doble o la mitad como mucho.
+    const words = readFileSync("docs/MANUAL.md", "utf8").replace(/\s+/g, " ");
+    for (const [i, t] of tasks.entries()) {
+      await db.task.update({ where: { id: t.id }, data: { description: words.slice(i * 800, i * 800 + 700), comments: { updateMany: { where: {}, data: { body: words.slice(i * 800 + 700, i * 800 + 800) } } } } });
+    }
+    const est = await estimateProjectExport(f.project.id, { attachments: false, scope: "all" });
+    const { size } = await buildProjectExport(f.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT);
+    assert.ok(est.zipBytes > size / 2 && est.zipBytes < size * 2, `estimado ${est.zipBytes} B, real ${size} B`);
+    assert.ok(est.zipBytes < est.dataBytes / 2);
   });
 
   test("las mismas bytes de dos adjuntos se guardan una sola vez en el archivo", async () => {

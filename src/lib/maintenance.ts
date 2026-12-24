@@ -324,8 +324,8 @@ export function startMaintenance(): void {
   const g = globalThis as unknown as { __pzMaintenance?: boolean };
   if (g.__pzMaintenance) return;
   g.__pzMaintenance = true;
-  // Avisos de cambio de fecha agrupados: se revisan cada minuto (DUE_NOTIFY_POLL_MS, ver due-notices.ts).
-  void import("@/lib/due-notices").then((m) => m.startDueNoticeScheduler()).catch((err) => console.error("[maintenance] avisos de fecha", err));
+  // Avisos a la espera (fecha límite, asignaciones): se revisan cada minuto (notice-scheduler.ts).
+  void import("@/lib/notice-scheduler").then((m) => m.startNoticeScheduler()).catch((err) => console.error("[maintenance] avisos a la espera", err));
   // Exportaciones e importaciones de proyectos en segundo plano: cola propia y recuperación de las interrumpidas.
   void import("@/lib/transfer-jobs").then((m) => m.startTransferWorker()).catch((err) => console.error("[maintenance] transferencias de proyectos", err));
   // Copias de adjuntos de releases que quedaron a medias por un reinicio: se retoman al poco de arrancar (una vez).

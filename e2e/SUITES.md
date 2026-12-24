@@ -90,7 +90,8 @@ llega la respuesta del primero (antes esa respuesta le ponía la posición de la
 dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS`). También (R75) el panel de fijas:
 con el foco de teclado en la parte que abre la tarea, el anillo rodea la fila entera (chips incluidos) y no solo el
 título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Con un
-filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Misma base y servidor:
+filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Al archivar desde el detalle, el foco va a la
+tarjeta de al lado (ronda 93). Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas · QA_CPU_THROTTLE=4
@@ -182,9 +183,17 @@ demasiados y, al cerrar uno, vuelve a estar en vivo solo.
 Desde la ronda 89: `juntos` (en el móvil, cerrar una tarea deja la columna recordada; dos personas con la misma «Lista
 consolidada» abierta; borrar la columna elegida en «Varias tareas» pasa a otra y lo dice) y `corte` (la red cae justo tras
 el aviso de un cambio ajeno: la página y lo escrito siguen).
+Desde la ronda 93 (`avisado`): asignar una tarea avisa a los 20 s y el contador de la otra persona sube sin recargar; deshacerlo
+antes no avisa, y deshacerlo después retira el aviso sin leer y baja el contador.
+Desde la ronda 93, `subtareas`: con la misma tarea abierta por dos personas, lo que una hace en las subtareas le llega a la
+otra al momento (y al volver de tener la pestaña oculta), sin tocar la que está escribiendo o renombrando ni el foco, y
+«Cerrar sin guardar» no pregunta por lo ajeno.
+Y `acceso`: a quien le quitan el acceso con el tablero abierto (o le borran el proyecto) se le dice, deja de ver el tablero,
+puede copiar lo escrito y no se sondea más; un 502, un 404 ajeno, un corte o un «no» sin confirmar no lo provocan. Lo mismo en
+Releases, Ajustes, Documentación y Calendario, y sin aviso para quien sale por su cuenta.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -213,6 +222,8 @@ En un proyecto privado propio con tres personas (lo crea y lo borra la suite, co
   persona y conserva su fecha; Ctrl+Z la devuelve con su responsable y su fecha anteriores.
 - `cambiar`: cambiar solo el plazo no pregunta ni toca las tarjetas; cambiar la persona pide confirmación con cuántas
   tarjetas cambian («Las 2 tarjetas…») y las reasigna.
+- `fallo` (ronda 93): el diálogo no se cierra hasta que se guarda; si el servidor lo rechaza (la persona elegida ya no está
+  en el proyecto) sigue abierto con la persona y el plazo elegidos y el motivo dentro, y desde ahí se repite.
 - `plan`: «Descargar plan (PDF)» (antes «Generar plan»), bajo la cabecera, descarga el PDF sin salir del tablero
   (`plan-…pdf`, `Content-Disposition: attachment`) y avisa «Plan de <persona> descargado»; con la respuesta retrasada
   (`page.route`) el botón queda ocupado (aria-busy, sin aria-disabled, «Generando PDF…») y otro clic no pide otro PDF;
@@ -225,10 +236,11 @@ En un proyecto privado propio con tres personas (lo crea y lo borra la suite, co
 - `en`: cabecera, menú, diálogo, nota de «New task» y PDF en inglés.
 
 Misma base y servidor (necesita `pdftotext`):
-Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`).
+Ronda 91: «Destino de la siguiente aparición» de una columna (`PART=rutinas`). Ronda 93: ese diálogo y «Tipo por defecto»
+no se cierran hasta que se guarda.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,fallo,plan,tipo,rutinas,quitar,movil,en
 ```
 
 ### Columna «Compartir fuera» (ronda 68)
@@ -276,11 +288,13 @@ anteriores»), editar el propio comentario en el móvil (el botón dice «Editar
 borra; la mención nueva avisa una sola vez, la otra persona ve «(editado)» en vivo, queda en el historial y se deshace;
 ronda 57), el editor de la descripción con red lenta (CDP, y el trozo del editor retrasado 6 s: lo tecleado antes y
 durante su llegada no se pierde), dos pestañas de la misma persona guardando la descripción (la segunda, que la escribía a
-la vez, recibe el aviso; una sola pestaña guardando seguido no) y una release cuyo texto se generó antes de renombrar una tarea. Misma base y
-servidor:
+la vez, recibe el aviso; una sola pestaña guardando seguido no) y una release cuyo texto se generó antes de renombrar una tarea.
+Ronda 93, `borrador`: la subtarea a medio escribir y el comentario en edición vuelven al recargar y se borran al guardar,
+cancelar o descartar; si el comentario ha cambiado entretanto se elige («Quedarme con la mía» / «Usar la otra»), si se ha
+borrado se puede copiar lo escrito, y otra persona en el mismo navegador no ve nada. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-comentarios-e2e.mjs   # PART=comments,edit,desc,tabs,rel
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-comentarios-e2e.mjs   # PART=comments,edit,borrador,desc,tabs,rel
 ```
 
 ### Editar en el detalle: tipo, foco, conflicto, avisos e imágenes en la descripción (rondas 67 y 68)
@@ -349,7 +363,7 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node copias-imagen-sin-
 ### Pegar
 
 Imágenes pegadas en *Nueva tarea*, en el detalle y en el tablero (una sola vez, sin avisos, con el foco en cualquier
-sitio), y tablas pegadas desde Word, Google Docs, una web o una hoja de cálculo. Misma base y servidor que el tablero:
+sitio), tablas pegadas desde Word, Google Docs, una web o una hoja de cálculo, y listas de Word (ronda 93). Misma base y servidor que el tablero:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node pegar-e2e.mjs
@@ -401,8 +415,9 @@ cabe, la barra de selección tiene «Exportar»; en «Nueva tarea», zona de toq
 subtareas y las muestras de color, y la flecha propia de los desplegables a 6 px del borde. En inglés y en modo oscuro. De otros Kanban (`PART=otros`): un tablero de
 Trello por «Desde un fichero» («Formato detectado: Trello (tablero)», avisos de la archivada y del comentario, lista →
 columna por nombre o la primera, checklist → subtareas, etiqueta nueva, responsable por nombre), un CSV de Jira guardado
-en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción) y una tarjeta de Trello
-pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
+en Windows-1252 (eñes bien leídas, dos columnas «Labels» juntas, referencia en la descripción), un CSV de Asana con la
+línea «sep=;» de Excel (la tarea completada no se importa y la fecha de una subtarea se pierde: las dos cosas se avisan
+en la vista previa) y una tarjeta de Trello pegada en «Nueva tarea». Con la respuesta del servidor perdida (`PART=retry`: `route.fetch()` y luego `route.abort()`),
 reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
 recargar).
 Ronda 91: «Varias tareas» en otro proyecto, con fallo de carga y con la columna borrada (`PART=varias`), y el progreso
@@ -420,10 +435,15 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-
 crear), las apariciones futuras previstas en el calendario (tenues, con borde discontinuo e icono de repetir, abren la
 tarea original; ninguna hoy ni antes, ni de una tarea repetida sin fecha límite; un mes dos años después), la serie con
 `RRULE` en la suscripción `.ics`, y lo mismo a 390 px. Desde la ronda 89 (`undo`), «Deshacer» del calendario no toca otro
-cambio posterior y la cabecera del móvil sigue a la vista. Misma base y servidor:
+cambio posterior y la cabecera del móvil sigue a la vista.
+Desde la ronda 93, `suelta`: soltar una barra de varios días (tarea o entregable) fuera de la cuadrícula no la mueve, con el
+ratón y con el dedo.
+Y `borrada`: mover algo que otra persona ha borrado lo quita de la vista y deja el foco en lo de al lado.
+Y `volver`: Mis tareas, Calendario y Releases se ponen al día al volver a la pestaña, como mucho una vez por minuto, sin
+moverse de sitio, sin perder lo escrito y nunca con un diálogo abierto. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo,suelta,borrada,volver
 ```
 
 ## Releases
@@ -530,12 +550,15 @@ veces…») y no cambia nada. La sesión de administrador se abre como miembro y
 Caza de bugs 50a (partes `paso2`, `en`, `archivada`): en el paso 2 de «Cambiar a esta plantilla», un tipo general sin
 tareas que la plantilla oculta dice «Ocultar (la plantilla no lo usa)» y uno oculto con tareas, «Conservar (volverá a
 verse)», igual que el resumen del paso 3 (en español y en inglés, a 390 px y en modo oscuro); y una tarea archivada de
-una columna que el cambio une a otra sale en «Archivadas» como de esa columna y vuelve a ella al recuperarla. Misma base
-y servidor:
+una columna que el cambio une a otra sale en «Archivadas» como de esa columna y vuelve a ella al recuperarla.
+
+Ronda 93 (parte `guardar`): en *Administración → Plantillas*, guardar una plantilla creada desde un proyecto con 32 tipos
+dice «Sobran 2 tipos propios: hay 32 y caben 30.»; con un tipo o una etiqueta repetidos dice cuál, con el foco en su
+nombre; corregida, se guarda. Misma base y servidor:
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node plantillas-aplicar-e2e.mjs
-# PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada
+# PART=add,replace,perm,mobile,estilo,fijas,generales,limite,paso2,en,archivada,guardar
 ```
 
 Límite de «Aplicar plantilla» (en la memoria del servidor): 5 cambios (aplicar o deshacer) por proyecto cada 10 minutos
@@ -688,7 +711,8 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node cuentas-borrar-res
 
 *Ajustes del proyecto → General*: «Añadir miembro…» ofrece a otro administrador; al añadirlo sale en la lista con la marca
 «admin», queda como miembro y con el proyecto elegido, y el recuadro del enlace muestra el del tablero (`APP_URL/p/<id>`), que
-«Copiar enlace» deja en el portapapeles; quitarlo de los miembros le conserva la elección. *Administración → Proyectos*:
+«Copiar enlace» deja en el portapapeles; quitarlo de los miembros pregunta antes (al cancelar, el foco vuelve al botón;
+ronda 93) y le conserva la elección. *Administración → Proyectos*:
 «Añadir miembro…» también ofrece administradores, que salen como miembros (con la marca) y no como botón «elegido / no
 elegido». «Invitar por email» (servidor sin email): crea la cuenta como invitación ya dentro del proyecto, con el nombre
 sacado del email, y el recuadro da el enlace de invitación para pasarlo a mano; la persona lo abre en otro navegador,
@@ -835,15 +859,21 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-auditoria
 
 `interfaz-movil-e2e.mjs`. **lista**: con 40 tareas vencidas, la vista «Lista» se desplaza sola, sin que la página baje con ella, a 390 y
 1280 px. **toque**: ningún punto del «+» de una columna, ni de *Archivar*, *Duplicar* y *Borrar* en el detalle, activa al botón de al
-lado. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar de lado no hace el
-«atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge
+lado; el asa y la casilla de cada subtarea, *Editar*, *Responder* y *Borrar* de un comentario y el *Historial* responden en 40 px de alto
+sin pisarse, a 390 y 320 px, y con ratón las filas no crecen. **atras**: «atrás» cierra el desplegable abierto (opciones de columna,
+filtros, calendario, el menú de una tarea) y se queda en la página; cerrarlo de otra forma, girar, recargar o un cambio en vivo no dejan
+entradas de más; elegir otro proyecto o un filtro del calendario navega; la lista de «@» no toca el historial, y con ratón «atrás» cambia
+de página. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un segundo toque seguido no abre otra; deslizar de lado no hace
+el «atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge
 (Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**:
-un menú abierto se cierra si su botón deja de verse. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un fallo
-el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los colores
-se distinguen.
+un menú abierto se cierra si su botón deja de verse. **estrecho**: los textos de la barra de selección (844 y 1280 px, en español y en
+inglés), de Novedades y de «Proyectos existentes» (320 px) caben. **lector**: el tablero tiene un solo título de página, también en el
+móvil, y cada casilla de una descripción se llama como su línea. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un
+fallo el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los
+colores se distinguen.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
 ```
 
 ## Accesibilidad
@@ -894,11 +924,13 @@ guarda. Deshacer «Enviar a la papelera» de un documento sin red. Con el servid
 start`), unas cabeceras `X-Real-IP` / `X-Forwarded-For` inventadas no llegan a la sesión ni al registro. Privacidad,
 condiciones y licencia llegan pintadas sin JavaScript. Desde la ronda 90: `reintento` (la respuesta de un alta se pierde y
 al repetir no se crea dos veces) y `ajustes` (guardar una etiqueta no pisa el color que puso otra persona, el foco al
-editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Misma
-base y servidor:
+editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Desde la
+ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no) y
+`choque` (dos administradores cambian la misma descripción del proyecto: el aviso, «Quedarme con la mía» y «Usar la otra»).
+Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,profile,docs,ip,legal,reintento,ajustes
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,ajustes,choque
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)

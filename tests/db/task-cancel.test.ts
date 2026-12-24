@@ -5,7 +5,7 @@ import { access, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { assign, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, type Fixture } from "./helpers";
+import { assign, assignedDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, type Fixture } from "./helpers";
 import { addSubtask, deleteAttachment, deleteSubtask, moveTask, restoreTaskSnapshot, updateSubtask, updateTask, type TaskEditSnapshot } from "../../src/actions/tasks";
 import { undoEntry, undoLast } from "../../src/actions/undo";
 import { discardEntries } from "../../src/lib/undo";
@@ -452,6 +452,23 @@ describe("ficheros de adjuntos retenidos por varias entradas de deshacer", () =>
     await db.undoEntry.deleteMany({ where: { id } });
     await discardEntries([stale]);
     assert.ok(await exists(attachmentPath(x.id, "file")), "el deshacer en curso aún lo necesita");
+  });
+
+  test("«Cancelar» una asignación: si ya se avisó, se retira; si no, no se avisa", async () => {
+    const { a, b, f } = await twoPeople();
+    await loginAs(a);
+    const task = await makeTask(f);
+    const notices = () => db.notification.count({ where: { taskId: task.id, type: "ASSIGNED" } });
+    const snap = await snapshotOf(task.id);
+    expectOk(await updateTask(task.id, { assigneeId: b.id }));
+    await assignedDone();
+    assert.equal(await notices(), 1);
+    expectOk(await restoreTaskSnapshot(task.id, snap));
+    assert.equal(await notices(), 0);
+    expectOk(await updateTask(task.id, { assigneeId: b.id }));
+    expectOk(await restoreTaskSnapshot(task.id, snap));
+    await assignedDone();
+    assert.equal(await notices(), 0);
   });
 
   test("«Cancelar» admite una tarea con más de 100 subtareas (deshacer un borrado puede pasarse del tope)", async () => {

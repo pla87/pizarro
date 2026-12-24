@@ -5,6 +5,7 @@ import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
+import { assigneesOf, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dueStateOf, noticeUndoneDue } from "@/lib/due-notices";
 import { AppError } from "@/lib/errors";
 import { externalUndoWhere } from "@/lib/share-out-core";
@@ -80,6 +81,7 @@ async function applyLast(kind: UndoKind, projectId: string, taskId?: string | nu
 /** Lista legible de lo que otros añadieron a una tarea que se va a quitar («2 comentarios, 1 adjunto»). */
 function addedItems(a: UndoConflicts["added"], t: T): string {
   const parts: string[] = [];
+  if (a.subtasks) parts.push(a.subtasks === 1 ? t("1 subtarea") : t("{n} subtareas", { n: a.subtasks }));
   if (a.comments) parts.push(a.comments === 1 ? t("1 comentario") : t("{n} comentarios", { n: a.comments }));
   if (a.attachments) parts.push(a.attachments === 1 ? t("1 adjunto") : t("{n} adjuntos", { n: a.attachments }));
   if (a.links) parts.push(a.links === 1 ? t("1 enlace") : t("{n} enlaces", { n: a.links }));
@@ -210,8 +212,10 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   try {
     // Antes de aplicar, el estado actual de lo que se va a tocar: es lo que hace la entrada contraria.
     counter = await mirrorOps(pid, ops);
+    const assignees = await assigneesOf(ops.flatMap((op) => (op.t === "task.set" && op.data.assigneeId !== undefined ? [op.id] : [])));
     const due = await dueStateOf(ops.flatMap((op) => (op.t === "task.set" && op.data.dueDate !== undefined ? [op.id] : [])));
     skipped = await applyUndo(pid, ops, { keepFiles: true, report });
+    await settleUndoneAssignees(assignees, user.id, entry.createdAt, !undo);
     await noticeUndoneDue(due, user.id, entry.createdAt);
   } catch (err) {
     await restore();

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { MAIN_ID } from "../SkipToContent";
 import { cn } from "./cn";
+import { useBackToClose } from "./useBackToClose";
 import { useEscapeClose } from "./useEscapeClose";
+import { useMediaQuery } from "./useMediaQuery";
 
 type PopoverAlign = "start" | "end";
 
@@ -89,8 +91,8 @@ interface PanelProps {
 
 /**
  * Panel flotante: se dibuja en el cuerpo de la página (nada lo recorta), se coloca junto al ancla, se recoloca al
- * cambiar el tamaño o hacer scroll, y se cierra con Escape o al pulsar fuera. Base de `Popover` y `Menu`; también
- * se usa suelto cuando el ancla no es un botón (selector de fecha de una tarjeta).
+ * cambiar el tamaño o hacer scroll, y se cierra con Escape, al pulsar fuera o, en pantallas táctiles, con «atrás» (como los
+ * diálogos). Base de `Popover` y `Menu`; también se usa suelto cuando el ancla no es un botón (selector de fecha de una tarjeta).
  */
 export function PopoverPanel({
   anchor, onClose, onPointerOutside, id, role, "aria-label": label, align = "start", gap = 4, matchWidth = false, modal = true, anchorIsOutside = false,
@@ -103,6 +105,8 @@ export function PopoverPanel({
   });
   // Escape (en captura, marcando el evento): si hay un modal debajo, no se cierra también.
   useEscapeClose(true, onClose);
+  // Con ratón, «atrás» es el botón del navegador: cambia de página, como siempre.
+  useBackToClose(useMediaQuery("(pointer: coarse)"), () => live.current.onClose(), { links: true });
 
   // Colocación antes de pintar (sin parpadeo) y foco inicial.
   useLayoutEffect(() => {

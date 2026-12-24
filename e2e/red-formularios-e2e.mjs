@@ -2,13 +2,14 @@
 // guardado» en vez de la pantalla «Algo ha fallado», sin perder lo escrito), deshacer «Enviar a la papelera» de un
 // documento sin red, IP del cliente que no se falsea con X-Real-IP / X-Forwarded-For sin proxy delante (TRUST_PROXY) y
 // páginas legales pintadas en el servidor. Misma base y servidor que tablero-e2e.mjs (arrancado con `next start`, sin
-// TRUST_PROXY):
+// TRUST_PROXY). «Nuevo usuario» con datos escritos pregunta al cerrar y dos administradores que cambian la misma
+// descripción del proyecto (ronda 93):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,profile,docs,ip,legal,reintento,ajustes").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,ajustes,choque").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -55,6 +56,47 @@ if (only.includes("admin")) {
   } finally {
     await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await L.q(`DELETE FROM "User" WHERE email=$1`, [NEW_EMAIL]);
+    await ctx.close();
+  }
+}
+
+// --- Administración → Usuarios: cerrar «Nuevo usuario» con datos escritos ---------------------------------------------
+if (only.includes("descartar")) {
+  L.scenario("descartar: «Nuevo usuario» pregunta antes de cerrar con datos escritos");
+  const s = await L.session();
+  const { page, ctx } = s;
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  try {
+    await page.goto(`${L.BASE}/admin/users`);
+    const form = page.getByRole("dialog").filter({ has: page.locator("#u-name") });
+    const ask = page.getByRole("dialog").filter({ hasText: "Has escrito los datos de una persona nueva" });
+    const open = async () => { await page.getByRole("button", { name: "Nuevo usuario" }).click(); await form.waitFor(); };
+    await open();
+    await page.keyboard.press("Escape");
+    await L.eqEventually("DESCARTAR: vacío se cierra sin preguntar", async () => [await form.count(), await ask.count()], [0, 0]);
+    await open();
+    await form.getByLabel("Nombre").fill("Persona a medias");
+    const ways = [
+      ["Escape", () => page.keyboard.press("Escape")],
+      ["un clic fuera", () => page.mouse.click(5, 300)],
+      ["la X", () => form.getByRole("button", { name: "Cerrar", exact: true }).click()],
+      ["Cancelar", () => form.getByRole("button", { name: "Cancelar", exact: true }).click()],
+    ];
+    for (const [name, close] of ways) {
+      await close();
+      await L.eqEventually(`DESCARTAR: ${name} pregunta y no cierra`, async () => [await ask.count(), await form.count()], [1, 1]);
+      if (name === "Escape") await page.screenshot({ path: `${SHOTS}/r93-nuevo-usuario-descartar.png` });
+      await ask.getByRole("button", { name: "Seguir editando" }).click();
+      await L.eqEventually(`DESCARTAR: ${name} y «Seguir editando»: sigue lo escrito`, async () => [await ask.count(), await form.getByLabel("Nombre").inputValue()], [0, "Persona a medias"]);
+    }
+    await page.keyboard.press("Escape");
+    await ask.getByRole("button", { name: "Descartar cambios" }).click();
+    await L.eqEventually("DESCARTAR: «Descartar cambios» cierra", async () => [await form.count(), await ask.count()], [0, 0]);
+    await open();
+    L.eq("DESCARTAR: y al abrirlo otra vez está vacío", await form.getByLabel("Nombre").inputValue(), "");
+    L.assertNoErrors("DESCARTAR", [s]);
+  } finally {
+    await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await ctx.close();
   }
 }
@@ -366,6 +408,63 @@ if (only.includes("ajustes")) {
   await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
   await L.q(`DELETE FROM "Label" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
   await ctx.close();
+}
+
+// --- Ajustes → General: dos administradores cambian la misma descripción ---------------------------------------------
+if (only.includes("choque")) {
+  L.scenario("choque: dos personas cambian a la vez la descripción del proyecto");
+  const people = [await L.session(), await L.session({ email: L.USER2 })];
+  const [a, b] = people.map((s) => s.page);
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email = ANY($1)`, [[L.ADMIN, L.USER2]]);
+  const saved = async () => { const [x] = await L.q(`SELECT name, description FROM "Project" WHERE id=$1`, [p.id]); return [x.name, x.description]; };
+  const [name, description] = await saved();
+  const desc = (page) => page.locator("#p-desc");
+  const save = (page) => page.locator("form", { has: page.locator("#p-desc") }).getByRole("button", { name: "Guardar", exact: true }).click();
+  const notice = a.getByTestId("version-choice");
+  const open = async (page) => { await page.goto(`${L.BASE}/p/${p.id}/settings`); await page.waitForLoadState("networkidle"); };
+  // La otra persona guarda la suya con el formulario de aquí ya abierto y a medio cambiar.
+  const clash = async (theirs, mine) => {
+    await open(a);
+    await open(b);
+    await desc(a).fill(mine);
+    await desc(b).fill(theirs);
+    await save(b);
+    await L.eqEventually(`CHOQUE: la otra persona guarda «${theirs}»`, async () => (await saved())[1], theirs);
+    await save(a);
+    await notice.waitFor({ timeout: 10000 });
+  };
+  try {
+    await clash("r93 la suya", "r93 la mía");
+    L.eq("CHOQUE: no se pisa y lo escrito sigue en el campo", [(await saved())[1], await desc(a).inputValue()], ["r93 la suya", "r93 la mía"]);
+    L.check("CHOQUE: el aviso enseña la otra versión", (await notice.innerText()).includes("r93 la suya"), await notice.innerText());
+    L.eq("CHOQUE: y recibe el foco", await notice.evaluate((el) => el === document.activeElement), true);
+    await a.screenshot({ path: `${SHOTS}/r93-choque-descripcion.png` });
+    await notice.getByRole("button", { name: "Quedarme con la mía" }).click();
+    await L.eqEventually("CHOQUE: «Quedarme con la mía» la guarda y quita el aviso", async () => [(await saved())[1], await notice.count()], ["r93 la mía", 0]);
+    await L.eqEventually("CHOQUE: el foco vuelve al campo", () => a.evaluate(() => document.activeElement?.id), "p-desc");
+
+    // Con el nombre también cambiado aquí: «Usar la otra» trae su descripción y guarda el nombre.
+    await clash("r93 otra vez la suya", "r93 otra vez la mía");
+    await a.locator("#p-name").fill("r93 nombre");
+    await notice.getByRole("button", { name: "Usar la otra" }).click();
+    await L.eqEventually("CHOQUE: «Usar la otra» deja la suya y guarda lo demás", saved, ["r93 nombre", "r93 otra vez la suya"]);
+    await L.eqEventually("CHOQUE: y el campo la enseña, sin aviso", async () => [await desc(a).inputValue(), await notice.count()], ["r93 otra vez la suya", 0]);
+
+    // Nada se queda contando como cambiado: al salir no se pregunta.
+    await a.getByRole("link", { name: "Ir al tablero" }).click();
+    L.check("CHOQUE: al salir no pregunta por cambios sin guardar", await a.waitForURL((u) => u.pathname === `/p/${p.id}`, { timeout: 10000 }).then(() => true, () => false));
+
+    // En el móvil el aviso y sus botones caben.
+    await a.setViewportSize({ width: 360, height: 740 });
+    await clash(`r93 ${"palabralarga".repeat(12)}`, "r93 en el móvil");
+    L.check("CHOQUE: a 360 px no hay scroll horizontal", await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await a.screenshot({ path: `${SHOTS}/r93-choque-movil.png` });
+    L.assertNoErrors("CHOQUE", people);
+  } finally {
+    await L.q(`UPDATE "Project" SET name=$2, description=$3 WHERE id=$1`, [p.id, name, description]);
+    await L.q(`UPDATE "User" SET role='MEMBER' WHERE email = ANY($1)`, [[L.ADMIN, L.USER2]]);
+    for (const s of people) await s.ctx.close();
+  }
 }
 
 await L.closeBrowser(); await L.closeDb();

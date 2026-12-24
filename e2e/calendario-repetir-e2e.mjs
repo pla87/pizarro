@@ -3,6 +3,9 @@
 // una tarea repetida sin fecha límite) y en el .ics (una serie con RRULE en la suscripción y en el de la columna Agenda).
 // «Deshacer» del calendario quita su cambio de fecha y nunca otro posterior de la misma tarea, y en el móvil la cabecera sigue
 // a la vista con previsiones de tareas repetidas.
+// Ronda 93: soltar una barra de varios días fuera de la cuadrícula no la mueve (ratón y dedo).
+// Mover algo que otra persona ha borrado lo quita de la vista sin perder el foco.
+// Releases, Mis tareas y Calendario se ponen al día al volver a la pestaña.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs
 import os from "node:os";
@@ -10,7 +13,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "new,cal,ics,mobile,undo").split(",");
+const only = (process.env.PART || "new,cal,ics,mobile,undo,suelta,borrada,volver").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -273,6 +276,222 @@ if (only.includes("undo")) {
   L.eq("UNDO: también al cambiar de mes", await head(), 0);
   L.assertNoErrors("UNDO móvil", [m]);
   await m.ctx.close();
+}
+
+// --- Barras de varios días: soltar fuera de la cuadrícula cancela (ronda 93) --------------------------------------------
+if (only.includes("suelta")) {
+  L.scenario("suelta: arrastrar una barra de varios días y soltarla fuera de la cuadrícula la deja donde estaba");
+  await L.cleanBoard();
+  await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [p.id]);
+  const [range] = await L.seedTasks(L.COL.backlog, ["Franja r93"]);
+  await L.q(`UPDATE "Task" SET "startDate"='2027-01-12', "dueDate"='2027-01-14' WHERE id=$1`, [range]);
+  await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,"dueDate",position) VALUES ('qa_del_r93',$1,'Entrega r93','2027-01-22',1)`, [p.id]);
+  const dates = async () => (await L.q(`SELECT (SELECT "startDate"::date::text || ' ' || "dueDate"::date::text FROM "Task" WHERE id=$1) AS t, (SELECT "dueDate"::date::text FROM "Deliverable" WHERE id='qa_del_r93') AS d`, [range])).map((r) => [r.t, r.d])[0];
+  const before = ["2027-01-12 2027-01-14", "2027-01-22"];
+  const center = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const place = (page, id) => page.locator(`[data-band="${id}"]`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }).sort((a, b) => a[1] - b[1]));
+  const open = async (page) => {
+    await L.goto(page, `${L.BASE}/calendar?month=2027-01`);
+    await page.locator(`[data-band="${range}"]`).first().waitFor({ timeout: 20000 });
+    await sleep(500);
+  };
+
+  const s = await L.session();
+  await open(s.page);
+  const mouse = s.page.mouse;
+  for (const [name, id] of [["una tarea de varios días", range], ["un entregable", "qa_del_r93"]]) {
+    const was = await place(s.page, id);
+    const from = await center(s.page.locator(`[data-band="${id}"]`).first());
+    const other = await center(s.page.locator(`[data-day="2027-01-06"]`).first());
+    const out = await center(s.page.locator("h1").first());
+    await mouse.move(from.x, from.y);
+    await mouse.down();
+    await mouse.move(other.x, other.y, { steps: 8 });
+    await sleep(200);
+    L.check(`SUELTA: ${name}: dentro de la cuadrícula se ve dónde caería`, JSON.stringify(await place(s.page, id)) !== JSON.stringify(was));
+    await mouse.move(out.x, out.y, { steps: 8 });
+    await sleep(200);
+    L.eq(`SUELTA: ${name}: fuera vuelve a verse en su sitio`, await place(s.page, id), was);
+    await mouse.up();
+    await sleep(900);
+    L.eq(`SUELTA: ${name}: soltarla fuera no guarda nada`, await dates(), before);
+  }
+  L.eq("SUELTA: ni sale ningún aviso ni se abre la tarea", [await s.page.getByRole("button", { name: "Deshacer", exact: true }).count(), new URL(s.page.url()).pathname], [0, "/calendar"]);
+  // Salir y volver a entrar sin soltar: sigue siendo un arrastre, y dentro sí se guarda.
+  const from = await center(s.page.locator(`[data-band="${range}"]`).first());
+  const target = await center(s.page.locator(`[data-day="2027-01-06"]`).first());
+  const out = await center(s.page.locator("h1").first());
+  await mouse.move(from.x, from.y);
+  await mouse.down();
+  await mouse.move(out.x, out.y, { steps: 8 });
+  await mouse.move(target.x, target.y, { steps: 8 });
+  await mouse.up();
+  await L.eqEventually("SUELTA: salir, volver a entrar y soltar en un día sí la mueve (con su duración)", async () => (await dates())[0], "2027-01-05 2027-01-07");
+  await L.q(`UPDATE "Task" SET "startDate"='2027-01-12', "dueDate"='2027-01-14' WHERE id=$1`, [range]);
+  L.assertNoErrors("SUELTA", [s]);
+  await s.ctx.close();
+
+  // Con el dedo (tableta): pulsación larga, arrastrar y levantar fuera.
+  const m = await L.session({ viewport: { width: 1100, height: 900 }, mobile: true });
+  await open(m.page);
+  const cdp = await m.page.context().newCDPSession(m.page);
+  const touch = (type, pt) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pt ? [pt] : [] });
+  const glide = async (a, b) => { for (let i = 1; i <= 8; i++) { await touch("touchMove", { x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }); await sleep(25); } };
+  const was = await place(m.page, range);
+  const a = await center(m.page.locator(`[data-band="${range}"]`).first());
+  const b = await center(m.page.locator(`[data-day="2027-01-06"]`).first());
+  const c = await center(m.page.locator("h1").first());
+  await touch("touchStart", a);
+  await sleep(700);
+  await glide(a, b);
+  await sleep(200);
+  L.check("SUELTA: con el dedo, dentro de la cuadrícula se ve dónde caería", JSON.stringify(await place(m.page, range)) !== JSON.stringify(was));
+  await glide(b, c);
+  await sleep(200);
+  await touch("touchEnd");
+  await sleep(900);
+  L.eq("SUELTA: con el dedo, levantarlo fuera la deja donde estaba", [await place(m.page, range), await dates()], [was, before]);
+  L.assertNoErrors("SUELTA con el dedo", [m]);
+  await m.ctx.close();
+  await L.q(`DELETE FROM "Deliverable" WHERE id='qa_del_r93'`);
+  await L.q(`UPDATE "Project" SET "taskFields"='{}' WHERE id=$1`, [p.id]);
+}
+
+// --- Mover algo que otra persona ha borrado: desaparece y el foco no se pierde (ronda 93) -----------------------------------
+if (only.includes("borrada")) {
+  L.scenario("borrada: mover en el calendario una tarea o un entregable que otra persona ha borrado");
+  await L.cleanBoard();
+  await L.q(`UPDATE "Project" SET "taskFields"='{startDate}' WHERE id=$1`, [p.id]);
+  const [one, two, range, last] = await L.seedTasks(L.COL.backlog, ["Uno r93", "Dos r93", "Franja borrada r93", "Queda r93"]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-03-10' WHERE id = ANY($1)`, [[one, two]]);
+  await L.q(`UPDATE "Task" SET "startDate"='2027-03-16', "dueDate"='2027-03-18' WHERE id=$1`, [range]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-03-24' WHERE id=$1`, [last]);
+  await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,"dueDate",position) VALUES ('qa_del_r93',$1,'Entrega r93','2027-03-05',1)`, [p.id]);
+  const s = await L.session();
+  const { page } = s;
+  await L.goto(page, `${L.BASE}/calendar?month=2027-03`);
+  const at = (id) => page.locator(`[data-chip="${id}"]:visible, [data-band="${id}"]:visible`);
+  await at(one).first().waitFor({ timeout: 20000 });
+  await sleep(500);
+  const focused = () => page.evaluate(() => { const e = document.activeElement; return e?.dataset.chip ?? e?.dataset.band ?? (e === document.body ? "BODY" : e?.textContent.trim()); });
+  const gone = page.getByText("No encontrado o sin acceso.");
+
+  // Si no se guarda por otra cosa (aquí, la red), vuelve a su día y el foco sigue en ella.
+  await page.route("**/calendar**", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+  await at(one).first().focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await L.checkEventually("BORRADA: sin red vuelve a su día", async () => (await page.locator(`[data-day="2027-03-10"] [data-chip="${one}"]`).count()) === 1 && (await page.getByText(/Sin conexión/).count()) > 0);
+  await sleep(300);
+  L.eq("BORRADA: y conserva el foco", await focused(), one);
+  await page.unroute("**/calendar**");
+  await L.checkEventually("BORRADA: vuelve la conexión", async () => (await page.getByText(/^Sin conexión/).count()) === 0, { timeout: 40000 });
+
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [one]);
+  await at(one).first().focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  L.check("BORRADA: lo dice", await gone.first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await L.eqEventually("BORRADA: la tarea deja de verse", () => at(one).count(), 0);
+  await L.eqEventually("BORRADA: y el foco pasa a la de al lado", focused, two);
+  await page.screenshot({ path: `${SHOTS}/r93-calendario-borrada.png` });
+
+  await at(range).first().focus();
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [range]);
+  await page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("BORRADA: una franja de varios días también", () => at(range).count(), 0);
+  await L.eqEventually("BORRADA: con el foco en lo siguiente", focused, last);
+
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [last]);
+  await page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("BORRADA: la última del mes, también", () => at(last).count(), 0);
+  await L.eqEventually("BORRADA: y el foco va a la anterior", focused, two);
+
+  await at("qa_del_r93").first().focus();
+  await L.q(`DELETE FROM "Deliverable" WHERE id='qa_del_r93'`);
+  await page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("BORRADA: un entregable, también", () => at("qa_del_r93").count(), 0);
+  await L.eqEventually("BORRADA: y el foco pasa a lo que queda", focused, two);
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [two]);
+  await page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("BORRADA: y lo último que quedaba", () => at(two).count(), 0);
+  await L.eqEventually("BORRADA: sin nada más en el mes, el foco va a «Hoy»", focused, "Hoy");
+
+  // Con el ratón.
+  const [drag] = await L.seedTasks(L.COL.backlog, ["Arrastrada r93"]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-03-10' WHERE id=$1`, [drag]);
+  await L.goto(page, `${L.BASE}/calendar?month=2027-03`);
+  await at(drag).first().waitFor({ timeout: 20000 });
+  await sleep(500);
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [drag]);
+  await at(drag).first().dragTo(page.locator('[data-day="2027-03-17"]').first());
+  L.check("BORRADA: arrastrándola con el ratón, lo dice", await gone.first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await L.eqEventually("BORRADA: y deja de verse", () => at(drag).count(), 0);
+  L.assertNoErrors("BORRADA", [{ errors: s.errors.filter((e) => !/ERR_FAILED|Failed to fetch|Failed to load resource/i.test(e)) }]);
+  await s.ctx.close();
+  await L.q(`UPDATE "Project" SET "taskFields"='{}' WHERE id=$1`, [p.id]);
+}
+
+// --- Releases, Mis tareas y Calendario, al volver a la pestaña (ronda 93) -------------------------------------------------
+if (only.includes("volver")) {
+  L.scenario("volver: al volver a la pestaña se ponen al día, como mucho una vez por minuto y sin perder nada");
+  await L.cleanBoard();
+  const ids = await L.seedTasks(L.COL.backlog, Array.from({ length: 40 }, (_, i) => `Mía ${i + 1} r93`));
+  const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  await L.q(`UPDATE "Task" SET "assigneeId"=$2, "dueDate"='2027-01-13' WHERE id = ANY($1)`, [ids, me.id]);
+  await L.q(`INSERT INTO "Release"(id,"projectId",number,title,content) VALUES ('qa_rel_r93',$1,993,'Release r93','Texto de la release')`, [p.id]);
+  const s = await L.session();
+  const { page } = s;
+  const asked = [];
+  page.on("request", (r) => { if (r.headers().rsc && !r.headers()["next-router-prefetch"]) asked.push(new URL(r.url()).pathname); });
+  // El reloj de la página, adelantado: es lo que mira para saber cuánto hace que tiene los datos.
+  const ahead = (ms) => page.evaluate((n) => { const now = Date.now; Date.now = () => now() + n; }, ms);
+  // Al volver llegan los dos avisos del navegador seguidos.
+  const comeBack = () => page.evaluate(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+  const scroller = () => page.evaluate(() => { const m = document.querySelector("main"); return Math.round(m.scrollTop); });
+  const pages = [
+    ["Mis tareas", "/my-tasks", () => L.q(`UPDATE "Task" SET title='Cambiada r93' WHERE id=$1`, [ids[39]]), () => page.getByText("Cambiada r93").count()],
+    ["Calendario", "/calendar?month=2027-01", () => L.q(`UPDATE "Task" SET "dueDate"='2027-01-20' WHERE id=$1`, [ids[39]]), () => page.locator('[data-day="2027-01-20"] [data-chip]').count()],
+    ["Releases", `/p/${p.id}/releases`, () => L.q(`UPDATE "Release" SET title='Otro título r93' WHERE id='qa_rel_r93'`), () => page.getByText("Otro título r93").count()],
+  ];
+  for (const [name, url, change, seen] of pages) {
+    await L.goto(page, `${L.BASE}${url}`);
+    await page.locator("h1").first().waitFor({ timeout: 20000 });
+    await sleep(1200);
+    await page.evaluate(() => document.querySelector("main").scrollTo(0, 200));
+    const top = await scroller();
+    await change();
+    asked.length = 0;
+    await comeBack();
+    await sleep(1200);
+    L.eq(`VOLVER: ${name}: recién cargada, no pide nada`, [asked.length, await seen()], [0, 0]);
+    await ahead(61_000);
+    // Con un diálogo abierto no se toca lo que hay detrás (lo pone la prueba: mira solo si hay alguno).
+    await page.evaluate(() => { const d = document.createElement("div"); d.setAttribute("role", "dialog"); d.id = "qa-dialogo"; document.body.append(d); });
+    await comeBack();
+    await sleep(800);
+    L.eq(`VOLVER: ${name}: con un diálogo abierto, tampoco`, asked.length, 0);
+    await page.evaluate(() => document.getElementById("qa-dialogo").remove());
+    await comeBack();
+    await L.checkEventually(`VOLVER: ${name}: pasado un minuto, se pone al día`, async () => { const n = await seen(); return [n > 0, n]; });
+    await sleep(600);
+    L.eq(`VOLVER: ${name}: con una sola petición y sin moverse de donde estaba`, [asked.length, await scroller()], [1, top]);
+    asked.length = 0;
+    await comeBack();
+    await sleep(800);
+    L.eq(`VOLVER: ${name}: y no otra hasta dentro de un minuto`, asked.length, 0);
+  }
+  // Lo que se estaba escribiendo en el buscador de Releases sigue ahí.
+  const search = page.locator("main input").first();
+  await search.fill("título");
+  await page.waitForURL(/q=/, { timeout: 8000 });
+  await sleep(800);
+  await search.pressSequentially(" r9", { delay: 20 });
+  await ahead(61_000);
+  await comeBack();
+  await sleep(1500);
+  L.eq("VOLVER: Releases: lo escrito en el buscador y el foco se quedan", [await search.inputValue(), await search.evaluate((e) => e === document.activeElement)], ["título r9", true]);
+  L.assertNoErrors("VOLVER", [s]);
+  await s.ctx.close();
+  await L.q(`DELETE FROM "Release" WHERE id='qa_rel_r93'`);
 }
 
 await L.closeBrowser(); await L.closeDb();

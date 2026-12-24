@@ -2,12 +2,13 @@
 // persona y «Vence en N días» en la cabecera y «Añadir personas al proyecto» (abre los miembros en otra pestaña) con pocas personas;
 // lo que entra (creada con el «+», cambiando «Columna» en el detalle, «Mover a…» de la selección, Alt+→) pasa a la
 // persona y, sin fecha, vence hoy + N; con fecha la conserva; Ctrl+Z la devuelve con su responsable y su fecha. Cambiar
-// solo el plazo no pregunta; cambiar la persona pide confirmación con el número de tarjetas. «Descargar plan (PDF)» (antes «Generar plan»): PDF
+// solo el plazo no pregunta; cambiar la persona pide confirmación con el número de tarjetas; si el guardado falla, el
+// diálogo sigue abierto con lo elegido y el motivo dentro. «Descargar plan (PDF)» (antes «Generar plan»): PDF
 // descargado (attachment, «plan-…pdf»), botón ocupado mientras se genera y sin segunda descarga, aviso con un 429, y su
 // texto por vencimiento, con lo rellenado de la descripción y las etiquetas. «Tipo por defecto…» de la columna; «Sin rol»
 // quita persona y plazo; a 390 px cabe; en inglés. Crea y borra su proyecto y sus personas (`asig64_*`). Misma base y
 // servidor que tablero-e2e.mjs (necesita `pdftotext`, de poppler-utils):
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-asignacion-e2e.mjs   # PART=rol,entrar,cambiar,fallo,plan,tipo,rutinas,quitar,movil,en
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,7 +17,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "rol,entrar,cambiar,plan,tipo,rutinas,quitar,movil,en").split(",");
+const only = (process.env.PART || "rol,entrar,cambiar,fallo,plan,tipo,rutinas,quitar,movil,en").split(",");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "asig64-"));
 
 const P = "asig64_proj";
@@ -220,8 +221,8 @@ try {
     await openBoard(page);
     await anaCol(page).locator("[data-assign-person]").click();
     await saveAssign(page, { days: 9 });
-    await sleep(400);
-    L.eq("CAMBIAR: solo el plazo no pide confirmación", await page.getByRole("dialog").count(), 0);
+    // El diálogo se cierra al acabar de guardar; con una confirmación encima seguiría abierto.
+    await L.eqEventually("CAMBIAR: solo el plazo no pide confirmación", () => page.getByRole("dialog").count(), 0);
     await L.eqEventually("CAMBIAR: el plazo cambia", async () => (await colRow()).assignDueDays, 9);
     await L.checkEventually("CAMBIAR: la cabecera dice «Vence en 9 días»", async () => { const h = await headerText(page); return [h.includes("Vence en 9 días"), h]; });
     L.eq("CAMBIAR: las tarjetas siguen como estaban", [await taskState("Uno A64"), await taskState("Dos A64"), await taskState("Tres A64")].map((x) => x?.[1]), ["asig64_ana", "asig64_ana", "asig64_bea"]);
@@ -236,6 +237,38 @@ try {
     await L.eqEventually("CAMBIAR: la columna es de Bea con el mismo plazo", async () => { const c = await colRow(); return [c.assigneeId, c.assignDueDays]; }, ["asig64_bea", 9]);
     await L.checkEventually("CAMBIAR: la cabecera muestra a Bea", async () => { const h = await headerText(page); return [h.includes("Bea Asig64"), h]; });
     await L.checkEventually("CAMBIAR: aviso de las reasignadas", async () => (await page.getByText("2 tareas asignadas a Bea Asig64").count()) > 0);
+  }
+
+  // --- fallo: el diálogo no se cierra hasta que se guarda; si falla, conserva lo elegido --------------------------------
+  if (only.includes("fallo")) {
+    L.scenario("fallo: guardar con error deja el diálogo abierto con lo elegido");
+    await setAssign("asig64_ana", 5);
+    await resetTasks();
+    await openBoard(page);
+    // Otra persona quita a Bea del proyecto con el tablero abierto: aquí aún sale en la lista y el servidor la rechaza.
+    await L.q(`DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"='asig64_bea'`, [P]);
+    const isSave = (u) => u.pathname === `/p/${P}`;
+    await page.route(isSave, async (route) => { if (route.request().method() === "POST") await sleep(1200); await route.continue(); });
+    await anaCol(page).locator("[data-assign-person]").click();
+    const d = assignDialog(page);
+    const chosen = async () => [await d.getByLabel("Persona", { exact: true }).inputValue(), await d.getByLabel("Vence en (días, opcional)").inputValue()];
+    await saveAssign(page, { person: "Bea Asig64", days: 12 });
+    const btn = d.getByRole("button", { name: "Guardar", exact: true });
+    await L.eqEventually("FALLO: mientras guarda, el diálogo sigue abierto y el botón, ocupado", () => btn.getAttribute("aria-busy", { timeout: 1000 }).catch(() => "cerrado"), "true");
+    await page.keyboard.press("Escape");
+    L.eq("FALLO: Escape no lo cierra a medio guardar", await d.count(), 1);
+    const error = d.getByRole("alert");
+    await L.checkEventually("FALLO: el motivo sale dentro del diálogo", async () => (await error.count()) === 1 && /acceso|proyecto/.test(await error.innerText()));
+    L.eq("FALLO: sigue lo elegido (persona y plazo)", await chosen(), ["asig64_bea", "12"]);
+    L.eq("FALLO: el foco sigue en «Guardar»", await btn.evaluate((el) => el === document.activeElement), true);
+    L.eq("FALLO: la columna no ha cambiado", await colRow().then((c) => [c.assigneeId, c.assignDueDays]), ["asig64_ana", 5]);
+    await page.screenshot({ path: `${SHOTS}/asig64-fallo.png` });
+    // Arreglado, se guarda desde el mismo diálogo.
+    await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,'asig64_bea')`, [P]);
+    await btn.click();
+    await L.eqEventually("FALLO: al repetir se guarda y se cierra", () => page.getByRole("dialog").count(), 0);
+    L.eq("FALLO: con la persona y el plazo elegidos", await colRow().then((c) => [c.assigneeId, c.assignDueDays]), ["asig64_bea", 12]);
+    await page.unroute(isSave);
   }
 
   // --- plan: «Descargar plan (PDF)» (antes «Generar plan») ---------------------------------------------------------------
@@ -351,6 +384,19 @@ try {
     await L.eqEventually("TIPO: con «Ninguno» vuelve el último usado", checked, KINDS[0][1]);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached", timeout: 5000 });
+    // Un tipo que han borrado mientras tanto (ronda 93): el diálogo no se cierra, con el motivo dentro y lo elegido.
+    await L.q(`INSERT INTO "TaskKind"(id,name,color,position,"projectId") VALUES ('asig64_k9','Se borra A64','#2563eb',9,$1)`, [P]);
+    await openBoard(page);
+    await columnMenu(page);
+    await page.getByRole("menuitem", { name: /^Tipo por defecto/ }).click();
+    await kd.getByLabel("Tipo por defecto").selectOption({ label: "Se borra A64" });
+    await L.q(`DELETE FROM "TaskKind" WHERE id='asig64_k9'`);
+    await kd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await kd.getByRole("alert").waitFor({ timeout: 8000 }).catch(() => {});
+    L.eq("TIPO: si no se puede guardar, sigue abierto con lo elegido y el motivo", [(await kd.getByRole("alert").innerText().catch(() => "")).length > 0, await kd.getByLabel("Tipo por defecto").inputValue()], [true, "asig64_k9"]);
+    await kd.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await kd.waitFor({ state: "detached", timeout: 5000 });
+    L.eq("TIPO: y la columna queda como estaba", (await colRow()).defaultKindId, null);
   }
 
   // --- rutinas: «Destino de la siguiente aparición…» --------------------------------------------------------------------
@@ -372,6 +418,20 @@ try {
     await rd.getByLabel("Columna destino").selectOption({ label: "Backlog (esta columna)" });
     await rd.getByRole("button", { name: "Guardar", exact: true }).click();
     await L.eqEventually("RUTINAS: «esta columna» lo quita", target, null);
+    // Con el servidor lento (ronda 93), el diálogo espera a que se guarde.
+    let release = () => {};
+    const held = new Promise((r) => { release = r; });
+    const holdAction = async (route) => { if (route.request().method() === "POST" && route.request().headers()["next-action"]) await held; await route.continue(); };
+    await openTarget("esta columna");
+    await rd.getByLabel("Columna destino").selectOption({ label: ANA_COL });
+    await page.route("**/*", holdAction);
+    await rd.getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually("RUTINAS: mientras se guarda, sigue abierto y ocupado", async () => [await rd.count(), await rd.getByRole("button", { name: "Guardar", exact: true }).getAttribute("aria-busy")], [1, "true"]);
+    await page.keyboard.press("Escape");
+    L.eq("RUTINAS: y Escape no lo cierra a medias", await rd.count(), 1);
+    release();
+    await L.eqEventually("RUTINAS: guardado, se cierra", async () => [await rd.count(), await target()], [0, COL.ana]);
+    await page.unroute("**/*", holdAction);
     await L.q(`UPDATE "Column" SET role='NONE' WHERE id=$1`, [COL.back]);
   }
 

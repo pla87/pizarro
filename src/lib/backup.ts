@@ -8,7 +8,7 @@ import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
-  checkShrink, copySummary, DirDestination, dumpKey, externalDestinations, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
+  checkShrink, copySummary, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
   syncBackup, type BackupDestination, type CopyShrink, type CopySummary, type DestinationId, type ExternalConfig, type StemInfo,
 } from "./backup-dest";
 import { buildManifest, decodeManifest, encodeManifest, fileNameKey, hashFiles, loadHashIndex, saveHashIndex, scanFiles, type FullManifest } from "./backup-files";
@@ -152,19 +152,32 @@ export function backupDestinationsInfo(): { local: { label: string; files: boole
   return { local: { label: "UPLOAD_DIR/backups", files: localFilesEnabled() }, external: ext.destinations.map((d) => ({ id: d.id, label: d.label })), errors: ext.errors };
 }
 
+type StatusChange = (s: BackupStatus) => BackupStatus;
+
+// Las escrituras del estado se encadenan para que dos actualizaciones seguidas no se pisen. `unsaved`: resultados que no se
+// pudieron guardar porque falla la propia carpeta de las copias (`dir`); se tienen en cuenta al leer y se guardan en cuanto
+// se pueda. Sin esto, justo ese fallo no salía en «Última copia».
+const statusChain = (globalThis as unknown as { __pzBackupStatus?: { p: Promise<void>; dir?: string; unsaved?: StatusChange[] } }).__pzBackupStatus ??= { p: Promise.resolve() };
+/** Como mucho estos: con la carpeta rota se añade uno por hora, y el último resultado tapa a los demás. */
+const MAX_UNSAVED = 20;
+const unsavedChanges = () => (statusChain.dir === backupsDir() ? (statusChain.unsaved ?? []) : []);
+
 export async function readStatus(): Promise<BackupStatus> {
-  try {
-    return JSON.parse(await readFile(path.join(backupsDir(), STATUS_FILE), "utf8")) as BackupStatus;
-  } catch {
-    return {};
-  }
+  const saved = await readFile(path.join(backupsDir(), STATUS_FILE), "utf8").then((s) => JSON.parse(s) as BackupStatus).catch((): BackupStatus => ({}));
+  return unsavedChanges().reduce((s, change) => change(s), saved);
 }
 
-// Las escrituras del estado se encadenan para que dos actualizaciones seguidas no se pisen.
-const statusChain = (globalThis as unknown as { __pzBackupStatus?: { p: Promise<void> } }).__pzBackupStatus ??= { p: Promise.resolve() };
+/** Guarda el resultado de una copia, una subida o una prueba; si no se puede escribir, queda en memoria (`unsaved`). */
+async function recordRun(change: StatusChange): Promise<void> {
+  await updateStatus(change).catch((err) => {
+    console.error("[backup] no se pudo guardar el estado", err);
+    Object.assign(statusChain, { dir: backupsDir(), unsaved: [...unsavedChanges(), change].slice(-MAX_UNSAVED) });
+    invalidateMemo(BACKUP_MEMO);
+  });
+}
 
 /** Cambia status.json en fila con las demás escrituras. Si `fn` devuelve el mismo objeto, no se escribe nada. */
-function updateStatus(fn: (s: BackupStatus) => BackupStatus): Promise<void> {
+function updateStatus(fn: StatusChange): Promise<void> {
   const run = statusChain.p.then(async () => {
     await mkdir(backupsDir(), { recursive: true });
     const current = await readStatus();
@@ -174,6 +187,7 @@ function updateStatus(fn: (s: BackupStatus) => BackupStatus): Promise<void> {
     const tmp = `${file}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(next, null, 2));
     await rename(tmp, file);
+    statusChain.unsaved = [];
     invalidateMemo(BACKUP_MEMO);
   });
   statusChain.p = run.catch(() => {});
@@ -247,7 +261,16 @@ export function externalCopyRunning(): boolean {
   return lock.external;
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const rawMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** El motivo de un fallo; si es de la carpeta de las copias (o de la del destino `root`), en claro (folderErrorText). */
+const message = (err: unknown, root?: string | null) => (root && folderErrorText(err, root)) || folderErrorText(err, backupsDir()) || rawMessage(err);
+
+/** El texto del sistema, para los detalles del Log, cuando el motivo que se enseña es otro. */
+const technical = (err: unknown, shown: string | undefined) => (rawMessage(err) === shown ? {} : { error: rawMessage(err) });
+
+/** El motivo de un fallo al escribir en un destino externo. */
+const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
 
 /** Ficheros de UPLOAD_DIR que entran en la copia (solo recorrido y tamaños, sin leerlos). */
 function scanBackupFiles() {
@@ -313,7 +336,7 @@ export async function createBackup(): Promise<BackupRun> {
     // Sin conexión para el bloqueo: la base de datos no contesta, así que la copia tampoco se habría podido hacer.
     const run: BackupRun = { at: new Date().toISOString(), ok: false, error: message(err) };
     logEvent({ level: "error", category: "system", action: "backup.failed", label: { k: "Falló la copia de seguridad: {error}", p: { error: logText(run.error ?? "") } } });
-    await updateStatus((s) => ({ ...s, lastBackup: run })).catch((e) => console.error("[backup] no se pudo guardar el estado", e));
+    await recordRun((s) => ({ ...s, lastBackup: run }));
     return run;
   } finally {
     lock.busy = false;
@@ -404,6 +427,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     const doomed = [dumpTmp, file, file && `${file}.json`, file && path.join(backupsDir(), manifestKey(path.basename(file).replace(/\.pzbak$/, "")))];
     await Promise.all(doomed.filter((f): f is string => !!f).map((f) => rm(f, { force: true }))).catch(() => {});
     const { estimate, room } = err as { estimate?: number; room?: DiskRoom };
+    const details = { ...technical(err, run.error), ...(estimate !== undefined && room ? { estimatedDumpBytes: estimate, freeBytes: room.free, marginBytes: room.margin } : {}) };
     logEvent({
       level: "error", category: "system", action: "backup.failed",
       label: estimate !== undefined && room
@@ -413,7 +437,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
           }
         : { k: "Falló la copia de seguridad: {error}", p: { error: logText(run.error ?? "") } },
       durationMs: run.durationMs,
-      ...(estimate !== undefined && room ? { details: { estimatedDumpBytes: estimate, freeBytes: room.free, marginBytes: room.margin } } : {}),
+      ...(Object.keys(details).length ? { details } : {}),
     });
   } finally {
     // Copia nueva (y las viejas podadas): la lista y el aviso de las páginas de administración se vuelven a leer.
@@ -421,7 +445,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
   }
   const at = run.at;
   const known = health ? await keepExisting(health.copies) : null;
-  await updateStatus((s) => {
+  await recordRun((s) => {
     // Solo con una copia correcta cambia el estado de la reducción (una copia fallida no dice nada nuevo).
     if (!health || !known) return { ...s, lastBackup: run };
     // El estado se vuelve a leer aquí: si un administrador confirmó la reducción mientras se hacía esta copia, el aviso
@@ -430,7 +454,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
       ? health.shrink
       : lastGoodCopy(Object.entries(known).map(([stem, c]) => ({ stem, ...c })), s.shrinkAccepted).shrink;
     return { ...s, lastBackup: run, copies: known, shrink: shrink ? { ...shrink, at } : undefined };
-  }).catch((err) => console.error("[backup] no se pudo guardar el estado", err));
+  });
   return run;
 }
 
@@ -617,7 +641,7 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
           pruned = await pruneDestination(dest, key);
           if (pruned.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
         } catch (err) {
-          warnings.push(esText("Retención: {error}", { error: message(err) }));
+          warnings.push(esText("Retención: {error}", { error: destMessage(err, dest) }));
         }
         const warning = warnings.join(" · ") || undefined;
         run = { at: at(), ok: true, label: dest.label, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups, removedObjects: pruned?.removedObjects, ...(pruned?.retained ? { retained: pruned.retained } : {}), durationMs: Date.now() - started, warning };
@@ -636,15 +660,15 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
           durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups ?? null, removedObjects: pruned?.removedObjects ?? null, removedTemp: pruned?.removedTemp ?? null, retained: pruned?.retained ?? 0 },
         });
       } catch (err) {
-        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: message(err) };
-        logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a {dest}: {error}", p: { dest: dest.label, error: logText(run.error ?? "") } }, durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem } });
+        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: destMessage(err, dest) };
+        logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a {dest}: {error}", p: { dest: dest.label, error: logText(run.error ?? "") } }, durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, ...technical(err, run.error) } });
       }
       runs.push(run);
       const r = run;
-      await updateStatus((s) => ({
+      await recordRun((s) => ({
         ...s,
         external: { ...s.external, [dest.id]: { ...s.external?.[dest.id], last: r, ...(r.ok ? { lastOkAt: r.at, lastOkFile: r.file } : {}) } },
-      })).catch((err) => console.error("[backup] no se pudo guardar el estado", err));
+      }));
     }
   } catch (err) {
     logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a destino externo: {error}", p: { error: logText(message(err)) } } });
@@ -804,7 +828,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
     details: { file: run.file ?? null, ok: run.ok, rows: run.rows ?? null, mode: run.mode ?? null, objectsChecked: run.objectsChecked ?? null, referencesChecked: run.referencesChecked ?? null },
   });
   const r = run;
-  await updateStatus((s) => ({ ...s, lastRestoreTest: r })).catch((err) => console.error("[backup] no se pudo guardar el estado", err));
+  await recordRun((s) => ({ ...s, lastRestoreTest: r }));
   return run;
 }
 

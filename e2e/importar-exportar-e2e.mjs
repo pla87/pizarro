@@ -4,16 +4,18 @@
 // exportado se vuelve a importar (dependencias del lote hacia las nuevas). Ctrl+V en el tablero con un JSON de tareas
 // exacto abre el diálogo con el texto. «Nueva tarea» copia lo escrito como JSON e importa una tarea en el formulario
 // (portapapeles, fichero y Ctrl+V fuera de un campo). Móvil (390 px: «Varias tareas» lleva a «Importar» y la barra de
-// selección tiene «Exportar»), inglés y modo oscuro. De otros Kanban (R54F1): un tablero de Trello y un CSV de Jira por
-// «Desde un fichero», y una tarjeta de Trello en «Nueva tarea». Misma base y servidor que tablero-e2e.mjs:
+// selección tiene «Exportar»), inglés y modo oscuro. De otros Kanban (R54F1): un tablero de Trello, un CSV de Jira y otro de
+// Asana (con «sep=;», una completada y la fecha de una subtarea) por «Desde un fichero», y una tarjeta de Trello en «Nueva tarea». Misma base y servidor que tablero-e2e.mjs:
 // «pegar» (R54C1): Ctrl+V de una tarea copiada en «Nueva tarea» con el foco en el título vacío y en cualquier otro sitio, y
 // desde el «+» de una columna. «extras»: etiquetas existentes, color y enlace en «Nueva tarea» (también a 390 px y en oscuro).
 // «retry» (rv5): importar con la respuesta del servidor perdida y reintentar crea las tareas una sola vez.
 // «progreso»: la exportación del proyecto cuando no se puede consultar cómo va (sin conexión y con la sesión caducada).
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs      # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
+import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
+const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
 const only = (process.env.PART || "importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso").split(",");
 
 await L.prepareUsers();
@@ -759,6 +761,18 @@ if (only.includes("otros")) {
   L.eq("CSV: las dos «Labels» juntas", await labelNames(), ["ux", "web"]);
   const desc = (await L.q(`SELECT description FROM "Task" WHERE title=$1`, ["Diseño del menú"]))[0]?.description;
   L.eq("CSV: descripción con la referencia de Jira", desc, "Con eñes\n\n_Referencia original: WEB-1_");
+
+  // CSV de Asana con la línea «sep=» de Excel: la completada no entra como pendiente y la fecha de una subtarea no se
+  // guarda; las dos cosas se dicen en la vista previa.
+  await L.cleanBoard();
+  const asana = `sep=;\r\nTask ID;Completed At;Name;Section/Column;Due Date;Parent task\r\n1;;Mudanza;${COL.doing};2027-03-01;\r\n2;;Pedir cajas;;2027-02-20;Mudanza\r\n3;2026-11-03;Ya terminada;${COL.doing};;\r\n`;
+  await fromFile("asana.csv", "text/csv", Buffer.from(asana));
+  await L.checkEventually("ASANA: «Formato detectado: CSV de Asana» y 1 tarea, con «sep=;» en la primera línea", async () => { const t = await importDialog(page).innerText(); return [t.includes("Formato detectado: CSV de Asana") && t.includes("1 tarea detectada"), t]; });
+  const asanaWarn = await importDialog(page).locator("[data-import-warnings]").innerText();
+  L.check("ASANA: avisa de la completada que no se trae y de la fecha de la subtarea", asanaWarn.includes("1 tarea completada no se importa.") && asanaWarn.includes("1 subtarea traía datos que las subtareas no guardan y no se han importado: fecha límite."), asanaWarn);
+  await page.screenshot({ path: `${SHOTS}/r93-csv-asana.png` });
+  await importDialog(page).locator("[data-import-submit]").click();
+  await L.eqEventually("ASANA: solo entra la pendiente", boardTitles, ["Mudanza"]);
 
   // Una tarjeta de Trello en «Nueva tarea» (por el portapapeles).
   // (Ronda 68) Los avisos no se van con el ratón encima (y el clic de Playwright pasa el ratón por encima del aviso que

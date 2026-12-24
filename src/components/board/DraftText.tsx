@@ -20,6 +20,7 @@ import { MentionText } from "../ui/MentionText";
 import { useToast } from "../ui/Toast";
 import { TypeBadge } from "../ui/TypeBadge";
 import { useBoard } from "./context";
+import { useTypedText } from "./typedText";
 import type { ReleaseEditorApi, ReleaseRichEditor as RichEditorComponent } from "./ReleaseRichEditor";
 
 /**
@@ -105,6 +106,7 @@ export function useDraftStep({ step, currentText, generated, message, onClose, o
   const [copied, setCopied] = useState(false);
   const textEdited = () => step === "edit" && currentText() !== generated;
   const confirmDiscard = useConfirmDiscard(step === "edit", textEdited, message);
+  useTypedText(() => [textEdited() && currentText()]);
   return {
     copied,
     requestClose: async (): Promise<boolean> => {

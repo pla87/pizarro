@@ -14,6 +14,12 @@ arriba de «Decisiones por ronda».
 
 ## Decisiones por ronda
 
+**Ronda 93 (ya aplicada, v1.87.0; sesión en la nube):** 35 mejoras del registro (`docs/BUGS-300.md`, 11 a 16, 30 a 42, 48 a 57 y
+61 a 66), elegidas una a una por el propietario. Decisiones suyas: el aviso de una asignación (y su email) sale **20 segundos después**,
+para no avisar de lo que se corrige enseguida (52); 58 a 60 (deslizar entre imágenes, enlaces a la documentación al importar y
+deshacer varios pasos en el calendario), más adelante; y **no** avisar nunca de que existe una instalación, ni con una casilla
+voluntaria (`docs/FUTURO.md`, «Descartado»). Dos migraciones que solo añaden (`PendingAssignedNotice` y `Notification.emailRetryAt`).
+
 **Ronda 92 (ya aplicada, v1.86.1; sesión en la nube):** 615 comprobaciones sobre la v1.86.0 (`docs/BUGS-300.md`, 1296 a 1910; el
 propietario pidió 500), con 139 filas de fallo que venían de unas 80 causas, todas arregladas. Lo más grave fue el editor visual, donde
 Ctrl+Intro borraba lo seleccionado, y un fallo de seguridad crítico, contado al propietario en privado junto a los demás. El

@@ -23,6 +23,7 @@ import { COPY_MARKER } from "@/lib/markdown-copy";
 import { markdownFromPaste } from "@/lib/markdown-paste";
 import { htmlHasText } from "@/lib/clipboard-files";
 import { replaceHtmlTables } from "@/lib/paste-table";
+import { replaceWordLists } from "@/lib/paste-word-list";
 import { mentionOptions, type MentionOption } from "@/lib/mention-options";
 import type { UserOption } from "@/lib/types";
 import { cn } from "./cn";
@@ -261,13 +262,14 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         // Un <label for> no nombra a un elemento editable: su texto (o, sin él, el de ayuda del campo) va en aria-label.
         ...(fieldName(id) ?? placeholder ? { "aria-label": fieldName(id) ?? placeholder } : {}),
       },
-      // Tablas pegadas (Word, Google Docs, Excel, una web): cada una entra como tabla Markdown; el resto del HTML, igual que siempre.
+      // Tablas pegadas (Word, Google Docs, Excel, una web): cada una entra como tabla Markdown. Las listas de Word, que llegan
+      // como párrafos con la viñeta escrita, como listas. El resto del HTML, igual que siempre.
       // Si la conversión falla (un HTML que no se esperaba), se pega el original: un error aquí perdería el pegado.
       transformPastedHTML: (html) => {
         try {
-          return replaceHtmlTables(html);
+          return replaceWordLists(replaceHtmlTables(html));
         } catch (err) {
-          console.error("[paste] tablas", err);
+          console.error("[paste] tablas y listas", err);
           return html;
         }
       },

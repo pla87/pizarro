@@ -20,6 +20,18 @@ test("aviso de copia: con clave y ninguna copia avisa; sin clave nunca", () => {
   assert.equal(backupAlertFor({ keyOk: false, lastOkAt: now - h(500), now }).active, false);
 });
 
+test("aviso de copia: recién arrancado, que aún no haya ninguna no es un aviso; una atrasada, sí", () => {
+  const none = { active: false, reason: null, lastAt: null };
+  assert.deepEqual(backupAlertFor({ keyOk: true, lastOkAt: null, now, waiting: true }), none);
+  assert.deepEqual(backupAlertFor({ keyOk: true, lastOkAt: null, now, waiting: true, external: { configured: true, lastOkAt: null, waiting: true } }), none);
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt: now - h(49), now, waiting: true }).reason, "stale");
+  // Con la primera copia hecha y su subida pendiente, tampoco; si la subida ya ha fallado, sí.
+  const first = now - h(0.1);
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt: first, now, waiting: true, external: { configured: true, lastOkAt: null, waiting: true } }).active, false);
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt: first, now, waiting: true, external: { configured: true, lastOkAt: null, waiting: false } }).reason, "externalNone");
+  assert.equal(backupAlertFor({ keyOk: true, lastOkAt: first, now, external: { configured: true, lastOkAt: now - h(50), waiting: true } }).reason, "externalStale");
+});
+
 test("aviso de copia externa: solo si hay destino configurado y tras 48 h sin subida correcta", () => {
   const local = now - h(2);
   assert.equal(backupAlertFor({ keyOk: true, lastOkAt: local, now, external: { configured: false, lastOkAt: null } }).active, false);

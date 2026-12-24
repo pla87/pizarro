@@ -91,6 +91,22 @@ export function releaseRateLimit(key: string, cost = 1): void {
 }
 
 /**
+ * Reserva `cost` usos de `key`: null si no caben (y no cuenta ninguno); si caben, la función que devuelve los que al final
+ * no se gastan. Solo los devuelve a la ventana en la que se reservaron: una reserva de la anterior no da sitio de más en esta.
+ */
+export function reserveRateLimit(key: string, limit: number, windowMs: number, cost: number): ((unused: number) => void) | null {
+  if (!rateLimit(key, limit, windowMs, cost)) {
+    releaseRateLimit(key, cost);
+    return null;
+  }
+  const { map } = storeFor(key);
+  const bucket = map.get(key)!;
+  return (unused) => {
+    if (map.get(key) === bucket) bucket.count -= Math.max(0, Math.min(unused, cost));
+  };
+}
+
+/**
  * Claves del límite de inicio de sesión: por IP (todas las peticiones) y por cuenta (solo los fallos, desde cualquier
  * conexión: frena a quien prueba contraseñas desde muchas; a cambio, un tercero puede bloquear la cuenta unos minutos).
  */

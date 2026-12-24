@@ -7,10 +7,11 @@ import { useRef, useState } from "react";
 import { addProjectMember, removeProjectMember, setAdminProjectPick } from "@/actions/projects";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { keepFocusNear } from "@/components/ui/keep-focus";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
-import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { confirmRemoveMember } from "@/components/personDutiesWarning";
 
 interface AdminUser {
   id: string;
@@ -96,15 +97,15 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
               className="btn-icon h-6 w-6 shrink-0 hover:text-red-600"
               disabled={pending}
               aria-label={t("Quitar a {name}", { name: u.name })}
-              onClick={async () => {
-                const message = u.role === "ADMIN"
-                  ? t("¿Quitar a {name} de los miembros de «{project}»? Como es administrador, lo sigue viendo y conserva sus tarjetas.", { name: u.name, project: project.name })
-                  : t("¿Quitar a {name} de «{project}»? Dejará de verlo y sus tarjetas quedarán sin asignar.", { name: u.name, project: project.name });
+              onClick={async (e) => {
+                const button = e.currentTarget;
                 if (asking.current) return;
                 asking.current = true;
-                const warning = await personDutiesWarning(t, u.id, project.id);
+                const ok = await confirmRemoveMember(t, confirm, { id: u.id, name: u.name, admin: u.role === "ADMIN" }, project);
                 asking.current = false;
-                if (!(await confirm({ title: t("Quitar del proyecto"), message: warning ? `${message}\n\n${warning}` : message, confirmLabel: t("Quitar"), danger: true }))) return;
+                if (!ok) return;
+                // La persona sale de la lista y el foco caía en <body>: pasa a la de al lado.
+                keepFocusNear(button);
                 run(() => removeProjectMember(project.id, u.id), t("Miembro quitado"));
               }}
             >

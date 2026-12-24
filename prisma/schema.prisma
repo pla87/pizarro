@@ -129,6 +129,7 @@ model User {
   notificationsSent Notification[]    @relation("NotificationActor")
   pendingDueRecv    PendingDueNotice[] @relation("PendingDueRecipient")
   pendingDueSent    PendingDueNotice[] @relation("PendingDueActor")
+  pendingAssigned   PendingAssignedNotice[]
   undoEntries       UndoEntry[]
   followedTasks     TaskFollower[]
   channels          UserChannel[]
@@ -480,6 +481,7 @@ model Task {
   comments      TaskComment[]
   notifications Notification[]
   pendingDueNotices PendingDueNotice[]
+  pendingAssigned   PendingAssignedNotice?
   createdBy     User?            @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
   subtasks      Subtask[]
   attachments   TaskAttachment[]
@@ -914,6 +916,9 @@ model Notification {
   excerpt        String           @default("")
   readAt         DateTime?
   emailSentAt    DateTime?
+  /// El email falló por algo pasajero del servidor de correo: cuándo se intenta otra vez (una sola). Null si no hay nada
+  /// que reintentar. Guardado aquí, un reinicio no lo pierde (retryNoticeEmails, notify.ts).
+  emailRetryAt   DateTime?
   whatsappSentAt DateTime?
   telegramSentAt DateTime?
   /// Cuándo salió como aviso push a algún dispositivo (v1.78).
@@ -939,6 +944,33 @@ model Notification {
   @@index([commentId])
   @@index([projectId])
   @@index([documentId])
+  @@index([emailRetryAt])
+}
+
+/// Cambio de responsable pendiente de avisar (uno por tarea): el aviso «te han asignado» espera unos segundos por si se
+/// corrige. Al vencer `sendAfter` se avisa a quien tenga la tarea entonces, si no es quien ya la tenía (`fromId`) ni quien
+/// hizo el cambio (lib/assigned-notices.ts).
+model PendingAssignedNotice {
+  taskId      String    @id
+  /// Las tareas de una misma acción: un solo aviso por persona, que enlaza a la primera (`position`).
+  batchId     String
+  position    Int       @default(0)
+  /// Quién la tenía antes del primer cambio (null: nadie). Sin clave ajena: solo se compara.
+  fromId      String?
+  actorId     String?
+  /// Tope propio de los envíos externos (lo hecho desde «Compartir fuera»: ActionContext.notifyBucket).
+  bucketKey   String?
+  bucketLimit Int?
+  sendAfter   DateTime
+  createdAt   DateTime  @default(now())
+  /// Primer intento de envío (reclamo): los reintentos se abandonan a las 24 h desde aquí.
+  claimedAt   DateTime?
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor       User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([sendAfter])
+  @@index([batchId])
+  @@index([actorId])
 }
 
 /// Cambio de fecha límite pendiente de avisar (uno por tarea y destinatario). Se actualiza con cada cambio

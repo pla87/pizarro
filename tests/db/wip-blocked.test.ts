@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { ADMIN_EXPORT, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
+import { ADMIN_EXPORT, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied, zipContent } from "./helpers";
 import { createTask, archiveTask, deleteTask, deleteTasks, duplicateTask, moveTask, restoreTaskSnapshot, updateTask } from "../../src/actions/tasks";
 import { setColumnWipLimit } from "../../src/actions/columns";
 import { blockProblem } from "../../src/lib/blocking";
@@ -311,10 +311,10 @@ describe("exportar e importar con límite y bloqueos", () => {
     const good = await buildProjectExport(f.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT);
     const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
     const tamper = async (edit: (data: { tasks: { ref: string; blockedByRef?: string | null }[] }) => void) => {
-      const data = JSON.parse((good.entries[1]!.body as Buffer).toString("utf8"));
+      const data = JSON.parse(zipContent(good.entries[1]!).toString("utf8"));
       edit(data);
       const pj = Buffer.from(JSON.stringify(data));
-      const manifest = JSON.parse((good.entries[0]!.body as Buffer).toString("utf8"));
+      const manifest = JSON.parse(zipContent(good.entries[0]!).toString("utf8"));
       manifest.checksums["project.json"] = sha(pj);
       const entries = [
         { name: "manifest.json", body: Buffer.from(JSON.stringify(manifest)) },

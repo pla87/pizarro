@@ -67,9 +67,23 @@ if (only.includes("assign")) {
   await note.getByRole("button", { name: "Copiar enlace" }).click();
   await L.checkEventually("ASSIGN: «Copiar enlace» lo deja en el portapapeles", async () => (await page.evaluate(() => navigator.clipboard.readText())) === `${L.BASE}/p/${TEAM}`);
   await page.screenshot({ path: `${SHOTS}/r59-asignar-admin.png` });
+  // «Quitar» pregunta siempre antes, como en Administración → Proyectos; al cancelar, sigue y el foco vuelve al botón.
+  const removeBtn = row.getByRole("button", { name: `Quitar a ${second.name}` });
+  const ask = page.getByRole("dialog").filter({ hasText: "Quitar del proyecto" });
+  await removeBtn.focus();
+  await page.keyboard.press("Enter");
+  await ask.waitFor({ timeout: 10000 });
+  L.check("ASSIGN: «Quitar» pregunta antes y dice qué pasa", (await ask.innerText()).includes(`¿Quitar a ${second.name} de los miembros de «${TEAM_NAME}»? Como es administrador, lo sigue viendo y conserva sus tarjetas.`), await ask.innerText());
+  await L.eqEventually("ASSIGN: el foco empieza en «Cancelar»", () => page.evaluate(() => document.activeElement?.textContent?.trim()), "Cancelar");
+  await page.keyboard.press("Enter");
+  await ask.waitFor({ state: "detached" });
+  L.check("ASSIGN: al cancelar, el foco vuelve al botón", await removeBtn.evaluate((el) => el === document.activeElement));
+  L.check("ASSIGN: y sigue siendo miembro", await isMember(TEAM, second.id));
   // Quitarlo de los miembros: sigue con el proyecto elegido (es administrador y lo ve igual).
-  await row.getByRole("button", { name: `Quitar a ${second.name}` }).click();
+  await removeBtn.click();
+  await ask.getByRole("button", { name: "Quitar", exact: true }).click();
   await L.checkEventually("ASSIGN: quitado de los miembros", async () => !(await isMember(TEAM, second.id)));
+  await L.checkEventually("ASSIGN: con la fila ya fuera, el foco queda en el apartado de miembros", () => page.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.closest("#members")));
   L.check("ASSIGN: conserva la elección", await isPicked(TEAM, second.id));
   L.assertNoErrors("ASSIGN", [s]);
   await s.ctx.close();
@@ -93,6 +107,11 @@ if (only.includes("admin")) {
   await chip.waitFor({ timeout: 15000 });
   L.check("ADMIN: sale como miembro, con la marca «admin»", /admin/.test(await chip.innerText()), await chip.innerText());
   L.eq("ADMIN: ya no sale como botón «elegido / no elegido»", await card.getByRole("button", { name: new RegExp(`^${second.name}`) }).count(), 0);
+  await chip.getByRole("button", { name: `Quitar a ${second.name}` }).click();
+  await page.getByRole("dialog", { name: "Quitar del proyecto" }).getByRole("button", { name: "Quitar", exact: true }).click();
+  await chip.waitFor({ state: "detached", timeout: 15000 });
+  L.eq("ADMIN: al quitarla deja de ser miembro", await isMember(TEAM, second.id), false);
+  await L.checkEventually("ADMIN: el foco se queda en la tarjeta del proyecto, no al principio de la página", () => card.evaluate((el) => [el.contains(document.activeElement), document.activeElement?.outerHTML.slice(0, 120)]));
   L.assertNoErrors("ADMIN", [s]);
   await s.ctx.close();
   await L.q(`DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2`, [TEAM, second.id]);

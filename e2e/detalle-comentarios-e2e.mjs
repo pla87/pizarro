@@ -2,12 +2,16 @@
 // anteriores»), editar el propio comentario en el móvil (mención nueva, en vivo, historial, deshacer; un admin no edita
 // los ajenos), el editor de la descripción con red lenta (no se pierden las primeras teclas), dos pestañas de la misma
 // persona que guardan la descripción (la segunda, que la escribía a la vez, recibe el aviso y no pisa la primera) y una
-// release cuyo texto se generó antes de que otra persona renombrara una tarea. Misma base y servidor que tablero-e2e.mjs:
+// release cuyo texto se generó antes de que otra persona renombrara una tarea. Borrador de la subtarea nueva y del
+// comentario en edición: recargar, guardar, descartar, comentario cambiado o borrado entretanto y otra persona en el mismo
+// navegador (ronda 93). Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-comentarios-e2e.mjs
+import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "comments,edit,desc,tabs,rel").split(",");
+const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
+const only = (process.env.PART || "comments,edit,borrador,desc,tabs,rel").split(",");
 
 const THIRD = "bh48c@example.com";
 await L.prepareUsers();
@@ -103,6 +107,171 @@ if (only.includes("edit")) {
   L.assertNoErrors("EDIT", [m, a]);
   await m.ctx.close();
   await a.ctx.close();
+}
+
+// --- Borrador de la subtarea a medio escribir y del comentario que se está editando ----------------------------------
+if (only.includes("borrador")) {
+  L.scenario("borrador: subtarea nueva y comentario en edición");
+  const TITLE = "Borradores r93";
+  const [taskId] = await L.seedTasks(L.COL.backlog, [TITLE]);
+  const [adm] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  const seedComment = (id, body) => L.q(`INSERT INTO "TaskComment"(id,"taskId","authorId",body) VALUES ($1,$2,$3,$4)`, [id, taskId, adm.id, body]);
+  await seedComment("r93com", "Comentario original");
+  const body = async () => (await L.q(`SELECT body FROM "TaskComment" WHERE id='r93com'`))[0]?.body;
+  const subs = async () => (await L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1 ORDER BY position`, [taskId])).map((r) => r.title);
+  const s = await L.session();
+  // La misma persona en otro dispositivo: otro contexto, sin los borradores de este navegador.
+  const other = await L.session();
+  const { page } = s;
+  const d = U.dialog(page);
+  const subtask = d.getByPlaceholder("Añadir subtarea…");
+  const editor = d.locator('textarea[aria-label="Editar comentario"]');
+  const comment = (p, id = "r93com") => U.dialog(p).locator(`[data-comment-id="${id}"]`);
+  const startEdit = async (p, id) => { await comment(p, id).hover(); await comment(p, id).getByRole("button", { name: "Editar comentario" }).click(); };
+  const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => /^pz-draft-(subtask|comment-edit):/.test(k)).length);
+  const editElsewhere = async (text) => {
+    await startEdit(other.page);
+    await U.dialog(other.page).locator('textarea[aria-label="Editar comentario"]').fill(text);
+    await comment(other.page).getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually(`BORRADOR: en el otro dispositivo se guarda «${text}»`, body, text);
+  };
+  const notice = comment(page).getByTestId("version-choice");
+  // La dirección lleva la tarea abierta (#task=): al recargar, el detalle vuelve a abrirse solo.
+  const reopen = async () => { await L.reload(page); await d.waitFor({ timeout: 10000 }); await comment(page).waitFor({ timeout: 10000 }); };
+  const onEditButton = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+  await U.openTask(page, TITLE);
+  await subtask.fill("Comprar pint");
+  await startEdit(page);
+  await editor.fill("Comentario a medias");
+  await reopen();
+  await L.eqEventually("BORRADOR: al recargar vuelven la subtarea y el comentario en edición", async () => [await subtask.inputValue(), await editor.inputValue({ timeout: 500 }).catch(() => "(cerrado)")], ["Comprar pint", "Comentario a medias"]);
+  L.eq("BORRADOR: sin guardar nada ni llevarse el foco", [await body(), await subs(), await editor.evaluate((el) => el === document.activeElement)], ["Comentario original", [], false]);
+  L.eq("BORRADOR: sin aviso de cambio, porque nadie lo ha tocado", await notice.count(), 0);
+  // Guardar los borra.
+  await subtask.press("Enter");
+  await editor.press("Control+Enter");
+  await L.eqEventually("BORRADOR: se guardan como siempre", async () => [await body(), await subs()], ["Comentario a medias", ["Comprar pint"]]);
+  await L.eqEventually("BORRADOR: y ya no queda ninguno en el navegador", keys, 0);
+
+  // Descartar al cerrar también.
+  await subtask.fill("No la quiero");
+  await startEdit(page);
+  await editor.fill("Tampoco esto");
+  await d.getByRole("button", { name: "Cerrar", exact: true }).first().click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Descartar cambios" }).click();
+  await d.waitFor({ state: "detached", timeout: 5000 });
+  L.eq("BORRADOR: «Descartar cambios» los borra", await keys(), 0);
+  await U.openTask(page, TITLE);
+  L.eq("BORRADOR: y al volver a abrir no hay nada a medias", [await subtask.inputValue(), await editor.count()], ["", 0]);
+  // «Guardar y cerrar» no guarda el comentario en edición: ya no se pierde, espera a que se vuelva a abrir.
+  await startEdit(page);
+  await editor.fill("Se queda a medias");
+  await d.getByRole("button", { name: /^Guardar( y cerrar)?$/ }).last().click();
+  await d.waitFor({ state: "detached", timeout: 5000 });
+  await U.openTask(page, TITLE);
+  L.eq("BORRADOR: tras «Guardar y cerrar», el comentario a medias sigue ahí", [await editor.inputValue({ timeout: 5000 }).catch(() => "(cerrado)"), await body()], ["Se queda a medias", "Comentario a medias"]);
+  await editor.press("Escape");
+  await startEdit(page);
+  await editor.fill("Escape lo cancela");
+  await editor.press("Escape");
+  L.eq("BORRADOR: cancelar la edición también lo borra", await keys(), 0);
+  // «Editar» en otro comentario con uno a medias: pregunta antes de tirarlo.
+  await seedComment("r93otro", "El segundo");
+  await reopen();
+  await startEdit(page);
+  await editor.fill("El primero, a medias");
+  await startEdit(page, "r93otro");
+  const ask = page.getByRole("dialog", { name: "Cambios sin guardar" });
+  await ask.getByRole("button", { name: "Seguir editando" }).click();
+  await ask.waitFor({ state: "detached", timeout: 5000 });
+  L.eq("BORRADOR: «Editar» en otro comentario pregunta, y seguir editando conserva lo escrito", [await comment(page).locator("textarea").inputValue(), await editor.count(), await keys()], ["El primero, a medias", 1, 1]);
+  await startEdit(page, "r93otro");
+  await ask.getByRole("button", { name: "Descartar cambios" }).click();
+  await L.eqEventually("BORRADOR: al descartar se abre el otro, con el foco dentro", async () => [await comment(page, "r93otro").locator("textarea").inputValue({ timeout: 500 }).catch(() => "(cerrado)"), await editor.count(), await onEditButton()], ["El segundo", 1, "Editar comentario"]);
+  await editor.press("Escape");
+
+  // El comentario cambia en otro dispositivo mientras el borrador espera: se enseñan los dos y se elige.
+  await startEdit(page);
+  await editor.fill("Escrito aquí");
+  await page.goto("about:blank");
+  await U.openTask(other.page, TITLE);
+  await editElsewhere("Escrito en el móvil");
+  await L.goto(page, `${L.BASE}/p/${(await L.project()).id}`);
+  await L.board(page);
+  await U.openTask(page, TITLE);
+  await notice.waitFor({ timeout: 10000 });
+  L.eq("BORRADOR: si el comentario ha cambiado, el aviso enseña la otra versión y lo escrito sigue en el editor", [(await notice.innerText()).includes("Escrito en el móvil"), await editor.inputValue(), await body()], [true, "Escrito aquí", "Escrito en el móvil"]);
+  await notice.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/r93-comentario-cambiado.png` });
+  await notice.getByRole("button", { name: "Usar la otra" }).click();
+  await L.eqEventually("BORRADOR: «Usar la otra» cierra el editor, borra el borrador y deja el foco en «Editar»", async () => [await editor.count(), await keys(), await onEditButton(), await body()], [0, 0, "Editar comentario", "Escrito en el móvil"]);
+
+  // Con el editor abierto, el cambio llega en vivo sin quitarle el foco a quien escribe.
+  await startEdit(page);
+  await editor.fill("Escrito aquí otra vez");
+  await editElsewhere("Otra vez en el móvil");
+  await notice.waitFor({ timeout: 10000 });
+  L.eq("BORRADOR: el aviso en vivo no corta lo que se escribe", [await editor.evaluate((el) => el === document.activeElement), await editor.inputValue()], [true, "Escrito aquí otra vez"]);
+  await editor.press("Control+Enter");
+  L.eq("BORRADOR: con el aviso delante, guardar no pisa: lleva a elegir", [await notice.evaluate((el) => el === document.activeElement), await body()], [true, "Otra vez en el móvil"]);
+  await notice.getByRole("button", { name: "Quedarme con la mía" }).click();
+  await L.eqEventually("BORRADOR: «Quedarme con la mía» la guarda", async () => [await body(), await editor.count(), await keys()], ["Escrito aquí otra vez", 0, 0]);
+  // Cambiado sin que llegue el aviso en vivo: lo dice el servidor al guardar.
+  await startEdit(page);
+  await editor.fill("Sin saberlo");
+  await L.q(`UPDATE "TaskComment" SET body='Cambiado sin aviso' WHERE id='r93com'`);
+  await comment(page).getByRole("button", { name: "Guardar", exact: true }).click();
+  await notice.waitFor({ timeout: 10000 });
+  await L.eqEventually("BORRADOR: al guardar, el servidor no lo pisa y el aviso recibe el foco", async () => [await body(), (await notice.innerText()).includes("Cambiado sin aviso"), await notice.evaluate((el) => el === document.activeElement)], ["Cambiado sin aviso", true, true]);
+  await editor.press("Escape");
+
+  // Se borra mientras se edita: lo escrito se puede copiar.
+  await seedComment("r93borrado", "Se va a borrar");
+  await reopen();
+  await startEdit(page, "r93borrado");
+  await editor.fill("Texto que se quedaba sin sitio");
+  await L.q(`DELETE FROM "TaskComment" WHERE id='r93borrado'`);
+  await reopen();
+  const lost = d.getByTestId("comment-edit-lost");
+  await lost.waitFor({ timeout: 10000 });
+  L.check("BORRADOR: si se ha borrado, lo dice y enseña lo escrito", /se ha borrado/.test(await lost.innerText()) && (await lost.innerText()).includes("Texto que se quedaba sin sitio"), await lost.innerText());
+  await lost.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/r93-comentario-borrado.png` });
+  await s.ctx.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  await lost.getByRole("button", { name: "Copiar lo que has escrito" }).click();
+  await L.eqEventually("BORRADOR: y se puede copiar", () => page.evaluate(() => navigator.clipboard.readText()), "Texto que se quedaba sin sitio");
+  await lost.getByRole("button", { name: "Descartar", exact: true }).click();
+  await L.eqEventually("BORRADOR: «Descartar» lo quita y el foco pasa a la caja de comentario", async () => [await lost.count(), await keys(), await onEditButton()], [0, 0, "Nuevo comentario"]);
+
+  // Otra persona entra en el mismo navegador: no ve nada a medias. Al salir se borra siempre el del comentario.
+  await subtask.fill("Solo mía");
+  await startEdit(page);
+  await editor.fill("Solo mío");
+  // Desde otra página: el tablero volvería a abrir la tarea.
+  await L.goto(page, `${L.BASE}/settings`);
+  await page.waitForLoadState("networkidle");
+  await page.locator("aside").first().getByRole("button", { name: "Cerrar sesión" }).click();
+  await page.waitForURL(/\/login/, { timeout: 10000 });
+  await L.eqEventually("BORRADOR: al cerrar sesión se borra el del comentario; el de la subtarea, solo si se pidió", () => page.evaluate(() => Object.keys(localStorage).filter((k) => /^pz-draft-/.test(k)).map((k) => k.split(":")[0])), ["pz-draft-subtask"]);
+  await L.login(page, L.USER2);
+  await U.openTask(page, TITLE);
+  await comment(page).waitFor();
+  L.eq("BORRADOR: otra persona en el mismo navegador no lo ve", [await subtask.inputValue(), await editor.count()], ["", 0]);
+  await U.closeDialog(page);
+
+  // En el móvil el aviso y sus botones caben.
+  const m = await L.session({ viewport: { width: 360, height: 740 }, mobile: true });
+  await U.openTask(m.page, TITLE);
+  await comment(m.page).getByRole("button", { name: "Editar comentario" }).tap();
+  await U.dialog(m.page).locator('textarea[aria-label="Editar comentario"]').fill("Desde el móvil pequeño");
+  await editElsewhere("palabralarguisima".repeat(8));
+  await comment(m.page).getByTestId("version-choice").waitFor({ timeout: 10000 });
+  await comment(m.page).getByTestId("version-choice").scrollIntoViewIfNeeded();
+  L.check("BORRADOR móvil: el aviso cabe a 360 px", await comment(m.page).getByTestId("version-choice").evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
+  await m.page.screenshot({ path: `${SHOTS}/r93-comentario-cambiado-movil.png` });
+  L.assertNoErrors("BORRADOR", [s, other, m]);
+  for (const x of [s, other, m]) await x.ctx.close();
 }
 
 // --- Red lenta: el editor con barra aún no se ha descargado y ya se está escribiendo -------------------------------

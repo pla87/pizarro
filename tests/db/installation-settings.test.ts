@@ -53,7 +53,7 @@ describe("ajustes de la instalación", () => {
     expectFail(await saveInstallationSettings({ orgName: "   ", locale: "es", timeZone: "Europe/Madrid" }), /nombre de la organización/);
     expectFail(await saveInstallationSettings({ orgName: "x".repeat(81), locale: "es", timeZone: "Europe/Madrid" }), /nombre de la organización/);
     expectFail(await saveInstallationSettings({ orgName: "Acme", locale: "fr", timeZone: "Europe/Madrid" }), /Idioma no válido/);
-    expectFail(await saveInstallationSettings({ orgName: "Acme", locale: "es", timeZone: "Marte/Olimpo" }), /Zona horaria no válida/);
+    expectFail(await saveInstallationSettings({ orgName: "Acme", locale: "es", timeZone: "Marte/Olimpo" }), /Zona horaria no válida\. .*Europe\/Madrid/);
     assert.deepEqual(await getInstanceSettings(), { orgName: "Acme", locale: "es", timeZone: "Europe/Madrid" });
   });
 

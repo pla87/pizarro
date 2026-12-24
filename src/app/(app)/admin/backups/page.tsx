@@ -8,7 +8,7 @@ import { requireAdminPage } from "@/lib/session";
 import { setupCodeSource } from "@/lib/setup-core";
 import { getT } from "@/i18n/server";
 import type { T } from "@/i18n/core";
-import { storedText } from "@/lib/log-legacy";
+import { storedJobError, storedText } from "@/lib/log-legacy";
 import { BackupsAdmin } from "./BackupsAdmin";
 
 export async function generateMetadata() {
@@ -62,7 +62,7 @@ function maskForView(status: Awaited<ReturnType<typeof readStatus>>, destination
   // también de uno que ya no está configurado pero sigue en el estado guardado.
   const labels = [...destinations.external.map((d) => d.label), ...Object.values(status.external ?? {}).flatMap((st) => (st?.last?.label ? [st.last.label] : []))];
   return {
-    jobs: jobs.map((j) => (j.lastError ? { ...j, lastError: tr(maskHostsIn(j.lastError, labels)) } : j)),
+    jobs: jobs.map((j) => (j.lastError ? { ...j, lastError: storedJobError(maskHostsIn(j.lastError, labels), labels.map(maskDestinationLabel), t) } : j)),
     status: { ...status, lastBackup: runText(status.lastBackup), lastRestoreTest: runText(status.lastRestoreTest), ...(status.external ? { external } : {}) },
     destinations: {
       ...destinations,

@@ -27,6 +27,40 @@ export function afterModalHistory(fn: () => void): void {
 // Eventos popstate provocados por nosotros: los modales los ignoran aunque otro escuchador se ejecute antes
 // que el silenciador (no depende del orden de registro ni de la fase).
 const silentEvents = new WeakSet<Event>();
+
+/** Enlace que, pulsado, cambia de página dentro de la app (no abre otra pestaña ni descarga, y no es un ancla de la misma). */
+export function inAppNavigation(e: MouseEvent): HTMLAnchorElement | null {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
+  const a = (e.target as Element | null)?.closest?.("a[href]");
+  if (!(a instanceof HTMLAnchorElement)) return null;
+  if ((a.target && a.target !== "_self") || a.hasAttribute("download")) return null;
+  const url = new URL(a.href, window.location.href);
+  if (url.origin !== window.location.origin) return null;
+  // Solo cambia el ancla: la página (y lo que se edita) sigue ahí.
+  if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return null;
+  if (url.href === window.location.href) return null;
+  return a;
+}
+
+/** Entradas puestas ahora mismo, de abajo arriba: la marca de cada una y dónde se puso (`here`). */
+const entries = new Map<string, string>();
+const here = () => `${window.location.pathname}${window.location.search} ${window.history.length}`;
+
+/** Paneles abiertos que se cierran al pulsar un enlace suyo (`links`): cómo retira cada uno su entrada. */
+const linkPanels = new Set<() => void>();
+/**
+ * Un «atrás» silencioso a la vez que una navegación la anula: el enlace pulsado espera a que terminen (los pendientes y el
+ * del panel en el que está, que se adelanta aquí para no dejar una entrada de más) y entonces se vuelve a pulsar.
+ */
+function holdLink(e: MouseEvent) {
+  const link = inAppNavigation(e);
+  if (!link) return;
+  linkPanels.forEach((retire) => retire());
+  if (silentPops === 0) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  whenNoSilentPops(() => link.click());
+}
 function installSilencer() {
   if (silencerInstalled || typeof window === "undefined") return;
   silencerInstalled = true;
@@ -46,6 +80,7 @@ function installSilencer() {
     },
     true,
   );
+  window.addEventListener("click", holdLink, true);
 }
 function silentBack() {
   installSilencer();
@@ -63,11 +98,8 @@ function silentBack() {
 export function useBackToClose(
   active: boolean,
   onClose: () => void | boolean | Promise<void | boolean>,
-  /**
-   * Si está a true al cerrarse, no se retira la entrada con un «atrás»: el cierre lo provoca un enlace que va a navegar
-   * (el menú del móvil), y ese «atrás» llegaría antes que el router y anularía la navegación. Se vuelve a poner a false.
-   */
-  keepEntry?: { current: boolean },
+  /** Un enlace del propio panel lo cierra y navega (el menú del móvil, un desplegable): ver `holdLink`. */
+  { links = false }: { links?: boolean } = {},
 ) {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -78,15 +110,35 @@ export function useBackToClose(
     if (!active) return;
     // Instalado ya al abrir el primer modal: así va por delante de los escuchadores de los modales.
     installSilencer();
-    const token = `m${++seq}`;
+    // Con la hora: al recargar, el historial conserva las marcas de antes y la cuenta empieza otra vez en 1.
+    const token = `m${++seq}-${Date.now()}`;
     const inState = () => ((window.history.state as ModalState)?.pzModals ?? []).includes(token);
     let pushed = false;
     let closedByBack = false;
     let alive = true;
+    // La página entera se está yendo (`location.assign`, recargar): un «atrás» ahora anularía esa navegación.
+    let leaving = false;
+    const onLeave = () => {
+      leaving = true;
+    };
+    // Un refresco (un cambio en vivo) reescribe el estado de la entrada y se lleva la marca; si la dirección y el largo del
+    // historial son los mismos, sigue siendo la nuestra.
+    const retire = () => {
+      if (!pushed || closedByBack || !(inState() || (!leaving && here() === entries.get(token)))) return;
+      pushed = false;
+      entries.delete(token);
+      silentBack();
+    };
     const push = () => {
-      const state = (window.history.state ?? {}) as NonNullable<ModalState>;
+      let state = (window.history.state ?? {}) as NonNullable<ModalState>;
+      // Si un refresco se llevó la marca del que está debajo, se repone: sin ella, «atrás» cerraría los dos.
+      if (!state.pzModals?.length && [...entries.values()].at(-1) === here()) {
+        state = { ...state, pzModals: [...entries.keys()] };
+        window.history.replaceState(state, "");
+      }
       window.history.pushState({ ...state, pzModals: [...(state.pzModals ?? []), token] }, "");
       pushed = true;
+      entries.set(token, here());
     };
     // Diferido: el doble montaje de React en desarrollo no deja entradas huérfanas. Y tras los «atrás» silenciosos
     // pendientes: si este modal se abre al cerrarse otro (p. ej. el enlace de invitación al crear un usuario), el
@@ -98,6 +150,7 @@ export function useBackToClose(
       if (silentEvents.has(e)) return;
       if (pushed && !inState()) {
         closedByBack = true;
+        entries.delete(token);
         void Promise.resolve(onCloseRef.current()).then((closed) => {
           if (closed !== false || !alive) return;
           // No se cerró: vuelve la entrada (tras los retrocesos propios pendientes, p. ej. el del diálogo de confirmación).
@@ -110,16 +163,17 @@ export function useBackToClose(
       }
     };
     window.addEventListener("popstate", onPop);
+    window.addEventListener("beforeunload", onLeave);
+    if (links) linkPanels.add(retire);
     return () => {
       alive = false;
+      linkPanels.delete(retire);
       clearTimeout(timer);
       window.removeEventListener("popstate", onPop);
-      // Cerrado sin el botón atrás: quitar nuestra entrada (si no se ha navegado a otra página ni se va a navegar).
-      const leaving = keepEntry?.current === true;
-      if (keepEntry) keepEntry.current = false;
-      if (pushed && !closedByBack && !leaving && inState()) silentBack();
+      window.removeEventListener("beforeunload", onLeave);
+      // Cerrado sin el botón atrás: quitar nuestra entrada (si no se ha navegado a otra página).
+      retire();
+      entries.delete(token);
     };
-    // keepEntry es una ref estable: se lee al cerrar, no hace falta como dependencia.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, links]);
 }

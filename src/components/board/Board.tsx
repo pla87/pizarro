@@ -2,7 +2,7 @@
 
 import { useMidnightRefresh } from "@/components/useMidnightRefresh";
 import { prefetchTaskDetail } from "./taskDetailPrefetch";
-import { advanceCursor, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
+import { advanceCursor, announceMissedChanges, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { lazyDialog } from "../lazyDialog";
 import { isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
@@ -32,9 +32,11 @@ import { setBoardModalOpen, setBoardRefresh } from "../undo-context";
 import { PlusStack } from "../ui/PlusStack";
 import { useFloatingRect } from "../ui/useFloatingRect";
 import { useMediaQuery } from "../ui/useMediaQuery";
+import { usePageVisible } from "../ui/usePageVisible";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
+import { useLostAccess } from "./useLostAccess";
 import { cn } from "../ui/cn";
 import { BoardContext, boardClients, useSelectionSize, type BoardApi } from "./context";
 import { createBoardStores, createStore, mergeTasks, tasksById, useStableValue } from "./stores";
@@ -61,6 +63,7 @@ import { ListView } from "./ListView";
 import { ProjectIntroNotice, useProjectIntro } from "./ProjectIntroNotice";
 import { replaceUrlKeepingState } from "@/lib/replace-url";
 import { taskIdFromHash } from "@/lib/task-link";
+import { announceUnreadCount } from "@/lib/unread-core";
 import { parseStoredView, parseViewParam, viewStorageKey, type BoardView } from "./listSort";
 import { ViewToggle } from "./ViewToggle";
 import { SelectionBar } from "./SelectionBar";
@@ -116,22 +119,6 @@ const boardCollisionDetection: CollisionDetection = (args) => {
   }
   return baseCollisionDetection(args);
 };
-
-/**
- * ¿La pestaña está a la vista? Oculta (otra pestaña delante, ventana minimizada) no mantiene abierto el canal en vivo:
- * por HTTP/1.1 (red local sin TLS) el navegador solo abre 6 conexiones por servidor, y con 6 pestañas abiertas cada canal
- * ocupaba una y la séptima ya no cargaba ni guardaba nada.
- */
-function usePageVisible(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      document.addEventListener("visibilitychange", cb);
-      return () => document.removeEventListener("visibilitychange", cb);
-    },
-    () => document.visibilityState !== "hidden",
-    () => true,
-  );
-}
 
 /**
  * Marca `data-more-left` / `data-more-right` en el envoltorio de una fila con scroll lateral (su primer `[data-mobile-tabs]`)
@@ -883,6 +870,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const visible = usePageVisible();
   /** Ya se ha dicho que hay demasiados tableros abiertos (hasta que el canal vuelva a abrirse). */
   const busyToldRef = useRef(false);
+  const checkAccess = useLostAccess(data.project.id, refresh);
   // Raíz del tablero: lleva data-live="open" mientras el canal en vivo está abierto (las pruebas en navegador lo esperan
   // en vez de una pausa fija). Se pone a mano, sin estado, para no volver a pintar el tablero en cada reconexión.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -920,7 +908,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       const missed = missedByPing(liveCursor, (e as MessageEvent<string>).data);
       if (missed === null) return;
       live.checkedAt = missed ? 0 : performance.now();
-      if (missed) refresh();
+      if (missed) {
+        refresh();
+        announceMissedChanges();
+      }
     });
     // Quién está en el tablero y quién tiene abierta cada tarea: estado completo al conectar y después cada cambio.
     source.addEventListener("presence", (e) => {
@@ -957,8 +948,12 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       retry ??= setTimeout(() => setSseEpoch((n) => n + 1), ms);
     };
     source.addEventListener("error", () => {
+      const wasOpen = live.open;
+      const rejected = source.readyState === EventSource.CLOSED;
       lost();
-      if (source.readyState === EventSource.CLOSED) reopenIn(5000);
+      if (rejected) reopenIn(5000);
+      // El servidor corta el canal al momento a quien pierde el acceso, y luego lo rechaza (404): puede ser eso.
+      if (wasOpen || rejected) checkAccess();
     });
     // La persona ya tiene el máximo de tableros en vivo (10, contando todos sus dispositivos): se dice una vez y se vuelve
     // a probar cada minuto, por si cierra alguno.
@@ -986,11 +981,21 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       live.paused = false;
       const undrained = undrainedFor.current;
       undrainedFor.current = null;
-      if (missed) refresh();
-      else live.gap = false;
+      if (missed) {
+        refresh();
+        announceMissedChanges();
+      } else live.gap = false;
       live.checkedAt = !missed && liveCursor.current ? performance.now() : 0;
       if (undrained !== null && undrained !== data.project.id) incoming.current = [];
       else if (undrained !== null && !missed) drainIncoming();
+    });
+    // Un aviso que ha llegado (o se ha retirado) sin que cambie el tablero: solo el contador de «Avisos».
+    source.addEventListener("unread", (e) => {
+      try {
+        announceUnreadCount((JSON.parse((e as MessageEvent<string>).data) as { count: number }).count);
+      } catch {
+        // Ilegible: el contador se pone al día con la siguiente recarga.
+      }
     });
     source.addEventListener("change", (e) => {
       heard();
@@ -1037,7 +1042,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       // Lo que llegue mientras está cerrado no se ve: al reabrir decide el saludo del servidor (o, sin él, el respaldo).
       live.gap = true;
     };
-  }, [data.project.id, data.currentUserId, drainIncoming, refresh, sseEpoch, visible, toast, t]);
+  }, [data.project.id, data.currentUserId, drainIncoming, refresh, checkAccess, sseEpoch, visible, toast, t]);
 
   // Refresco ligero de respaldo (por si el canal de avisos no llega) y al volver a la ventana. Con el canal sano (su `ping`
   // llegó hace menos de un minuto) la recarga periódica es cada 15 minutos; sin él, cada 2; sano y al día (la posición del
@@ -1562,10 +1567,15 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   // --- Columna visible en móvil e historial -----------------------------------
   // Cada cambio de columna añade una entrada al historial (hasta MAX_COLUMN_HISTORY seguidas):
   // el botón atrás devuelve a la columna anterior antes de salir del tablero.
+  // El salto automático al filtrar no deja entrada: si «atrás» solo cierra algo abierto encima (el panel de filtros, una
+  // tarea), se sigue en la columna del salto y no en la que decía el historial, que se quedó sin resultados.
+  const filterJump = useRef<{ from: string | null; to: string } | null>(null);
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
-      const col = (e.state as { pzColumn?: string } | null)?.pzColumn;
-      setMobileColumn(col ?? null);
+      const col = (e.state as { pzColumn?: string } | null)?.pzColumn ?? null;
+      const jump = filterJump.current;
+      if (jump && jump.from !== col) filterJump.current = null;
+      setMobileColumn(filterJump.current?.to ?? col);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1604,6 +1614,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const next = { ...state, pzColumn: columnId, pzDepth: Math.min(depth + 1, MAX_COLUMN_HISTORY) };
     if (depth < MAX_COLUMN_HISTORY) window.history.pushState(next, "");
     else window.history.replaceState(next, "");
+    filterJump.current = null;
     setMobileColumn(columnId);
     rememberMobileColumn(columnId);
   };
@@ -1618,7 +1629,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (has(activeMobileColumn)) return;
     const target = sortedColumns.find((c) => has(c.id));
     if (!target) return;
-    const frame = requestAnimationFrame(() => setMobileColumn(target.id));
+    const frame = requestAnimationFrame(() => {
+      filterJump.current = { from: (window.history.state as { pzColumn?: string } | null)?.pzColumn ?? null, to: target.id };
+      setMobileColumn(target.id);
+    });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchKey]);
@@ -2128,6 +2142,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         {/* Recuento para lectores de pantalla, uno solo: la cabecera de escritorio y la fila del móvil y la tableta lo pintan
             cada una a su manera (una de las dos oculta por CSS), y con el aviso en las dos se anunciaba dos veces. */}
         <span className="sr-only" aria-live="polite">{filtering ? t("{shown} de {total}", { shown: shownCount, total: tasks.length }) : cardCount(t, tasks.length)}</span>
+        {/* Título de la página para lectores de pantalla en el móvil y la tableta: la cabecera, con el suyo, solo sale en escritorio. */}
+        <h1 className="sr-only lg:hidden">{data.project.name}</h1>
         {/* Contenedor de consulta: la cabecera se adapta al ancho que le deja la barra lateral, no al de la ventana. */}
         <div className="@container max-lg:hidden">
         {/* Nunca se sale de la pantalla: el nombre se trunca (entero en el tooltip) y, si así le queda poco sitio, los botones

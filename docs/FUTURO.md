@@ -62,6 +62,11 @@ de aquí y su decisión pasa a la historia.
 - **Registro de errores de Caddy** en la instalación con Docker Compose.
 - **Código propio de «disco lleno»** en «Compartir → Pizarro».
 
+## Descartado por el propietario (no se vuelve a proponer)
+
+- **Avisar de que existe una instalación** (ronda 93): ni sola ni con una casilla voluntaria. Pizarro no manda nada a nadie sobre
+  quién lo usa. Lo que se puede saber sin eso: las descargas de la imagen en GitHub Packages y quien escribe o paga.
+
 ## Límites conocidos (no se cambian)
 
 - Volver a la v1.64 con avisos `REPORT_UNSUBSCRIBED` ya creados hace fallar la página de Avisos de quien los tenga (ver la

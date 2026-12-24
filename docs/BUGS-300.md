@@ -90,12 +90,12 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 8 | Que un almacenamiento S3 que no contesta no retrase la copia local | Quien instala | M | Hecha (ronda 86) |
 | 9 | Reintentar la captura pegada sin red | Todos | M | Hecha (ronda 86) |
 | 10 | Asistente de instalación en el idioma del navegador desde el primer paso | Clientes en inglés | S | Hecha (ronda 86) |
-| 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Sí |
-| 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Sí |
-| 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Sí |
-| 14 | Decir el formato esperado cuando el coste o la zona horaria no valen | Todos | S | Sí |
-| 15 | Importar tareas por CSV: coste y horas, o avisar de que no se leen | Quien migra | M | Cuando se pida |
-| 16 | Pegar de Word las viñetas como lista | Todos | M | Cuando se pida |
+| 11 | «Copia atrasada» no debe salir en los primeros minutos de una instalación nueva | Quien instala | S | Hecha (ronda 93) |
+| 12 | Avisar al borrar un adjunto citado en una descripción | Todos | S | Hecha (ronda 93) |
+| 13 | Tras archivar con Alt+A desde el detalle, llevar el foco a la tarjeta vecina | Quien usa teclado | S | Hecha (ronda 93) |
+| 14 | Decir el formato esperado cuando el coste o la zona horaria no valen | Todos | S | Hecha (ronda 93) |
+| 15 | Importar tareas por CSV: leer el coste y las horas | Quien migra | M | Hecha (ronda 93) |
+| 16 | Pegar de Word las viñetas como lista | Todos | M | Hecha (ronda 93) |
 | 17 | Avisar al recargar o cerrar con subidas en cola, y poder reintentar un documento que falló por la red (los adjuntos ya lo hacen) | Todos | M | Hecha (ronda 90) |
 | 18 | Importar un CSV: leer también los nombres de campo del JSON («dueDate»…) y decir qué columnas no se han leído | Quien migra | S | Hecha (ronda 90) |
 | 19 | Documentación: si otra persona restaura o borra lo que tienes delante, decirlo y poner la lista al día, en vez de «No encontrado o sin acceso» | Equipos | S | Hecha (ronda 90) |
@@ -109,38 +109,43 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 27 | Buscador de Documentación: rehacer la búsqueda al cerrar una nota cambiada | Todos | S | Cuando se pida |
 | 28 | Archivar en lote: contar solo las archivadas de verdad | Todos | S | Hecha (ronda 90) |
 | 29 | Descargas grandes que se puedan reanudar | Todos | M | Cuando se pida |
-| 30 | Importar CSV de Asana y Linear: avisar de las tareas que ya estaban terminadas (el JSON de Asana ya las aparta) | Quien migra | S | Sí |
-| 31 | Crear proyecto desde CSV: avisar de la fecha que se pierde cuando una fila pasa a ser subtarea | Quien migra | S | Sí |
-| 32 | Importar CSV de Excel que empieza por «sep=;» | Quien migra | S | Sí |
-| 33 | Guardar una plantilla con tipos o etiquetas de más o repetidos: decir cuántos sobran o cuál se repite | Administradores | S | Sí |
-| 34 | Releases, Mis tareas y Calendario: ponerse al día al volver a la pestaña, como el tablero | Todos | S | Sí |
-| 35 | Calendario: si otra persona borró la tarea que mueves, quitarla de la vista | Equipos | S | Sí |
-| 36 | Ajustes del proyecto: preguntar antes de quitar a una persona, como en Administración | Administradores | S | Sí |
-| 37 | «Asignación a persona»: no cerrar el diálogo hasta que se haya guardado | Equipos | S | Sí |
-| 38 | Nuevo usuario: preguntar al cerrar con datos escritos | Administradores | S | Sí |
-| 39 | Borrador también para la subtarea a medio escribir y el comentario que se está editando | Todos | M | Sí |
-| 40 | «Compartir fuera»: contar solo lo que de verdad se envió de una descarga cortada | Quien recibe el enlace | S | Sí |
-| 41 | Copias: decir en español que no se puede escribir en el disco, en vez del texto del sistema | Quien instala | S | Sí |
-| 42 | Que el reintento de un email de aviso sobreviva a un reinicio del servidor | Todos | M | Sí |
+| 30 | Importar CSV de Asana y Linear: avisar de las tareas que ya estaban terminadas (el JSON de Asana ya las aparta) | Quien migra | S | Hecha (ronda 93) |
+| 31 | Crear proyecto desde CSV: avisar de la fecha que se pierde cuando una fila pasa a ser subtarea | Quien migra | S | Hecha (ronda 93) |
+| 32 | Importar CSV de Excel que empieza por «sep=;» | Quien migra | S | Hecha (ronda 93) |
+| 33 | Guardar una plantilla con tipos o etiquetas de más o repetidos: decir cuántos sobran o cuál se repite | Administradores | S | Hecha (ronda 93) |
+| 34 | Releases, Mis tareas y Calendario: ponerse al día al volver a la pestaña, como el tablero | Todos | S | Hecha (ronda 93) |
+| 35 | Calendario: si otra persona borró la tarea que mueves, quitarla de la vista | Equipos | S | Hecha (ronda 93) |
+| 36 | Ajustes del proyecto: preguntar antes de quitar a una persona, como en Administración | Administradores | S | Hecha (ronda 93) |
+| 37 | «Asignación a persona»: no cerrar el diálogo hasta que se haya guardado | Equipos | S | Hecha (ronda 93) |
+| 38 | Nuevo usuario: preguntar al cerrar con datos escritos | Administradores | S | Hecha (ronda 93) |
+| 39 | Borrador también para la subtarea a medio escribir y el comentario que se está editando | Todos | M | Hecha (ronda 93) |
+| 40 | «Compartir fuera»: contar solo lo que de verdad se envió de una descarga cortada | Quien recibe el enlace | S | Hecha (ronda 93) |
+| 41 | Copias: decir en español que no se puede escribir en el disco, en vez del texto del sistema | Quien instala | S | Hecha (ronda 93) |
+| 42 | Que el reintento de un email de aviso sobreviva a un reinicio del servidor | Todos | M | Hecha (ronda 93) |
 | 43 | Plantilla creada desde un proyecto: llevar también los días de espera, el destino de Rutinas y la cabecera del plan | Administradores | M | Cuando se pida |
 | 44 | PDF «Plan de persona»: tablas legibles en el resumen | Equipos | M | Cuando se pida |
 | 45 | Aviso cuando el reloj del servidor da un salto | Quien instala | S | Cuando se pida |
 | 46 | Visor de Documentación: título al día si otra persona renombra | Equipos | S | Cuando se pida |
 | 47 | Ajustes → Tablero a 320 px con nombres de 60 letras sin espacios | Móvil | S | Cuando se pida |
-| 48 | Detalle abierto por dos personas: ver al momento las subtareas que añade la otra | Equipos | M | Sí |
-| 49 | Decir en su tablero, al momento, a quien le quitan el acceso a un proyecto | Equipos | S | Sí |
-| 50 | Al deshacer la creación de una tarea, decir cuántas subtareas y comentarios de otras personas se van con ella | Equipos | S | Sí |
-| 51 | Ajustes: si otra persona cambió la descripción del proyecto con el formulario abierto, avisar antes de guardar | Administradores | S | Sí |
-| 52 | Al deshacer una asignación, retirar también el aviso que recibió la persona | Equipos | S | Sí |
-| 53 | Móvil: que «atrás» cierre Filtrar, el menú de una columna y Suscribirse, como ya hace con los diálogos | Móvil | M | Sí |
-| 54 | Calendario: soltar un rango fuera de la cuadrícula lo deja donde estaba, como a una tarea suelta | Tableta | S | Sí |
-| 55 | Móvil: zonas de toque más grandes en las subtareas y en Responder, Editar y Borrar de un comentario | Móvil | S | Sí |
-| 56 | Lector de pantalla: nombre en las casillas de la descripción y título de página en el tablero del móvil | Accesibilidad | S | Sí |
-| 57 | Comprimir los datos del archivo al exportar un proyecto (los adjuntos ya vienen comprimidos) | Todos | S | Sí |
+| 48 | Detalle abierto por dos personas: ver al momento las subtareas que añade la otra | Equipos | M | Hecha (ronda 93) |
+| 49 | Decir en su tablero, al momento, a quien le quitan el acceso a un proyecto | Equipos | S | Hecha (ronda 93) |
+| 50 | Al deshacer la creación de una tarea, decir cuántas subtareas y comentarios de otras personas se van con ella | Equipos | S | Hecha (ronda 93) |
+| 51 | Ajustes: si otra persona cambió la descripción del proyecto con el formulario abierto, avisar antes de guardar | Administradores | S | Hecha (ronda 93) |
+| 52 | Al deshacer una asignación, retirar también el aviso que recibió la persona | Equipos | S | Hecha (ronda 93) |
+| 53 | Móvil: que «atrás» cierre Filtrar, el menú de una columna y Suscribirse, como ya hace con los diálogos | Móvil | M | Hecha (ronda 93) |
+| 54 | Calendario: soltar un rango fuera de la cuadrícula lo deja donde estaba, como a una tarea suelta | Tableta | S | Hecha (ronda 93) |
+| 55 | Móvil: zonas de toque más grandes en las subtareas y en Responder, Editar y Borrar de un comentario | Móvil | S | Hecha (ronda 93) |
+| 56 | Lector de pantalla: nombre en las casillas de la descripción y título de página en el tablero del móvil | Accesibilidad | S | Hecha (ronda 93) |
+| 57 | Comprimir los datos del archivo al exportar un proyecto (los adjuntos ya vienen comprimidos) | Todos | S | Hecha (ronda 93) |
 | 58 | Móvil: deslizar para pasar de una imagen a otra | Móvil | M | Cuando se pida |
 | 59 | Importar un proyecto: que los enlaces a su documentación dentro de las releases lleven al proyecto nuevo | Quien migra | M | Cuando se pida |
 | 60 | Calendario: deshacer más de un cambio seguido | Todos | M | Cuando se pida |
-| 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Cuando se pida |
+| 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Hecha (ronda 93) |
+| 62 | Copias: que «Última copia» enseñe el fallo también cuando no se puede escribir en su carpeta (hoy solo sale en Tareas de mantenimiento) | Quien instala | S | Hecha (ronda 93) |
+| 63 | Copias: disco lleno en el destino externo, dicho en español y con qué hacer | Quien instala | S | Hecha (ronda 93) |
+| 64 | CSV: decir también que se pierden la descripción, el responsable, las etiquetas y la prioridad de una fila que pasa a subtarea | Quien migra | S | Hecha (ronda 93) |
+| 65 | Quitar el acceso a un proyecto: decirlo al momento también en Calendario, Releases, Documentación y Ajustes (hoy, solo en el tablero) | Equipos | M | Hecha (ronda 93) |
+| 66 | «Rutinas» y «Tipo por defecto» de una columna: no cerrar el diálogo hasta que se haya guardado, como «Asignación a persona» | Equipos | S | Hecha (ronda 93) |
 
 ## Vueltas
 
@@ -153,7 +158,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 5 | Instalar | dueño · get.sh | corte después de cambiar la carpeta y antes de pasar los ficheros propios | bien | la siguiente ejecución los recupera de .old (tests/get-sh) | — | — |
 | 6 | Instalar | dueño · actualización | 1.60.0 → 1.84.0 con 606 tareas, 900 comentarios y un adjunto | bien | 26 migraciones; cuentas y huella md5 iguales | — | — |
 | 7 | Instalar | admin · navegador | sesión abierta antes de actualizar | bien | sigue abierta; copias, ajustes, usuarios y registros responden 200 | — | — |
-| 8 | Instalar | admin · /admin/backups | entrar en los primeros minutos tras instalar | mejora | avisa de «copia atrasada» antes de que haya dado tiempo a hacer la primera | baja | pendiente |
+| 8 | Instalar | admin · /admin/backups | entrar en los primeros minutos tras instalar | mejora | avisa de «copia atrasada» antes de que haya dado tiempo a hacer la primera | baja | arreglado (ronda 93) |
 | 9 | Instalar | dueño · consola | doctor.mjs dentro del contenedor | bien | JSON limpio, salida 0 | — | — |
 | 10 | Instalar | dueño · consola | enlace de restablecimiento para un email que existe y para otro que no | bien | enlace válido; error claro con salida 1 | — | — |
 | 11 | Instalar | contenedor de la app | escribir en el código (/app/server.js) | bien | solo lectura | — | — |
@@ -248,7 +253,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 100 | Copias | operador · restore.mjs latest --files (destino externo configurado: copia local sin ficheros) | volumen nuevo o adjuntos borrados, ejecutando el ejemplo «local:… --files» de INSTALL 6.3 | fallo | restaura la base y falla con «ENOENT: … backups/files/29/…» en vez de decir que la copia local no lleva ficheros y que use external:/s3:; el mensaje previsto en el código no llega a salir | media | arreglado |
 | 101 | Copias | tarea de subida | BACKUP_EXTERNAL_DIR inexistente (disco sin montar) | bien | no la crea; «La carpeta del destino externo no existe… Créala o monta el disco»; la copia local sigue haciéndose | — | — |
 | 102 | Copias | tarea de subida | BACKUP_EXTERNAL_DIR que es un fichero, y ruta relativa | bien | mensajes claros; job con error | — | — |
-| 103 | Copias | tarea de subida | carpeta externa llena (tmpfs 2 MB) | mejora | falla limpio (sin .pzbak ni .pzman fuera) pero el error guardado y mostrado es «ENOSPC: no space left on device, write» en crudo, no el mensaje de disco lleno de la copia local | baja | pendiente |
+| 103 | Copias | tarea de subida | carpeta externa llena (tmpfs 2 MB) | mejora | falla limpio (sin .pzbak ni .pzman fuera) pero el error guardado y mostrado es «ENOSPC: no space left on device, write» en crudo, no el mensaje de disco lleno de la copia local | baja | arreglado (ronda 93) |
 | 104 | Copias | operador · restore.mjs external:latest | copia externa en carpeta: restaurar ficheros | bien | 5 restaurados, diff idéntico | — | — |
 | 105 | Copias | operador · rotate-keys --dry-run | ENCRYPTION_KEY nueva sin _PREVIOUS | bien | TOTP y Compartir fuera «1 ilegibles», aviso con pasos y exit 3; no cambia nada | — | — |
 | 106 | Copias | operador · rotate-keys | ENCRYPTION_KEY_PREVIOUS equivocada | bien | ilegibles y exit 3 | — | — |
@@ -419,7 +424,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 271 | Tarjetas | Miembro · descripción, editor con barra | Pegar texto Markdown con '<input type=text>' y un comentario HTML | fallo | s3: '- el campo  falla / - y  también' | media | arreglado |
 | 272 | Tarjetas | Miembro · descripción, editor con barra | Pegar '# Acta de reunión' como texto plano | fallo | s3: se guarda 'Acta de reunión' sin título | baja | arreglado |
 | 273 | Tarjetas | Miembro · descripción, editor con barra | Pegar texto plano sin Markdown con '<input>' y '<b>' | bien | s3: conservado como &lt;input, &lt;b> | — | — |
-| 274 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Word (h1, negrita, lista MsoListParagraph) | mejora | s3: la viñeta de Word queda como párrafo '·  viñeta word' | baja | pendiente |
+| 274 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Word (h1, negrita, lista MsoListParagraph) | mejora | s3: la viñeta de Word queda como párrafo '·  viñeta word' | baja | arreglado (ronda 93) |
 | 275 | Tarjetas | Miembro · descripción, editor con barra | Pegar celdas de Excel con '\|' dentro | bien | s3: tabla '\| 1 \| 2 \\| 3 \|' | — | — |
 | 276 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML de Google Docs con lista y enlace con paréntesis | bien | s3: '**fuerte**' y [enlace](…/x_(1)) | — | — |
 | 277 | Tarjetas | Miembro · descripción, editor con barra | Pegar HTML hostil (javascript:, onerror) | bien | s3: guardado solo 'pulsa' | — | — |
@@ -435,7 +440,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 287 | Tarjetas | Miembro · descripción, editor con barra | Pegar 1 y luego 3 capturas seguidas con el cursor en una lista | bien | s7: imágenes dentro del elemento, lista conservada, adjuntos creados (idénticas en un mismo pegado se deduplican) | — | — |
 | 288 | Tarjetas | Miembro · detalle de tarjeta | Pegar captura sin red | mejora | s7: toast 'Sin conexión: no se ha guardado'; la captura se pierde, sin reintento | baja | arreglado (ronda 86) |
 | 289 | Tarjetas | Miembro · detalle de tarjeta | Pegar captura con la sesión caducada | bien | s7: toast con 'Iniciar sesión', 0 adjuntos | — | — |
-| 290 | Tarjetas | Miembro · descripción, editor con barra | Borrar un adjunto citado en la descripción | mejora | s7: borra sin avisar y la descripción queda con la imagen rota | baja | pendiente |
+| 290 | Tarjetas | Miembro · descripción, editor con barra | Borrar un adjunto citado en la descripción | mejora | s7: borra sin avisar y la descripción queda con la imagen rota | baja | arreglado (ronda 93) |
 | 291 | Tarjetas | Miembro · descripción, editor con barra | Deshacer (Alt+Z) el borrado del adjunto citado | bien | s7: mismo id de vuelta, imagen carga (naturalWidth 40) | — | — |
 | 292 | Tarjetas | Miembro · API/lista de adjuntos | Archivo de 0 bytes | bien | 400 'El archivo está vacío.' | — | — |
 | 293 | Tarjetas | Miembro · API/lista de adjuntos | Nombre de 300 caracteres | bien | 201, 120 caracteres con .pdf y descarga 200 | — | — |
@@ -774,7 +779,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 626 | Repaso final | miembro · descripción, editor con barra | títulos 2-6 como primer contenido de elementos de lista (también en lista dentro de cita): editar otra línea y guardar | fallo | la vista mostraba H2/H3/H4/H5 dentro de la lista; el editor los enseña como párrafos y al guardar quedan sin # (2 de 2); el H6 en la cita fuera de lista se conserva | media | arreglado |
 | 627 | Repaso final | miembro · descripción, editor con barra | tabla y código dentro de cita, y tabla y cita con código dentro de un elemento de lista; editar otra línea y guardar | bien | misma estructura antes y después (tablas, PRE y citas en su sitio) | — | — |
 | 628 | Repaso final | miembro · tablero con buscador puesto | soltar al final de una columna con tarjetas ocultas y de otra con todas ocultas; Ctrl+Z | bien | queda detrás de las ocultas en ambas; deshacer la devuelve a Backlog en su sitio | — | — |
-| 629 | Repaso final | miembro · alta y detalle, coste con miles | alta «1.234,56»; en el detalle «1.234», « 12 345,6 € », «0,005», «-3», «12.345,6» y Guardar y cerrar con texto inválido | mejora | alta y 12.345,6 bien; «1.234» y «€» se rechazan con «debe ser un importe entre 0 y 9.999.999.999,99», que no dice el formato; Guardar y cerrar cierra y descarta lo inválido con solo el aviso | baja | pendiente |
+| 629 | Repaso final | miembro · alta y detalle, coste con miles | alta «1.234,56»; en el detalle «1.234», « 12 345,6 € », «0,005», «-3», «12.345,6» y Guardar y cerrar con texto inválido | mejora | alta y 12.345,6 bien; «1.234» y «€» se rechazan con «debe ser un importe entre 0 y 9.999.999.999,99», que no dice el formato; Guardar y cerrar cierra y descarta lo inválido con solo el aviso | baja | arreglado (ronda 93) |
 | 630 | Repaso final | miembro · importar tarea por JSON | coste «1.234,56», «1,234.56», «2.000,5 €», «1.234», vacío, null, «0,00»; copiar 1234567,8 y pegarlo en otra | bien | miles bien leídos; «1.234» ambiguo no se aplica y sale en lo omitido; copiar y pegar conserva coste y horas | — | — |
 | 631 | Repaso final | miembro · Generar release | dos regeneraciones («Cambiar tareas» quitando y volviendo a poner una) con un tipo propio «Mejora <rara> *ya*» y despliegue | fallo | selección, numeración M1-M2 y aviso de cambios bien; el encabezado del tipo no se escapa: «*ya*» sale en cursiva en la vista previa, el .md y la release guardada (los títulos sí se escapan) | baja | arreglado |
 | 632 | Repaso final | 2 pestañas · adjunto mientras se archiva | subida retenida en la red, otra pestaña archiva la tarea, llega la subida; luego Deshacer | bien | rechaza con «La tarea está archivada. Restáurala para modificarla.», avisa del archivado, sin fila de adjunto; deshacer restaura la tarjeta | — | — |
@@ -784,7 +789,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 636 | Repaso final | miembro · selección 375x480 | seleccionar columna, «Mover a… Cerrado» con el desplegable y Deshacer desde la cabecera | bien | 2 movidas en orden, aviso dentro de la pantalla; deshacer las devuelve | — | — |
 | 637 | Repaso final | miembro · teclado en el tablero | Enter sobre una tarjeta y Escape; Mayús+↓ y Alt+→ con dos seleccionadas | bien | el foco vuelve a la tarjeta; las dos pasan juntas en su orden, al final de la columna, y el foco sigue | — | — |
 | 638 | Repaso final | miembro · teclado, «?» | abrir Atajos desde una tarjeta, 15 tabuladores y Escape | bien | el foco no sale del diálogo y vuelve a la tarjeta | — | — |
-| 639 | Repaso final | miembro · teclado, tarea abierta | Alt+A desde el detalle abierto con Enter; dónde queda el foco, y Alt+Z | mejora | archiva y restaura bien, pero el foco cae en el documento: el siguiente Tab empieza en «Saltar al contenido» (2 de 2); no pasa a la tarjeta vecina | baja | pendiente |
+| 639 | Repaso final | miembro · teclado, tarea abierta | Alt+A desde el detalle abierto con Enter; dónde queda el foco, y Alt+Z | mejora | archiva y restaura bien, pero el foco cae en el documento: el siguiente Tab empieza en «Saltar al contenido» (2 de 2); no pasa a la tarjeta vecina | baja | arreglado (ronda 93) |
 | 640 | Repaso final | miembro · teclado, renombrar (F2) | Escape tras escribir, Enter con solo espacios, Enter con «» y <b> | bien | Escape y vacío no cambian nada; guarda el texto literal y el foco sigue en la tarjeta | — | — |
 | 641 | Repaso final | miembro · teclado, duplicar | Alt+Mayús+D en una semanal con fecha y subtarea hecha | bien | copia detrás, sin repetición y con aviso que lo dice, subtarea sin marcar, foco en el original | — | — |
 | 642 | Repaso final | miembro · Filtros 375 táctil | etiqueta de 51 letras sin espacios: abrir panel, filtrar, cambiar de columna y recargar | bien | sin desborde; los contadores de columna pasan a 0/1 y el filtro sigue tras recargar | — | — |
@@ -804,7 +809,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 656 | Repaso final | admin · exportar e importar proyecto | tres notas de Documentación con el mismo nombre | bien | llegan las tres con su contenido y tamaño | — | — |
 | 657 | Repaso final | admin · exportar «Todo el histórico» e importar | release con título «__init__ y *a* <b>», enlace con paréntesis y bloque de código | bien | release importada con contenido, número y título idénticos; tarjeta, enlace y descripción iguales | — | — |
 | 658 | Repaso final | admin · exportar e importar | nota fijada con H3, tabla con «<y> \|» y bloque de código con líneas vacías dentro de lista | bien | contenido, nombre y fijado idénticos | — | — |
-| 659 | Repaso final | miembro · Importar tareas, CSV | BOM, «;», cabeceras entrecomilladas, «""» y salto de línea dentro de campo, título de una sola comilla; columnas «cost» «1.234,56» y «estimatedHours» | mejora | comillas, saltos y etiquetas bien; coste y horas se descartan sin ningún aviso (el CSV no los admite) | baja | pendiente |
+| 659 | Repaso final | miembro · Importar tareas, CSV | BOM, «;», cabeceras entrecomilladas, «""» y salto de línea dentro de campo, título de una sola comilla; columnas «cost» «1.234,56» y «estimatedHours» | mejora | comillas, saltos y etiquetas bien; coste y horas se descartan sin ningún aviso (el CSV no los admite) | baja | arreglado (ronda 93) |
 | 660 | Repaso final | miembro · copiar tarjetas como JSON a otro proyecto | descripción del editor con tabla, valla de 4 acentos, cita con H4, barra invertida y emoji familia; título con «» y comillas | bien | descripción y título idénticos en destino | — | — |
 | 661 | Repaso final | admin EN · Plantillas de proyecto | editar una columna de la plantilla de serie «Events and travel» con «» y guardar | bien | aviso «Template updated», marca «modified» y botón Reset | — | — |
 | 662 | Repaso final | admin EN · Plantillas de proyecto | «Restore built-in templates» tras borrar una, y «Reset» de otra renombrada «Casa mía» | bien | «1 template restored» y «Template reset»; vuelven los nombres ingleses | — | — |
@@ -814,7 +819,7 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 666 | Repaso final | miembro EN · tarea archivada por otro | enviar un comentario con el detalle abierto | bien | «The task is archived. Restore it to modify it.» | — | — |
 | 667 | Repaso final | admin · Ajustes, máximo de comentarios | poner 1, comentar y enviar un segundo comentario | bien | «Esta tarea ya tiene el máximo de 1 comentario.», el texto sigue en la caja y no se guarda | — | — |
 | 668 | Repaso final | admin · Ajustes, nombre de la organización | «Peña & <b>Hijos</b> "SL"» con emoji familia; mirar /login, manifest e icono | bien | sale literal en título y manifest, sin interpretar <b>; nombre bajo el icono recortado a 12 | — | — |
-| 669 | Repaso final | admin · Ajustes, zona horaria | escribir «Europa/Madrid» (mal) y luego «America/Argentina/Buenos_Aires» | mejora | la mala solo deja «Guardar» apagado, sin decir por qué (2 de 2); la buena se guarda y persiste | baja | pendiente |
+| 669 | Repaso final | admin · Ajustes, zona horaria | escribir «Europa/Madrid» (mal) y luego «America/Argentina/Buenos_Aires» | mejora | la mala solo deja «Guardar» apagado, sin decir por qué (2 de 2); la buena se guarda y persiste | baja | arreglado (ronda 93) |
 | 670 | Repaso final | admin · Usuarios, renombrar | renombrar a «Zoë O'Brien [QA] (x) *y*»; ver responsable, mención antigua y mencionar de nuevo | mejora | responsable y avisos bien, la mención antigua conserva el nombre de entonces; en la mención nueva se quitan los corchetes y «*y*» se pinta en cursiva (nombre muy raro) | baja | pendiente |
 | 671 | Repaso final | admin · Usuarios, desactivar | desmarcar «Usuario activo» a la responsable de una tarjeta | bien | queda inactiva; la tarjeta y el detalle pasan a «Sin responsable» y ya no sale en el desplegable | — | — |
 | 672 | Repaso final | miembro · teclado, Alt+D | escribir 28/02/2027 y luego 31/02/2027 en el panel de fecha y Enter | bien | la válida guarda con aviso y devuelve el foco; con la inexistente no cambia la fecha y el panel sigue abierto con el campo marcado por el navegador | — | — |
@@ -1417,8 +1422,8 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 1269 | Correo, copias y servicios | Operador, arranque | Dos arranques con 99 migraciones pendientes | bien | los dos se paran sin tocar la base y dicen «99 pendientes… npx prisma migrate deploy» | — | — |
 | 1270 | Correo, copias y servicios | Operador, disco | UPLOAD_DIR a 0 MB libres (tmpfs 97 %) y después montado en solo lectura | bien | tmpfs propio: health 200 con warnings low_disk_space; en solo lectura 503 uploads_not_writable y /login 200; al volver a escritura, 200 en 3 s | — | — |
 | 1271 | Correo, copias y servicios | Administrador, copias | Copia programada con el disco en solo lectura | mejora | JobRun y Logs dicen «ENOENT: no such file or directory, mkdir '…/backups'» (texto del sistema, en inglés y engañoso: la carpeta padre existe); el email de aviso sí llega | baja | decisión |
-| 1272 | Correo, copias y servicios | Miembro, email de comentario | SMTP con 450 pasajero y despliegue (SIGTERM) antes del minuto del reintento | fallo | el reintento se da por fallido al apagar; tras rearrancar 0 correos, deliveryError «450 4.2.1 busy» y nadie lo vuelve a intentar | baja | pendiente |
-| 1273 | Correo, copias y servicios | Miembro, email de comentario | SMTP con 450 pasajero y proceso matado (kill -9) antes del reintento | fallo | a los 66 s de rearrancar 0 correos, emailSentAt y deliveryError nulos: ni salió ni consta en Logs | baja | pendiente |
+| 1272 | Correo, copias y servicios | Miembro, email de comentario | SMTP con 450 pasajero y despliegue (SIGTERM) antes del minuto del reintento | fallo | el reintento se da por fallido al apagar; tras rearrancar 0 correos, deliveryError «450 4.2.1 busy» y nadie lo vuelve a intentar | baja | arreglado (ronda 93) |
+| 1273 | Correo, copias y servicios | Miembro, email de comentario | SMTP con 450 pasajero y proceso matado (kill -9) antes del reintento | fallo | a los 66 s de rearrancar 0 correos, emailSentAt y deliveryError nulos: ni salió ni consta en Logs | baja | arreglado (ronda 93) |
 | 1274 | Correo, copias y servicios | Operador, apagado | SIGTERM con un SMTP que tarda 8 s en aceptar el email | bien | sale a los 6.829 ms y Logs dice «1 envío(s) de email sin terminar tras 5 s»; el SMTP lo recibió una sola vez | — | — |
 | 1275 | Correo, copias y servicios | Operador, reset-link y rotate-keys | PostgreSQL mudo (acepta y no contesta) y rechazando | bien | salida 1 a los 20,3 s y 0,5 s con «[db] No se puede conectar con PostgreSQL (127.0.0.1:3953, base pz_servicios)… Comprueba DATABASE_URL», sin usuario ni contraseña de la base | — | — |
 | 1276 | Correo, copias y servicios | Operador, arranque | dist/boot.mjs con PostgreSQL mudo | bien | salida 1 a los 40,3 s con el mismo mensaje claro; con rechazo, 0,6 s | — | — |

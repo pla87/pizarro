@@ -93,8 +93,8 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   completa (`refreshAt` en `Board.tsx`, `performance.now()`); sin eso, Ctrl+Z recargaba dos veces (su aviso `undo.*` llega
   sin `cid`, como uno ajeno). Cada aviso lleva `at` al llegar; sin `at` cuenta como no cubierto.
 - (Ronda 71) Topes por enlace: además de 300 descargas o vistas por hora, 2 GB servidos por hora (`SHARE_LIMITS.bytes`,
-  `shareBytesAllowed`, clave `share-out:bytes:`), contando todas las variantes (descarga, `?inline=1`, `thumb` y `open`)
-  con el tamaño real servido; HEAD no cuenta y lo que no cabe se devuelve al contador. `?inline=open` (la miniatura que
+  `reserveShareBytes`, clave `share-out:bytes:`: reserva el fichero entero y, si la descarga se corta, devuelve lo no leído),
+  contando todas las variantes (descarga, `?inline=1`, `thumb` y `open`) con el tamaño real servido; HEAD no cuenta y lo que no cabe se devuelve al contador. `?inline=open` (la miniatura que
   abre la imagen) cuenta como una descarga y va a Logs como `shareOut.view`. «Cambiar fecha» sin cambio devuelve `same`
   (sin historial, deshacer ni aviso); antes del inicio, `early`.
 - (Ronda 71) «Releases» del menú y «Release con selección»: solo con una columna NEXT_RELEASE o alguna release
@@ -145,6 +145,13 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 92) Mover, archivar o borrar tarjetas por lotes bloquea primero las columnas (`lockColumns`) y después las tarjetas en
   orden de id; al borrar, `lockTaskRowsForDelete` bloquea también las que dependen de ellas. Quitar a una persona, hacer privado o
   borrar un proyecto sigue el mismo orden: proyecto, columnas, tarjetas, personas.
+- (Ronda 93) Las subtareas del detalle se releen con el canal en vivo (`useLiveSubtasks`): todo cambio de la lista pasa por el `track` que
+  devuelve, que es lo que evita pisar lo que se está haciendo. Una acción nueva que toque subtareas entra en `touchesSubtasks`
+  (`remoteChange.ts`), y una lectura nueva del detalle, en `UNLOGGED_READS` y `READ_ACTIONS`.
+- (Ronda 93) Un diálogo o apartado del tablero con texto sin guardar lo declara con `useTypedText`: es lo que se ofrece copiar a quien
+  pierde el acceso al proyecto con el tablero abierto (`useLostAccess`).
+- (Ronda 93) Borradores de `draft-storage.ts`: el comentario nuevo y el que se edita caducan a las 24 h y se borran siempre al cerrar
+  sesión; la subtarea nueva, como el título. Un borrador recuperado no se lleva el foco.
 
 ## Navegador e interfaz
 
@@ -254,6 +261,14 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   un emoji es uno.
 - (Ronda 92) Dentro de `overflow-auto`, un texto `sr-only` necesita un antecesor `relative`: si no, alarga la página entera por
   debajo de la lista.
+- (Ronda 93) «Otra persona ha guardado otra cosa en el mismo campo»: el formulario manda la huella (`textHash`) del valor de partida, el
+  servidor la compara con la fila bloqueada y no guarda nada si no coincide, y la pantalla enseña `VersionChoiceNotice` (quedarse con
+  la propia, usar la otra o copiar). `useTextDraft` guarda esa base. Así van *Ajustes → General* y la edición de un comentario.
+- (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña.
+- (Ronda 93) Una página que enseña un proyecto y no es el tablero lleva `<AccessWatch projects={…} />` (canal `api/access-events`, uno por
+  pestaña a la vista, aparte de los del tablero: ni cuenta como presencia ni ocupa sus huecos). Una acción con la que la propia persona deja
+  de ver el proyecto (borrarlo, salir) va dentro de `whileLeaving`, para que no le salga el aviso.
+- (Ronda 93) Quitar a alguien de un proyecto pregunta siempre con `confirmRemoveMember`, la misma pregunta en Ajustes y en Administración.
 
 ## Logs
 
@@ -470,9 +485,15 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   escribir otro sondeo.
 - (Ronda 91) La descripción de Jira en formato ADF tiene un tope de 100.000 caracteres por nodo: la sangría de las listas la
   multiplicaba.
+- (Ronda 93) `project.json` y `manifest.json` van comprimidos en el archivo de un proyecto (`deflatedEntry`), salvo que se compriman tanto
+  que `zip-read.ts` los tomaría por una bomba (`ZIP_MAX_RATIO`). En las pruebas se leen con `zipContent`.
+- (Ronda 93) CSV: las filas ya terminadas de Asana y Linear se apartan en `withoutCompleted` y las de Jira en `jiraUnresolved`, con
+  `dropDone`; al crear un proyecto entran todas y se avisa.
 
 ## i18n
 
+- (Ronda 93) CSV: importes y horas se leen con `foreign-import/numbers.ts` (el signo de los decimales se decide una vez por columna,
+  `decimalMark`). Un dato nuevo de una fila que una subtarea no guarde se añade a `SUBTASK_LOSES`, para que se diga.
 - `npm run i18n:unused` (solo informa): traducciones sin uso, repetidas o que solo usan las pruebas. Antes de
   borrar una, comprueba que no puede venir del historial de las tareas (un año), del deshacer (7 días) ni de los
   errores de exportar/importar, que se traducen al leerlos. Las que se conservan por eso van bajo el comentario
@@ -665,6 +686,15 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 91) El resumen diario busca en `[anterior, ahora)`, con el mismo «ahora» que se guarda: sin el límite de arriba, lo que
   pasa mientras se envía sale dos veces.
 - (Ronda 92) El HTML de un email empieza por un `<div lang>` con `t("es")` (el código del idioma del propio texto).
+- (Ronda 93) «Te han asignado» no se crea con `notifyTask` desde la acción: se anota con `queueAssignedNotices(cambios, autor)`
+  (`src/lib/assigned-notices.ts`), que guarda por tarea quién la tenía ANTES (`fromId`), y a los 20 s
+  (`ASSIGN_NOTICE_DELAY_MS`) se avisa a quien la tenga entonces. Una vía nueva que cambie el responsable llama a eso con todas
+  las tareas de la acción de una vez (un lote, un aviso por persona), también al dejarla sin nadie. En las pruebas con base,
+  `assignedDone()` hace como si hubieran pasado. Lo que se crea o se retira fuera de una acción avisa al contador con
+  `publishUnread` (evento `unread` del canal en vivo).
+- (Ronda 93) El segundo intento de un email de aviso está en `Notification.emailRetryAt`, no en memoria (`retryNoticeEmails`); el
+  de los demás emails (`sendMailInBackground`) sigue en memoria. Los tres trabajos de avisos a la espera los arranca
+  `src/lib/notice-scheduler.ts` cada minuto, y `noticeTimer` los adelanta a su hora.
 
 ## Tareas de fondo y copias
 
@@ -701,9 +731,14 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   antiguas y la limpieza las cuenta aparte.
 - (Ronda 91) Un fichero cortado en un destino se vuelve a guardar en las carpetas, no en S3 (allí una subida cortada no crea el
   objeto y un bloqueo de retención haría fallar cada copia).
+- (Ronda 93) Un fallo al escribir en una carpeta de copias pasa por `folderErrorText` (en español y con la carpeta); el texto del sistema va
+  en los detalles del Log. El error guardado de una tarea programada se traduce al leerlo con `storedJobError`.
 
 ## Plantillas y tipos
 
+- (Ronda 93) El resultado de una copia, una subida o una prueba se anota con `recordRun` (si no se puede escribir `status.json`, queda en
+  memoria y `readStatus` lo enseña). Un destino externo lleno pasa por `destinationFullText`. Recién arrancado (`BACKUP_FIRST_COPY_MS`), que
+  no haya copia no es un aviso.
 - Plantillas de serie retiradas (`RETIRED_BUILTINS`, `retireBuiltinTemplates` en `template-store.ts`, llamada desde
   `scripts/boot.ts`): sin modificar se borran, modificadas pasan a propias; sus filas de `BuiltinTemplateSeeded` se quedan
   como lápida (si no, una versión anterior las volvería a sembrar). Las claves retiradas no se reutilizan nunca.
@@ -776,6 +811,11 @@ Una guarda nueva va a su tema, con «(Ronda N)».
   a secas si falta algo, y si no vuelve nada es un error y la entrada se descarta.
 - (Ronda 92) Deshacer un comentario con respuestas deja su marca de borrado (`removeComment`), y deshacer un cambio de plantilla
   solo toca lo que sigue como lo dejó (`snap.after` en `template-apply.ts`).
+- (Ronda 93) Deshacer, rehacer y «Cerrar sin guardar» llaman a `settleUndoneAssignees` si tocan el responsable: retira el aviso sin leer
+  de esa asignación y, al rehacer, vuelve a avisar. La instantánea de una tarea borrada lleva también su aviso a la espera
+  (`pendingAssigned`).
+- (Ronda 93) `Subtask` no guarda quién la añadió: el aviso de deshacer una creación las cuenta por el historial
+  (`foreignSubtasks`). Si cambia el texto de «Añadió la subtarea…» o «Añadió {subs}…», cambia también en `subtasksAdded`.
 
 ## Pruebas y código sin uso
 

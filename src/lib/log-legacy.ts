@@ -99,6 +99,17 @@ export function storedText(text: string, t: (text: string, vars?: Record<string,
   return label ? renderLabel(label, t) : text;
 }
 
+/**
+ * Error guardado de una tarea programada, como storedText. La de la copia externa junta uno por destino, cada uno detrás
+ * de su etiqueta («/mnt/copias: … · S3 …: …»): `labels` son las de los destinos, tal como salen en el texto.
+ */
+export function storedJobError(text: string, labels: readonly string[], t: (text: string, vars?: Record<string, string | number>) => string): string {
+  return text.split(" · ").map((part) => {
+    const label = labels.find((l) => part.startsWith(`${l}: `));
+    return label ? `${label}: ${storedText(part.slice(label.length + 2), t)}` : storedText(part, t);
+  }).join(" · ");
+}
+
 function match(message: string, depth: number): Label | null {
   if (!message || message.length > 1000 || !message.includes(" ")) return null;
   index ??= build();

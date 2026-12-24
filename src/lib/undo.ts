@@ -111,6 +111,8 @@ interface TaskSnapshot {
   events?: { id: string; userId: string | null; userName: string; code: string; label: string; createdAt: string }[];
   notices?: Record<string, unknown>[];
   pendingDue?: Record<string, unknown>[];
+  /** El aviso de asignación a la espera (como mucho uno). */
+  pendingAssigned?: Record<string, unknown>[];
 }
 
 export type UndoOp =
@@ -275,6 +277,7 @@ export async function snapshotTasks(ids: string[], tx: Prisma.TransactionClient 
       events: { select: { id: true, userId: true, userName: true, code: true, label: true, createdAt: true } },
       notifications: true,
       pendingDueNotices: true,
+      pendingAssigned: true,
     },
   });
   // En el orden pedido: findMany sin orderBy las devuelve en el orden físico de la tabla, que cambia de una vez a otra.
@@ -299,6 +302,7 @@ export async function snapshotTasks(ids: string[], tx: Prisma.TransactionClient 
       events: r.events.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
       notices: r.notifications.map(plainRow),
       pendingDue: r.pendingDueNotices.map(plainRow),
+      ...(r.pendingAssigned ? { pendingAssigned: [plainRow(r.pendingAssigned)] } : {}),
     },
   }));
 }
@@ -811,6 +815,8 @@ async function restoreAround(tx: Prisma.TransactionClient, snaps: TaskSnapshot[]
   if (notices.length) await tx.notification.createMany({ data: notices as unknown as Prisma.NotificationCreateManyInput[], skipDuplicates: true });
   const due = rows((s) => s.pendingDue, "recipientId");
   if (due.length) await tx.pendingDueNotice.createMany({ data: due as unknown as Prisma.PendingDueNoticeCreateManyInput[], skipDuplicates: true });
+  const assigned = snaps.flatMap((s) => s.pendingAssigned ?? []).map((n) => ({ ...rowDates(n), actorId: known(n.actorId) }));
+  if (assigned.length) await tx.pendingAssignedNotice.createMany({ data: assigned as unknown as Prisma.PendingAssignedNoticeCreateManyInput[], skipDuplicates: true });
 }
 
 /** Una columna de presupuesto exige el campo Coste: si al deshacer vuelve una, se reactiva. */

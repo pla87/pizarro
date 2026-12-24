@@ -14,11 +14,15 @@ import { MentionTextarea, type MentionCommand } from "../ui/MentionTextarea";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useBoard } from "./context";
-import { purgeExpiredCommentDrafts, readCommentDraft, saveCommentDraft, type CommentDraft } from "./drafts";
+import { purgeExpiredCommentDrafts, readCommentDraft, readCommentEditDraft, saveCommentDraft, saveCommentEditDraft, type CommentDraft, type CommentEditDraft } from "./drafts";
 import { REMOTE_CHANGE_EVENT, touchesComments, type RemoteChange } from "./remoteChange";
 import { actionThrowResult } from "@/lib/stale-action";
-import { mergeComments } from "./comment-list";
+import { isBefore, mergeComments } from "./comment-list";
+import { useTypedText } from "./typedText";
 import { applyFirstPage } from "@/lib/comment-refresh";
+import { textHash } from "@/lib/text-version";
+import { CopyMine, NOTICE_BOX, VersionChoiceNotice } from "../ui/EditConflictNotice";
+import { focusWhenGone } from "../ui/keep-focus";
 import { cutText } from "@/lib/graphemes";
 import { retryKeys } from "@/lib/retry-key";
 
@@ -62,18 +66,36 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
   const [replyTo, setReplyToState] = useState<ReplyTarget | null>(initialDraft?.replyTo ?? null);
   const [sending, setSending] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  // El comentario en edición, también con borrador: al volver, el editor sale abierto con lo escrito.
+  const [editing, setEditingState] = useState<CommentEditDraft | null>(() => readCommentEditDraft(me, taskId));
+  const setEditing = (next: CommentEditDraft | null) => {
+    setEditingState(next);
+    const saved = comments.find((c) => c.id === next?.id)?.body;
+    saveCommentEditDraft(me, taskId, next && next.text.trim() !== saved ? next : null);
+  };
+  /** Abierto aquí con «Editar» (no recuperado de un borrador): solo entonces el editor se lleva el foco. */
+  const [openedHere, setOpenedHere] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const comments = detail?.comments ?? [];
   // Edición con cambios: el texto escrito difiere del guardado (sin contar espacios al principio o al final, como al guardar).
   const editDirtyLatest = useRef<() => boolean>(() => false);
+  const edited = editing ? comments.find((c) => c.id === editing.id && !c.deleted) : undefined;
+  const editTyped = !!editing && textHash(editing.text) !== editing.base;
+  // El comentario de lo escrito no está en la lista: es de los de «Ver anteriores», o se ha borrado.
+  const editedLost = !detail || !editTyped || edited ? null : detail.olderComments > 0 && comments[0] && isBefore(editing, comments[0]) ? "older" : "deleted";
+  // Al cargar, un borrador igual a lo guardado (se guardó desde otra pestaña) ya no hace falta.
+  const [checked, setChecked] = useState(false);
+  if (detail && !checked) {
+    setChecked(true);
+    if (edited && editing?.text.trim() === edited.body) setEditingState(null);
+  }
+  // Editor abierto sin haber escrito nada: si el comentario cambia, enseña el texto nuevo (con cambios propios, se elige).
+  if (editing && edited && !editTyped && editing.text !== edited.body) {
+    setEditingState({ ...editing, text: edited.body, base: textHash(edited.body) });
+  }
   useEffect(() => {
-    editDirtyLatest.current = () => {
-      if (!editing) return false;
-      const original = comments.find((c) => c.id === editing.id);
-      return !!original && editing.text.trim() !== original.body;
-    };
+    editDirtyLatest.current = () => !!editing && (edited ? editing.text.trim() !== edited.body : editedLost === "deleted");
   });
   useEffect(() => {
     if (!editDirtyRef) return;
@@ -82,6 +104,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
       editDirtyRef.current = null;
     };
   }, [editDirtyRef]);
+  useTypedText(() => [mentionsToPlain(text), editing && editDirtyLatest.current() && mentionsToPlain(editing.text)]);
   const older = detail?.olderComments ?? 0;
   // Respuestas por comentario raíz. Una respuesta cuyo comentario aún no se ha cargado sale suelta, con un aviso.
   const ids = new Set(comments.map((c) => c.id));
@@ -213,6 +236,19 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     requestRefresh.current(0);
   };
 
+  /** «Editar»: con otro comentario a medio editar (también uno aún sin cargar), pregunta antes de descartarlo. */
+  const openEdit = async (c: CommentInfo) => {
+    if ((editDirtyLatest.current() || editedLost === "older") && !(await confirm({
+      title: t("Cambios sin guardar"),
+      message: t("Estás editando otro comentario y tiene cambios sin guardar. ¿Descartarlos y editar este?"),
+      confirmLabel: t("Descartar cambios"),
+      cancelLabel: t("Seguir editando"),
+      danger: true,
+    }))) return;
+    setOpenedHere(true);
+    setEditing({ id: c.id, createdAt: c.createdAt, text: c.body, base: textHash(c.body) });
+  };
+
   const remove = async (c: CommentInfo) => {
     if (!(await confirm({ title: t("Borrar comentario"), message: t("¿Borrar este comentario?"), confirmLabel: t("Borrar"), danger: true }))) return;
     const res = await local(board.track(deleteComment(c.id)));
@@ -231,7 +267,8 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     board.patchTask(taskId, (t) => ({ commentCount: Math.max(0, t.commentCount - 1) }));
   };
 
-  const saveEdit = async () => {
+  /** Guarda la edición sobre el texto que se vio (`base`); devuelve `false` si el comentario había cambiado (sale el aviso). */
+  const saveEdit = async (base = editing?.base): Promise<boolean | void> => {
     if (!editing || savingEdit) return;
     const original = comments.find((c) => c.id === editing.id);
     const body = editing.text.trim();
@@ -239,15 +276,19 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     if (body.length > MAX_COMMENT) return toast(t("El comentario es demasiado largo."), "error");
     if (original && body === original.body) return setEditing(null);
     setSavingEdit(true);
-    const res = await local(board.track(editComment(editing.id, body)).catch((e) => actionThrowResult(e, t)));
+    const res = await local(board.track(editComment(editing.id, body, base)).catch((e) => actionThrowResult(e, t)));
     setSavingEdit(false);
     // Si falla, la edición sigue abierta con lo escrito.
     if (!res.ok) return toast(res.error, "error");
-    setDetail((d) => (d ? { ...d, comments: d.comments.map((x) => (x.id === res.data.id ? res.data : x)) } : d));
+    const { stale, ...saved } = res.data;
+    setDetail((d) => (d ? { ...d, comments: d.comments.map((x) => (x.id === saved.id ? saved : x)) } : d));
+    if (stale) return false;
     setEditing(null);
   };
 
-  const iconBtn = "text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100";
+  // En pantallas táctiles responden en 40 px de alto (touch-target); la separación con lo de arriba y lo de abajo crece lo justo
+  // para que esa zona no caiga sobre el texto que se edita ni sobre otro botón.
+  const iconBtn = "touch-target text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100";
 
   const renderComment = (c: CommentInfo) =>
     c.deleted ? (
@@ -262,7 +303,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <div key={c.id} className="group flex gap-2" data-comment-id={c.id}>
       {c.authorId ? <Avatar id={c.authorId} name={c.authorName ?? "?"} /> : <span className="h-6 w-6" />}
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+        <div className="flex flex-wrap items-baseline gap-x-2 text-xs pointer-coarse:pb-2.5">
           <span className="font-semibold">{c.authorName ?? t("Usuario eliminado")}</span>
           <time className="text-slate-500 dark:text-slate-400">{formatDate(c.createdAt, "dateTime", locale)}</time>
           {c.editedAt && (
@@ -270,13 +311,13 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
               {t("(editado)")}
             </span>
           )}
-          <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-3 pointer-coarse:gap-y-6">
             {c.authorId === me && editing?.id !== c.id && (
               // Con texto, como «Responder» y «Borrar»: solo con el lápiz pasaba desapercibido (sobre todo en el móvil).
               <button
                 type="button"
                 className={`${iconBtn} inline-flex items-center gap-0.5 hover:text-brand-600`}
-                onClick={() => setEditing({ id: c.id, text: c.body })}
+                onClick={() => void openEdit(c)}
                 aria-label={t("Editar comentario")}
                 title={t("Editar comentario")}
               >
@@ -303,10 +344,14 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
         {editing?.id === c.id ? (
           <CommentEditor
             value={editing.text}
-            onChange={(v) => setEditing((e) => (e && e.id === c.id ? { ...e, text: v } : e))}
+            onChange={(v) => setEditing({ ...editing, text: v })}
             users={users}
             saving={savingEdit}
+            autoFocus={openedHere}
+            // Lo guardado ya no es lo que se veía al empezar (otra pestaña, deshacer): se elige.
+            changedTo={editing.base !== textHash(c.body) && editing.text.trim() !== c.body ? c.body : null}
             onSave={saveEdit}
+            onKeepMine={() => saveEdit(textHash(c.body))}
             onCancel={() => setEditing(null)}
           />
         ) : (
@@ -322,9 +367,32 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <section>
       <h3 className="mb-2 text-sm font-semibold">{t("Comentarios")} {(detail?.commentCount ?? 0) > 0 && <span className="font-normal text-slate-500">{detail?.commentCount}</span>}</h3>
       {older > 0 && (
-        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs" onClick={loadOlder} disabled={loadingOlder}>
+        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={loadOlder} disabled={loadingOlder}>
           {loadingOlder ? <Loader2 size={13} className="animate-spin" /> : <ChevronUp size={13} />} {t("Ver anteriores")} ({older})
         </button>
+      )}
+      {editing && editedLost && (
+        <div role="status" data-testid="comment-edit-lost" className={`mb-3 ${NOTICE_BOX}`}>
+          <p className="font-medium">
+            {editedLost === "older"
+              ? t("Tienes a medio editar un comentario anterior: pulsa «Ver anteriores» para seguir.")
+              : t("El comentario que estabas editando se ha borrado. Lo que habías escrito no se ha guardado:")}
+          </p>
+          {editedLost === "deleted" && <p className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 text-slate-800 [overflow-wrap:anywhere] dark:bg-slate-900 dark:text-slate-100">{mentionsToPlain(editing.text)}</p>}
+          <div className="flex flex-wrap gap-2">
+            <CopyMine text={mentionsToPlain(editing.text)} />
+            <button
+              type="button"
+              className="btn-secondary py-1"
+              onClick={(e) => {
+                focusWhenGone(e.currentTarget, () => input.current);
+                setEditing(null);
+              }}
+            >
+              {t("Descartar")}
+            </button>
+          </div>
+        </div>
       )}
       <ul className="space-y-3">
         {roots.map((c) => {
@@ -333,7 +401,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
             <li key={c.id}>
               {renderComment(c)}
               {replies.length > 0 && (
-                <ul className="mt-2 ml-3 space-y-2 border-l-2 border-slate-200 pl-4 max-sm:ml-1 max-sm:pl-2 dark:border-slate-700">
+                <ul className="mt-2 ml-3 space-y-2 border-l-2 border-slate-200 pl-4 max-sm:ml-1 max-sm:pl-2 pointer-coarse:mt-3 pointer-coarse:space-y-3 dark:border-slate-700">
                   {replies.map((r) => <li key={r.id}>{renderComment(r)}</li>)}
                 </ul>
               )}
@@ -387,26 +455,61 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
   );
 }
 
-/** Edición de un comentario propio en su sitio: Guardar (Ctrl/⌘+Enter) o Cancelar (Escape). */
-function CommentEditor({ value, onChange, users, saving, onSave, onCancel }: {
+/**
+ * Edición de un comentario propio en su sitio: Guardar (Ctrl/⌘+Enter) o Cancelar (Escape). `changedTo`: el texto guardado, si
+ * ha cambiado desde que se empezó a escribir; entonces hay que elegir cuál se queda.
+ */
+function CommentEditor({ value, onChange, users, saving, autoFocus, changedTo, onSave, onKeepMine, onCancel }: {
   value: string;
   onChange: (value: string) => void;
   users: UserOption[];
   saving: boolean;
-  onSave: () => void;
+  autoFocus: boolean;
+  changedTo: string | null;
+  onSave: () => Promise<boolean | void>;
+  onKeepMine: () => Promise<boolean | void>;
   onCancel: () => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const choice = useRef<HTMLDivElement>(null);
   // Al abrir, el cursor va al final del texto.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !autoFocus) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, []);
+  // El aviso solo se lleva el foco si sale al guardar: llegado mientras se escribe, cortaría lo que se teclea.
+  const save = async () => {
+    if (changedTo !== null) return choice.current?.focus();
+    if ((await onSave()) === false) requestAnimationFrame(() => choice.current?.focus());
+  };
+  /** Al elegir se cierra el editor: el foco pasa al «Editar» de su comentario. */
+  const backToComment = (from: HTMLElement) => {
+    const comment = from.closest("[data-comment-id]");
+    focusWhenGone(from, () => comment?.querySelector<HTMLElement>("button"));
+  };
   return (
     <div className="mt-0.5 space-y-1.5">
+      {changedTo !== null && (
+        <VersionChoiceNotice
+          ref={choice}
+          message={t("Este comentario ha cambiado mientras lo editabas. Lo tuyo aún no se ha guardado.")}
+          theirs={[{ text: mentionsToPlain(changedTo) }]}
+          mine={mentionsToPlain(value)}
+          busy={saving}
+          onKeepMine={(e) => {
+            backToComment(e.currentTarget);
+            void onKeepMine();
+          }}
+          onUseTheirs={(e) => {
+            backToComment(e.currentTarget);
+            onCancel();
+          }}
+        />
+      )}
       <MentionTextarea
         ref={ref}
         pretty
@@ -425,7 +528,7 @@ function CommentEditor({ value, onChange, users, saving, onSave, onCancel }: {
             onCancel();
           } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            onSave();
+            void save();
           }
         }}
       />
@@ -434,7 +537,7 @@ function CommentEditor({ value, onChange, users, saving, onSave, onCancel }: {
         <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={onCancel} disabled={saving}>
           {t("Cancelar")}
         </button>
-        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={onSave} disabled={saving || !value.trim()}>
+        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => void save()} disabled={saving || !value.trim()}>
           {saving && <Loader2 size={13} className="animate-spin" />} {t("Guardar")}
         </button>
       </div>

@@ -9,7 +9,7 @@ import { makeT } from "../src/i18n/core";
 import { EN } from "../src/i18n/en";
 import { andList, renderLabel, renderLabelEs } from "../src/lib/undo-label";
 import { LOG_LABEL_KEY, logMessageText } from "../src/lib/log-message";
-import { appTextLabel, legacyLogLabel, storedText } from "../src/lib/log-legacy";
+import { appTextLabel, legacyLogLabel, storedJobError, storedText } from "../src/lib/log-legacy";
 import { esText } from "../src/lib/es-text";
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -256,4 +256,9 @@ test("errores de las copias guardados en español: se traducen al leerlos (fijos
   assert.match(renderLabel(label, en), /: The external destination folder doesn't exist: \/mnt\/copias\./);
   // Un error dentro de otro («Retención: …») también.
   assert.equal(storedText(esText("Retención: {error}", { error: "BACKUP_KEY no está configurada." }), en), "Retention: BACKUP_KEY is not set.");
+  // La tarea de la copia externa guarda uno por destino, detrás de su etiqueta.
+  const labels = ["/mnt/copias", "S3 …example.com/copias"];
+  assert.match(storedJobError(`/mnt/copias: ${missing} · S3 …example.com/copias: BACKUP_KEY no está configurada.`, labels, en), /^\/mnt\/copias: The external destination folder doesn't exist: \/mnt\/copias\. .* · S3 …example\.com\/copias: BACKUP_KEY is not set\.$/);
+  assert.equal(storedJobError(`/mnt/copias: ${missing}`, labels, makeT("es")), `/mnt/copias: ${missing}`);
+  assert.match(storedJobError(missing, [], en), /^The external destination folder/);
 });

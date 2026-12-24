@@ -45,15 +45,16 @@ const NOTE_DRAFT_PREFIX = "pz-draft-note:";
 export const noteDraftKey = (userId: string, docId: string) => `${NOTE_DRAFT_PREFIX}${userId}:${docId}`;
 
 /**
- * Lo que hay que borrar al cerrar sesión: los borradores de comentarios y de notas siempre (los de comentarios pueden
- * contener menciones y texto a medio escribir de una tarea ajena; los de notas, hasta 200.000 caracteres de un proyecto
+ * Lo que hay que borrar al cerrar sesión: los borradores de comentarios (nuevos o en edición) y de notas siempre (los de
+ * comentarios pueden contener menciones y texto a medio escribir de una tarea ajena; los de notas, hasta 200.000 caracteres de un proyecto
  * que puede ser privado, y en un equipo compartido sobrevivirían al cierre de sesión); el resto de borradores, solo si
  * la persona lo pidió en su perfil.
  */
 export function clearDraftsOnLogout(all: boolean): void {
   if (all) return clearAllDrafts();
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(COMMENT_PREFIX) || key.startsWith(NOTE_DRAFT_PREFIX)) localStorage.removeItem(key);
+    const always = [COMMENT_PREFIX, COMMENT_EDIT_PREFIX, NOTE_DRAFT_PREFIX];
+    for (const key of Object.keys(localStorage)) if (always.some((p) => key.startsWith(p))) localStorage.removeItem(key);
   } catch {
     // Sin acceso a localStorage no hay borradores que borrar.
   }
@@ -158,18 +159,63 @@ export function saveCommentDraft(userId: string, taskId: string, draft: CommentD
   writeDraft(key, { text: draft.text, replyTo });
 }
 
-/** Borra los borradores de comentario caducados (o ilegibles) de todas las tareas. */
+// El de un comentario propio que se está editando, con las mismas reglas que el nuevo (uno por persona y tarea).
+
+const COMMENT_EDIT_PREFIX = "pz-draft-comment-edit:";
+
+export interface CommentEditDraft {
+  /** Comentario que se edita y su fecha (para saber si es de los que aún no se han cargado). */
+  id: string;
+  createdAt: string;
+  /** Texto en formato guardado, como en CommentDraft. */
+  text: string;
+  /** Huella (`textHash`) del texto sobre el que se escribió: si el comentario ha cambiado entretanto, se elige qué se queda. */
+  base: string;
+}
+
+export const commentEditDraftKey = (userId: string, taskId: string) => `${COMMENT_EDIT_PREFIX}${userId}:${taskId}`;
+
+export function readCommentEditDraft(userId: string, taskId: string): CommentEditDraft | null {
+  const value = readDraft<CommentEditDraft>(commentEditDraftKey(userId, taskId), COMMENT_DRAFT_MAX_AGE_MS);
+  if (!value || [value.id, value.createdAt, value.text, value.base].some((x) => typeof x !== "string") || !value.text.trim()) return null;
+  return { id: value.id, createdAt: value.createdAt, text: value.text, base: value.base };
+}
+
+/** Guarda el borrador; null o sin texto lo borra. */
+export function saveCommentEditDraft(userId: string, taskId: string, draft: CommentEditDraft | null): void {
+  writeDraft(commentEditDraftKey(userId, taskId), draft?.text.trim() ? draft : null);
+}
+
+// --- Borrador de la subtarea nueva ----------------------------------------------------
+// Lo escrito en «Añadir subtarea…», al momento, por persona y tarea. Caduca y se borra al cerrar sesión como el del título.
+
+const SUBTASK_PREFIX = "pz-draft-subtask:";
+export const subtaskDraftKey = (userId: string, taskId: string) => `${SUBTASK_PREFIX}${userId}:${taskId}`;
+
+export function readSubtaskDraft(userId: string, taskId: string): string {
+  const value = readDraft<unknown>(subtaskDraftKey(userId, taskId));
+  return typeof value === "string" ? value : "";
+}
+
+/** Guarda el borrador; sin texto lo borra. */
+export function saveSubtaskDraft(userId: string, taskId: string, title: string): void {
+  writeDraft(subtaskDraftKey(userId, taskId), title.trim() ? title : null);
+}
+
+/** Borra los borradores de comentario y de subtarea caducados (o ilegibles) de todas las tareas. */
 export function purgeExpiredCommentDrafts(now = Date.now()): void {
+  const ages = [[COMMENT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [COMMENT_EDIT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [SUBTASK_PREFIX, MAX_AGE_MS]] as const;
   try {
     for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(COMMENT_PREFIX)) continue;
+      const maxAge = ages.find(([p]) => key.startsWith(p))?.[1];
+      if (maxAge === undefined) continue;
       let at: unknown = null;
       try {
         at = (JSON.parse(localStorage.getItem(key) ?? "") as { at?: unknown }).at;
       } catch {
         // Ilegible: se borra.
       }
-      if (typeof at !== "number" || !(now - at <= COMMENT_DRAFT_MAX_AGE_MS)) localStorage.removeItem(key);
+      if (typeof at !== "number" || !(now - at <= maxAge)) localStorage.removeItem(key);
     }
   } catch {
     // Sin acceso a localStorage no hay nada que limpiar.

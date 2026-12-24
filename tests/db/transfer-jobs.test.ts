@@ -13,6 +13,7 @@ import { GET as listRoute } from "../../src/app/api/transfer-jobs/route";
 import { assertDiskRoom, diskMarginBytes, isNoSpaceError, releaseDisk, reserveDisk } from "../../src/lib/disk-space";
 import { buildProjectExport } from "../../src/lib/project-export/export";
 import { strongEtag } from "../../src/lib/http-range";
+import { openProjectArchive } from "../../src/lib/project-export/read";
 import { writeProjectExport } from "../../src/lib/project-export/write";
 import {
   MAX_JOBS_PER_USER, claimNextJob, listRecentJobs, createExportJob, createImportJob, executeJob, exportsDir, getJobFor, purgeTransferJobs, recoverInterruptedJobs,
@@ -106,9 +107,10 @@ describe("ciclo de vida", () => {
     const { file, size } = await validZip();
     const bytes = await (await import("node:fs/promises")).readFile(file);
     const tampered = Buffer.from(bytes);
-    const at = tampered.indexOf(Buffer.from('"title"'));
-    assert.ok(at > 0);
-    tampered[at + 2] = tampered[at + 2]! ^ 0x01;
+    // Un byte de dentro de project.json (va comprimido): tras el nombre en su cabecera empiezan sus datos.
+    const at = tampered.indexOf(Buffer.from("project.json")) + "project.json".length;
+    assert.ok(at > 100);
+    tampered[at + 60] = tampered[at + 60]! ^ 0x01;
     const temp = path.join(work, `bad${++seq}.tmp`);
     await writeFile(temp, tampered);
     const bad = await createImportJob(admin.id, temp, size, false);
@@ -255,6 +257,15 @@ describe("permisos de estado y descarga", () => {
     assert.deepEqual(Buffer.from(await tail.arrayBuffer()), bytes.subarray(bytes.length - 5));
     const open = await rget(`bytes=${bytes.length - 3}-`);
     assert.deepEqual(Buffer.from(await open.arrayBuffer()), bytes.subarray(bytes.length - 3));
+    // Cortada a la mitad (en los datos comprimidos) y reanudada: el archivo entero, que se abre.
+    const mid = Math.floor(bytes.length / 2);
+    const resumed = Buffer.concat([bytes.subarray(0, mid), Buffer.from(await (await rget(`bytes=${mid}-`, { "if-range": etag })).arrayBuffer())]);
+    const joined = path.join(work, "reanudada.pizarro.zip");
+    await writeFile(joined, resumed);
+    const archive = await openProjectArchive(joined);
+    assert.equal(archive.zip.find("project.json")!.method, 8);
+    assert.equal(archive.data.tasks.length, 1);
+    await archive.zip.close();
     // Fuera del archivo: 416 con el tamaño.
     const bad = await rget(`bytes=${bytes.length}-`);
     assert.equal(bad.status, 416);

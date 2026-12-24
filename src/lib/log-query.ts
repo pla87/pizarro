@@ -43,6 +43,7 @@ export const READ_ACTIONS = [
   "tasks.getTaskDetail",
   "tasks.getOlderComments",
   "tasks.getRecentComments",
+  "tasks.getSubtasks",
   "tasks.getArchivedTasks",
   "tasks.getTaskHistory",
   "tasks.getTaskJson",

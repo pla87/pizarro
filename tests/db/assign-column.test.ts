@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import pg from "pg";
-import { ADMIN_EXPORT, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, waitForLockWaiter } from "./helpers";
+import { ADMIN_EXPORT, assignedDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, waitForLockWaiter } from "./helpers";
 import { archiveTask, createTask, createTasks, moveTask, moveTasks, restoreTask } from "../../src/actions/tasks";
 import { createPersonColumns, setColumnAssignee, setColumnRole, setColumnWaitingDays } from "../../src/actions/columns";
 import { removeProjectMember } from "../../src/actions/projects";
@@ -33,7 +33,11 @@ after(async () => {
 
 const inDays = (n: number) => addDaysIso(todayIso(appTimeZone()), n);
 const taskRow = (id: string) => db.task.findUniqueOrThrow({ where: { id }, select: { assigneeId: true, dueDate: true, columnId: true } });
-const assignedNotices = (userId: string) => db.notification.findMany({ where: { userId, type: "ASSIGNED" }, select: { taskId: true, excerpt: true } });
+/** Avisos de asignación de la persona, pasados sus segundos de espera. */
+const assignedNotices = async (userId: string) => {
+  await assignedDone();
+  return db.notification.findMany({ where: { userId, type: "ASSIGNED" }, select: { taskId: true, excerpt: true } });
+};
 
 /** Proyecto con una persona que gestiona el tablero (`me`) y la persona de la columna «Por hacer» (`ana`). */
 async function setup(opts: { dueDays?: number | null } = {}) {

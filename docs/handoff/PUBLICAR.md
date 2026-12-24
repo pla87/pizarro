@@ -113,8 +113,9 @@ Visto en las sesiones de la nube (antes en §0 del núcleo). Desde el PC del pro
   seguridad no esperan).
 - **`overrides` en `package.json`**: `minimatch` 11.0.10 dentro de `@typescript-eslint/typescript-estree` (herramienta de
   lint, no va en la app) por los avisos GHSA-g3hv-75wg-m249 y los de la 11.0.6-11.0.9; `cross-spawn` 7.1.1 (lo usan eslint
-  y la CLI de Prisma, solo en desarrollo) por los avisos de Windows de la 7.0.x. Quitarlos cuando las herramientas traigan
-  versiones corregidas por sí mismas (`npm ls minimatch cross-spawn` y `npm audit`). `npm audit` señala además `effect`
+  y la CLI de Prisma, solo en desarrollo) por los avisos de Windows de la 7.0.x; `mysql2` 3.27.0 (solo lo
+  usa la CLI de Prisma, que lo fija en la 3.24.4) por GHSA-f763-mv98-7rv9. Quitarlos cuando las herramientas traigan
+  versiones corregidas por sí mismas (`npm ls minimatch cross-spawn mysql2` y `npm audit`). `npm audit` señala además `effect`
   (≤ 3.22.0) dentro de `@prisma/config`, que lo fija en una versión exacta: solo en la CLI de Prisma (desarrollo; la imagen
   no la lleva desde la v1.81) y sin aviso de Dependabot; no se fuerza, se revisa al subir Prisma.
 

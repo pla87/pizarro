@@ -38,8 +38,8 @@ import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
 import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
+import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
-import { assignedBatchExcerpt } from "@/lib/notification-text";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
 import { isFollowing } from "@/lib/followers";
 import { loadTaskHistory } from "@/lib/task-events";
@@ -47,12 +47,12 @@ import { kindNameParam, localizeGeneralKinds } from "@/lib/kinds-localize";
 import { normalizeTaskFields } from "@/lib/task-fields";
 import { assertFieldsEnabled, assertStartBeforeDue, enabledTaskFields, fieldData, fieldKeyOf, onlyChangedFields, patchedFieldKeys, pickTaskFields, taskFieldSchema, taskFieldShape } from "@/lib/task-field-input";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
-import { textConflicts, type TextSince } from "@/lib/text-version";
+import { textConflicts, textHash, type TextSince } from "@/lib/text-version";
 import type { ArchivedTask, BoardTask, CommentInfo, ProjectFormData, SubtaskInfo, TaskDetail, TaskLinkInfo } from "@/lib/types";
 import { getLocale, getT } from "@/i18n/server";
 import { intlLocale } from "@/i18n/core";
 import { copyTaskAttachments, type AttachmentCopyResult } from "@/lib/attachment-copy";
-import { remapAttachmentRefs } from "@/lib/attachment-refs";
+import { attachmentRefIds, remapAttachmentRefs } from "@/lib/attachment-refs";
 import { mbNumber, quotaError } from "@/lib/quota-message";
 import { parseTasksText, severalTasksText, stringifyTaskJson, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { checkPastedTask, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, taskJsonObjects } from "@/lib/task-json-resolve";
@@ -251,7 +251,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const descMentions = extractMentionIds(data.description);
     await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: descMentions, text: data.description });
     await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
-    if (assigneeId) await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: [assigneeId], excerpt: makeExcerpt(data.title) });
+    if (assigneeId) await queueAssignedNotices([{ taskId: task.id, from: null }], user.id);
     return withClip(await loadBoardTask(task.id), clipOf(input.title));
   });
 }
@@ -385,9 +385,7 @@ export async function createTasks(input: z.input<typeof createManySchema>, reque
     await noteTaskCreated(user.id, data.projectId, data.columnId);
     describeAction("Creó {count} en «{col}»: {titles}", { count: tasksN(ids.length), col: await columnName(data.columnId), titles: cutText(data.tasks.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: ids });
     // Un solo aviso para todo el lote (enlaza a la primera tarea), como createTask pero sin inundar al responsable.
-    if (assigneeId && ids[0]) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: ids[0], projectId: data.projectId, recipientIds: [assigneeId], excerpt: ids.length === 1 ? makeExcerpt(data.tasks[0]!.title) : assignedBatchExcerpt(ids.length) });
-    }
+    if (assigneeId) await queueAssignedNotices(ids.map((id) => ({ taskId: id, from: null })), user.id);
     const rows = await loadBoardTasksByIds(ids);
     // `ids` conserva el orden de entrada (la tarea i es la línea i): ahí se sabe qué título llegó demasiado largo.
     const clips = new Map(ids.map((id, i) => [id, clipOf(input.tasks[i]?.title)] as const));
@@ -494,7 +492,7 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
       return { id: row.id, notify: rule && rule.assigneeId !== src.assigneeId ? rule : null };
     });
     addUndo({ t: "task.remove", id: copy.id });
-    if (copy.notify) await notifyAssigned(copy.notify, [copy.id], user.id, [{ id: copy.id, title }]);
+    if (copy.notify) await notifyAssigned(copy.notify, [{ taskId: copy.id, from: null }], user.id);
     noteTasks([copy.id]);
     if (evergreen) describeAction("Duplicó «{title}» como fija en «{col}»", { title: mentionsToPlain(src.title), col: await columnName(columnId) }, { taskId: copy.id });
     else if (columnId === src.columnId) describeAction("Duplicó «{title}»", { title: mentionsToPlain(src.title) }, { taskId: copy.id });
@@ -915,9 +913,9 @@ async function applyTaskUpdate(
     }
     // Asignación y cambio de fecha: avisan a la persona asignada (nunca a quien hace el cambio).
     const assigneeChanged = data.assigneeId !== undefined && data.assigneeId !== prev.assigneeId;
-    if (assigneeChanged && data.assigneeId) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId, projectId, recipientIds: [data.assigneeId], excerpt: makeExcerpt(data.title ?? prev.title) });
-    }
+    // La asignación, a los pocos segundos y a quien la tenga entonces (assigned-notices.ts): también se anota al dejarla sin
+    // nadie, para que quitar a la persona y volver a ponerla no la avise de lo que ya tenía.
+    if (assigneeChanged) await queueAssignedNotices([{ taskId, from: prev.assigneeId }], user.id);
     const oldDue = dateToIso(prev.dueDate);
     const assigneeNow = data.assigneeId !== undefined ? data.assigneeId : prev.assigneeId;
     // Cambio de fecha: no avisa al instante, sino tras unos minutos sin más cambios y con la fecha final
@@ -1657,6 +1655,15 @@ export async function deleteSubtask(subtaskId: string) {
   });
 }
 
+/** Refresco en vivo de las subtareas del detalle (otra persona añadió, marcó, renombró, reordenó o borró alguna). Solo lectura. */
+export async function getSubtasks(taskId: string) {
+  return runAction({ name: "tasks.getSubtasks", args: [taskId] }, async (): Promise<SubtaskInfo[]> => {
+    const user = await requireUser();
+    await assertTaskAccess(user, v.id.parse(taskId));
+    return db.subtask.findMany({ where: { taskId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, title: true, done: true, position: true } });
+  });
+}
+
 // --- Adjuntos ----------------------------------------------------------------
 
 export async function deleteAttachment(attachmentId: string) {
@@ -1664,7 +1671,7 @@ export async function deleteAttachment(attachmentId: string) {
     const user = await requireUser();
     const found = await db.taskAttachment.findFirst({
       where: { id: v.id.parse(attachmentId), task: { project: visibleProjectsWhere(user) } },
-      include: { task: { select: { projectId: true } } },
+      include: { task: { select: { projectId: true, description: true } } },
     });
     if (!found) throw notFound();
     // El proyecto viene con el adjunto (sin otra consulta); la fila que guarda el deshacer va sin la relación.
@@ -1680,8 +1687,12 @@ export async function deleteAttachment(attachmentId: string) {
       await tx.taskAttachment.delete({ where: { id: att.id } });
     });
     forgetAttachments([att.id]);
+    // ¿Queda un hueco donde se citaba? (la imagen de una descripción, o de un comentario): el aviso lo dice.
+    const citedIn = attachmentRefIds(task.description).includes(att.id)
+      ? "description" as const
+      : (await db.taskComment.findFirst({ where: { taskId: att.taskId, body: { contains: `/api/attachments/${att.id}` } }, select: { id: true } })) ? "comment" as const : null;
     // Id de la entrada de deshacer, para que el aviso «Deshacer» deshaga justo este borrado; y los contadores reales de la tarea.
-    return { undo: trackUndoEntry(), totals: await attachmentTotals(att.taskId) };
+    return { undo: trackUndoEntry(), totals: await attachmentTotals(att.taskId), citedIn };
   });
 }
 
@@ -1994,6 +2005,7 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     }
     forgetAttachments([...attDelete, ...spawnedAtts]);
     if (fields.columnId !== undefined) await resolvePositionTies([id]);
+    if (fields.assigneeId !== undefined) await settleUndoneAssignees(new Map([[id, task.assigneeId]]), user.id, openedAt);
     if (fields.dueDate !== undefined) await noticeUndoneDue(new Map([[id, { due: dateToIso(task.dueDate), assigneeId: task.assigneeId }]]), user.id, openedAt);
     describeAction("Canceló los cambios en «{title}»", { title: mentionsToPlain(task.title) }, { taskId: id });
     // `removed`: tareas que han desaparecido del tablero (la siguiente aparición retirada), para quitarlas sin esperar al refresco.
@@ -2166,9 +2178,11 @@ export async function addComment(taskId: string, body: string, parentId?: string
  * persona escribió. Mismas reglas de texto que al crear; avisa solo a quien se menciona por primera vez en este
  * comentario (ni a quien ya estaba en el texto anterior ni a quien ya tiene un aviso de mención de él: quitar y volver
  * a poner una mención no avisa otra vez), actualiza el extracto de los avisos que creó y se puede deshacer.
+ * `since`: huella (`textHash`) del texto sobre el que se escribió. Si el comentario ha cambiado entretanto (otra pestaña,
+ * deshacer), no se guarda y se devuelve como está ahora, con `stale`.
  */
-export async function editComment(commentId: string, body: string) {
-  return runAction({ name: "tasks.editComment", args: [commentId, body] }, async (): Promise<CommentInfo> => {
+export async function editComment(commentId: string, body: string, since?: string) {
+  return runAction({ name: "tasks.editComment", args: [commentId, body] }, async (): Promise<CommentInfo & { stale?: boolean }> => {
     const user = await requireUser();
     const found = await db.taskComment.findFirst({
       where: { id: v.id.parse(commentId), deletedAt: null, task: { project: visibleProjectsWhere(user) } },
@@ -2182,20 +2196,27 @@ export async function editComment(commentId: string, body: string) {
     noteTask(taskId);
     await assertNotArchived(taskId);
     const text = commentBody.parse(body);
+    const seen = z.string().max(16).optional().parse(since);
     if (!rateLimit(`comment:${user.id}`, 30, 60_000)) throw new AppError("Demasiados comentarios seguidos. Espera un momento.");
     // Con la fila bloqueada: dos ediciones a la vez (dos pestañas) no calculan las menciones nuevas sobre el mismo texto.
-    const { before, updated } = await db.$transaction(async (tx) => {
+    const { before, updated, stale } = await db.$transaction(async (tx) => {
       await lockActiveTask(tx, taskId);
       const [row] = await tx.$queryRaw<{ body: string; editedAt: Date | null; deletedAt: Date | null }[]>`SELECT "body", "editedAt", "deletedAt" FROM "TaskComment" WHERE "id" = ${found.id} FOR UPDATE`;
       if (!row || row.deletedAt) throw notFound();
       if (row.body === text) return { before: row, updated: null };
+      if (seen !== undefined && textHash(row.body) !== seen) return { before: row, updated: null, stale: true };
       const updated = await tx.taskComment.update({ where: { id: found.id }, data: { body: text, editedAt: new Date() }, select: commentSelect });
       // Los avisos que creó el comentario llevan un extracto de su texto: pasan a mostrar el nuevo.
       await setCommentNoticesText(tx, { ...found, body: row.body }, makeExcerpt(text));
       return { before: row, updated };
     });
+    if (stale) {
+      describeAction("No guardó la edición de un comentario en «{title}»: había cambiado mientras tanto", { title: mentionsToPlain(found.task.title) }, { taskId });
+      skipTaskEvents();
+      skipPublish();
+    }
     // Sin cambios: no hay nada que anotar ni deshacer.
-    if (!updated) return toCommentInfo((await db.taskComment.findUniqueOrThrow({ where: { id: found.id }, select: commentSelect })));
+    if (!updated) return { ...toCommentInfo((await db.taskComment.findUniqueOrThrow({ where: { id: found.id }, select: commentSelect }))), ...(stale ? { stale } : {}) };
     addUndo({ t: "comment.set", id: found.id, body: before.body, editedAt: before.editedAt?.toISOString() ?? null });
     describeAction("Editó un comentario en «{title}»", { title: mentionsToPlain(found.task.title) }, { taskId });
     const old = new Set(extractMentionIds(before.body));

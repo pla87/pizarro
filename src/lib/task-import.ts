@@ -28,13 +28,12 @@ import { requireUser } from "./session";
 import * as v from "./validation";
 import { dateToIso, isoToDate, todayIso } from "./dates";
 import { normalizeRecurrence } from "./recurrence-date";
-import { assignedBatchExcerpt } from "./notification-text";
-import { notifyTask } from "./notify";
+import { queueAssignedNotices } from "./assigned-notices";
 import { fieldData, pickTaskFields, type taskFieldSchema } from "./task-field-input";
-import { excerpt as makeExcerpt, mentionsToPlain } from "./mentions";
+import { mentionsToPlain } from "./mentions";
 import { getLocale, getT } from "@/i18n/server";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "./task-json";
-import { withoutHash } from "./closest-name";
+import { isDoneColumnOf, withoutHash } from "./closest-name";
 import { checkPastedTask, foldName, fromOtherProject, MAX_TASK_DOCS, PASTE_FIELD_NAME, pastedDocs, quoteName, TaskJsonResolver, type PastedTask, type ResolvedFields } from "./task-json-resolve";
 import type { BoardTask } from "./types";
 
@@ -142,11 +141,11 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     const already = await earlier();
     if (already) return repeated(already);
     if (!rateLimit(`import-tasks:${user.id}`, 10, 60_000)) throw new AppError("Demasiadas importaciones seguidas. Espera un momento.");
-    const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale });
-    if (read.error) throw new AppError(read.error);
-    if (read.tooMany) throw new AppError(tooManyTasksText(read, t));
     const r = new TaskJsonResolver(user, pid, t, locale);
     const [columns, kinds] = await Promise.all([r.columns(), r.kinds()]);
+    const read = parseTasksText(raw, { t, timeZone: appTimeZone(), locale, isDoneColumn: isDoneColumnOf(columns) });
+    if (read.error) throw new AppError(read.error);
+    if (read.tooMany) throw new AppError(tooManyTasksText(read, t));
     if (!columns.length || !kinds.length) throw new AppError("La columna no existe.");
     const forced = o.columnId ? columns.find((c) => c.id === o.columnId) : undefined;
     if (o.columnId && !forced) throw new AppError("La columna no existe.");
@@ -350,14 +349,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     const notices: ImportNotice[] = items.flatMap((it) => it.skipped.map((text) => ({ n: it.n, title: it.title, text })));
     describeAction("Importó {count} desde JSON", { count: tasksN(ids.length) }, { taskIds: ids, notices: notices.length, failed: failed.length, labels: createdLabels.length });
     // Un aviso por responsable (no uno por tarea), como al crear varias.
-    const byAssignee = new Map<string, number[]>();
-    items.forEach((_, i) => {
-      const a = finalAssignee[i];
-      if (a && a !== user.id) (byAssignee.get(a) ?? byAssignee.set(a, []).get(a)!).push(i);
-    });
-    for (const [assigneeId, list] of byAssignee) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: ids[list[0]!]!, projectId: pid, recipientIds: [assigneeId], excerpt: list.length === 1 ? makeExcerpt(items[list[0]!]!.title) : assignedBatchExcerpt(list.length) });
-    }
+    await queueAssignedNotices(ids.flatMap((taskId, i) => (finalAssignee[i] && finalAssignee[i] !== user.id ? [{ taskId, from: null }] : [])), user.id);
     return { tasks: await loadBoardTasksByIds(ids), notices, failed: failed.sort((a, b) => a.n - b.n), warnings: read.warnings };
   });
 }

@@ -373,7 +373,7 @@ test("los diálogos que importan tareas leen con la zona horaria de la aplicaci�
     const src = readFileSync(new URL(`../src/components/board/${file}`, import.meta.url), "utf8");
     const calls = src.match(/(?:parseTasksText|readOneTask)\([^;]*?\}\)/g) ?? [];
     assert.ok(calls.length > 0, file);
-    for (const call of calls) assert.match(call, /, \{ t, timeZone: appTimeZone\(\), locale(?:: uiLocale)? \}\)$/, `${file}: ${call}`);
+    for (const call of calls) assert.match(call, file === "ImportTasksDialog.tsx" ? /, \{ t, timeZone: appTimeZone\(\), locale, isDoneColumn \}\)$/ : /, \{ t, timeZone: appTimeZone\(\), locale: uiLocale \}\)$/, `${file}: ${call}`);
   }
   // Y el error de un formato reconocido que no se puede leer se enseña (no «No hay ninguna tarea en JSON.»; ver readOneTask).
   for (const file of ["NewTaskDialog.tsx", "TaskDialog.tsx"]) {
@@ -479,4 +479,6 @@ test("readOneTask: la única tarea del texto o el aviso de por qué no", () => {
   const empty = parseTasksText("Título,Descripción\n", { t: esT }).error;
   assert.ok(empty);
   assert.equal(one("Título,Descripción\n"), empty);
+  // La única tarea que traía no se importa: se dice por qué.
+  for (const done of ['{"data":{"gid":"1","name":"Uno","completed":true}}', "Name,Section/Column,Completed At\nUno,Por hacer,2026-11-02\n"]) assert.equal(one(done), "No hay ninguna tarea que importar: 1 tarea completada no se importa.");
 });

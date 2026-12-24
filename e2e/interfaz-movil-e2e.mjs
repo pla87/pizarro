@@ -5,12 +5,16 @@
 // detalle de la pantalla; un menú abierto se cierra al girar si su botón deja de verse, y el foco no se pierde; el aviso de
 // versión nueva se puede quitar; tras un acceso fallido el foco va a la contraseña, y «Recuperar contraseña» anuncia el
 // resultado; y en alto contraste (forced-colors) lo elegido y los colores se distinguen.
+// Ronda 93: «atrás» cierra el desplegable abierto y no sale de la página, sin dejar entradas de más en el historial ni anular
+// la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px de alto
+// sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla; y los textos
+// de la barra de selección, de Novedades y de «Proyectos existentes» caben en pantallas estrechas.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,toque,teclado,letra,girar,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
@@ -70,6 +74,225 @@ if (only.includes("toque")) {
   const actions = await stolen(["Archivar", "Duplicar", "Borrar"]);
   L.check("toque: Archivar, Duplicar y Borrar en el detalle", actions.n >= 3 && !actions.bad.length, JSON.stringify(actions));
   await s.ctx.close();
+
+  // Subtareas y comentarios: 40 px de alto por botón, medidos en lo que de verdad responde, y sin quitarse sitio unos a otros.
+  const [task] = await L.q(`SELECT id FROM "Task" WHERE title='Una'`);
+  const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  for (const [i, title] of ["Primera", "Segunda, con un texto bastante más largo que ocupa dos o tres líneas en un móvil estrecho", "Tercera"].entries())
+    await L.q(`INSERT INTO "Subtask"(id,"taskId",title,position) VALUES ($1,$2,$3,$4)`, [`mv_s${i}`, task.id, title, (i + 1) * 1024]);
+  await L.q(`INSERT INTO "TaskComment"(id,"taskId","authorId",body,"parentId") VALUES ('mv_t1',$1,$2,'Uno',NULL),('mv_t2',$1,$2,'Respuesta','mv_t1'),('mv_t3',$1,$2,'Dos',NULL)`, [task.id, me.id]);
+  try {
+    for (const [width, locale] of [[390, "ES"], [320, "EN"]]) {
+      await L.q(`UPDATE "User" SET locale=$1::"Locale" WHERE email=$2`, [locale, L.ADMIN]);
+      const n = await L.session({ viewport: { width, height: 844 }, mobile: true });
+      await L.goto(n.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+      await n.page.locator("[data-comment-id=mv_t3]").waitFor();
+      await sleep(600);
+      const zones = await U.dialog(n.page).evaluate((d) => {
+        const HOT = "button, a, label, textarea, [contenteditable=true], input:not([type=checkbox])";
+        const all = [...d.querySelectorAll("li button[aria-roledescription], li label[for], [data-comment-id] button"), ...d.querySelectorAll("section > button[aria-expanded]")];
+        return all.map((e) => {
+          e.scrollIntoView({ block: "center" });
+          const b = e.getBoundingClientRect();
+          const [cx, cy] = [b.left + b.width / 2, b.top + b.height / 2];
+          const mine = (x, y) => document.elementFromPoint(x, y)?.closest(HOT) === e;
+          const reach = (dx, dy) => { let i = 0; while (i < 60 && mine(cx + dx * i, cy + dy * i)) i++; return i; };
+          let stolen = 0;
+          for (let i = 0; i < 81; i++) if (!mine(b.left + 1 + ((b.width - 2) * (i % 9)) / 8, b.top + 1 + ((b.height - 2) * Math.floor(i / 9)) / 8)) stolen++;
+          return { name: (e.getAttribute("aria-label") || e.textContent || e.control.getAttribute("aria-label")).trim().slice(0, 20), w: reach(-1, 0) + reach(1, 0) - 1, h: reach(0, -1) + reach(0, 1) - 1, stolen };
+        });
+      });
+      const at = `toque a ${width} px (${locale}):`;
+      L.eq(`${at} asa y casilla de 3 subtareas, 9 botones de comentario y el historial`, zones.length, 16);
+      L.eq(`${at} todas responden en unos 40 px de alto y 24 de ancho o más`, zones.filter((z) => z.h < 38 || z.w < 24).map((z) => JSON.stringify(z)), []);
+      L.eq(`${at} ninguna se queda con parte de otra`, zones.filter((z) => z.stolen).map((z) => JSON.stringify(z)), []);
+      // La zona de alrededor de la casilla la marca de verdad.
+      if (width === 390) {
+        const near = n.page.locator("li label[for]").first();
+        await near.scrollIntoViewIfNeeded();
+        const box = await near.boundingBox();
+        for (const [k, [x, y]] of [[box.width - 3, 3], [3, box.height - 3]].entries()) {
+          await n.page.touchscreen.tap(box.x + x, box.y + y);
+          await L.eqEventually(`${at} tocar junto a la casilla ${k ? "la desmarca" : "la marca"}`, async () => (await L.q(`SELECT done FROM "Subtask" WHERE id='mv_s0'`))[0].done, !k);
+        }
+      }
+      await n.ctx.close();
+    }
+  } finally {
+    await L.q(`UPDATE "User" SET locale='ES' WHERE email=$1`, [L.ADMIN]);
+  }
+  // En una tableta no hay ratón que pasar por encima: editar y borrar una subtarea se ven siempre.
+  const tab = await L.session({ viewport: { width: 1024, height: 768 }, mobile: true });
+  await L.goto(tab.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+  const own = U.dialog(tab.page).locator("li", { hasText: "Primera" }).first();
+  await own.waitFor();
+  L.eq("toque: en una tableta se ven «Editar» y «Borrar» de la subtarea", await own.locator("button.btn-icon").evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity)), ["1", "1"]);
+  await tab.ctx.close();
+  // Con ratón, las filas siguen como estaban.
+  const m = await L.session({ viewport: { width: 1500, height: 900 } });
+  await L.goto(m.page, `${L.BASE}/p/${project.id}?task=${task.id}`);
+  const row = U.dialog(m.page).locator("li", { hasText: "Primera" }).first();
+  await row.waitFor();
+  L.eq("toque: con ratón, la fila de una subtarea no crece", await row.evaluate((e) => [e.offsetHeight, e.querySelector("input").getBoundingClientRect().left - e.getBoundingClientRect().left]), [32, 26]);
+  await m.ctx.close();
+}
+
+// --- «Atrás» con un desplegable abierto --------------------------------------------------------------------------------
+if (only.includes("atras")) {
+  L.scenario("«atrás» cierra el desplegable abierto y se queda en la página");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una"]);
+  await L.seedTasks(COL.doing, ["Vencida"]);
+  await L.q(`UPDATE "Task" SET "dueDate" = CURRENT_DATE - 3 WHERE title='Vencida'`);
+  const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  await L.q(`INSERT INTO "Project"(id,name,description,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ('mv_otro','Otro proyecto','',true,$1,999960,NOW())`, [me.id]);
+  await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ('mv_otro',$1) ON CONFLICT DO NOTHING`, [me.id]);
+  try {
+    const s = await L.session({ viewport: PHONE, mobile: true });
+    const p = s.page;
+    const board = `/p/${project.id}`;
+    const path = () => p.evaluate(() => location.pathname + location.search);
+    const opened = () => p.evaluate(() => [...document.querySelectorAll("[role=menu], [role=dialog]")].map((e) => e.getAttribute("aria-label") ?? "diálogo"));
+    /** Entradas propias que quedan puestas y largo del historial: iguales antes y después de abrir y cerrar. */
+    const trail = () => p.evaluate(() => [(history.state?.pzModals ?? []).length, history.length]);
+    const show = async (button) => { await button.tap(); await sleep(300); };
+    const back = async () => { await p.goBack(); await sleep(300); };
+    const column = p.locator("button:visible[aria-label='Opciones de columna']").first();
+    const filter = p.locator("button:visible[aria-label^='Filtros']").first();
+
+    await L.goto(p, `${L.BASE}/my-tasks`); await sleep(400);
+    await L.goto(p, `${L.BASE}${board}`); await sleep(800);
+    for (const [name, button] of [["Opciones de columna", column], ["Filtros", filter]]) {
+      await show(button);
+      L.eq(`atrás: «${name}» está abierto`, await opened(), [name]);
+      const inside = (await trail())[1];
+      await back();
+      L.eq(`atrás: cierra «${name}» y se queda en el tablero`, [await opened(), await path()], [[], board]);
+      await show(button); await p.keyboard.press("Escape"); await sleep(300);
+      await show(button); await p.touchscreen.tap(20, 800); await sleep(300);
+      L.eq(`atrás: cerrar «${name}» con Escape o tocando fuera no deja entradas de más`, [await opened(), await trail()], [[], [0, inside]]);
+    }
+
+    // De un menú a un diálogo: «atrás» cierra el diálogo; el siguiente sale de la página, sin pasos vacíos.
+    await show(column);
+    await p.getByRole("menuitem", { name: /^Límite de tarjetas/ }).tap(); await sleep(400);
+    L.eq("atrás: la opción abre su diálogo", await opened(), ["diálogo"]);
+    await back();
+    L.eq("atrás: cierra ese diálogo", [await opened(), await path()], [[], board]);
+    await p.goBack(); await p.waitForURL(/my-tasks/, { timeout: 5000 }).catch(() => {});
+    L.eq("atrás: con todo cerrado, sale a la página anterior a la primera", await path(), "/my-tasks");
+
+    // Un menú dentro de una tarea: primero el menú y luego la tarea.
+    await L.goto(p, `${L.BASE}${board}`); await sleep(800);
+    await U.openTask(p, "Una");
+    await U.dialog(p).locator("[data-task-json=more]").tap(); await sleep(300);
+    L.eq("atrás: menú abierto dentro de la tarea", (await opened()).length, 2);
+    await back();
+    L.eq("atrás: cierra el menú y la tarea sigue", await opened(), ["Una"]);
+    await back();
+    L.eq("atrás: y luego la tarea", [await opened(), await path()], [[], board]);
+
+    // Filtrar salta a la columna con resultados: cerrar el panel con «atrás» no vuelve a la que se quedó vacía.
+    await p.locator("[data-mobile-tabs] button").first().tap(); await sleep(300);
+    await show(filter);
+    await p.getByRole("button", { name: "Vencidas" }).tap(); await sleep(400);
+    await back();
+    L.check("atrás: tras filtrar se sigue viendo la columna con resultados", await L.cardLoc(p, "Vencida").isVisible(), JSON.stringify(await opened()));
+    await show(filter); await p.getByRole("button", { name: "Vencidas" }).tap(); await p.keyboard.press("Escape"); await sleep(300);
+
+    // Una opción que lleva a otra página: se va, y «atrás» vuelve al tablero de una vez.
+    await show(p.locator("header button[aria-haspopup=menu]").first());
+    await p.getByRole("menuitem", { name: "Otro proyecto" }).tap();
+    await p.waitForURL(/mv_otro/, { timeout: 8000 }).catch(() => {});
+    await sleep(600);
+    L.eq("atrás: elegir otro proyecto lleva a él", [await opened(), await path()], [[], "/p/mv_otro"]);
+    await p.goBack(); await p.waitForURL(new RegExp(project.id), { timeout: 5000 }).catch(() => {}); await sleep(600);
+    L.eq("atrás: y «atrás» vuelve al primero", [await path(), (await trail())[0]], [board, 0]);
+
+    // Lo mismo desde el menú lateral, que también se cierra: ni él ni el selector dejan su entrada.
+    await p.getByRole("button", { name: "Abrir menú" }).tap(); await sleep(400);
+    await p.locator("#app-drawer button[aria-haspopup=menu]").first().tap(); await sleep(300);
+    await p.getByRole("menuitem", { name: "Otro proyecto" }).tap();
+    await p.waitForURL(/mv_otro/, { timeout: 8000 }).catch(() => {}); await sleep(600);
+    L.eq("atrás: elegir otro proyecto desde el menú lateral lleva a él", [await opened(), await path()], [[], "/p/mv_otro"]);
+    await p.goBack(); await p.waitForURL(new RegExp(project.id), { timeout: 5000 }).catch(() => {}); await sleep(600);
+    L.eq("atrás: … y se vuelve sin pasos vacíos", [await path(), (await trail())[0]], [board, 0]);
+
+    // Al recargar con un panel abierto queda su entrada, con su marca: el siguiente panel tiene que seguir cerrándose.
+    await show(filter); await L.reload(p); await sleep(600);
+    await show(filter); await back();
+    L.eq("atrás: tras recargar con el panel abierto, también cierra el siguiente", [await opened(), await path()], [[], board]);
+
+    // Un cambio en vivo que recarga los datos reescribe el historial: el panel y la tarea abiertos siguen teniendo su entrada.
+    const other = await L.session({ email: L.USER2, viewport: { width: 1280, height: 800 } });
+    const refresh = async () => {
+      await other.page.locator("button:visible[aria-label='Opciones de columna']").first().click();
+      await other.page.getByRole("menuitem", { name: /uenta como terminada|Contar como terminada/ }).click();
+      return L.waitFor(async () => (await trail())[0] === 0);
+    };
+    await L.goto(p, `${L.BASE}/my-tasks`); await L.goto(p, `${L.BASE}${board}`); await sleep(800); await L.liveOpen(p);
+    await show(filter);
+    L.check("atrás: (el cambio en vivo ha llegado con el panel abierto)", await refresh(), JSON.stringify(await trail()));
+    await p.keyboard.press("Escape"); await sleep(400);
+    await p.goBack(); await p.waitForURL(/my-tasks/, { timeout: 5000 }).catch(() => {});
+    L.eq("atrás: cerrado después de un cambio en vivo, tampoco deja su entrada", await path(), "/my-tasks");
+    await L.goto(p, `${L.BASE}${board}`); await sleep(800); await L.liveOpen(p);
+    await p.locator("[data-mobile-tabs] button").first().tap(); await sleep(300);
+    await U.openTask(p, "Una"); await sleep(600);
+    L.check("atrás: (el cambio en vivo ha llegado con la tarea abierta)", await refresh(), JSON.stringify(await trail()));
+    await U.dialog(p).locator("[data-task-json=more]").tap(); await sleep(300);
+    await back();
+    L.eq("atrás: después de un cambio en vivo, cierra el menú y no la tarea", await opened(), ["Una"]);
+    await back();
+    L.eq("atrás: … y luego la tarea", [await opened(), await path()], [[], board]);
+    await other.ctx.close();
+
+    // Calendario: suscribirse, y los filtros que se aplican al cerrar su panel.
+    await L.goto(p, `${L.BASE}/calendar`); await sleep(800);
+    await show(p.getByRole("button", { name: /Suscribirse/ }));
+    L.eq("atrás: «Suscribirse al calendario» está abierto", await opened(), ["Suscribirse al calendario"]);
+    await back();
+    L.eq("atrás: lo cierra y sigue en el calendario", [await opened(), await path()], [[], "/calendar"]);
+    const projects = p.getByRole("button", { name: /^Proyectos: / });
+    await show(projects);
+    await p.getByRole("checkbox", { name: "Otro proyecto" }).tap();
+    await back();
+    await L.eqEventually("atrás: cierra «Proyectos» y aplica lo elegido", path, "/calendar?project=mv_otro");
+    await sleep(500);
+    await show(projects);
+    await p.getByRole("checkbox", { name: "Todos los proyectos" }).tap();
+    await p.touchscreen.tap(20, 830);
+    await L.eqEventually("atrás: tocando fuera también se aplica", path, "/calendar"); await sleep(600);
+    L.eq("atrás: … y se queda aplicado", [await path(), await opened()], ["/calendar", []]);
+
+    // Girar con el panel abierto lo cierra: tampoco deja una entrada.
+    await L.goto(p, `${L.BASE}${board}`); await sleep(800);
+    await show(filter);
+    await p.setViewportSize({ width: 844, height: 390 }); await sleep(500);
+    L.eq("atrás: girar cierra el panel sin dejar su entrada", [await opened(), (await trail())[0]], [[], 0]);
+    await p.setViewportSize(PHONE);
+
+    // La lista de «@» sale al escribir: no toca el historial.
+    await U.openTask(p, "Una");
+    await U.dialog(p).locator("textarea").last().tap(); await sleep(300);
+    const before = await trail();
+    await p.keyboard.type("Hola @");
+    await p.locator("[role=listbox]").waitFor({ timeout: 4000 });
+    L.eq("atrás: la lista de «@» no añade entradas", await trail(), before);
+    L.assertNoErrors("atrás", [s]);
+    await s.ctx.close();
+
+    // Con ratón, «atrás» es el del navegador: cambia de página.
+    const d = await L.session({ viewport: { width: 1280, height: 800 } });
+    await L.goto(d.page, `${L.BASE}/my-tasks`); await L.goto(d.page, `${L.BASE}${board}`); await sleep(800);
+    await d.page.locator("button:visible[aria-label='Opciones de columna']").first().click(); await sleep(300);
+    L.eq("con ratón: abrir un menú no toca el historial", await d.page.evaluate(() => (history.state?.pzModals ?? []).length), 0);
+    await d.page.goBack(); await d.page.waitForURL(/my-tasks/, { timeout: 5000 }).catch(() => {});
+    L.check("con ratón: «atrás» va a la página anterior", d.page.url().includes("/my-tasks"), d.page.url());
+    await d.ctx.close();
+  } finally {
+    await L.q(`DELETE FROM "Project" WHERE id='mv_otro'`);
+  }
 }
 
 // --- Botones flotantes, doble toque y deslizar ------------------------------------------------------------------------
@@ -196,6 +419,74 @@ if (only.includes("girar")) {
   L.eq("girar: si su botón ya no se ve, el panel se cierra", lost, 0);
   L.check("girar: el foco no se pierde", (await focused(p)) !== "BODY", await focused(p));
   await s.ctx.close();
+}
+
+// --- Pantallas estrechas: textos que no cabían -------------------------------------------------------------------------
+if (only.includes("estrecho")) {
+  L.scenario("textos que caben en pantallas estrechas");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una", "Dos"]);
+  const long = "Reforma integral de la oficina de Valencia";
+  await L.q(`INSERT INTO "Project"(id,name,position,"updatedAt") VALUES ('mv_largo',$1,999961,NOW())`, [long]);
+  await L.q(`INSERT INTO "AppVersionLog"(id,version,summary,changes,"releasedAt","syncedAt") VALUES ('mv_v','0.0.1','Prueba',$1,NOW(),NOW())`, [JSON.stringify({ nuevas: [], mejoras: [], correcciones: ["Avisos: NotificationType.ACCESS_REQUEST_APPROVED_BY_ADMINISTRATOR se manda una vez."], tecnicos: [] })]);
+  try {
+    for (const [locale, next, short] of [["ES", COL.next, COL.next], ["EN", "Next release", "Next release"]]) {
+      await L.q(`UPDATE "User" SET locale=$1::"Locale" WHERE email=$2`, [locale, L.ADMIN]);
+      await L.q(`UPDATE "Column" SET name=$1 WHERE name=$2 AND "projectId"=$3`, [next, COL.next, project.id]);
+      for (const [width, height] of [[844, 390], [1280, 800]]) {
+        const s = await L.session({ viewport: { width, height }, mobile: width < 1024 });
+        const p = s.page;
+        const card = L.cardLoc(p, "Una");
+        await card.waitFor(); await card.focus(); await p.keyboard.press("Space");
+        const bar = p.locator("[data-selection-bar]");
+        await bar.waitFor(); await sleep(200);
+        const seen = await bar.evaluate((b) => [...b.querySelectorAll("button span")].filter((e) => e.getClientRects().length).map((e) => (e.scrollWidth > e.clientWidth ? `CORTADO ${e.clientWidth}<${e.scrollWidth} ` : "") + e.textContent));
+        L.eq(`barra de selección a ${width} px (${locale}): los textos se leen enteros`, seen, locale === "ES" ? [short, "Release", "Exportar", "Archivar", "Borrar"] : [short, "Release", "Export", "Archive", "Delete"]);
+        L.check(`barra de selección a ${width} px (${locale}): en una línea`, (await bar.boundingBox()).height < 60);
+        const full = locale === "ES" ? [`Mover a ${next}`, "Release con selección"] : [`Move to ${next}`, "Release with selection"];
+        L.eq(`barra de selección a ${width} px (${locale}): el nombre completo, para el lector de pantalla`, [await bar.getByRole("button", { name: full[0], exact: true }).count(), await bar.getByRole("button", { name: full[1], exact: true }).count()], [1, 1]);
+        await s.ctx.close();
+      }
+    }
+    const n = await L.session({ viewport: { width: 320, height: 568 }, mobile: true });
+    const p = n.page;
+    await L.goto(p, `${L.BASE}/changelog#v0.0.1`);
+    await p.getByText("ACCESS_REQUEST_APPROVED_BY_ADMINISTRATOR").first().waitFor();
+    L.eq("Novedades a 320 px no se desplaza a lo ancho", await p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollWidth - e.clientWidth))), 0);
+    await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+    await L.goto(p, `${L.BASE}/projects`);
+    const name = p.locator("#existing-project-mv_largo");
+    await name.waitFor();
+    L.eq("«Existing projects» a 320 px: el nombre se lee entero", await name.evaluate((e) => [e.innerText, e.scrollWidth > e.clientWidth]), [long, false]);
+    await n.ctx.close();
+  } finally {
+    await L.q(`UPDATE "User" SET locale='ES', role='MEMBER' WHERE email=$1`, [L.ADMIN]);
+    await L.q(`UPDATE "Column" SET name=$1 WHERE name='Next release' AND "projectId"=$2`, [COL.next, project.id]);
+    await L.q(`DELETE FROM "Project" WHERE id='mv_largo'`);
+    await L.q(`DELETE FROM "AppVersionLog" WHERE id='mv_v'`);
+  }
+}
+
+// --- Lector de pantalla ------------------------------------------------------------------------------------------------
+if (only.includes("lector")) {
+  L.scenario("lector de pantalla: casillas de una descripción y títulos");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Preparar la mudanza"]);
+  await L.q(`UPDATE "Task" SET description=$1`, ["- [ ] Avisar al **casero**\n  - [x] Buscar su número\n- [x] Reservar el camión"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  const headings = (page) => page.evaluate(() => [...document.querySelectorAll("h1")].filter((e) => e.getClientRects().length).map((e) => e.textContent));
+  L.eq("lector: en el móvil el tablero tiene un título de página", await headings(p), [project.name]);
+  await U.openTask(p, "Preparar la mudanza");
+  L.eq("lector: la tarea abierta se anuncia por su título", await U.dialog(p).getAttribute("aria-label"), "Preparar la mudanza");
+  const boxes = U.dialog(p).locator(".prose-md input[type=checkbox]");
+  await boxes.first().waitFor();
+  L.eq("lector: cada casilla de la descripción se llama como su línea", await boxes.evaluateAll((all) => all.map((e) => e.getAttribute("aria-label"))), ["Avisar al casero", "Buscar su número", "Reservar el camión"]);
+  L.eq("lector: … también en el árbol de accesibilidad", await U.dialog(p).getByRole("checkbox", { name: "Reservar el camión", checked: true }).count(), 1);
+  await s.ctx.close();
+  const d = await L.session({ viewport: { width: 1500, height: 900 } });
+  L.eq("lector: en escritorio sigue habiendo un solo título de página", await headings(d.page), [project.name]);
+  await d.ctx.close();
 }
 
 // --- Aviso de versión nueva -------------------------------------------------------------------------------------------

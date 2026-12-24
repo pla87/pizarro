@@ -10,6 +10,8 @@ import { getLocale, getT } from "@/i18n/server";
 import { localizeGeneralKind } from "@/lib/kinds-localize";
 import { projectOccurrences } from "@/lib/recurrence-series";
 import type { Prisma } from "@/generated/prisma/client";
+import { FocusRefresh } from "@/components/FocusRefresh";
+import { AccessWatch } from "@/components/project/AccessWatch";
 import { CalendarView, type CalendarDeliverable, type CalendarRepeat, type CalendarTask } from "@/components/calendar/CalendarView";
 
 export async function generateMetadata() {
@@ -214,20 +216,24 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   }));
 
   return (
-    <CalendarView
-      month={month}
-      today={today}
-      weeks={grid.weeks}
-      tasks={tasks}
-      overdue={{ tasks: overdue, total: overdueTotal }}
-      repeats={repeats}
-      deliverables={deliverables}
-      projects={options}
-      people={await peoplePromise}
-      meId={user.id}
-      filters={{ project: projectIds, person: personIds, hideDone }}
-      feed={{ active: !!feedRow, scope: feedRow?.scope ?? null }}
-      truncated={rows.length >= MAX_TASKS || deliverableRows.length >= MAX_DELIVERABLES || repeatsCut}
-    />
+    <>
+      <FocusRefresh />
+      <AccessWatch projects={options} />
+      <CalendarView
+        month={month}
+        today={today}
+        weeks={grid.weeks}
+        tasks={tasks}
+        overdue={{ tasks: overdue, total: overdueTotal }}
+        repeats={repeats}
+        deliverables={deliverables}
+        projects={options}
+        people={await peoplePromise}
+        meId={user.id}
+        filters={{ project: projectIds, person: personIds, hideDone }}
+        feed={{ active: !!feedRow, scope: feedRow?.scope ?? null }}
+        truncated={rows.length >= MAX_TASKS || deliverableRows.length >= MAX_DELIVERABLES || repeatsCut}
+      />
+    </>
   );
 }

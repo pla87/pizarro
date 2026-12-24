@@ -97,7 +97,8 @@ describe("menciones legibles mientras se escribe", () => {
 });
 
 describe("refresco en vivo de los comentarios", () => {
-  test("solo los cambios de comentarios de esta tarea (o deshacer, que no dice cuál)", () => {
+  test("solo los cambios de comentarios de esta tarea (o deshacer y un aviso perdido, que no dicen cuál)", () => {
+    assert.equal(touchesComments({ action: "live.missed", taskId: null, userId: null }, "t1"), true);
     assert.equal(touchesComments({ action: "tasks.editComment", taskId: "t1", userId: "u" }, "t1"), true);
     assert.equal(touchesComments({ action: "tasks.addComment", taskId: "t2", userId: "u" }, "t1"), false);
     assert.equal(touchesComments({ action: "tasks.moveTask", taskId: "t1", userId: "u" }, "t1"), false);
@@ -136,17 +137,36 @@ describe("borradores de comentarios", () => {
     assert.equal(store.has(commentDraftKey("u1", "t1")), false);
   });
 
+  test("el comentario en edición y la subtarea nueva: por persona y tarea, y sin texto se borran", async () => {
+    const { commentEditDraftKey, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, subtaskDraftKey, writeDraft } = await import("../src/components/board/draft-storage");
+    const edit = { id: "c1", createdAt: "2027-01-01T00:00:00.000Z", text: `Hola ${juan}`, base: "abc" };
+    saveCommentEditDraft("u1", "t1", edit);
+    saveSubtaskDraft("u1", "t1", "Comprar pint");
+    assert.deepEqual([readCommentEditDraft("u1", "t1"), readSubtaskDraft("u1", "t1")], [edit, "Comprar pint"]);
+    assert.deepEqual([readCommentEditDraft("u2", "t1"), readSubtaskDraft("u2", "t1")], [null, ""], "otra persona en el mismo navegador no los ve");
+    assert.deepEqual([readCommentEditDraft("u1", "t2"), readSubtaskDraft("u1", "t2")], [null, ""], "otra tarea tampoco");
+    saveCommentEditDraft("u1", "t1", { ...edit, text: " " });
+    saveSubtaskDraft("u1", "t1", "  ");
+    assert.deepEqual([...store.keys()], []);
+    // Incompletos o de otra forma: no se recuperan.
+    writeDraft(commentEditDraftKey("u1", "t1"), { id: "c1", text: "sin base" });
+    writeDraft(subtaskDraftKey("u1", "t1"), { title: "objeto" });
+    assert.deepEqual([readCommentEditDraft("u1", "t1"), readSubtaskDraft("u1", "t1")], [null, ""]);
+  });
+
   test("al cerrar sesión se borran siempre los borradores de comentarios y de notas; el resto, solo si se pidió", async () => {
-    const { clearDraftsOnLogout, commentDraftKey, noteDraftKey } = await import("../src/components/board/draft-storage");
+    const { clearDraftsOnLogout, commentDraftKey, commentEditDraftKey, noteDraftKey, subtaskDraftKey } = await import("../src/components/board/draft-storage");
     const fill = () => {
       store.set(commentDraftKey("u1", "t1"), "{}");
+      store.set(commentEditDraftKey("u1", "t1"), "{}");
       store.set(noteDraftKey("u1", "d1"), "{}");
+      store.set(subtaskDraftKey("u1", "t1"), "{}");
       store.set("pz-draft-new:u1:p1", "{}");
       store.set("pz-board-filter", "{}");
     };
     fill();
     clearDraftsOnLogout(false);
-    assert.deepEqual([...store.keys()].sort(), ["pz-board-filter", "pz-draft-new:u1:p1"]);
+    assert.deepEqual([...store.keys()].sort(), ["pz-board-filter", "pz-draft-new:u1:p1", subtaskDraftKey("u1", "t1")]);
     fill();
     clearDraftsOnLogout(true);
     assert.deepEqual([...store.keys()], ["pz-board-filter"]);
@@ -194,6 +214,19 @@ describe("borradores de comentarios", () => {
     purgeExpiredCommentDrafts(now);
     assert.deepEqual([...store.keys()].sort(), [commentDraftKey("u1", "reciente"), "pz-draft-new:u1:p1"].sort(), "solo borra comentarios caducados o ilegibles");
     assert.equal(readCommentDraft("u1", "reciente")?.text, "hace un minuto");
+    // El comentario en edición, también al día; la subtarea nueva, a los 7 días, como el título.
+    const { commentEditDraftKey, readCommentEditDraft, readSubtaskDraft, subtaskDraftKey } = await import("../src/components/board/draft-storage");
+    store.clear();
+    const at = (key: string, days: number, value: unknown) => store.set(key, JSON.stringify({ at: now - days * 24 * 3_600_000, value }));
+    const edit = { id: "c1", createdAt: "2027-01-01T00:00:00.000Z", text: "a medias", base: "abc" };
+    at(commentEditDraftKey("u1", "viejo"), 1.1, edit);
+    at(commentEditDraftKey("u1", "reciente"), 0.5, edit);
+    at(subtaskDraftKey("u1", "viejo"), 7.1, "hace más de una semana");
+    at(subtaskDraftKey("u1", "reciente"), 6, "hace seis días");
+    purgeExpiredCommentDrafts(now);
+    assert.deepEqual([...store.keys()].sort(), [commentEditDraftKey("u1", "reciente"), subtaskDraftKey("u1", "reciente")].sort());
+    assert.equal(readCommentEditDraft("u1", "reciente")?.text, "a medias");
+    assert.equal(readSubtaskDraft("u1", "reciente"), "hace seis días");
   });
 });
 

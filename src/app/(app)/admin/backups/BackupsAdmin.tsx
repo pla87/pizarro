@@ -173,7 +173,7 @@ export function BackupsAdmin({ keyState, keyProblem, alert, status, files, canUs
   // Cifras con el separador de miles del idioma («12.345 filas» / "12,345 rows").
   const num = (n = 0) => n.toLocaleString(locale);
   const run = (r: (BackupRun & Partial<RestoreTestRun>) | undefined, what: "backup" | "test") => {
-    if (!r) return <p className="text-sm text-slate-500">{what === "backup" ? t("Aún no se ha hecho ninguna copia.") : t("Aún no se ha hecho ninguna prueba de restauración.")}</p>;
+    if (!r) return <p className="text-sm text-slate-500">{what === "backup" ? (enabled && !paused && !alert.active ? t("Aún no se ha hecho ninguna copia. La primera se hace sola unos minutos después de arrancar.") : t("Aún no se ha hecho ninguna copia.")) : t("Aún no se ha hecho ninguna prueba de restauración.")}</p>;
     return (
       <div className="text-sm">
         <p className="flex items-center gap-2">

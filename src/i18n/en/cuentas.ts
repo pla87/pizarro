@@ -404,4 +404,7 @@ export const cuentas: Record<string, string> = {
   "tienes columnas o informes semanales en proyectos que no ves": "you have columns or weekly reports in projects you can't see",
   "{text} y en otros proyectos que no ves": "{text}, and in other projects you can't see",
   "Eso dejará de funcionar hasta que se vuelva a configurar.": "That will stop working until it's set up again.",
+
+  // «Nuevo usuario»: preguntar al cerrar con datos escritos
+  "Has escrito los datos de una persona nueva y aún no la has creado. ¿Cerrar y descartarlos?": "You've filled in a new person's details and haven't created them yet. Close and discard them?",
 };

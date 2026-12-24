@@ -34,7 +34,7 @@ export function TaskHistory({ taskId }: { taskId: string }) {
 
   return (
     <section>
-      <button type="button" className="flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-brand-600 dark:text-slate-300" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button type="button" className="touch-target flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-brand-600 dark:text-slate-300" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <ChevronRight size={15} className={cn("transition-transform", open && "rotate-90")} /> {t("Historial")}
       </button>
       {open && (

@@ -2,21 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { trackDraft } from "@/lib/leave-guard";
-import { afterModalHistory } from "./ui/useBackToClose";
-
-/** Enlace que, pulsado, cambia de página dentro de la app (no abre otra pestaña ni descarga, y no es un ancla de la misma). */
-function inAppNavigation(e: MouseEvent): HTMLAnchorElement | null {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
-  const a = (e.target as Element | null)?.closest?.("a[href]");
-  if (!(a instanceof HTMLAnchorElement)) return null;
-  if ((a.target && a.target !== "_self") || a.hasAttribute("download")) return null;
-  const url = new URL(a.href, window.location.href);
-  if (url.origin !== window.location.origin) return null;
-  // Solo cambia el ancla: la página (y lo que se edita) sigue ahí.
-  if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return null;
-  if (url.href === window.location.href) return null;
-  return a;
-}
+import { afterModalHistory, inAppNavigation } from "./ui/useBackToClose";
 
 /** Espera (unos fotogramas como mucho) a que el elemento deje de estar dentro de algo `inert`. */
 async function untilInteractive(el: Element): Promise<void> {

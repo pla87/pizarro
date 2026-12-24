@@ -1,6 +1,85 @@
 {
   "versions": [
     {
+      "version": "1.87.0",
+      "date": "2026-12-24",
+      "releasedAt": "2026-12-24T14:13:46+01:00",
+      "summary": "Los cambios de otra persona se ven al momento, el aviso de una tarea asignada espera 20 segundos, importar CSV con coste y horas, y copias que explican sus fallos",
+      "changes": {
+        "nuevas": [
+          "Las subtareas que añade, marca, ordena o borra otra persona se ven al momento en la tarea abierta, sin perder lo que estés escribiendo.",
+          "Quien pierde el acceso a un proyecto lo sabe al momento en cualquier página, y puede copiar lo que estaba escribiendo.",
+          "Importar tareas por CSV: se leen también el coste y las horas estimadas y reales.",
+          "Pegar una lista de Word u Outlook entra como lista de verdad, con sus niveles."
+        ],
+        "mejoras": [
+          "El aviso y el email de «te han asignado una tarea» salen a los 20 segundos: si se corrige antes, no llega nada. Al deshacer la asignación después, el aviso sin leer se retira.",
+          "Los emails de avisos que fallan por algo pasajero se reintentan aunque el servidor se reinicie.",
+          "Se guarda como borrador lo que dejas a medias al añadir una subtarea o editar un comentario.",
+          "Deshacer la creación de una tarea dice cuántas subtareas y comentarios de otras personas se van con ella.",
+          "Ajustes del proyecto: si otra persona cambia a la vez el nombre o la descripción, eliges con cuál te quedas. Quitar a alguien del proyecto pregunta siempre antes.",
+          "Calendario, «Mis tareas» y Releases se ponen al día al volver a la pestaña.",
+          "Teléfono y tableta: el botón «atrás» cierra el desplegable abierto, las subtareas y los botones de los comentarios se aciertan mejor con el dedo, y se ven los botones de editar y borrar.",
+          "Importar: funcionan los CSV de Excel que empiezan por «sep=;», las tareas ya terminadas de Asana y Linear no entran como pendientes, y se dice qué datos pierde una fila que pasa a subtarea.",
+          "Exportar un proyecto: el archivo ocupa mucho menos.",
+          "Los diálogos de una columna («Asignación a persona», «Tipo por defecto», «Destino de la siguiente aparición») y el de nuevo usuario no pierden lo escrito si falla el guardado o los cierras sin querer.",
+          "Al borrar un adjunto se avisa si la descripción o un comentario aún lo citan.",
+          "Cuando el coste, las horas o la zona horaria no valen, el mensaje enseña cómo escribirlos.",
+          "Teclado y lector de pantalla: al archivar una tarea el foco pasa a la de al lado, y las casillas de una descripción y el tablero del móvil tienen nombre.",
+          "Copias de seguridad: si la carpeta no se puede escribir o el destino externo está lleno, se dice en claro y con qué hacer, también en «Última copia»."
+        ],
+        "correcciones": [
+          "Una instalación recién hecha ya no avisa de «Copia atrasada» antes de poder hacer la primera copia.",
+          "Calendario: soltar una tarea de varios días fuera de la cuadrícula la deja como estaba, y una que ya no existe desaparece al moverla.",
+          "«Compartir fuera»: una descarga cortada solo cuenta en el límite por hora lo que se envió.",
+          "Guardar una plantilla con tipos o etiquetas repetidos o de más dice cuáles sobran.",
+          "Textos que se cortaban en pantallas estrechas: barra de selección, Novedades y «Proyectos existentes»."
+        ],
+        "tecnicos": [
+          "Dos migraciones que solo añaden: la tabla PendingAssignedNotice y la columna Notification.emailRetryAt.",
+          "mysql2, que viene con la herramienta de Prisma y Pizarro no usa (va con PostgreSQL), sube a una versión sin avisos de seguridad."
+        ]
+      },
+      "en": {
+        "summary": "Other people's changes show up right away, the notice of an assigned task waits 20 seconds, CSV import with cost and hours, and backups that explain their failures",
+        "changes": {
+          "nuevas": [
+            "Subtasks that someone else adds, ticks, reorders or deletes show up right away in the open task, without losing what you are typing.",
+            "Anyone who loses access to a project finds out right away on any page, and can copy what they were writing.",
+            "Importing tasks from CSV: cost and estimated and actual hours are read too.",
+            "Pasting a list from Word or Outlook comes in as a real list, with its levels."
+          ],
+          "mejoras": [
+            "The “you have been assigned a task” notification and email go out after 20 seconds: if it is corrected before that, nothing is sent. Undoing the assignment later removes the unread notification.",
+            "Notification emails that fail for a temporary reason are retried even if the server restarts.",
+            "What you leave half-written when adding a subtask or editing a comment is kept as a draft.",
+            "Undoing the creation of a task says how many subtasks and comments from other people go with it.",
+            "Project settings: if someone else changes the name or the description at the same time, you choose which one to keep. Removing someone from the project always asks first.",
+            "Calendar, “My tasks” and Releases catch up when you return to the tab.",
+            "Phone and tablet: the back button closes the open menu, subtasks and comment buttons are easier to tap, and the edit and delete buttons are visible.",
+            "Importing: Excel CSV files that start with “sep=;” work, tasks already completed in Asana and Linear do not come in as pending, and you are told what data a row loses when it becomes a subtask.",
+            "Exporting a project: the file is much smaller.",
+            "The column dialogs (“Assign to person”, “Default type”, “Next occurrence destination”) and the new user one no longer lose what you entered if saving fails or you close them by accident.",
+            "Deleting an attachment warns you if the description or a comment still refers to it.",
+            "When the cost, the hours or the time zone are not valid, the message shows how to write them.",
+            "Keyboard and screen reader: after archiving a task, focus moves to the one next to it, and the checkboxes in a description and the mobile board have names.",
+            "Backups: if the folder cannot be written to or the external destination is full, it says so clearly and what to do, also in “Latest backup”."
+          ],
+          "correcciones": [
+            "A brand-new installation no longer warns about an overdue backup before the first one can be made.",
+            "Calendar: dropping a multi-day task outside the grid leaves it as it was, and one that no longer exists disappears when you move it.",
+            "“Share outside”: an interrupted download only counts towards the hourly limit for what was actually sent.",
+            "Saving a template with repeated or too many types or labels says which ones are extra.",
+            "Texts that were cut off on narrow screens: selection bar, What's new and “Existing projects”."
+          ],
+          "tecnicos": [
+            "Two migrations that only add: the PendingAssignedNotice table and the Notification.emailRetryAt column.",
+            "mysql2, which comes with the Prisma tool and is not used by Pizarro (it runs on PostgreSQL), moves to a version with no security advisories."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.86.1",
       "date": "2026-12-24",
       "releasedAt": "2026-12-24T06:05:26+01:00",

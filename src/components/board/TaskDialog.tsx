@@ -51,6 +51,7 @@ import { subtaskDragA11y } from "./drag-a11y";
 import { isTypingTarget, useShortcut } from "./shortcuts";
 import { RecurrencePicker } from "./RecurrencePicker";
 import { TaskViewers } from "./TaskViewers";
+import { useLiveSubtasks } from "./liveSubtasks";
 import { Comments } from "./TaskComments";
 import { FollowToggle } from "./FollowToggle";
 import { CopyTaskLink } from "./CopyTaskLink";
@@ -59,6 +60,7 @@ import { TitleField } from "./TitleField";
 import { BlockerPicker } from "./BlockerPicker";
 import { createAndOpenGoogleFile, shareWarning } from "./google";
 import { AttachLimitHint } from "./AttachLimitHint";
+import { attachmentRefIds } from "@/lib/attachment-refs";
 import { attachmentTotalsOf } from "@/lib/attachment-totals";
 import { UploadProgress } from "./UploadProgress";
 import { FileButtons } from "./FileButtons";
@@ -72,12 +74,12 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { editDraftKey, readCommentDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
 import { subtasksDidNotFit } from "./count-texts";
-import { copyTypedAction, toastTypedNotSaved } from "./typedText";
+import { copyTypedAction, toastTypedNotSaved, useTypedText } from "./typedText";
 import { anchorFromPoint } from "../ui/editAnchorDom";
 import type { EditAnchor } from "@/lib/edit-anchor";
 import { undoneText } from "../undo-text";
@@ -141,6 +143,16 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const descUploadWait = useRef<(() => Promise<string | null> | null) | null>(null);
   // ¿Hay un comentario en edición con cambios? (lo comunica la lista de comentarios).
   const commentEditDirty = useRef<(() => boolean) | null>(null);
+  /** Borra los borradores de la subtarea nueva y del comentario en edición (se guardan al escribir). */
+  const dropTypedDrafts = () => {
+    saveSubtaskDraft(board.currentUserId, task.id, "");
+    saveCommentEditDraft(board.currentUserId, task.id, null);
+  };
+  /** Al descartar lo escrito: el de un comentario que aún no se ha cargado, por el que no se ha preguntado, se queda. */
+  const discardTyped = () => {
+    if (commentEditDirty.current?.()) dropTypedDrafts();
+    else saveSubtaskDraft(board.currentUserId, task.id, "");
+  };
   // Cierre en curso: «confirming» mientras se pregunta, «discarding» tras «Descartar cambios». En ambos, salir del campo
   // de renombrar una subtarea no la guarda: al abrirse la pregunta el campo pierde el foco (atrás en el móvil, clic fuera)
   // y antes eso guardaba el renombrado aunque luego se eligiera descartar.
@@ -169,6 +181,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const requestClose = (): Promise<boolean> => closeOr();
   const closeOr = async (next?: () => void): Promise<boolean> => {
     if (!(await confirmLeave())) return false;
+    discardTyped();
     if (next) {
       // Si `next` no desmonta el diálogo (otra tarea que no se puede abrir), que se pueda seguir cerrando.
       closeGuard.current = "idle";
@@ -488,19 +501,28 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     };
   }, [task.id]);
 
-  // La tarea ha desaparecido (otra persona la borró o archivó): antes el detalle se esfumaba sin aviso, con lo escrito, y
-  // si luego se deshacía volvía a abrirse solo. Ahora se avisa (quién, si se sabe), se ofrece copiar lo que no estaba
-  // guardado (título, descripción y comentario a medio escribir) y se cierra del todo.
-  useEffect(() => {
-    if (!gone) return;
+  /** Título y descripción escritos y sin guardar. */
+  const typedTexts = (): string[] => {
     const typed = textState.current.title.trim();
     const desc = descLive.current;
-    const parts = [
+    return [
       typed && typed !== task.title ? mentionsToPlain(typed) : "",
       desc !== null && desc !== (textState.current.detail?.description ?? "") && (descDirtyCheck.current?.() ?? true) ? desc : "",
+    ];
+  };
+  useTypedText(typedTexts);
+
+  // La tarea ha desaparecido (otra persona la borró o archivó): antes el detalle se esfumaba sin aviso, con lo escrito, y
+  // si luego se deshacía volvía a abrirse solo. Ahora se avisa (quién, si se sabe), se ofrece copiar lo que no estaba
+  // guardado (título, descripción, subtarea y comentarios a medio escribir) y se cierra del todo.
+  useEffect(() => {
+    if (!gone) return;
+    const text = [
+      ...typedTexts(),
+      readSubtaskDraft(board.currentUserId, task.id),
+      mentionsToPlain(readCommentEditDraft(board.currentUserId, task.id)?.text ?? ""),
       mentionsToPlain(readCommentDraft(board.currentUserId, task.id)?.text ?? ""),
-    ].filter((x) => x.trim());
-    const text = parts.join("\n\n");
+    ].filter((x) => x.trim()).join("\n\n");
     toast(gone, "error", text ? copyTypedAction(text, toast, t) : undefined);
     onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando desaparece
@@ -618,6 +640,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       uploadAbort.current = new AbortController(); // si falla y el diálogo sigue abierto, se puede volver a subir
       if (!edited) {
         discardHeldUploads(task.id, { t, toast });
+        discardTyped();
         return onClose();
       }
       const t0 = initialTask.current;
@@ -644,6 +667,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       board.upsertTask(res.data.task);
       res.data.removed.forEach(board.removeTask);
       discardHeldUploads(task.id, { t, toast });
+      discardTyped();
       onClose();
       // Solo había cambios de otras personas («Descartar cambios» no los toca): nada que descartar ni que deshacer.
       if (!res.data.changed) return;
@@ -844,8 +868,12 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     uploadedHere.current.delete(id);
     setDetail((d) => (d ? { ...d, attachments: d.attachments.filter((x) => x.id !== id) } : d));
     setTotalRejected(false);
+    // Si se citaba en algún texto (también en la descripción a medio escribir), ahí queda un hueco: se dice.
+    const inDescription = descLive.current !== null ? attachmentRefIds(descLive.current).includes(id) : res.data.citedIn === "description";
+    const text = inDescription ? t("Adjunto borrado, pero la descripción aún lo cita: ahí se verá un hueco.")
+      : res.data.citedIn === "comment" ? t("Adjunto borrado, pero un comentario aún lo cita: ahí se verá un hueco.") : t("Adjunto borrado");
     // `independent`: el servidor deshace un borrado de adjuntos aunque no sea lo último (undoEntry).
-    toast(t("Adjunto borrado"), "undo", { label: t("Deshacer"), onClick: () => void undoLastChange(res.data.undo.id), independent: true });
+    toast(text, "undo", { label: t("Deshacer"), onClick: () => void undoLastChange(res.data.undo.id), independent: true });
   };
 
   /**
@@ -894,6 +922,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       return;
     }
     discardDraft();
+    dropTypedDrafts();
     toast(t("Tarea borrada"));
   };
 
@@ -914,6 +943,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
     res.data.spawned.forEach(board.upsertTask);
     if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     discardDraft();
+    dropTypedDrafts();
     toast(t("Tarea archivada"));
   };
 
@@ -1406,7 +1436,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
               if (saved) toast(t("Descripción borrada"), "undo", undoId ? { label: t("Deshacer"), onClick: () => void undoLastChange(undoId) } : undefined);
             }}
           />
-          <Subtasks taskId={task.id} detail={detail} setDetail={setDetail} flushRef={flushSubtasks} draftRef={subtaskDraftPending} blurHeld={blurHeld} onUndo={(id) => void undoLastChange(id)} />
+          <Subtasks taskId={task.id} detail={detail} setDetail={setDetail} initialDetail={initialDetail} flushRef={flushSubtasks} draftRef={subtaskDraftPending} blurHeld={blurHeld} onUndo={(id) => void undoLastChange(id)} />
           <section>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-sm font-semibold">
@@ -1428,7 +1458,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   </button>
                   <button
                     type="button"
-                    className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+                    className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t("Borrar adjunto")}
                     onClick={() => removeAttachment(a.id)}
                   >
@@ -2299,10 +2329,11 @@ function scrollParentOf(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onUndo }: {
+function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef, blurHeld, onUndo }: {
   taskId: string;
   detail: TaskDetail | null;
   setDetail: React.Dispatch<React.SetStateAction<TaskDetail | null>>;
+  initialDetail: React.RefObject<TaskDetail | null>;
   flushRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   /** ¿Hay una subtarea a medio escribir o un renombrado sin confirmar? (para avisar antes de cerrar). */
   draftRef?: React.MutableRefObject<(() => boolean) | null>;
@@ -2312,10 +2343,13 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   onUndo?: (entryId?: string) => void;
 }) {
   const t = useT();
-  const board = useBoard();
   const toast = useToast();
-  const [newTitle, setNewTitle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const board = useLiveSubtasks({ taskId, detail, setDetail, initialDetail, editingId, dragging });
+  // Con borrador local, al momento, como el comentario nuevo: lo escrito y sin añadir vuelve al abrir otra vez la tarea.
+  const [newTitle, setNewTitle] = useState(() => readSubtaskDraft(board.currentUserId, taskId));
+  useEffect(() => saveSubtaskDraft(board.currentUserId, taskId, newTitle), [board.currentUserId, taskId, newTitle]);
   const subtasks = detail?.subtasks;
   const list = subtasks ?? [];
   const done = list.filter((s) => s.done).length;
@@ -2420,13 +2454,16 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
       flushRef.current = null;
     };
   }, [flushRef]);
+  /** El título que se está escribiendo en una subtarea, si ha cambiado. */
+  const renaming = (): string => {
+    const typed = renameDraft.current?.title.trim() ?? "";
+    const target = list.find((x) => x.id === renameDraft.current?.id);
+    return target && typed !== target.title ? typed : "";
+  };
+  useTypedText(() => [renaming(), newTitle]);
   const pendingLatest = useRef<() => boolean>(() => false);
   useEffect(() => {
-    pendingLatest.current = () => {
-      const pending = renameDraft.current;
-      const target = pending ? list.find((x) => x.id === pending.id) : undefined;
-      return !!newTitle.trim() || (!!pending && !!target && !!pending.title.trim() && pending.title.trim() !== target.title);
-    };
+    pendingLatest.current = () => !!newTitle.trim() || !!renaming();
   });
   useEffect(() => {
     if (!draftRef) return;
@@ -2451,7 +2488,6 @@ function Subtasks({ taskId, detail, setDetail, flushRef, draftRef, blurHeld, onU
   );
 
   // Escape suelta la subtarea cogida donde estaba (lo hace dnd-kit) sin cerrar además el detalle: se marca antes de que lo vea.
-  const [dragging, setDragging] = useState(false);
   useEffect(() => {
     if (!dragging) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
@@ -2533,6 +2569,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
   const t = useT();
   // Rol que lee el lector de pantalla en el asa (dnd-kit dice «sortable»).
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: s.id, attributes: { roleDescription: t("ordenable") } });
+  const boxId = useId();
   const [draft, setDraft] = useState(s.title);
   // Evita guardar dos veces (Enter y el blur posterior) o guardar tras Escape.
   const settled = useRef(false);
@@ -2561,7 +2598,8 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         setNodeRef(el);
       }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
+      // En pantallas táctiles, filas de 40 px con el asa y la casilla de arriba abajo: sus zonas se tocan, pero no se pisan.
+      className={cn("group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50 pointer-coarse:min-h-10 pointer-coarse:py-0 dark:hover:bg-slate-800/50", isDragging && "relative z-10 bg-white shadow-md dark:bg-slate-800")}
     >
       <button
         type="button"
@@ -2569,12 +2607,16 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         {...attributes}
         {...listeners}
         style={{ touchAction: "none" }}
-        className="-ml-0.5 shrink-0 cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-300"
+        className="-ml-0.5 shrink-0 cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing pointer-coarse:-ml-3 pointer-coarse:self-stretch pointer-coarse:pl-2.5 dark:hover:text-slate-300"
         aria-label={t("Arrastrar para reordenar")}
       >
         <GripVertical size={16} />
       </button>
-      <input type="checkbox" checked={s.done} onChange={onToggle} className="h-4 w-4 accent-progress" aria-label={s.title} />
+      <span className="relative flex shrink-0 items-center pointer-coarse:-mx-2 pointer-coarse:self-stretch pointer-coarse:px-2">
+        <input id={boxId} type="checkbox" checked={s.done} onChange={onToggle} className="h-4 w-4 accent-progress" aria-label={s.title} />
+        {/* Encima de la casilla y no alrededor: con el <label> por fuera, Chrome daba al vecino los toques cerca del borde. */}
+        <label htmlFor={boxId} className="absolute inset-0 hidden pointer-coarse:block" />
+      </span>
       {editing ? (
         <input
           className="input min-w-0 flex-1 py-0.5 text-sm"
@@ -2633,7 +2675,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
           <Pencil size={13} />
         </button>
       )}
-      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
+      <button type="button" className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100" onClick={(e) => { keepFocusNear(e.currentTarget); onRemove(); }} aria-label={t("Borrar subtarea")}>
         <X size={14} />
       </button>
     </li>
@@ -2692,7 +2734,7 @@ function GoogleLinks({ detail, setDetail, onCreate, taskId, canCreate }: {
                 </span>
               )}
               <button
-                className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+                className="btn-icon h-6 w-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                 aria-label={t("Quitar enlace")}
                 title={t("Quitar el enlace (el archivo sigue en Google Drive)")}
                 onClick={async () => {

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { makeT } from "../src/i18n/core";
 import { compactTrelloBoard, readForeignTasks } from "../src/lib/foreign-import/tasks";
+import { isDoneColumnOf } from "../src/lib/closest-name";
 import { foreignPriority } from "../src/lib/foreign-import/csv";
 import { decodeText } from "../src/lib/foreign-import/text";
 import { parseTasksText, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, type TaskJsonInput } from "../src/lib/task-json";
@@ -119,13 +120,20 @@ describe("CSV", () => {
   });
 
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
-    const r = read("title,dueDate,type,cost,vacía\nMaquetar,2027-01-15,Mejora,120,\n");
-    assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15" }]);
-    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cost»."]);
+    const r = read("title,dueDate,type,cost,estimatedHours,cliente,vacía\nMaquetar,2027-01-15,Mejora,120,3,Acme,\n");
+    assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);
+    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cliente»."]);
     // Con muchas, ocho nombres y cuántas más. La cabecera tal cual manda sobre la pegada.
     const many = Array.from({ length: 11 }, (_, i) => `raro${i}`);
     assert.match(read(`title,${many.join(",")}\nA,${many.join(",")}\n`).warnings[0]!, /^11 columnas .*«raro7»… \+3\.$/);
     assert.equal(read("title,dueDate,due date\nA,2027-01-15,2027-02-16\n").tasks[0]!.task.dueDate, "2027-02-16");
+  });
+
+  test("horas de Jira (en segundos), ClickUp (en texto, con los milisegundos al lado) y Kanboard", () => {
+    const hours = (text: string) => { const r = read(text); return [r.tasks.map((x) => [x.task.estimatedHours, x.task.actualHours]), r.warnings]; };
+    assert.deepEqual(hours("Summary,Issue key,Original Estimate,Time Spent\nA,W-1,5400,900\nB,W-2,,\n"), [[["1.50", "0.25"], [undefined, undefined]], []]);
+    assert.deepEqual(hours("Task ID,Task Name,Date Created,Time Estimated,Time Estimated Text,Time Spent,Time Spent Text\n1,A,,5400000,1h 30m,7200000,2h\n").at(0), [["1.50", "2.00"]]);
+    assert.deepEqual(hours("Reference,Title,Swimlane,Time estimated,Time spent\n1,A,,3,1.5\n").at(0), [["3.00", "1.50"]]);
   });
 
   test("Jira: «Labels» repetidas se juntan, «Issue key» va como referencia, «Parent summary» hace subtareas y «No priority» no avisa", () => {
@@ -222,6 +230,28 @@ describe("CSV", () => {
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
   });
 
+  test("Asana y Linear: las que ya venían completadas no se importan (como en el JSON de Asana), salvo las de una columna que aquí cuenta como terminada", () => {
+    const isDoneColumn = isDoneColumnOf([{ name: "Por hacer", isDone: false }, { name: "Hecho", isDone: true }]);
+    const from = (raw: string) => { const r = parseTasksText(raw, { t, isDoneColumn }); return [r.source, r.tasks.map((x) => [x.task.title, x.task.column, x.task.subtasks?.map((s) => s.done)]), r.warnings]; };
+    const asana = "Task ID,Completed At,Name,Section/Column,Parent task\n" +
+      "1,,Diseñar,Por hacer,\n2,2026-11-02,Moodboard,,Diseñar\n3,2026-11-03,Vieja,Por hacer,\n4,2026-11-03,De la vieja,,Vieja\n5,2026-11-04,Entregada,hecho,\n";
+    assert.deepEqual(from(asana), ["CSV de Asana", [["Diseñar", "Por hacer", [true]], ["Entregada", "hecho", undefined]], ["2 tareas completadas no se importan."]]);
+    // Sin saber las columnas del proyecto, todas las completadas.
+    assert.deepEqual(titles(asana), ["Diseñar"]);
+    const linear = "ID,Team,Title,Status,Cycle Name,Created,Completed,Canceled\n" +
+      "E-1,Eng,Migrar,Backlog,,2026-11-01,,\nE-2,Eng,Cerrada,Done,,2026-11-01,2026-11-05T10:00:00Z,\nE-3,Eng,Descartada,Canceled,,2026-11-01,,2026-11-06T10:00:00Z\nE-4,Eng,Publicada,Hecho,,2026-11-01,2026-11-05T10:00:00Z,\n";
+    assert.deepEqual(from(linear).slice(0, 2), ["CSV de Linear", [["Migrar", "Backlog", undefined], ["Publicada", "Hecho", undefined]]]);
+    assert.deepEqual((from(linear)[2] as string[]).filter((w) => w.includes("no se importa")), ["1 tarea completada no se importa.", "1 tarea cancelada no se importa."]);
+    // Si estaban todas completadas (también en Jira), lo dice ese aviso y no un «no tiene filas».
+    for (const raw of ["Name,Section/Column,Completed At\nUna,Por hacer,2026-11-02\n", "Summary,Issue key,Resolution\nUna,W-1,Done\n"]) {
+      const r = read(raw);
+      assert.deepEqual([r.error, r.tasks.length, r.warnings.length], [undefined, 0, 1], raw);
+    }
+    // Miles de completadas con su sección: no cuesta.
+    const many = "Name,Section/Column,Completed At\n" + "Una,Por hacer,2026-11-02\n".repeat(5000);
+    assertFast(1500, () => parseTasksText(many, { t, isDoneColumn }));
+  });
+
   test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {
     const r = read(
       "Task ID,Task Name,Date Created,Due Date,Due Date Text\n" +
@@ -254,6 +284,15 @@ describe("CSV", () => {
 
   test("separado por tabuladores (lo copiado de una hoja de cálculo) y con BOM", () => {
     assert.deepEqual(titles("﻿Name\tStatus\nUno\tHecho\nDos\tPor hacer"), ["Uno", "Dos"]);
+  });
+
+  test("CSV de Excel con la primera línea «sep=;»: se reconoce, con cualquier separador y con una sola columna", () => {
+    for (const [line, sep] of [["sep=;", ";"], ["sep=,", ","], ["sep=\t", "\t"]] as const) {
+      const r = read(`\uFEFF${line}\r\nTítulo${sep}Estado\r\nUna${sep}Hecho\r\nDos${sep}\r\n`);
+      assert.deepEqual([r.source, r.error, r.tasks.map((x) => [x.task.title, x.task.column])], ["CSV", undefined, [["Una", "Hecho"], ["Dos", undefined]]], line);
+    }
+    assert.deepEqual(titles("sep=;\nTítulo\nhola\n"), ["hola"]);
+    assert.equal(readForeignTasks("sep=;\nuno;dos\ntres;cuatro", { t }), null);
   });
 
   test("lo que no es un CSV con título sigue siendo JSON de Pizarro o nada; un CSV sin filas da un error", () => {

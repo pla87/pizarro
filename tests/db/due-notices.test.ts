@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { assignedDone, db, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { updateTask } from "../../src/actions/tasks";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { DUE_NOTICE_CLAIM_MS, DUE_NOTICE_GIVE_UP_MS, DUE_NOTIFY_DELAY_MS, deliverDueNotices, queueDueChange } from "../../src/lib/due-notices";
@@ -133,6 +133,7 @@ describe("avisos de cambio de fecha agrupados", () => {
     expectOk(await updateTask(task.id, { assigneeId: other.id }));
     assert.equal(await db.pendingDueNotice.count({ where: { taskId: task.id } }), 0);
     assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 30_000)), 0);
+    await assignedDone();
     assert.deepEqual((await db.notification.findMany({ where: { taskId: task.id } })).map((n) => [n.type, n.userId]), [["ASSIGNED", other.id]]);
 
     // Desasignada directamente en BD con una fila pendiente: tampoco sale.

@@ -65,6 +65,7 @@
     ],
     "pegar-e2e": [
       "src/components/ui/pasteFiles.ts",
+      "src/lib/paste-word-list.ts",
       "src/components/ui/RichTextEditor.tsx",
       "src/components/ui/DescriptionField.tsx",
       "src/components/board/NewTaskDialog.tsx",
@@ -113,6 +114,7 @@
       "src/components/board/cardActions.ts",
       "src/components/board/drag-a11y.ts",
       "src/components/board/moveTurns.ts",
+      "src/components/board/shortcuts.ts",
       "src/components/board/useBoardShortcuts.ts",
       "src/actions/tasks.ts",
       "src/lib/task-positions.ts"
@@ -293,7 +295,10 @@
       "src/lib/deliverable-progress*.ts",
       "src/lib/dates.ts",
       "src/actions/calendar-feed.ts",
+      "src/components/FocusRefresh.tsx",
       "src/app/(app)/calendar/**",
+      "src/app/(app)/my-tasks/**",
+      "src/app/(app)/p/[projectId]/releases/**",
       "src/app/api/calendar/**"
     ],
     "releases-grandes-e2e": [
@@ -348,7 +353,8 @@
       "src/lib/builtin-templates*.ts",
       "src/components/board/ArchivedDialog.tsx",
       "src/app/(app)/p/[projectId]/settings/**",
-      "src/app/(app)/settings/**"
+      "src/app/(app)/settings/**",
+      "src/app/(app)/admin/templates/**"
     ],
     "plantillas-curso-e2e": [
       "src/components/board/ProgramDialog.tsx",
@@ -671,11 +677,22 @@
       "src/components/ui/useFloatingRect.ts",
       "src/app/api/projects/[projectId]/events/route.ts",
       "src/app/api/projects/[projectId]/board-tasks/route.ts",
+      "src/app/api/projects/[projectId]/access/route.ts",
+      "src/app/api/access-events/route.ts",
+      "src/components/project/AccessWatch.tsx",
       "src/components/board/livePatch.ts",
+      "src/components/board/liveSubtasks.ts",
+      "src/components/board/subtask-merge.ts",
+      "src/components/board/useLostAccess.ts",
+      "src/components/board/typedText.ts",
       "src/components/board/deferredCards.ts",
       "src/app/api/tasks/[taskId]/viewers/route.ts",
       "src/lib/presence.ts",
       "src/lib/realtime.ts",
+      "src/lib/assigned-notices.ts",
+      "src/lib/notice-timer.ts",
+      "src/lib/revoke.ts",
+      "src/lib/project-access-check.ts",
       "src/lib/focus-refresh.ts",
       "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
     ],
@@ -688,16 +705,24 @@
       "src/components/board/NewTaskDialog.tsx",
       "src/components/board/TaskDialog.tsx",
       "src/components/board/TaskComments.tsx",
+      "src/components/board/TaskHistory.tsx",
       "src/components/board/TitleField.tsx",
+      "src/components/board/SelectionBar.tsx",
+      "src/components/calendar/CalendarView.tsx",
       "src/components/ui/ColorPicker.tsx",
       "src/components/ui/Modal.tsx",
       "src/components/ui/Popover.tsx",
+      "src/components/ui/useBackToClose.ts",
+      "src/components/ui/Markdown.tsx",
+      "src/lib/task-line-labels.ts",
       "src/components/ui/Toast.tsx",
       "src/components/ui/keyboardInset.ts",
       "src/components/ui/focusOnMount.ts",
       "src/app/login/LoginForm.tsx",
       "src/app/forgot-password/ForgotForm.tsx",
-      "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
+      "src/app/(app)/p/[projectId]/docs/DocsManager.tsx",
+      "src/app/(app)/changelog/ChangelogList.tsx",
+      "src/app/(app)/projects/ExistingProjects.tsx"
     ]
   }
 }

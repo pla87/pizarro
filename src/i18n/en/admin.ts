@@ -148,6 +148,7 @@ export const admin: Record<string, string> = {
   "Se borrará su cuenta para siempre; sus tareas y comentarios se quedan, sin autor. Para quitarle solo el acceso, desactívalo.": "Their account will be deleted forever; their tasks and comments stay, without an author. To only remove their access, deactivate them.",
   "Copia creada: {file}": "Backup created: {file}",
   "Aún no se ha hecho ninguna copia.": "No backup has been made yet.",
+  "Aún no se ha hecho ninguna copia. La primera se hace sola unos minutos después de arrancar.": "No backup has been made yet. The first one runs on its own a few minutes after starting.",
   "Aún no se ha hecho ninguna prueba de restauración.": "No restore test has been run yet.",
   "Correcta": "Successful",
   "Con error": "Failed",
@@ -555,6 +556,10 @@ export const admin: Record<string, string> = {
   "Disco lleno: no se pudo guardar una subida de {size}": "Disk full: an upload of {size} could not be saved",
   "Documentos de la papelera borrados (más de {days} días): {n}": "Documents deleted from the trash (older than {days} days): {n}",
   "{n} aviso(s) de cambio de fecha enviados tras esperar": "{n} due date change notice(s) sent after waiting",
+  "{n} aviso(s) de asignación no se pudieron enviar (se reintentan pasados unos minutos): {error}":
+    "{n} assignment notice(s) could not be sent (they will be retried in a few minutes): {error}",
+  "Aviso de asignación descartado: su envío lleva más de un día fallando desde el primer intento":
+    "Assignment notice discarded: sending it has been failing for more than a day since the first attempt",
   "{n} aviso(s) de cambio de fecha no se pudieron enviar (se reintentan pasados unos minutos): {error}":
     "{n} due date change notice(s) could not be sent (retried in a few minutes): {error}",
   "Aviso de cambio de fecha descartado: su envío lleva más de un día fallando desde el primer intento":
@@ -788,6 +793,7 @@ export const admin: Record<string, string> = {
   "La copia no se podría restaurar: {rows} valores de {child} ({columns}) apuntan a filas de {parent} que no están en la copia.": "The backup couldn't be restored: {rows} values of {child} ({columns}) point to rows of {parent} that aren't in the backup.",
   "La carpeta del destino externo no existe: {path}. Créala o monta el disco; no se crea sola para no dejar las copias en el disco del sistema.": "The external destination folder doesn't exist: {path}. Create it or mount the disk; it isn't created automatically so backups don't end up on the system disk.",
   "El destino externo no es una carpeta: {path}.": "The external destination is not a folder: {path}.",
+  "El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.": "The external destination is full: {path}. Free up space or make it bigger: the backup is retried on its own every hour.",
   "Escritura incompleta en {key} ({size} de {expected} bytes).": "Incomplete write to {key} ({size} of {expected} bytes).",
   "El manifiesto {stem} dice pertenecer a {other}.": "The manifest {stem} says it belongs to {other}.",
   "No se pudo descifrar el manifiesto (¿BACKUP_KEY distinta o fichero dañado?): {error}": "Couldn't decrypt the manifest (different BACKUP_KEY or damaged file?): {error}",
@@ -855,4 +861,15 @@ export const admin: Record<string, string> = {
   // Ronda 79: resumen diario rechazado para siempre por el servidor de correo.
   "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana":
     "Daily digest not sent to {name}: the mail server rejects the address ({error}). Not retried until tomorrow",
+  // Guardar una plantilla: qué sobra o qué se repite
+  "Sobra 1 tipo propio: hay {total} y caben {max}.": "There is 1 custom type too many: there are {total} and the maximum is {max}.",
+  "Sobran {n} tipos propios: hay {total} y caben {max}.": "There are {n} custom types too many: there are {total} and the maximum is {max}.",
+  "Sobra 1 etiqueta: hay {total} y caben {max}.": "There is 1 label too many: there are {total} and the maximum is {max}.",
+  "Sobran {n} etiquetas: hay {total} y caben {max}.": "There are {n} labels too many: there are {total} and the maximum is {max}.",
+  "La columna «{name}» está repetida: cambia el nombre de una o quítala.": "The column “{name}” is repeated: rename one of them or remove it.",
+  "El tipo «{name}» está repetido: cambia el nombre de uno o quítalo.": "The type “{name}” is repeated: rename one of them or remove it.",
+  "La etiqueta «{name}» está repetida: cambia el nombre de una o quítala.": "The label “{name}” is repeated: rename one of them or remove it.",
+  "No se puede escribir en la carpeta de las copias: {path}. El disco es de solo lectura: revisa que esté bien montado y que no tenga errores.": "Can't write to the backups folder: {path}. The disk is read-only: check that it's mounted correctly and has no errors.",
+  "Pizarro no tiene permiso en la carpeta de las copias: {path}. Revisa de qué usuario es esa carpeta y sus permisos.": "Pizarro doesn't have permission on the backups folder: {path}. Check which user owns that folder and its permissions.",
+  "No se puede crear la carpeta de las copias: {path}. Revisa que el disco esté montado y no sea de solo lectura, y que en esa ruta no haya un fichero en lugar de una carpeta.": "Can't create the backups folder: {path}. Check that the disk is mounted and isn't read-only, and that there isn't a file instead of a folder at that path.",
 };

@@ -4,12 +4,14 @@ import { Check, Loader2, Pencil, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { discardEmptyNote, getNote, saveNote } from "@/actions/documents";
 import { clearDraft, noteDraftKey as draftKey, readDraft, writeDraft } from "@/components/board/draft-storage";
+import { useTypedText } from "@/components/board/typedText";
 import { DescriptionField } from "@/components/ui/DescriptionField";
 import { LazyMarkdown } from "@/components/ui/LazyMarkdown";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { loadWhenOnline, refreshWhenOnline } from "@/lib/connection";
 import { isUntypedImage, NOTE_MAX_CHARS } from "@/lib/document-kind";
+import { mentionsToPlain } from "@/lib/mentions";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { EditorModeValue, UserOption } from "@/lib/types";
 import { NOTE_DRAFT_DELAY_MS, NOTE_RETRY_MS, noteSaveDelay, noteSaveStop, noteStillStopped, registerOpenNote, type NoteSaveStop } from "./note-save";
@@ -98,6 +100,8 @@ export function NoteEditor({ docId, projectId, currentUserId, editorMode, users,
   });
 
   const dirty = () => textRef.current !== savedRef.current;
+  // Si pierde el acceso al proyecto con algo sin guardar, el aviso lo da para copiarlo (project/AccessWatch.tsx).
+  useTypedText(() => [dirty() && mentionsToPlain(textRef.current)]);
   const saveSettled = () => new Promise<void>((done) => waiting.current.push(done));
   // El guardado se vuelve a llamar a sí mismo (reintento, lo escrito mientras se guardaba): por aquí, siempre el último.
   const saveRef = useRef<() => Promise<void>>(async () => {});

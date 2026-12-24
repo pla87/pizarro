@@ -11,7 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { isPastTime } from "./backup-alert-core";
 import { backupStem, parseBackupFileName, selectBackupsToKeep } from "./backup-core";
 import { decodeManifest, encodeManifest, encryptFileObject, mapLimit, objectKey, objectSize, selectGarbage, uniqueObjects, FILES_PREFIX, type FullManifest, type ManifestFile } from "./backup-files";
-import { isDeleteRefused, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
+import { isDeleteRefused, isStorageFull, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
 import { esText } from "./es-text";
 
 export type DestinationId = "local" | "dir" | "s3";
@@ -36,6 +36,29 @@ export interface BackupDestination {
 function safeKey(key: string): string {
   if (!key || key.startsWith("/") || key.split("/").some((s) => s === "" || s === "." || s === "..")) throw new Error(`Clave de copia inválida: ${key}`);
   return key;
+}
+
+/**
+ * En claro, por qué no se pudo escribir en la carpeta de copias `dir` (solo lectura, sin permiso, no se puede crear), o
+ * null si es otro error. Al crear una carpeta en un disco de solo lectura, Node dice ENOENT aunque la de arriba exista.
+ */
+export function folderErrorText(err: unknown, dir: string): string | null {
+  const { code, syscall, path: at } = (err ?? {}) as NodeJS.ErrnoException;
+  // Solo si el fallo es de esa carpeta (o de una de las que la contienen), no de un fichero que se estaba copiando.
+  if (!at || !(at === dir || at.startsWith(dir + path.sep) || dir.startsWith(at + path.sep))) return null;
+  if (code === "EROFS") return esText("No se puede escribir en la carpeta de las copias: {path}. El disco es de solo lectura: revisa que esté bien montado y que no tenga errores.", { path: dir });
+  if (code === "EACCES" || code === "EPERM") return esText("Pizarro no tiene permiso en la carpeta de las copias: {path}. Revisa de qué usuario es esa carpeta y sus permisos.", { path: dir });
+  if (syscall === "mkdir" && (code === "ENOENT" || code === "ENOTDIR" || code === "EEXIST")) {
+    return esText("No se puede crear la carpeta de las copias: {path}. Revisa que el disco esté montado y no sea de solo lectura, y que en esa ruta no haya un fichero en lugar de una carpeta.", { path: dir });
+  }
+  return null;
+}
+
+/** Lo mismo cuando en un destino externo ya no cabe la copia (disco lleno o cuota agotada: «ENOSPC: no space left on device»). */
+export function destinationFullText(err: unknown, label: string): string | null {
+  const { code } = (err ?? {}) as NodeJS.ErrnoException;
+  if (code !== "ENOSPC" && code !== "EDQUOT" && !isStorageFull(err)) return null;
+  return esText("El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.", { path: label });
 }
 
 /** Antigüedad a partir de la cual un temporal de una carpeta de copias se da por abandonado. */
