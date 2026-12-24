@@ -13,6 +13,7 @@ import { appTimeZone } from "../format";
 import { slugify } from "../search-accents";
 import { attachmentPath, documentPath, releaseAttachmentStream } from "../uploads";
 import { deflatedEntry, streamZipSize, type StreamZipEntry } from "../zip-stream";
+import { withoutPersonId } from "../undo-label";
 import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
 import { mapMentions } from "./mentions";
 import {
@@ -421,7 +422,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
   }
 
   // Historial de cambios de las tareas (solo con el histórico completo).
-  const events: ProjectExportData["events"] = eventRows.map((e) => ({ taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: e.label, createdAt: iso(e.createdAt) }));
+  const events: ProjectExportData["events"] = eventRows.map((e) => ({ taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: withoutPersonId(e.label), createdAt: iso(e.createdAt) }));
 
   // Personas citadas (las que ya no existen se omiten: sus refs quedan sin resolver y al importar salen como texto).
   const userById = new Map(userRows.map((u) => [u.id, u]));

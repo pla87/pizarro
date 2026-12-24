@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, restoreSession, saveSession, SESSION_EXPIRED } from "./helpers";
-import { deleteMyAccount, sendAccountDeleteCode } from "../../src/actions/profile";
+import { deleteMyAccount, sendAccountDeleteCode, updateProfileName } from "../../src/actions/profile";
 import { deleteUser, updateUser } from "../../src/actions/users";
-import { deleteTask, updateTask } from "../../src/actions/tasks";
+import { addComment, deleteTask, updateTask } from "../../src/actions/tasks";
+import { saveReportSchedule } from "../../src/actions/report-schedule";
 import { undoLast } from "../../src/actions/undo";
 import { getCurrentUser } from "../../src/lib/session";
 import { hashPassword } from "../../src/lib/password";
@@ -580,4 +581,41 @@ test("borrar una cuenta: su nombre tampoco vuelve al deshacer el borrado de una 
   const texts = (await loadTaskHistory(task.id, makeT("es"))).map((h) => h.text);
   assert.ok(texts.includes("Asignó la tarea a Usuario eliminado"), texts.join(" | "));
   assert.ok(!texts.some((x) => x.includes("Mengana")), texts.join(" | "));
+});
+
+test("borrar una cuenta: ni su email ni sus nombres (el de ahora y los de antes) quedan en ninguna tabla, salvo lo que otros escribieron", async () => {
+  const boss = await makeUser({ role: "ADMIN" });
+  const twin = await makeUser({ name: "Zutana \"Vieja\" \\ ñ" });
+  const gone = await makeUser({ name: twin.name });
+  const f = await makeProject({ members: [gone, twin, boss] });
+  const [t1, t2, kept] = [await makeTask(f), await makeTask(f), await makeTask(f)];
+  await loginAs(boss);
+  for (const t of [t1, t2, kept]) expectOk(await updateTask(t.id, { assigneeId: gone.id }));
+  expectOk(await updateTask(kept.id, { assigneeId: twin.id }));
+  expectOk(await saveReportSchedule(f.project.id, { enabled: true, weekday: 1, hour: 8, recipient: { userId: gone.id } }));
+  await loginAs(gone);
+  expectOk(await updateProfileName("Mengano Nuevo"));
+  expectOk(await addComment(t1.id, "Un comentario suyo"));
+  await loginAs(boss);
+  expectOk(await updateTask(t1.id, { assigneeId: null }));
+  expectOk(await updateTask(t1.id, { assigneeId: gone.id }));
+  // Una tarea borrada se lleva su historial a la entrada de deshacer de otra persona.
+  expectOk(await deleteTask(t1.id));
+  await eraseUser(gone.id, { self: true });
+  const traces: string[] = [];
+  const tables = await db.$queryRaw<{ t: string }[]>`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'AppLog'`;
+  for (const { t } of tables) {
+    for (const term of [gone.email, "Mengano Nuevo"]) {
+      const [row] = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${t}" x WHERE strpos(x::text, $1) > 0`, term);
+      if (row!.n) traces.push(`${t}: ${term}`);
+    }
+  }
+  assert.deepEqual(traces, []);
+  expectOk(await undoLast(f.project.id));
+  const texts = async (id: string) => (await loadTaskHistory(id, makeT("es"))).map((h) => `${h.userName}: ${h.text}`);
+  const b = boss.name;
+  assert.deepEqual((await texts(t1.id)).filter((x) => /Asignó|Quitó/.test(x)), [`${b}: Asignó la tarea a Usuario eliminado`, `${b}: Quitó el responsable`, `${b}: Asignó la tarea a Usuario eliminado`]);
+  assert.ok((await texts(t1.id)).some((x) => x.startsWith("Usuario eliminado: Comentó")));
+  assert.deepEqual(await texts(t2.id), [`${b}: Asignó la tarea a Usuario eliminado`]);
+  assert.deepEqual(await texts(kept.id), [`${b}: Asignó la tarea a ${twin.name}`, `${b}: Asignó la tarea a Usuario eliminado`], "la otra persona que se llama igual conserva su nombre");
 });

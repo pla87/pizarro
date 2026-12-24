@@ -17,6 +17,20 @@ export type Params = Record<string, Param>;
 
 export const LABEL_MAX = 300;
 
+/**
+ * «Asignó la tarea a {name}»: con la persona al lado del nombre (no se enseña), para poder quitar el nombre del historial
+ * cuando borre su cuenta aunque se lo hubiera cambiado o haya otra que se llame igual (eraseUser, user-delete.ts).
+ */
+export const assignedLabel = (name: string, personId: string): Label => ({ k: "Asignó la tarea a {name}", p: { person: personId, name } });
+
+/** La etiqueta para un archivo que sale de la instalación: sin el id interno de la persona (assignedLabel). */
+export function withoutPersonId(raw: string): string {
+  const label = decodeLabel(raw);
+  if (!label?.p || !("person" in label.p)) return raw;
+  const { person: _person, ...p } = label.p;
+  return encodeLabel({ k: label.k, p });
+}
+
 const PLACEHOLDER = /\{(\w+)\}/g;
 
 function isLabel(x: unknown): x is Label {

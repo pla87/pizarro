@@ -236,7 +236,7 @@ describe("updateTask", () => {
         { taskId: "A", code: "update", label: "{\"k\":\"Cambió el título de «{from}» a «{to}»\",\"p\":{\"from\":\"Viejo\",\"to\":\"Nuevo\"}}" },
         { taskId: "A", code: "update", label: "{\"k\":\"Editó la descripción\"}" },
         { taskId: "A", code: "update", label: "{\"k\":\"Cambió el tipo de «{from}» a «{to}»\",\"p\":{\"from\":\"" + (await db.taskKind.findUniqueOrThrow({ where: { id: f.kindId } })).name + "\",\"to\":\"Otro tipo\"}}" },
-        { taskId: "A", code: "update", label: "{\"k\":\"Asignó la tarea a {name}\",\"p\":{\"name\":\"Usuaria Uno\"}}" },
+        { taskId: "A", code: "update", label: "{\"k\":\"Asignó la tarea a {name}\",\"p\":{\"person\":\"USER\",\"name\":\"Usuaria Uno\"}}" },
         { taskId: "A", code: "update", label: "{\"k\":\"Puso la fecha límite el {date}\",\"p\":{\"date\":\"2026-03-05\"}}" },
         { taskId: "A", code: "update", label: "{\"k\":\"Cambió {changes}\",\"p\":{\"changes\":{\"k\":\"etiquetas\"}}}" },
       ],

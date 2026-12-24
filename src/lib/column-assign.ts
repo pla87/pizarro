@@ -17,6 +17,7 @@ import { lockAssignable, projectUsersWhere } from "./access";
 import { recordTaskEvent } from "./action-context";
 import { queueAssignedNotices, type AssigneeChange } from "./assigned-notices";
 import { db } from "./db";
+import { assignedLabel } from "./undo-label";
 import { assignedDueDate } from "./column-assign-core";
 import { dateToIso, isoToDate, todayIso } from "./dates";
 import { appTimeZone } from "./format";
@@ -146,7 +147,7 @@ export async function finishAssignOnEnter(res: AssignOnEnterResult | null, actor
   if (!res) return;
   if (opts.undo !== false) addUndo(...assignUndoOps(res));
   const name = opts.personName ?? (await db.user.findUnique({ where: { id: res.rule.assigneeId }, select: { name: true } }))?.name ?? "?";
-  for (const id of res.newlyAssigned) recordTaskEvent(id, "update", { k: "Asignó la tarea a {name}", p: { name } });
+  for (const id of res.newlyAssigned) recordTaskEvent(id, "update", assignedLabel(name, res.rule.assigneeId));
   for (const id of res.dated) recordTaskEvent(id, "update", { k: "Puso la fecha límite el {date}", p: { date: res.dueDate! } });
   const assigned = new Set(res.newlyAssigned);
   await notifyAssigned(res.rule, res.before.filter((b) => assigned.has(b.id)).map((b) => ({ taskId: b.id, from: b.assigneeId })), actorId);

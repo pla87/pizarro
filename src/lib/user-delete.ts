@@ -1,5 +1,5 @@
 import "server-only";
-import { encodeLabel, type Label } from "./undo-label";
+import { assignedLabel, encodeLabel } from "./undo-label";
 import type { Prisma } from "@/generated/prisma/client";
 import { ADMINS_LOCK_NAME } from "./advisory-locks";
 import { db } from "./db";
@@ -138,13 +138,28 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     const toTeam = solo.filter((p) => !wanted.has(p.id)).map((p) => p.id);
     if (toTeam.length) await tx.project.updateMany({ where: { id: { in: toTeam } }, data: { isPrivate: false, privateOwnerId: null } });
     await tx.taskEvent.updateMany({ where: { userId }, data: { userName: "" } });
-    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre. Si otra cuenta se llama igual, se
-    // dejan: no se sabe de cuál de las dos hablan.
+    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre, se llamara como se llamara
+    // entonces: llevan su id (assignedLabel). Y lo mismo en lo guardado para deshacer un borrado (o rehacer), donde volvería
+    // con la tarea; ahí también va el nombre de sus propias líneas.
+    const gone = encodeLabel({ k: "Asignó la tarea a {name}", p: { name: { k: "Usuario eliminado" } } });
+    const person = encodeLabel(assignedLabel("", userId)).slice(0, -'"name":""}}'.length);
+    await tx.taskEvent.updateMany({ where: { label: { startsWith: person } }, data: { label: gone } });
+    // Dentro del JSON guardado, la etiqueta es a su vez un texto entre comillas: se cambia entera, hasta sus comillas de cierre.
+    const REST = String.raw`([^"\\]|\\.)*"`;
+    const swaps = [
+      { find: JSON.stringify(person).slice(0, -1), to: JSON.stringify(gone) },
+      { find: `"userId": ${JSON.stringify(userId)}, "userName": "`, to: `"userId": ${JSON.stringify(userId)}, "userName": ""` },
+    ];
+    for (const { find, to } of swaps) {
+      const [pattern, by] = [find.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&") + REST, to.replaceAll("\\", "\\\\")];
+      await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = regexp_replace("ops"::text, ${pattern}, ${by}, 'g')::jsonb, "events" = regexp_replace("events"::text, ${pattern}, ${by}, 'g')::jsonb WHERE strpos("ops"::text, ${find}) > 0 OR strpos("events"::text, ${find}) > 0`;
+    }
+    // Las líneas de antes de llevar el id solo se reconocen por el nombre. Si otra cuenta se llama igual, se dejan: no se
+    // sabe de cuál de las dos hablan.
     if (!(await tx.user.count({ where: { id: { not: userId }, name: user.name } }))) {
-      const assigned = (name: string | Label) => encodeLabel({ k: "Asignó la tarea a {name}", p: { name } });
-      await tx.taskEvent.updateMany({ where: { label: assigned(user.name) }, data: { label: assigned({ k: "Usuario eliminado" }) } });
-      // Las mismas líneas guardadas para deshacer un borrado (o rehacer): al volver la tarea volvía con ellas el nombre.
-      const [from, to] = [assigned(user.name), assigned({ k: "Usuario eliminado" })].map((l) => JSON.stringify(l));
+      const old = encodeLabel({ k: "Asignó la tarea a {name}", p: { name: user.name } });
+      await tx.taskEvent.updateMany({ where: { label: old }, data: { label: gone } });
+      const [from, to] = [JSON.stringify(old), JSON.stringify(gone)];
       await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = replace("ops"::text, ${from}, ${to})::jsonb, "events" = replace("events"::text, ${from}, ${to})::jsonb WHERE strpos("ops"::text, ${from}) > 0 OR strpos("events"::text, ${from}) > 0`;
     }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).

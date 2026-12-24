@@ -16,7 +16,7 @@ import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recor
 import { assertCanBlock, blockProblem, lockBlocking } from "@/lib/blocking";
 import { addUndo, attachmentRow, captureTasks, commentRow, dependentLinkOps, ENTERED_SELECT, enteredOf, entriesMayBeTrimmed, linkRow, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
 import { switchKindDescription, switchKindSubtaskRows, titleWithoutKindPrefix } from "@/lib/kinds-special";
-import { andList, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
+import { andList, assignedLabel, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
 import { AppError, notFound } from "@/lib/errors";
 import { needsRebalance, positionBetween, POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER, lastPositionIn, lockColumns, lockTaskRows, lockTaskRowsForDelete, placeBlockInColumn, placeInColumn, resolvePositionTies, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
@@ -573,7 +573,7 @@ async function recordUpdateEvents(
   }
   if (data.assigneeId !== undefined && data.assigneeId !== prev.assigneeId) {
     const who = data.assigneeId ? (await db.user.findUnique({ where: { id: data.assigneeId }, select: { name: true } }))?.name ?? "?" : null;
-    add(who ? { k: "Asignó la tarea a {name}", p: { name: who } } : { k: "Quitó el responsable" });
+    add(who ? assignedLabel(who, data.assigneeId!) : { k: "Quitó el responsable" });
   }
   if (dueDate !== undefined && dueDate !== dateToIso(prev.dueDate)) add(dueDate ? { k: "Puso la fecha límite el {date}", p: { date: dueDate } } : { k: "Quitó la fecha límite" });
   const others: Record<string, unknown> = {};
