@@ -36,7 +36,8 @@ import { uploadDir } from "../upload-dir";
 import { isShuttingDown } from "../shutdown";
 import { INTERRUPTED_MESSAGE } from "./errors";
 import { openImportJournal } from "./import-journal";
-import { remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { appUrl } from "../mail";
 import { releaseFloorFromImport, retireReleaseNumber } from "../release-number";
 import { mapMentions } from "./mentions";
 import { openProjectArchive, type ProjectArchive } from "./read";
@@ -234,10 +235,12 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
   const attachmentIds = new Map<string, string>();
   // Igual con los documentos de Documentación (`/api/documents/<ref>` en notas, descripciones y comentarios).
   const documentIds = new Map<string, string>();
-  const text = (s: string) =>
-    remapDocumentRefs(remapAttachmentRefs(mapMentions(s, (name, ref) => { const id = uid(ref); return id ? mentionToken(name, id) : `@${name}`; }), attachmentIds), documentIds);
-
   const projectId = newId();
+  const taskIds = new Map(data.tasks.map((x) => [x.ref, newId()]));
+  // Y con los enlaces a sus documentos y tareas («…/p/<proyecto>/docs?doc=<ref>», «…/p/<proyecto>?task=<ref>»).
+  const withRefs = (s: string) => remapAppLinks(remapDocumentRefs(remapAttachmentRefs(s, attachmentIds), documentIds), { documents: documentIds, tasks: taskIds }, { to: { projectId, base: appUrl() } });
+  const text = (s: string) => withRefs(mapMentions(s, (name, ref) => { const id = uid(ref); return id ? mentionToken(name, id) : `@${name}`; }));
+
   const fileMaxMb = clamp(data.project.fileMaxMb, FILE_MAX_MIN_MB, FILE_MAX_MAX_MB);
   const taskMaxMb = clamp(data.project.taskAttachMaxMb, Math.max(fileMaxMb, RELEASE_ZIP_MIN_MB), RELEASE_ZIP_MAX_MB);
   const zipMaxMb = clamp(data.project.releaseZipMaxMb, Math.max(fileMaxMb, RELEASE_ZIP_MIN_MB), RELEASE_ZIP_MAX_MB);
@@ -288,7 +291,6 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
 
   type AttRow = Prisma.TaskAttachmentCreateManyInput;
   const attachmentRows: AttRow[] = [];
-  const taskIds = new Map(data.tasks.map((x) => [x.ref, newId()]));
   // Progreso de la fase de ficheros: uno por cada referencia (adjuntos de tarjetas, de releases y documentos).
   const totalFiles = refShas.length;
   let doneFiles = 0;
@@ -602,7 +604,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     }
 
     const releaseRows: Prisma.ReleaseCreateManyInput[] = data.releases.map((r) => ({
-      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: remapDocumentRefs(remapAttachmentRefs(r.content, attachmentIds), documentIds), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
+      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: withRefs(r.content), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
     }));
     const releaseTaskRows: Prisma.ReleaseTaskCreateManyInput[] = data.releases.flatMap((r) =>
       r.tasks.map((x) => ({ releaseId: releaseIds.get(r.ref)!, taskId: x.taskRef ? taskIds.get(x.taskRef)! : null, title: x.title, kindName: x.kindName })),

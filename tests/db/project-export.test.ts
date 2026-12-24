@@ -21,6 +21,7 @@ import { attachmentPath, documentPath, safeDownloadMime, saveAttachmentFiles, sa
 import { streamZip, type StreamZipEntry } from "../../src/lib/zip-stream";
 import { GET as exportRoute, POST as exportPost } from "../../src/app/api/projects/[projectId]/export/route";
 import { makeT } from "../../src/i18n/core";
+import { appUrl } from "../../src/lib/mail";
 import { exportFileOf, runNextTransferJob, toView } from "../../src/lib/transfer-jobs";
 import { openProjectArchive } from "../../src/lib/project-export/read";
 import { nextReleaseNumber, releaseFloorFromImport } from "../../src/lib/release-number";
@@ -304,6 +305,24 @@ describe("exportar e importar un proyecto", () => {
     const rel3 = await db.release.findFirstOrThrow({ where: { projectId: s3.projectId } });
     const copy = await db.projectDocument.findFirstOrThrow({ where: { projectId: s3.projectId, name: doc.name } });
     assert.equal(rel3.content, `Mira ![x](/api/documents/${copy.id})`);
+
+    // Los enlaces a sus documentos y a sus tareas (con la dirección de la instalación delante o sin ella) van a los de la
+    // copia; los de otro proyecto y los de algo que no viaja se quedan como estaban.
+    const source = await db.task.findFirstOrThrow({ where: { projectId, title: "Tarea completa" } });
+    const links = (pid: string, docId: string, taskId: string, base: string) =>
+      `[doc](${base}/p/${pid}/docs?doc=${docId}#final) [tarea](/p/${pid}?task=${taskId}) ${base}/p/${pid}#task=${taskId}`;
+    const foreign = `/p/cotroproyecto/docs?doc=${doc.id} /p/${projectId}?task=cnoexiste`;
+    await db.task.update({ where: { id: source.id }, data: { description: `${links(projectId, doc.id, source.id, "https://otra.example.com")} ${foreign}` } });
+    await db.release.updateMany({ where: { projectId }, data: { content: links(projectId, doc.id, source.id, "https://otra.example.com") } });
+    const linked = await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT);
+    assert.equal(JSON.stringify(projectJsonOf(linked).releases).includes(doc.id), false);
+    const s4 = await importProjectFile(await writeExport(linked), asImporter(admin), { isPrivate: false });
+    const doc4 = await db.projectDocument.findFirstOrThrow({ where: { projectId: s4.projectId, name: doc.name } });
+    const task4 = await db.task.findFirstOrThrow({ where: { projectId: s4.projectId, title: "Tarea completa" } });
+    const moved = links(s4.projectId, doc4.id, task4.id, appUrl());
+    assert.equal(task4.description, `${moved} ${foreign}`);
+    assert.equal((await db.release.findFirstOrThrow({ where: { projectId: s4.projectId } })).content, moved);
+    await db.task.update({ where: { id: source.id }, data: { description: source.description } });
 
     // Sin adjuntos en el archivo, el texto queda como estaba.
     const bare = projectJsonOf(await buildProjectExport(projectId, { attachments: false, scope: "board" }, ADMIN_EXPORT));

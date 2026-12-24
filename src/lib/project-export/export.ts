@@ -13,7 +13,7 @@ import { appTimeZone } from "../format";
 import { slugify } from "../search-accents";
 import { attachmentPath, documentPath, releaseAttachmentStream } from "../uploads";
 import { deflatedEntry, streamZipSize, type StreamZipEntry } from "../zip-stream";
-import { remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
 import { mapMentions } from "./mentions";
 import {
   EXPORT_EXTENSION, EXPORT_FORMAT, EXPORT_FORMAT_VERSION, LIMITS, projectDataSchema, TRASH_EXPORT_MAX,
@@ -276,7 +276,7 @@ async function readSnapshot(db: Prisma.TransactionClient, projectId: string, opt
   for (const e of eventRows) addUser(e.userId);
   const userRows = userIds.size ? await db.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true, email: true } }) : [];
 
-  return { project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows };
+  return { projectId, project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows };
 }
 
 type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -286,7 +286,7 @@ type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
  * desaparecido del disco entretanto se omite y se cuenta en `missingFiles`, igual que uno que ya faltaba.
  */
 async function assembleExport(snapshot: Snapshot, options: ExportOptions, exporter: ProjectExporter, now: Date, onFile?: () => void | Promise<void>): Promise<ProjectExport> {
-  const { project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows } = snapshot;
+  const { projectId, project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows } = snapshot;
   const users = new UserRefs();
   // Antes de la lista de personas (userList): la persona de cada columna «Asignación a persona» también va en ella.
   const columnAssignee = new Map(project.columns.map((c) => [c.id, users.ref(c.assigneeId)]));
@@ -429,15 +429,16 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
   // Documentos exportados: id → ref (`x1`, `x2`…). Las imágenes de Documentación (`/api/documents/<id>`) de los textos
   // (notas, descripciones, comentarios) se escriben con la ref y al importar apuntan al documento importado.
   const documentRefs = new Map(documentRows.map((d, i) => [d.id, `x${i + 1}`]));
-  const fixMentions = (text: string) =>
-    remapDocumentRefs(remapAttachmentRefs(mapMentions(text, (name, id) => (userById.has(id) ? `@[${name}](user:${users.ref(id)})` : `@${name}`)), attachmentRefs), documentRefs);
+  // Igual con los enlaces a sus documentos y tareas (los de «Copiar enlace»).
+  const fixRefs = (text: string) => remapAppLinks(remapDocumentRefs(remapAttachmentRefs(text, attachmentRefs), documentRefs), { documents: documentRefs, tasks: taskRef }, { from: projectId });
+  const fixMentions = (text: string) => fixRefs(mapMentions(text, (name, id) => (userById.has(id) ? `@[${name}](user:${users.ref(id)})` : `@${name}`)));
   for (const t of tasks) {
     t.title = fixMentions(t.title);
     t.description = fixMentions(t.description);
     for (const c of t.comments) c.body = fixMentions(c.body);
   }
-  // Las imágenes del histórico de releases también apuntan a adjuntos de tareas.
-  for (const r of releases) r.content = remapDocumentRefs(remapAttachmentRefs(r.content, attachmentRefs), documentRefs);
+  // Las imágenes y los enlaces del histórico de releases también apuntan a adjuntos, documentos y tareas.
+  for (const r of releases) r.content = fixRefs(r.content);
 
   // Documentación y su papelera (con quién y cuándo borró cada documento): los ficheros solo con adjuntos, las notas siempre.
   // Una nota (texto en la base, sin fichero) viaja como un fichero .md más, marcada con `note`: una versión anterior que
