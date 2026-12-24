@@ -1,4 +1,4 @@
-import { Extension, Node, mergeAttributes, type JSONContent, type Mark, type MarkdownParseHelpers, type MarkdownToken } from "@tiptap/core";
+import { Extension, Node, markInputRule, markPasteRule, mergeAttributes, type JSONContent, type Mark, type MarkdownParseHelpers, type MarkdownToken } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
@@ -329,10 +329,41 @@ function imageLink(token: MarkdownToken, helpers: MarkdownParseHelpers): JSONCon
   );
 }
 
-/** StarterKit con sus enlaces escritos por linkMarkdown. */
+/**
+ * Lo que da formato al escribirlo («*así*», «**así**», «~~así~~»): pegado a lo que marca, como en Markdown. Las reglas de
+ * TipTap admitían un espacio por dentro, y «una mesa de 120 * 60 * 75» se quedaba sin asteriscos y con el 60 en cursiva.
+ */
+const MARKS: Record<string, string[]> = { bold: ["\\*\\*", "__"], italic: ["\\*", "_"], strike: ["~~"] };
+export const typedMark = (mark: string) => {
+  const char = mark.slice(-1);
+  return `(?:^|\\s)(${mark}(?![\\s${char}])((?:[^${char}]*[^${char}\\s]))${mark})`;
+};
+
+/** Terminaciones de archivo que también son dominios: «presupuesto.zip», «video.mov», «main.py», «README.md»… */
+const FILE_TLD = /\.(?:zip|mov|md|py|sh|rs|pl|ps|so|cc)$/;
+
+/**
+ * ¿Se convierte sola en enlace esta dirección al escribirla o pegarla? Con «https://» o «www.», y los emails, siempre. Un
+ * dominio a secas («example.com»), salvo que sea otra cosa: un archivo («presupuesto.zip»), un número («3.es») o dos frases sin
+ * espacio («a las 9.Me avisas»), que acababan en un enlace a la web de un desconocido.
+ */
+export function autoLinkable(url: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:(?:\/\/|[^@]*$)|^www\./i.test(url)) return true;
+  const host = (url.includes("@") ? url.split("@").pop()! : url).split(/[/?#:]/)[0]!;
+  if (!host.includes(".") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  if (url.includes("@")) return true;
+  if ((!/\.[^.\p{Lu}]+$/u.test(host) && host !== host.toUpperCase()) || /^\d+\.[^.]+$/.test(host)) return false;
+  return /\/./.test(url) || !FILE_TLD.test(host);
+}
+
+/** StarterKit con sus enlaces escritos por linkMarkdown y su formato al escribir más estricto (MARKS). */
 const FormatKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((e) =>
+      MARKS[e.name] ? (e as Mark).extend({
+        addInputRules() { return MARKS[this.name]!.map((m) => markInputRule({ find: new RegExp(`${typedMark(m)}$`), type: this.type })); },
+        addPasteRules() { return MARKS[this.name]!.map((m) => markPasteRule({ find: new RegExp(typedMark(m), "g"), type: this.type })); },
+      }) :
       e.name === "link" ? (e as Mark).extend({
         parseMarkdown(token, helpers) {
           return token.tokens?.some((x) => x.type === "image") ? imageLink(token, helpers) : this.parent!(token, helpers);
@@ -399,7 +430,7 @@ export function formatExtensions() {
   return [
     // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
-    FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
+    FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, shouldAutoLink: autoLinkable }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
     NamedEntities,
     HeadingListItem,

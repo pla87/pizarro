@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { escapeBlockStarts, formatExtensions, insertImageBlocks } from "../src/lib/editor-extensions";
+import { autoLinkable, escapeBlockStarts, formatExtensions, insertImageBlocks, typedMark } from "../src/lib/editor-extensions";
 import { MentionChip } from "../src/lib/editor-mention";
 import { extractMentionIds } from "../src/lib/mentions";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
@@ -334,4 +334,22 @@ test("mención y código pegados como HTML: solo con un nombre, un id y un lengu
   const code = schema.nodes.codeBlock!.spec.parseDOM![0]!;
   const lang = (c: string) => (code.getAttrs as (e: HTMLElement) => { language: string | null })({ firstElementChild: { classList: [c] }, getAttribute: () => null } as unknown as HTMLElement).language ?? null;
   assert.deepEqual(["language-js", "language-c++", "language-c#", "otra", "language-@[Ana](user:u1)"].map(lang), ["js", "c++", "c#", null, null]);
+});
+
+test("al escribir, solo da formato lo que va pegado a sus marcas: unas medidas no pierden los asteriscos", () => {
+  const typed = (mark: string, text: string) => new RegExp(`${typedMark(mark)}$`).exec(text)?.[2];
+  assert.equal(typed("\\*", "mesa de 120 * 60 *"), undefined);
+  assert.equal(typed("\\*", "3 * 12 € y 2 *"), undefined);
+  assert.equal(typed("_", "a _ b _"), undefined);
+  assert.equal(typed("\\*\\*", "2 ** 3 **"), undefined);
+  assert.equal(typed("~~", "a ~~ b ~~"), undefined);
+  assert.equal(typed("\\*", "es *muy urgente*"), "muy urgente");
+  assert.equal(typed("_", "_así_"), "así");
+  assert.equal(typed("\\*\\*", "**a b**"), "a b");
+  assert.equal(typed("~~", "ya ~~no~~"), "no");
+});
+
+test("no se hace enlace solo un archivo, un número ni dos frases sin espacio; una dirección y un email, sí", () => {
+  for (const s of ["presupuesto.zip", "video.mov", "main.py", "README.md", "setup.sh", "3.es", "9.Me", "falta.Pago", "1.2.3.4", "localhost"]) assert.equal(autoLinkable(s), false, s);
+  for (const s of ["example.com", "sub.example.es/ruta", "EXAMPLE.COM", "www.example.com", "https://example.zip", "example.sh/guia", "ana@example.com", "mailto:ana@example.com"]) assert.equal(autoLinkable(s), true, s);
 });
