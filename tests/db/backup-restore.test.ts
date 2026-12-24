@@ -275,6 +275,23 @@ describe("copias completas", () => {
     assert.equal(run.mode, "database");
     assert.ok((run.objectsChecked ?? 0) >= 6);
     assert.equal(await ownTempDatabases(), 0);
+    // La base de datos guardada fuera: cortada, con otro contenido del mismo tamaño o borrada, y el sitio vacío. Restaurar
+    // desde allí fallaría: antes la prueba salía «Correcta».
+    const dumpAt = [...s3.objects.keys()].filter((k) => k.endsWith(".pzbak")).sort().at(-1)!;
+    const whole = s3.objects.get(dumpAt)!;
+    const flipped = Buffer.from(whole);
+    flipped[flipped.length - 9]! ^= 1;
+    for (const bad of [whole.subarray(0, whole.length - 40), flipped]) {
+      s3.objects.set(dumpAt, bad);
+      const r = await runRestoreTest();
+      assert.deepEqual([r.ok, /está dañada en .*no se podría restaurar desde allí/.test(r.error ?? "")], [false, true], r.error);
+    }
+    const all = new Map(s3.objects);
+    s3.objects.clear();
+    assert.match((await runRestoreTest()).error ?? "", /Ya no hay ninguna copia en .*, y antes las había\./);
+    for (const [k, v] of all) s3.objects.set(k, v);
+    s3.objects.set(dumpAt, whole);
+    assert.equal((await runRestoreTest()).ok, true);
     // Si falta un objeto en el destino externo, la prueba falla.
     const victim = [...s3.objects.keys()].find((k) => k.includes("/files/"))!;
     s3.objects.delete(victim);

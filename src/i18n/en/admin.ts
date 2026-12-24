@@ -811,6 +811,14 @@ export const admin: Record<string, string> = {
   "Tabla {table} no figura en el manifiesto.": "Table {table} is not in the manifest.",
   "La copia no se podría restaurar: {rows} valores de {child} ({columns}) apuntan a filas de {parent} que no están en la copia.": "The backup couldn't be restored: {rows} values of {child} ({columns}) point to rows of {parent} that aren't in the backup.",
   "La carpeta del destino externo no existe: {path}. Créala o monta el disco; no se crea sola para no dejar las copias en el disco del sistema.": "The external destination folder doesn't exist: {path}. Create it or mount the disk; it isn't created automatically so backups don't end up on the system disk.",
+  "La carpeta del destino externo está vacía y antes tenía copias: {path}. ¿Está montado el disco? No se copia nada en ella para no dejar las copias en el disco del sistema. Si es un disco nuevo, pulsa «Copiar ahora a destino externo».":
+    "The external destination folder is empty and it used to have backups: {path}. Is the disk mounted? Nothing is copied to it so backups don't end up on the system disk. If it's a new disk, press “Copy to external destination now”.",
+  "Hay copias de otra instalación de Pizarro en el mismo sitio (la última, {stem}): no se ha borrado ninguna copia antigua. Pon a cada una su BACKUP_S3_PREFIX o su carpeta":
+    "There are backups from another Pizarro installation in the same place (the latest, {stem}): no old backup has been deleted. Give each one its own BACKUP_S3_PREFIX or folder",
+  "Ya no hay ninguna copia en {dest}, y antes las había.": "There are no backups left in {dest}, and there used to be.",
+  "Falta la base de datos de la copia {stem} en {dest}.": "The database of backup {stem} is missing in {dest}.",
+  "La base de datos de la copia {stem} está dañada en {dest}: no es la que se subió y no se podría restaurar desde allí.":
+    "The database of backup {stem} is damaged in {dest}: it isn't the one that was uploaded and couldn't be restored from there.",
   "El destino externo no es una carpeta: {path}.": "The external destination is not a folder: {path}.",
   "El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.": "The external destination is full: {path}. Free up space or make it bigger: the backup is retried on its own every hour.",
   "Escritura incompleta en {key} ({size} de {expected} bytes).": "Incomplete write to {key} ({size} of {expected} bytes).",

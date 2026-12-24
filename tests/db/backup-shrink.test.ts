@@ -4,7 +4,7 @@
 // Y: con el destino externo mal configurado y ninguno válido, la tarea horaria falla (no queda «Correcta»).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -84,6 +84,75 @@ describe("copia casi vacía tras perder los datos", () => {
     assert.deepEqual((await listStems(dest)).map((s) => s.stem), [emptyStem, goodStem]);
     assert.deepEqual(await listObjectKeys(dest), goodObjects, "los objetos de la copia buena siguen");
     assert.equal((await readManifest(dest, goodStem, key)).fileCount, 30);
+  });
+});
+
+describe("destino externo: lo que hay allí no es lo de siempre", () => {
+  const stemOf = (run: { file?: string }) => run.file!.replace(/\.pzbak$/, "");
+  const seeded = async () => {
+    process.env.UPLOAD_DIR = await tmp();
+    await writeFile(path.join(process.env.UPLOAD_DIR, "a.bin"), randomBytes(200));
+    const run = await createBackup();
+    assert.equal(run.ok, true, run.error);
+    return run;
+  };
+
+  test("el disco no está montado (la carpeta existe, vacía): falla y no deja nada en el disco del sistema", async () => {
+    const root = await tmp();
+    const config = { destinations: [new DirDestination("dir", root, true, root, true)], errors: [] };
+    await seeded();
+    assert.deepEqual((await syncExternal({ config })).map((r) => r.ok), [true]);
+    const mounted = await tmp();
+    await rename(root, path.join(mounted, "disco"));
+    await mkdir(root);
+    await nextSecond();
+    const second = await createBackup();
+    // Ni en la pasada automática ni en el botón antes de haber leído el aviso.
+    assert.deepEqual((await syncExternal({ config })).map((r) => [r.ok, /está vacía y antes tenía copias: .*¿Está montado el disco\?/.test(r.error ?? "")]), [[false, true]]);
+    assert.deepEqual(await readdir(root), []);
+    // Se monta otra vez: sigue donde estaba.
+    await rm(root, { recursive: true });
+    await rename(path.join(mounted, "disco"), root);
+    assert.deepEqual((await syncExternal({ config })).map((r) => [r.ok, r.uploaded]), [[true, 0]]);
+    assert.equal((await listStems(config.destinations[0]!)).length, 2);
+
+    // El botón, sin aviso previo, también falla; después de leerlo (es un disco nuevo), copia.
+    await rm(root, { recursive: true });
+    await mkdir(root);
+    assert.deepEqual((await syncExternal({ config, force: true })).map((r) => r.ok), [false]);
+    assert.deepEqual((await syncExternal({ config, force: true })).map((r) => r.ok), [true]);
+    assert.deepEqual((await listStems(config.destinations[0]!)).map((s) => s.stem), [stemOf(second)]);
+    // Otra carpeta, nueva: no es que falte el disco.
+    const other = await tmp();
+    assert.deepEqual((await syncExternal({ config: { destinations: [new DirDestination("dir", other, true, other, true)], errors: [] }, force: true })).map((r) => r.ok), [true]);
+  });
+
+  test("dos instalaciones en el mismo sitio: ninguna borra las copias de la otra, y se dice", async () => {
+    const root = await tmp();
+    const dest = new DirDestination("dir", root, true);
+    const config = { destinations: [dest], errors: [] };
+    await seeded();
+    await syncExternal({ config });
+    // Copias antiguas que la retención quitaría, y una de la otra instalación, de después de la última de esta.
+    const old = Array.from({ length: 30 }, (_, i) => `pizarro-backup-2026010${1 + (i % 3)}T${String(i % 24).padStart(2, "0")}0${i % 6}00Z`);
+    await nextSecond();
+    const theirs = `pizarro-backup-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
+    for (const stem of [...new Set(old), theirs]) for (const ext of [".pzbak", ".pzman"]) await writeFile(path.join(root, `${stem}${ext}`), "de otra");
+    const before = (await listStems(dest)).length;
+    await nextSecond();
+    const mine = await createBackup();
+    const [r] = await syncExternal({ config });
+    assert.equal(r!.ok, true, r!.error);
+    assert.match(r!.warning ?? "", new RegExp(`^Hay copias de otra instalación de Pizarro en el mismo sitio \\(la última, ${theirs}\\): no se ha borrado ninguna`));
+    const after = (await listStems(dest)).map((s) => s.stem);
+    assert.equal(after.length, before + 1, "no se ha borrado ninguna");
+    assert.ok(after.includes(stemOf(mine)));
+    // Cuando la otra se va a otro sitio, la retención vuelve sola.
+    await nextSecond();
+    await createBackup();
+    const [again] = await syncExternal({ config });
+    assert.doesNotMatch(again!.warning ?? "", /otra instalación/);
+    assert.ok((again!.removedBackups ?? 0) > 0);
   });
 });
 
