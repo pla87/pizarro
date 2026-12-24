@@ -194,9 +194,12 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     }
   };
 
-  const loadOlder = async () => {
+  const loadOlder = async (button: HTMLElement) => {
     const first = comments[0];
     if (!first || loadingOlder) return;
+    // Con todos cargados, el botón se va: el foco pasa al primero.
+    const area = button.closest("section");
+    focusWhenGone(button, () => area?.querySelector<HTMLElement>("[data-comment-id] button") ?? input.current);
     setLoadingOlder(true);
     const res = await board.track(getOlderComments(taskId, { createdAt: first.createdAt, id: first.id })).catch((e) => actionThrowResult(e, t));
     setLoadingOlder(false);
@@ -249,8 +252,12 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setEditing({ id: c.id, createdAt: c.createdAt, text: c.body, base: textHash(c.body) });
   };
 
-  const remove = async (c: CommentInfo) => {
+  const remove = async (c: CommentInfo, button: HTMLElement) => {
     if (!(await confirm({ title: t("Borrar comentario"), message: t("¿Borrar este comentario?"), confirmLabel: t("Borrar"), danger: true }))) return;
+    // El foco, al comentario siguiente, al anterior o, si no queda ninguno, a la caja de escribir.
+    const all = [...(button.closest("section")?.querySelectorAll<HTMLElement>("[data-comment-id]") ?? [])];
+    const at = all.findIndex((el) => el.dataset.commentId === c.id);
+    focusWhenGone(button, () => [...all.slice(at + 1), ...all.slice(0, Math.max(0, at)).reverse()].find((el) => el.isConnected)?.querySelector<HTMLElement>("button") ?? input.current);
     const res = await local(board.track(deleteComment(c.id)));
     if (!res.ok) return toast(res.error, "error");
     const { soft, removed } = res.data;
@@ -334,7 +341,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
               <Reply size={12} /> {t("Responder")}
             </button>
             {c.authorId === me && (
-              <button className={`${iconBtn} hover:text-red-600`} onClick={() => remove(c)}>
+              <button className={`${iconBtn} hover:text-red-600`} onClick={(e) => void remove(c, e.currentTarget)}>
                 {t("Borrar")}
               </button>
             )}
@@ -367,7 +374,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <section>
       <h3 className="mb-2 text-sm font-semibold">{t("Comentarios")} {(detail?.commentCount ?? 0) > 0 && <span className="font-normal text-slate-500">{detail?.commentCount}</span>}</h3>
       {older > 0 && (
-        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={loadOlder} disabled={loadingOlder}>
+        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={(e) => void loadOlder(e.currentTarget)} aria-disabled={loadingOlder}>
           {loadingOlder ? <Loader2 size={13} className="animate-spin" /> : <ChevronUp size={13} />} {t("Ver anteriores")} ({older})
         </button>
       )}
@@ -481,15 +488,16 @@ function CommentEditor({ value, onChange, users, saving, autoFocus, changedTo, o
     el.setSelectionRange(el.value.length, el.value.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, []);
-  // El aviso solo se lleva el foco si sale al guardar: llegado mientras se escribe, cortaría lo que se teclea.
-  const save = async () => {
-    if (changedTo !== null) return choice.current?.focus();
-    if ((await onSave()) === false) requestAnimationFrame(() => choice.current?.focus());
-  };
-  /** Al elegir se cierra el editor: el foco pasa al «Editar» de su comentario. */
+  /** Al cerrarse el editor (guardar, cancelar, elegir), el foco pasa al «Editar» de su comentario. */
   const backToComment = (from: HTMLElement) => {
     const comment = from.closest("[data-comment-id]");
     focusWhenGone(from, () => comment?.querySelector<HTMLElement>("button"));
+  };
+  // El aviso solo se lleva el foco si sale al guardar: llegado mientras se escribe, cortaría lo que se teclea.
+  const save = async (from: HTMLElement) => {
+    if (changedTo !== null) return choice.current?.focus();
+    backToComment(from);
+    if ((await onSave()) === false) requestAnimationFrame(() => choice.current?.focus());
   };
   return (
     <div className="mt-0.5 space-y-1.5">
@@ -525,19 +533,20 @@ function CommentEditor({ value, onChange, users, saving, autoFocus, changedTo, o
             // Cancela la edición sin cerrar el detalle.
             e.preventDefault();
             e.stopPropagation();
+            backToComment(e.currentTarget);
             onCancel();
           } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            void save();
+            void save(e.currentTarget);
           }
         }}
       />
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto truncate text-xs text-slate-500 dark:text-slate-400 max-sm:hidden">{t("Ctrl+Enter para guardar · Escape para cancelar")}</span>
-        <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={onCancel} disabled={saving}>
+        <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={(e) => { backToComment(e.currentTarget); onCancel(); }} disabled={saving}>
           {t("Cancelar")}
         </button>
-        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => void save()} disabled={saving || !value.trim()}>
+        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={(e) => void save(e.currentTarget)} disabled={saving || !value.trim()}>
           {saving && <Loader2 size={13} className="animate-spin" />} {t("Guardar")}
         </button>
       </div>

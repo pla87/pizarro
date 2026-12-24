@@ -1458,7 +1458,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             />
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {images.map((a, i) => (
-                <div key={a.id} className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+                <div key={a.id} data-row className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
                   <button type="button" onClick={() => setLightbox(i)} className="block w-full" aria-label={t("Ver {name}", { name: a.originalName })}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/attachments/${a.id}?thumb=1`} alt={a.originalName} loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
@@ -1467,7 +1467,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                     type="button"
                     className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t("Borrar adjunto")}
-                    onClick={() => removeAttachment(a.id)}
+                    onClick={(e) => { keepFocusNear(e.currentTarget); void removeAttachment(a.id); }}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -1496,7 +1496,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                       <a href={`/api/attachments/${a.id}?download=1`} download={a.originalName} className="btn-icon h-7 w-7 shrink-0" aria-label={t("Descargar {name}", { name: a.originalName })} title={t("Descargar")}>
                         <Download size={15} />
                       </a>
-                      <button type="button" className="btn-icon h-7 w-7 shrink-0 text-red-600" aria-label={t("Borrar adjunto")} onClick={() => removeAttachment(a.id)}>
+                      <button type="button" className="btn-icon h-7 w-7 shrink-0 text-red-600" aria-label={t("Borrar adjunto")} onClick={(e) => { keepFocusNear(e.currentTarget); void removeAttachment(a.id); }}>
                         <Trash2 size={15} />
                       </button>
                     </li>

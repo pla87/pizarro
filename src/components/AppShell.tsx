@@ -29,6 +29,7 @@ import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
 import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
+import { installSelectKeys } from "./ui/selectKeys";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
 import { Presence } from "./board/Presence";
@@ -156,6 +157,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
   useEffect(() => installDoubleTapGuard(), []);
+  useEffect(() => installSelectKeys(), []);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installPageRetry(), []);
   useRefreshOnBack(pathname);

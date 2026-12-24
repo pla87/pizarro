@@ -6,6 +6,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL, TASK_PRIORITIES } from "@/lib/task-fiel
 import type { KindOption, LabelOption, UserOption } from "@/lib/types";
 import { useT } from "@/i18n/client";
 import { cn } from "../ui/cn";
+import { focusWhenGone } from "../ui/keep-focus";
 import { Popover } from "../ui/Popover";
 import { activeFilterCount, EMPTY_FILTERS, NO_ASSIGNEE, type BoardFilters } from "./filters";
 
@@ -113,7 +114,7 @@ export function FilterMenu({ filters, onChange, labels, kinds, users, currentUse
         </select>
       </div>
       {count > 0 && (
-        <button type="button" className="w-full rounded-md py-1 text-center text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" onClick={() => onChange(EMPTY_FILTERS)}>
+        <button type="button" className="w-full rounded-md py-1 text-center text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" onClick={(e) => { focusWhenGone(e.currentTarget, () => document.getElementById("board-filter-assignee")); onChange(EMPTY_FILTERS); }}>
           {t("Limpiar filtros")}
         </button>
       )}

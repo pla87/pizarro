@@ -38,6 +38,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useLostAccess } from "./useLostAccess";
 import { cn } from "../ui/cn";
+import { focusWhenGone } from "../ui/keep-focus";
 import { BoardContext, boardClients, useSelectionSize, type BoardApi } from "./context";
 import { createBoardStores, createStore, mergeTasks, tasksById, useStableValue } from "./stores";
 import { ColumnView } from "./ColumnView";
@@ -1477,7 +1478,20 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     toast(t("Como mucho 500 tarjetas a la vez: selecciona menos."), "error");
     return true;
   };
+  /**
+   * La barra de selección desaparece con lo que hace: con teclado, el foco vuelve al tablero (a la última de esas tarjetas o,
+   * si ya no está, a la de al lado). Sin esto caía en <body> y había que recorrer la página desde el principio.
+   */
+  const barFocus = () => {
+    if (!document.activeElement?.matches(":focus-visible")) return () => {};
+    return (ids: Iterable<string>) => {
+      const mine = new Set(ids);
+      const last = [...document.querySelectorAll<HTMLElement>("[data-task-card]")].map((el) => el.dataset.taskCard!).filter((id) => mine.has(id)).at(-1);
+      if (last) restoreCardFocus(last);
+    };
+  };
   const moveSelected = async (columnId: string) => {
+    const backToCards = barFocus();
     const selected = stores.selection.get();
     const ids = [...selected];
     if (!ids.length || tooManySelected(ids.length)) return;
@@ -1490,6 +1504,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const ordered = sortedColumns.flatMap((c) => (baseItems[c.id] ?? []).filter((id) => selected.has(id) && c.id !== columnId));
     const optimistic = new Map(ordered.map((id) => [id, (pos += 1024)]));
     setTasks((prev) => prev.map((t) => (optimistic.has(t.id) ? { ...t, columnId, position: optimistic.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
+    backToCards(ids);
     setSelected(new Set());
     // Como en moveBlock: al responder, solo se tocan las que nadie ha vuelto a mover entretanto.
     const turn = moveTurns.start(ids.filter((id) => before.get(id)?.columnId !== columnId));
@@ -1514,10 +1529,12 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   };
 
   const archiveSelected = async () => {
+    const backToCards = barFocus();
     const ids = [...stores.selection.get()];
     if (!ids.length || tooManySelected(ids.length)) return;
     const before = new Map(tasks.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
     const gone = new Set(ids);
+    backToCards(ids);
     setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
     setSelected(new Set());
     const res = await track(archiveTasks(ids));
@@ -1543,6 +1560,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   };
 
   const deleteSelected = async () => {
+    const backToCards = barFocus();
     const ids = [...stores.selection.get()];
     if (!ids.length || tooManySelected(ids.length)) return;
     const ok = await confirm({
@@ -1554,6 +1572,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (!ok) return;
     const before = new Map(tasks.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
     const gone = new Set(ids);
+    backToCards(ids);
     setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
     setSelected(new Set());
     const res = await track(deleteTasks(ids));
@@ -2174,7 +2193,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
               no mueve el buscador, el botón de filtros ni su panel abierto (antes iba a la derecha y lo desplazaba ~75 px, y
               el segundo clic caía fuera del panel y lo cerraba). */}
           {filterCount > 0 && (
-            <button type="button" className="ml-auto text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:hover:text-slate-300" onClick={() => changeFilters(EMPTY_FILTERS)}>
+            <button type="button" className="ml-auto text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:hover:text-slate-300" onClick={(e) => { focusWhenGone(e.currentTarget, () => searchRef.current); changeFilters(EMPTY_FILTERS); }}>
               {t("Limpiar filtros")}
             </button>
           )}
@@ -2386,7 +2405,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             <button
               type="button"
               className="font-medium text-brand-700 underline-offset-2 hover:underline dark:text-brand-300"
-              onClick={() => {
+              onClick={(e) => {
+                focusWhenGone(e.currentTarget, () => (searchRef.current?.getClientRects().length ? searchRef.current : document.querySelector<HTMLElement>("[data-task-card]")));
                 setQuery("");
                 changeFilters(EMPTY_FILTERS);
               }}
@@ -2420,7 +2440,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             // Con selección solo van las elegidas (las fijas entran únicamente desde «Generar release»).
             setRelease({ taskIds: ids, preselected: ids });
           }}
-          onClear={() => setSelected(new Set())}
+          onClear={() => {
+            barFocus()(stores.selection.get());
+            setSelected(new Set());
+          }}
         />
 
 
