@@ -9,6 +9,7 @@ import { templateKindLog } from "@/lib/template-log";
 import { lockProject } from "@/lib/caps";
 import { MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, TEMPLATE_KINDS, type TemplateKindValue } from "@/lib/constants";
 import { onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { db } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { POSITION_STEP } from "@/lib/positions";
@@ -60,12 +61,17 @@ async function accessibleTemplate(templateId: string) {
   return t;
 }
 
-export async function updateProjectReleaseTemplate(templateId: string, input: { name?: string; content?: string }) {
+/** `seen`: cómo estaban los campos que vienen al abrir el formulario (seenFields); si otra persona los ha cambiado, se avisa. */
+export async function updateProjectReleaseTemplate(templateId: string, input: { name?: string; content?: string }, seen?: Record<string, string>) {
   return runAction({ name: "projectReleaseTemplates.update", args: [templateId, input] }, async () => {
     // Solo los campos que vienen: los que no se han tocado se quedan como estén (los cambia cualquiera del proyecto).
     const data = onlySent(templateSchema.partial().parse(input), input);
     const t = await accessibleTemplate(templateId);
-    await db.projectReleaseTemplate.update({ where: { id: t.id }, data });
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "ProjectReleaseTemplate" WHERE "id" = ${t.id} FOR UPDATE`;
+      assertFieldsSeen(seen, data, (await tx.projectReleaseTemplate.findUnique({ where: { id: t.id } })) ?? {});
+      await tx.projectReleaseTemplate.update({ where: { id: t.id }, data });
+    });
     if (data.name !== undefined && data.name !== t.name) describeAction("Editó la plantilla «{from}» del proyecto (ahora «{to}»)", { from: t.name, to: data.name });
     else describeAction("Editó la plantilla «{name}» del proyecto ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
     revalidatePath(`/p/${t.projectId}`, "layout");

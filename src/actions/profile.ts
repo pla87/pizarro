@@ -21,6 +21,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import * as v from "@/lib/validation";
 import { isReservedName } from "@/lib/reserved-names";
 import { onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { sameName } from "@/lib/name-spaces";
 import { revokeSession as cutSessionStreams } from "@/lib/revoke";
 import { describeAction } from "@/lib/action-context";
@@ -80,12 +81,17 @@ async function ownTemplate(templateId: string) {
   return t;
 }
 
-export async function updateReleaseTemplate(templateId: string, input: { name?: string; content?: string }) {
+/** `seen`: cómo estaban los campos que vienen al abrir el formulario (seenFields); si otra ventana los ha cambiado, se avisa. */
+export async function updateReleaseTemplate(templateId: string, input: { name?: string; content?: string }, seen?: Record<string, string>) {
   return runAction({ name: "profile.updateReleaseTemplate", args: [templateId, input] }, async () => {
     const t = await ownTemplate(templateId);
     // Solo los campos que vienen: los que no se han tocado se quedan como estén (otra ventana pudo cambiarlos).
     const data = onlySent(templateSchema.partial().parse(input), input);
-    await db.releaseTemplate.update({ where: { id: t.id }, data });
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "ReleaseTemplate" WHERE "id" = ${t.id} FOR UPDATE`;
+      assertFieldsSeen(seen, data, (await tx.releaseTemplate.findUnique({ where: { id: t.id } })) ?? {});
+      await tx.releaseTemplate.update({ where: { id: t.id }, data });
+    });
     if (data.name !== undefined && data.name !== t.name) describeAction("Editó su plantilla «{from}» (ahora «{to}»)", { from: t.name, to: data.name });
     else describeAction("Editó su plantilla «{name}» ({kind})", { name: t.name, kind: templateKindLog(t.kind) });
   });

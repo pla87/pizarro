@@ -16,6 +16,8 @@ import { createTask, updateTask } from "../../src/actions/tasks";
 import { createUser, forcePasswordChange, updateUser } from "../../src/actions/users";
 import { PALETTE } from "../../src/lib/constants";
 import { appStateVersion } from "../../src/lib/edit-conflict";
+import { EDIT_CONFLICT_CODE, seenFields } from "../../src/lib/edit-conflict-core";
+import { licenseVersion } from "../../src/lib/license-core";
 import { getLicense, getPersonalUse } from "../../src/lib/license-registry";
 import { textHash } from "../../src/lib/text-version";
 
@@ -51,6 +53,44 @@ describe("guardar solo lo que se ha tocado", () => {
     const own = await db.releaseTemplate.create({ data: { userId: admin.id, kind: "HEADER", name: "A", content: "la de la otra ventana", position: 1 } });
     expectOk(await updateReleaseTemplate(own.id, { name: "B" }));
     assert.equal((await db.releaseTemplate.findUniqueOrThrow({ where: { id: own.id } })).content, "la de la otra ventana");
+  });
+
+  test("tipo, entregable, plantillas y licencia: si otra persona ha cambiado el mismo campo, no se pisa y se avisa", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject();
+    await loginAs(admin);
+    const conflict = /Otra persona ha cambiado esto mientras lo editabas/;
+    /** Con el formulario abierto en `before`, otra persona guarda `theirs` y después se guarda `mine`. */
+    const clash = async <T extends object>(name: string, save: (sent: Partial<T>, seen?: Record<string, string>) => Promise<{ ok: boolean }>, before: T, theirs: Partial<T>, mine: Partial<T>, other: Partial<T>, read: () => Promise<Partial<T>>) => {
+      expectOk((await save(theirs, seenFields(theirs, before))) as never);
+      const res = (await save(mine, seenFields(mine, before))) as { ok: false; error: string; code?: string };
+      expectFail(res as never, conflict);
+      assert.equal(res.code, EDIT_CONFLICT_CODE, name);
+      assert.deepEqual(await read(), theirs, `${name}: se queda lo de la otra persona`);
+      // Otro campo, o el mismo valor que ya ha puesto la otra persona: se guarda sin preguntar.
+      expectOk((await save(other, seenFields(other, before))) as never);
+      expectOk((await save(theirs, seenFields(theirs, before))) as never);
+      // Una pestaña de antes de esto no manda huellas: como siempre.
+      expectOk((await save(mine)) as never);
+      assert.deepEqual(await read(), mine, name);
+    };
+    const kind = () => db.taskKind.findUniqueOrThrow({ where: { id: f.kindId }, select: { descriptionTemplate: true, subtaskTemplate: true } });
+    await clash("tipo", (sent, seen) => updateKind(f.kindId, sent, seen), await db.taskKind.findUniqueOrThrow({ where: { id: f.kindId }, select: { color: true, descriptionTemplate: true, subtaskTemplate: true } }), { descriptionTemplate: "Guion largo de Ada", subtaskTemplate: ["Uno"] }, { descriptionTemplate: "El de Abel", subtaskTemplate: [] }, { color: "#112233" }, kind);
+
+    const d = await db.deliverable.create({ data: { projectId: f.project.id, name: "Beta", position: 1 } });
+    const deliverable = async () => ({ dueDate: (await db.deliverable.findUniqueOrThrow({ where: { id: d.id } })).dueDate?.toISOString().slice(0, 10) ?? "" });
+    await clash("entregable", (sent, seen) => updateDeliverable(d.id, sent, seen), { name: "Beta", description: "", dueDate: "" } as { name?: string; description?: string; dueDate?: string }, { dueDate: "2027-03-20" }, { dueDate: "2027-04-01" }, { description: "Notas" }, deliverable);
+
+    const shared = await db.projectReleaseTemplate.create({ data: { projectId: f.project.id, kind: "HEADER", name: "A", content: "", position: 1 } });
+    await clash("plantilla del proyecto", (sent, seen) => updateProjectReleaseTemplate(shared.id, sent, seen), { name: "A", content: "" }, { content: "de Ada" }, { content: "de Abel" }, { name: "B" }, () => db.projectReleaseTemplate.findUniqueOrThrow({ where: { id: shared.id }, select: { content: true } }));
+    const own = await db.releaseTemplate.create({ data: { userId: admin.id, kind: "HEADER", name: "A", content: "", position: 1 } });
+    await clash("plantilla propia", (sent, seen) => updateReleaseTemplate(own.id, sent, seen), { name: "A", content: "" }, { content: "de una ventana" }, { content: "de la otra" }, { name: "B" }, () => db.releaseTemplate.findUniqueOrThrow({ where: { id: own.id }, select: { content: true } }));
+
+    const before = { holder: "Empresa Ejemplo", reference: "F-1", email: "", date: "" };
+    expectOk(await saveLicense(before));
+    expectOk(await saveLicense({ ...before, reference: "F-2" }, licenseVersion(before)));
+    expectFail(await saveLicense({ ...before, email: "facturas@example.com" }, licenseVersion(before)), conflict);
+    assert.equal((await getLicense())?.reference, "F-2");
   });
 
   test("nombre y descripción del proyecto: si otra persona ha cambiado lo mismo, no se pisa y se devuelve lo suyo", async () => {

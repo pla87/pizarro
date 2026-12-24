@@ -8,6 +8,7 @@ import { useEffect, useState, useRef } from "react";
 import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { cleanName, sameName } from "@/lib/name-spaces";
 import { useDraft, useServerState, useTextDraft, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
@@ -22,6 +23,7 @@ import { TaskFieldToggles } from "@/components/TaskFieldToggles";
 import { ColorPicker } from "@/components/ui/ColorPicker";
 import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { Modal } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -974,7 +976,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
   const [pending, start] = useActionTransition();
 
   const opened = useRef(form);
+  // Otra persona ha cambiado lo mismo entretanto: no se ha guardado.
+  const [conflict, setConflict] = useState(false);
   const open = (d?: DeliverableRow) => {
+    setConflict(false);
     session.current++;
     setEditing(d?.id ?? "");
     opened.current = d ? { name: d.name, description: d.description, dueDate: d.dueDate ?? "" } : { name: "", description: "", dueDate: "" };
@@ -1012,8 +1017,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
     const input = { name: form.name, description: form.description, dueDate: form.dueDate || null };
     start(async () => {
       if (editing) {
-        const { dueDate, ...rest } = changedFields(form, opened.current);
-        const res = await updateDeliverable(editing, { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}) });
+        const sent = changedFields(form, opened.current);
+        const { dueDate, ...rest } = sent;
+        const res = await updateDeliverable(editing, { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}) }, seenFields(sent, opened.current));
+        if (isEditConflict(res)) return setConflict(true);
         if (!res.ok) return toast(res.error, "error");
         setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...res.data } : d)));
         toast(t("Entregable actualizado"));
@@ -1082,6 +1089,7 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         }
       >
         <form id="deliverable-form" onSubmit={submit} className="space-y-3">
+          {conflict && <EditConflictNotice draft={[form.name, form.dueDate, form.description].filter((x) => x.trim()).join("\n\n")} onReload={() => { setEditing(null); router.refresh(); }} />}
           <div>
             <label className="label" htmlFor="dl-name">{t("Nombre")}</label>
             <input id="dl-name" className="input" placeholder={t("p. ej. «Beta cerrada»")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} required data-autofocus />

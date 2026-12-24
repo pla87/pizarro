@@ -17,6 +17,8 @@ import { MAX_DESCRIPTION, PALETTE } from "@/lib/constants";
 import { changedFields } from "@/lib/changed-fields";
 import { markdownToPlain } from "@/lib/ics";
 import { describeKindAutomation, MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { SubtaskLinesNote } from "./SubtaskLinesNote";
 import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
@@ -71,7 +73,10 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
   const [form, setForm] = useState(EMPTY_FORM);
   // Cómo estaba el formulario al abrirlo: cerrar con cambios pregunta antes (Escape, Cancelar, la X o fuera).
   const initial = useRef(EMPTY_FORM);
+  // Otra persona ha cambiado lo mismo entretanto: no se ha guardado.
+  const [conflict, setConflict] = useState(false);
   const openForm = (id: string | "new", values: typeof EMPTY_FORM) => {
+    setConflict(false);
     initial.current = values;
     setForm(values);
     setEditing(id);
@@ -94,10 +99,12 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
   const canDelete = !!projectId || kinds.length > 1;
   const targets = (k: KindRow) => [...otherKinds, ...kinds.filter((x) => x.id !== k.id)];
 
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string, after?: () => void) =>
+  const run = (fn: () => Promise<{ ok: boolean; error?: string; code?: string }>, ok: string, after?: () => void) =>
     start(async () => {
       const res = await fn();
+      if (isEditConflict(res)) return setConflict(true);
       if (!res.ok) return toast(res.error ?? t("Error"), "error");
+      setConflict(false);
       toast(ok);
       after?.();
       safeRefresh();
@@ -171,14 +178,21 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
               const { subtasks: subtasksBefore, ...rest } = initial.current;
               const before = { ...rest, subtaskTemplate: parseSubtaskLines(subtasksBefore) };
               const saving = editing;
+              const sent = changedFields(payload, before);
               run(
-                () => (saving === "new" ? createKind(payload, projectId ?? null) : updateKind(saving, changedFields(payload, before))),
+                () => (saving === "new" ? createKind(payload, projectId ?? null) : updateKind(saving, sent, seenFields(sent, before))),
                 saving === "new" ? t("Tipo creado") : t("Tipo actualizado"),
                 // Solo cierra el que se guardó: si entretanto se abrió otro, sigue abierto.
                 () => setEditing((cur) => (cur === saving ? null : cur)),
               );
             }}
           >
+            {conflict && (
+              <EditConflictNotice
+                draft={[form.name, form.titleTemplate, form.descriptionTemplate, form.subtasks].filter((x) => x.trim()).join("\n\n")}
+                onReload={() => { setEditing(null); safeRefresh(); }}
+              />
+            )}
             <div>
               <label className="label" htmlFor="kind-name">{t("Nombre")}</label>
               <input id="kind-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={40} required data-autofocus />

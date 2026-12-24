@@ -8,7 +8,8 @@ import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { todayIso } from "@/lib/dates";
 import { appTimeZone } from "@/lib/format";
-import { LICENSE_EMAIL_MAX, LICENSE_HOLDER_MAX, LICENSE_REF_MAX, nudgeSnoozeUntil } from "@/lib/license-core";
+import { assertVersion } from "@/lib/edit-conflict";
+import { LICENSE_EMAIL_MAX, LICENSE_HOLDER_MAX, LICENSE_REF_MAX, licenseVersion, nudgeSnoozeUntil } from "@/lib/license-core";
 import { clearLicense, getLicense, getPersonalUse, invalidateLicenseNudge, setLicense, setPersonalUse } from "@/lib/license-registry";
 import { requireAdmin } from "@/lib/session";
 
@@ -21,12 +22,16 @@ const input = z.object({
 /** Día de hoy en la zona horaria de la app (con UTC, entre medianoche y la 1 o las 2 salía el día anterior). */
 const today = () => todayIso(appTimeZone());
 
-/** Anota los datos de la licencia comercial de esta instalación. Solo informativo: no activa ni bloquea nada. */
-export async function saveLicense(value: { holder: string; reference: string; email: string }) {
+/**
+ * Anota los datos de la licencia comercial de esta instalación. Solo informativo: no activa ni bloquea nada. `since`: la
+ * versión de lo anotado al abrir la página (licenseVersion); si otro administrador lo ha cambiado, no se pisa.
+ */
+export async function saveLicense(value: { holder: string; reference: string; email: string }, since?: string) {
   return runAction({ name: "settings.saveLicense" }, () => inTurn("license", async () => {
     await requireAdmin();
     const v = input.parse(value);
     const prev = await getLicense();
+    assertVersion(since, licenseVersion(prev));
     const same = prev && prev.holder === v.holder && prev.reference === v.reference;
     const rec = { ...v, date: same ? prev.date : today() };
     await setLicense(rec);

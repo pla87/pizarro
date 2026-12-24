@@ -7,9 +7,11 @@ import { removeLicense, saveLicense, setPersonalUseDeclared } from "@/actions/li
 import { licenseResolved, personalUseConfirm } from "@/components/LicenseNudge";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { useToast } from "@/components/ui/Toast";
 import { useIntlLocale, useT } from "@/i18n/client";
-import { LICENSE_EMAIL_MAX, LICENSE_HOLDER_MAX, LICENSE_REF_MAX, type LicenseStatus } from "@/lib/license-core";
+import { LICENSE_EMAIL_MAX, LICENSE_HOLDER_MAX, LICENSE_REF_MAX, licenseVersion, type LicenseStatus } from "@/lib/license-core";
+import { isEditConflict } from "@/lib/edit-conflict-core";
 import { LICENSE_PRICE_EUR, SITE_URL } from "@/lib/product";
 import { actionThrowResult } from "@/lib/stale-action";
 
@@ -29,6 +31,8 @@ export function LicenseAdmin({ status: initial, buyHref }: { status: LicenseStat
   const [holder, setHolder] = useState(saved?.holder ?? "");
   const [reference, setReference] = useState(saved?.reference ?? "");
   const [email, setEmail] = useState(saved?.email ?? "");
+  // Otro administrador ha cambiado lo anotado entretanto: no se ha guardado.
+  const [conflict, setConflict] = useState(false);
   const external = /^https?:\/\//.test(buyHref);
   const dirty = holder.trim() !== (saved?.holder ?? "") || reference.trim() !== (saved?.reference ?? "") || email.trim() !== (saved?.email ?? "");
   const day = (d: string) => {
@@ -42,7 +46,8 @@ export function LicenseAdmin({ status: initial, buyHref }: { status: LicenseStat
 
   const save = () =>
     start(async () => {
-      const res = await saveLicense({ holder, reference, email }).catch((e) => actionThrowResult(e, t));
+      const res = await saveLicense({ holder, reference, email }, licenseVersion(saved)).catch((e) => actionThrowResult(e, t));
+      if (isEditConflict(res)) return setConflict(true);
       if (!res.ok) return toast(res.error, "error");
       setStatus({ kind: "licensed", license: res.data });
       licenseResolved();
@@ -161,6 +166,7 @@ export function LicenseAdmin({ status: initial, buyHref }: { status: LicenseStat
           {t("Tras comprarla, anota el titular y, si quieres, la factura o el recibo.")}
           <InfoTip topic={t("Registrar licencia")}>{t("La fecha se pone sola. Se guarda en esta instalación y queda en el registro de actividad.")}</InfoTip>
         </p>
+        {conflict && <EditConflictNotice draft={[holder, reference, email].filter((x) => x.trim()).join("\n")} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="font-medium">{t("Titular (empresa o nombre)")}</span>

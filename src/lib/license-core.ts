@@ -1,5 +1,7 @@
 // Registro de la licencia comercial de esta instalación (solo informativo: no bloquea ninguna función) y lógica del
 // recordatorio para administradores. Sin dependencias del servidor: lo usan también las pruebas unitarias.
+import { editVersion } from "./edit-conflict-core";
+
 export const LICENSE_KEY = "commercialLicense";
 /** Declaración «es uso personal» de la instalación (AppState). Excluye a la licencia registrada y viceversa. */
 export const PERSONAL_USE_KEY = "licensePersonalUse";
@@ -56,6 +58,9 @@ export function parsePersonalUse(raw: string | null | undefined): PersonalUseRec
     return null;
   }
 }
+
+/** Versión de lo anotado (titular, factura y email), para no pisar lo que ha cambiado otro administrador. */
+export const licenseVersion = (license: LicenseRecord | null): string => editVersion(license && [license.holder, license.reference, license.email]);
 
 /** La licencia registrada manda sobre la declaración de uso personal (no deberían coexistir). */
 export function licenseStatus(license: LicenseRecord | null, personal: PersonalUseRecord | null): LicenseStatus {

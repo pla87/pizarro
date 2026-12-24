@@ -15,6 +15,7 @@ import * as v from "@/lib/validation";
 import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
 import { onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { lockKindScope } from "@/lib/kind-lock";
 import { sameText } from "@/lib/same-text";
 
@@ -125,13 +126,17 @@ export async function createKind(input: KindInput, projectId?: string | null) {
   });
 }
 
-/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. */
-export async function updateKind(kindId: string, input: Partial<KindInput>) {
+/**
+ * Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. `seen`: cómo estaban al abrir el
+ * formulario (seenFields); si otra persona ha cambiado uno de ellos, no se guarda nada y se avisa.
+ */
+export async function updateKind(kindId: string, input: Partial<KindInput>, seen?: Record<string, string>) {
   return runAction({ name: "kinds.updateKind", args: [kindId, input] }, async () => {
     const kind = await loadKind(kindId);
     const data = onlySent(kindSchema.partial().parse(input), input);
     await db.$transaction(async (tx) => {
       await lockKindScope(tx, kind.projectId);
+      assertFieldsSeen(seen, data, (await tx.taskKind.findUnique({ where: { id: kind.id } })) ?? {});
       const clashing = data.name === undefined ? [] : await assertUniqueName(data.name, kind.projectId, kind.id, tx, kind.user);
       await tx.taskKind.update({ where: { id: kind.id }, data });
       await hideClashingGeneral(tx, kind.id, clashing);

@@ -25,3 +25,17 @@ export function assertVersion(since: unknown, current: string): void {
   if (since === undefined || since === null) return;
   if (since !== current) throw new AppError(EDIT_CONFLICT_MESSAGE, 409, EDIT_CONFLICT_CODE);
 }
+
+/**
+ * De un guardado campo a campo: falla con el aviso si otra persona ha cambiado alguno de los campos que vienen (`sent`)
+ * desde que se abrió el formulario. `seen`: sus huellas de entonces (seenFields); sin ellas (una pestaña de antes), no comprueba.
+ */
+export function assertFieldsSeen(seen: unknown, sent: object, current: object): void {
+  if (!seen || typeof seen !== "object") return;
+  for (const [key, value] of Object.entries(sent)) {
+    const was = Object.hasOwn(seen, key) ? (seen as Record<string, unknown>)[key] : undefined;
+    const now = (current as Record<string, unknown>)[key];
+    if (typeof was !== "string" || was === editVersion(now) || editVersion(now) === editVersion(value)) continue;
+    throw new AppError(EDIT_CONFLICT_MESSAGE, 409, EDIT_CONFLICT_CODE);
+  }
+}

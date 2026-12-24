@@ -27,6 +27,7 @@ import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
 import { personDuties } from "@/lib/person-duties";
 import { mergeToggles, onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { inTurn } from "@/lib/in-turn";
 import { sameName } from "@/lib/name-spaces";
 import { textHash } from "@/lib/text-version";
@@ -560,15 +561,20 @@ async function findDeliverable(deliverableId: string) {
   return d;
 }
 
-/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. Devuelve cómo queda. */
-export async function updateDeliverable(deliverableId: string, input: Partial<z.input<typeof deliverableSchema>>) {
+/**
+ * Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. Devuelve cómo queda. `seen`: cómo
+ * estaban al abrir el formulario (seenFields; la fecha, "" si no tenía); si otra persona ha cambiado uno, se avisa.
+ */
+export async function updateDeliverable(deliverableId: string, input: Partial<z.input<typeof deliverableSchema>>, seen?: Record<string, string>) {
   return runAction({ name: "projects.updateDeliverable", args: [deliverableId, input] }, async () => {
     const d = await findDeliverable(deliverableId);
     const { dueDate, ...data } = onlySent(deliverableSchema.partial().parse(input), input);
-    const row = await db.deliverable.update({
-      where: { id: d.id },
-      data: { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ? isoToDate(dueDate) : null } : {}) },
-      select: { id: true, name: true, description: true, dueDate: true },
+    const select = { id: true, name: true, description: true, dueDate: true } as const;
+    const row = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Deliverable" WHERE "id" = ${d.id} FOR UPDATE`;
+      const now = await tx.deliverable.findUnique({ where: { id: d.id }, select });
+      assertFieldsSeen(seen, { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ?? "" } : {}) }, { ...now, dueDate: dateToIso(now?.dueDate ?? null) ?? "" });
+      return tx.deliverable.update({ where: { id: d.id }, data: { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ? isoToDate(dueDate) : null } : {}) }, select });
     });
     describeAction("Modificó el entregable «{name}»", { name: row.name });
     return { ...row, dueDate: dateToIso(row.dueDate) };
