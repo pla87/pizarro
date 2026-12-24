@@ -916,6 +916,9 @@ model Notification {
   excerpt        String           @default("")
   readAt         DateTime?
   emailSentAt    DateTime?
+  /// El email falló por algo pasajero del servidor de correo: cuándo se intenta otra vez (una sola). Null si no hay nada
+  /// que reintentar. Guardado aquí, un reinicio no lo pierde (retryNoticeEmails, notify.ts).
+  emailRetryAt   DateTime?
   whatsappSentAt DateTime?
   telegramSentAt DateTime?
   /// Cuándo salió como aviso push a algún dispositivo (v1.78).
@@ -941,6 +944,7 @@ model Notification {
   @@index([commentId])
   @@index([projectId])
   @@index([documentId])
+  @@index([emailRetryAt])
 }
 
 /// Cambio de responsable pendiente de avisar (uno por tarea): el aviso «te han asignado» espera unos segundos por si se

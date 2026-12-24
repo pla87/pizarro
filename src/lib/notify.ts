@@ -1,12 +1,12 @@
 import "server-only";
-import { trackInFlight } from "./shutdown";
+import { isShuttingDown, trackInFlight } from "./shutdown";
 import { after } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { intlLocale, makeT, toLocale, type Locale, type T } from "../i18n/core";
 import { projectUsersWhere } from "./access";
 import { actionContext } from "./action-context";
 import { db } from "./db";
-import { appUrl, emailEnabled, escapeHtml, noReplyNote, sendMailRetrying, unsubscribeFooter, type MailMessage } from "./mail";
+import { appUrl, emailEnabled, escapeHtml, noReplyNote, mailRetry, tryMail, unsubscribeFooter, type MailMessage } from "./mail";
 import { ellipsize } from "./graphemes";
 import type { Label } from "./undo-label";
 import { logEvent, logText } from "./log";
@@ -20,6 +20,7 @@ import {
 import { disconnectTelegramChat, sendTelegramMessage } from "./telegram";
 import { sendWhatsappNotice, whatsappLocale } from "./whatsapp";
 import { followerIds } from "./followers";
+import { noticeTimer } from "./notice-timer";
 import { rateLimit, releaseRateLimit } from "./rate-limit";
 import { reserveWhatsappNotice } from "./whatsapp-quota";
 import { EMAIL_PREF_FIELD, noticeEmailKind } from "./unsubscribe-core";
@@ -143,8 +144,11 @@ function channelsFor(type: NotificationKind, channels: ChannelRow[], cfg: Messag
     (ch.channel === "TELEGRAM" ? cfg.telegram.active : cfg.whatsapp.active) && channelUsable(ch, type, cfg.whatsapp.legacy) && channelWants(type, ch));
 }
 
-/** Envía por email, Telegram, WhatsApp y push los avisos indicados (tras responder). Exportada para los tests. */
-export async function deliver(notificationIds: string[]): Promise<void> {
+/**
+ * Envía por email, Telegram, WhatsApp y push los avisos indicados (tras responder). Con `emailRetry`, solo el segundo
+ * intento de su email (retryNoticeEmails): lo demás ya salió o falló. Exportada para los tests.
+ */
+export async function deliver(notificationIds: string[], { emailRetry = false }: { emailRetry?: boolean } = {}): Promise<void> {
   if (!notificationIds.length) return;
   const messaging = await loadMessagingConfig();
   // Sin email ni canales activados, solo puede salir algo por push (si alguno de los destinatarios tiene un dispositivo).
@@ -155,6 +159,7 @@ export async function deliver(notificationIds: string[]): Promise<void> {
       id: true,
       type: true,
       excerpt: true,
+      deliveryError: true,
       user: { select: { id: true, name: true, email: true, locale: true, active: true, ...EMAIL_PREFS_SELECT, channels: { select: CHANNEL_SELECT }, ...PUSH_USER_SELECT } },
       actor: { select: { name: true } },
       task: { select: { id: true, title: true, project: { select: { id: true, name: true, isPrivate: true } } } },
@@ -194,7 +199,7 @@ export async function deliver(notificationIds: string[]): Promise<void> {
     const t = makeT(locale);
     // Mención en una nota: por email solo con «Al momento» (el resumen la recoge aparte) y por push; Telegram y WhatsApp no.
     if (n.document) {
-      finishing.push(deliverNoteMention({ ...n, document: n.document }, project, locale, t).catch((err) => console.error("[notify] envío", err)));
+      finishing.push(deliverNoteMention({ ...n, document: n.document }, project, locale, t, emailRetry).catch((err) => console.error("[notify] envío", err)));
       continue;
     }
     // ACCESS_REQUEST es un aviso de proyecto aunque lleve la tarea del enlace (solo para abrirla al dar el acceso).
@@ -210,17 +215,16 @@ export async function deliver(notificationIds: string[]): Promise<void> {
         }
       : // Aviso de proyecto: en la cabecera va el proyecto (en lugar de la tarea) y la cuenta borrada (el extracto).
         projectNoticeMessage({ type: n.type, excerpt: n.excerpt, project, actor: n.actor, taskId }, locale, t);
-    const update: { emailSentAt?: Date; whatsappSentAt?: Date; telegramSentAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
+    const update: { emailSentAt?: Date; emailRetryAt?: Date; whatsappSentAt?: Date; telegramSentAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
     const errors: string[] = [];
     const base = { category: "notify", userId: n.user.id, userName: n.user.name, projectId: project.id };
-    const pushing = deliverPush(n, msg, t, project.id, taskId, update, errors).catch((err) => {
+    const pushing = emailRetry ? Promise.resolve() : deliverPush(n, msg, t, project.id, taskId, update, errors).catch((err) => {
       errors.push(`push: ${(err as Error).message}`);
     });
     // «Te han dado acceso» solo sale en la app y por push: el email de «te han añadido» ya lo manda addMemberToProject.
     if (emailEnabled() && emailWanted(n.type, n.user) && !isAccessApproved(n.type, n.excerpt)) {
       // Con su enlace de baja (solo este grupo de avisos) y las cabeceras de la baja en un clic.
       await sendNoticeEmail({
-        notificationId: n.id,
         user: n.user,
         project,
         message: () => {
@@ -229,11 +233,12 @@ export async function deliver(notificationIds: string[]): Promise<void> {
         },
         sent: { k: "Email de aviso ({type}) enviado a {name}", p: { type: n.type, name: n.user.name } },
         details: { notificationId: n.id, taskId, to: maskEmail(n.user.email) },
+        retry: emailRetry,
         update,
         errors,
       });
     }
-    for (const ch of channelsFor(n.type, n.user.channels, messaging)) {
+    for (const ch of emailRetry ? [] : channelsFor(n.type, n.user.channels, messaging)) {
       const name = ch.channel === "TELEGRAM" ? "Telegram" : "WhatsApp";
       const key = ch.channel === "TELEGRAM" ? "telegram" : "whatsapp";
       const details = { notificationId: n.id, taskId, type: n.type, ...(ch.channel === "WHATSAPP" ? { to: maskPhone(ch.address) } : {}) };
@@ -275,64 +280,98 @@ export async function deliver(notificationIds: string[]): Promise<void> {
       }
     }
     finishing.push(
-      pushing.then(async () => {
-        if (errors.length) {
-          update.deliveryError = errors.join(" | ").slice(0, 500);
-          console.error("[notify]", n.id, maskEmailsIn(update.deliveryError));
-        }
-        if (Object.keys(update).length) await db.notification.update({ where: { id: n.id }, data: update });
-      }).catch((err) => console.error("[notify] envío", err)),
+      pushing.then(() => saveDelivery(n, update, errors)).catch((err) => console.error("[notify] envío", err)),
     );
   }
   await Promise.all(finishing);
 }
 
+/** Guarda en el aviso cómo ha ido cada envío. En el reintento del email, sin perder los fallos de los demás canales. */
+async function saveDelivery(
+  n: { id: string; deliveryError: string | null },
+  update: { emailSentAt?: Date; emailRetryAt?: Date; whatsappSentAt?: Date; telegramSentAt?: Date; pushSentAt?: Date; deliveryError?: string },
+  errors: string[],
+): Promise<void> {
+  if (errors.length) {
+    console.error("[notify]", n.id, maskEmailsIn(errors.join(" | ")));
+    update.deliveryError = [...errors, n.deliveryError].filter(Boolean).join(" | ").slice(0, 500);
+  }
+  if (!Object.keys(update).length) return;
+  // updateMany: el aviso puede haberse retirado mientras salía (deshacer una asignación).
+  await db.notification.updateMany({ where: { id: n.id }, data: update });
+  if (update.emailRetryAt) armEmailRetry(update.emailRetryAt);
+}
+
 /**
- * Email de un aviso. Un fallo pasajero del servidor de correo se reintenta una vez al rato (sendMailRetrying) y entonces
- * nada se da por fallido hasta saber cómo ha ido: el resultado se guarda en la fila cuando llega.
+ * Email de un aviso. Un fallo pasajero del servidor de correo se reintenta una vez al rato (`emailRetryAt`, en la base) y
+ * entonces nada se da por fallido hasta saber cómo ha ido. Con `retry`, este es ese segundo intento, el último.
  */
 async function sendNoticeEmail(o: {
-  notificationId: string;
-  user: { id: string; name: string; email: string };
-  project: { id: string; isPrivate: boolean };
+  user: { id: string; name: string };
+  project: { id: string };
   message: () => MailMessage;
   sent: Label;
   details: Record<string, unknown>;
-  update: { emailSentAt?: Date; deliveryError?: string };
+  retry: boolean;
+  update: { emailSentAt?: Date; emailRetryAt?: Date };
   errors: string[];
 }): Promise<void> {
   const base = { category: "notify", userId: o.user.id, userName: o.user.name, projectId: o.project.id };
   const t0 = performance.now();
-  const failed = (err: Error) =>
-    logEvent({ ...base, level: "error", action: "notify.emailFailed", label: { k: "Fallo al enviar email a {name}: {error}", p: { name: o.user.name, error: logText(maskEmailsIn(err.message)) } }, durationMs: performance.now() - t0, details: o.details });
-  const settle = async (error: Error | null, deferred: boolean) => {
-    if (error) failed(error);
-    else logEvent({ ...base, action: "notify.email", label: o.sent, durationMs: performance.now() - t0, details: o.details });
-    if (!deferred) {
-      if (error) o.errors.push(`email: ${error.message}`);
-      else o.update.emailSentAt = new Date();
-      return;
-    }
-    // La fila ya se guardó con el resto de canales: se completa sin pisar sus errores.
-    if (!error) {
-      await db.notification.updateMany({ where: { id: o.notificationId }, data: { emailSentAt: new Date() } });
-      return;
-    }
-    console.error("[notify]", o.notificationId, maskEmailsIn(`email: ${error.message}`));
-    const row = await db.notification.findUnique({ where: { id: o.notificationId }, select: { deliveryError: true } });
-    const deliveryError = [`email: ${error.message}`, row?.deliveryError].filter(Boolean).join(" | ").slice(0, 500);
-    await db.notification.updateMany({ where: { id: o.notificationId }, data: { deliveryError } });
-  };
-  // Al cabo del rato la persona puede haber perdido el acceso o cambiado de dirección: entonces no se reintenta.
-  const stillWanted = async () =>
-    (await db.user.count({ where: { AND: [mentionRecipientsWhere(o.project, [o.user.id], o.project.id), { email: o.user.email }] } })) > 0;
+  let error: Error | null;
   try {
-    await sendMailRetrying(o.message(), settle, { stillWanted });
+    const sent = await tryMail(o.message());
+    error = sent.error;
+    if (error && sent.transient && !o.retry) {
+      console.error("[notify] fallo pasajero del email, se reintentará", maskEmailsIn(error.message));
+      o.update.emailRetryAt = new Date(Date.now() + mailRetry.delayMs);
+      return;
+    }
   } catch (err) {
-    failed(err as Error);
-    o.errors.push(`email: ${(err as Error).message}`);
+    error = err as Error;
   }
+  if (!error) {
+    o.update.emailSentAt = new Date();
+    logEvent({ ...base, action: "notify.email", label: o.sent, durationMs: performance.now() - t0, details: o.details });
+    return;
+  }
+  o.errors.push(`email: ${error.message}`);
+  logEvent({ ...base, level: "error", action: "notify.emailFailed", label: { k: "Fallo al enviar email a {name}: {error}", p: { name: o.user.name, error: logText(maskEmailsIn(error.message)) } }, durationMs: performance.now() - t0, details: o.details });
 }
+
+/** Emails que se reintentan de una vez: pocos, porque salen en serie y el servidor de correo puede tardar en contestar. */
+const RETRY_BATCH = 10;
+/** Mientras se reintenta, el aviso queda reclamado este tiempo: si el proceso cae a medias, otra pasada lo recoge después. */
+const RETRY_CLAIM_MS = 10 * 60_000;
+/** Un email de hace más que esto ya no se reintenta: el aviso lleva un día en la campana. */
+const RETRY_GIVE_UP_MS = 24 * 60 * 60_000;
+
+/**
+ * Segundo intento de los emails que fallaron por algo pasajero, cuando les toca (`now`, inyectable para los tests); también
+ * los que dejó pendientes un proceso que se reinició. Vuelve a mirarlo todo como la primera vez: si la persona ha perdido
+ * el acceso, ya no quiere esos emails o la nota se borró, no sale. Devuelve cuántos ha intentado.
+ */
+export async function retryNoticeEmails(now: Date = new Date()): Promise<number> {
+  let tried = 0;
+  const started = Date.now();
+  while (!isShuttingDown()) {
+    const claimUntil = new Date(now.getTime() + (Date.now() - started) + RETRY_CLAIM_MS);
+    const rows = await db.$queryRaw<{ id: string; createdAt: Date }[]>`
+      UPDATE "Notification" SET "emailRetryAt" = ${claimUntil} WHERE "id" IN (
+        SELECT "id" FROM "Notification" WHERE "emailRetryAt" <= ${now} ORDER BY "emailRetryAt" LIMIT ${RETRY_BATCH} FOR UPDATE SKIP LOCKED
+      ) RETURNING "id", "createdAt"`;
+    if (!rows.length) break;
+    const fresh = rows.filter((r) => now.getTime() - r.createdAt.getTime() <= RETRY_GIVE_UP_MS).map((r) => r.id);
+    await deliver(fresh, { emailRetry: true });
+    // Hecho: salió, falló del todo o ya no tocaba. Si algo de arriba lanza, siguen reclamados y se repite más tarde.
+    await db.notification.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { emailRetryAt: null } });
+    tried += fresh.length;
+  }
+  return tried;
+}
+
+const armEmailRetry = noticeTimer("notice-emails", () => retryNoticeEmails(), async () =>
+  (await db.notification.findFirst({ where: { emailRetryAt: { not: null } }, orderBy: { emailRetryAt: "asc" }, select: { emailRetryAt: true } }))?.emailRetryAt ?? null);
 
 /**
  * Aviso push a los dispositivos de la persona, si lo quiere para este tipo (pushWanted), con su tope por hora (como
@@ -366,10 +405,11 @@ async function deliverPush(
  * hora (y notifyNoteMentions no repite el aviso de la misma nota en 10 minutos).
  */
 async function deliverNoteMention(
-  n: { id: string; type: NotificationKind; excerpt: string; actor: { name: string } | null; document: { id: string; name: string; deletedAt: Date | null }; user: { id: string; name: string; email: string } & EmailPrefs & Parameters<typeof pushWanted>[1] },
+  n: { id: string; type: NotificationKind; excerpt: string; deliveryError: string | null; actor: { name: string } | null; document: { id: string; name: string; deletedAt: Date | null }; user: { id: string; name: string; email: string } & EmailPrefs & Parameters<typeof pushWanted>[1] },
   project: { id: string; name: string; isPrivate: boolean },
   locale: Locale,
   t: T,
+  emailRetry: boolean,
 ): Promise<void> {
   if (n.document.deletedAt) return;
   const msg: MentionMessage = {
@@ -383,12 +423,11 @@ async function deliverNoteMention(
     url: `${appUrl()}/p/${project.id}/docs?doc=${n.document.id}`,
   };
   const details = { notificationId: n.id, documentId: n.document.id, to: maskEmail(n.user.email) };
-  const update: { emailSentAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
+  const update: { emailSentAt?: Date; emailRetryAt?: Date; pushSentAt?: Date; deliveryError?: string } = {};
   const errors: string[] = [];
-  const pushing = deliverPush({ id: n.id, type: n.type, user: n.user }, msg, t, project.id, null, update, errors);
+  const pushing = emailRetry ? Promise.resolve() : deliverPush({ id: n.id, type: n.type, user: n.user }, msg, t, project.id, null, update, errors);
   if (emailEnabled() && emailWanted("MENTION", n.user)) {
     await sendNoticeEmail({
-      notificationId: n.id,
       user: n.user,
       project,
       message: () => {
@@ -397,6 +436,7 @@ async function deliverNoteMention(
       },
       sent: { k: "Email de mención en una nota enviado a {name}", p: { name: n.user.name } },
       details,
+      retry: emailRetry,
       update,
       errors,
     });
@@ -404,11 +444,7 @@ async function deliverNoteMention(
   await pushing.catch((err) => {
     errors.push(`push: ${(err as Error).message}`);
   });
-  if (errors.length) {
-    update.deliveryError = errors.join(" | ").slice(0, 500);
-    console.error("[notify]", n.id, maskEmailsIn(update.deliveryError));
-  }
-  if (Object.keys(update).length) await db.notification.update({ where: { id: n.id }, data: update }).catch(() => {});
+  await saveDelivery(n, update, errors);
 }
 
 /**

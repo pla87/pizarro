@@ -6,9 +6,10 @@ import { db } from "./db";
 import { logEvent, logText } from "./log";
 import { excerpt as makeExcerpt } from "./mentions";
 import { assignedBatchExcerpt } from "./notification-text";
+import { noticeTimer } from "./notice-timer";
 import { notifyTask } from "./notify";
 import { publishUnread } from "./realtime";
-import { detached, isShuttingDown, trackInFlight } from "./shutdown";
+import { isShuttingDown } from "./shutdown";
 
 // Aviso «te han asignado una tarea»: espera unos segundos antes de crearse y de salir por fuera, para que una asignación
 // por error que se corrige enseguida (deshacer, quitar a la persona, elegir a otra) no avise a nadie. Al cambiar el
@@ -25,8 +26,6 @@ export const ASSIGN_NOTICE_DELAY_MS = 20_000;
 const CLAIM_MS = 10 * 60_000;
 /** Un aviso cuyo envío lleva fallando esto desde el primer intento se descarta (como los de fecha, due-notices.ts). */
 const GIVE_UP_MS = 24 * 60 * 60_000;
-/** Lo que cubre el temporizador propio; más allá, lo recoge la pasada de cada minuto (notice-scheduler.ts). */
-const TIMER_MAX_MS = 60_000;
 
 export interface AssigneeChange {
   taskId: string;
@@ -165,29 +164,5 @@ export async function settleUndoneAssignees(before: ReadonlyMap<string, string |
   }
 }
 
-// Temporizador propio, para que el aviso salga a los 20 s y no cuando toque la pasada de cada minuto. En globalThis: las
-// acciones y las rutas se compilan en paquetes distintos y basta con uno.
-const timer = ((globalThis as unknown as { __pzAssignedTimer?: { at: number; handle: ReturnType<typeof setTimeout> | null } }).__pzAssignedTimer ??= { at: 0, handle: null });
-
-/** Programa la siguiente pasada para `at` (si no hay ya otra antes). */
-function armAssignedNotices(at: Date): void {
-  const wait = at.getTime() - Date.now();
-  if (wait > TIMER_MAX_MS || isShuttingDown() || (timer.handle && timer.at <= at.getTime())) return;
-  if (timer.handle) clearTimeout(timer.handle);
-  timer.at = at.getTime();
-  // Fuera de la acción que lo programa: ni su contexto (proyecto, topes) ni su trabajo en curso son de la pasada.
-  timer.handle = actionContext.exit(() => detached(() => setTimeout(() => void runTimer(), Math.max(wait, 1_000) + 50)));
-  timer.handle.unref?.();
-}
-
-async function runTimer(): Promise<void> {
-  timer.handle = null;
-  try {
-    await trackInFlight(() => deliverAssignedNotices());
-    // Las que han empezado otra espera entretanto.
-    const next = await db.pendingAssignedNotice.findFirst({ orderBy: { sendAfter: "asc" }, select: { sendAfter: true } });
-    if (next) armAssignedNotices(next.sendAfter);
-  } catch (err) {
-    console.error("[assigned-notices]", err);
-  }
-}
+const armAssignedNotices = noticeTimer("assigned-notices", () => deliverAssignedNotices(), async () =>
+  (await db.pendingAssignedNotice.findFirst({ orderBy: { sendAfter: "asc" }, select: { sendAfter: true } }))?.sendAfter ?? null);

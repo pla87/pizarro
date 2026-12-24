@@ -219,11 +219,6 @@ onShutdown("mail-retry", () => {
 /** Dentro de sendMailInBackground nadie espera la respuesta: sendMail aguarda al reintento antes de fallar. */
 const waitsForRetry = new AsyncLocalStorage<boolean>();
 
-interface RetryOptions {
-  /** Antes del reintento: si ya no debe salir (la persona perdió el acceso), se da por fallido con el primer error. */
-  stillWanted?: () => Promise<boolean>;
-}
-
 /** Resultado final de un envío: `error` null si ha salido; `deferred` si se sabe después de haber vuelto sendMailRetrying. */
 type Settle = (error: Error | null, deferred: boolean) => void | Promise<void>;
 
@@ -231,25 +226,35 @@ type Settle = (error: Error | null, deferred: boolean) => void | Promise<void>;
  * Envía un email y, si el fallo es pasajero (transientMailError), lo intenta UNA vez más al cabo de `mailRetry.delayMs`,
  * en memoria. Resuelve tras el primer intento, sin esperar al reintento; `settle` se llama una sola vez, con el resultado.
  */
-export function sendMailRetrying(m: MailMessage, settle: Settle, options: RetryOptions = {}): Promise<void> {
+export function sendMailRetrying(m: MailMessage, settle: Settle): Promise<void> {
   return trackInFlight(async () => {
-    const content: ContentState = { started: false };
-    let error: Error | null = null;
-    try {
-      await deliverMail(m, content);
-    } catch (err) {
-      error = err as Error;
-      if (transientMailError(err, content.started) && !isShuttingDown() && pendingRetries.size < MAX_PENDING_RETRIES) {
-        logMailError("[mail] fallo pasajero, se reintentará", err);
-        scheduleRetry(m, error, settle, options);
-        return;
-      }
+    const { error, transient } = await tryMail(m);
+    if (error && transient && !isShuttingDown() && pendingRetries.size < MAX_PENDING_RETRIES) {
+      logMailError("[mail] fallo pasajero, se reintentará", error);
+      scheduleRetry(m, error, settle);
+      return;
     }
     await settle(error, false);
   });
 }
 
-function scheduleRetry(m: MailMessage, first: Error, settle: Settle, { stillWanted }: RetryOptions): void {
+/**
+ * Un solo intento, sin lanzar: `transient` dice si el fallo es pasajero y se puede repetir sin riesgo de mandarlo dos
+ * veces. Para quien guarda el reintento por su cuenta (los avisos, en la base: notify.ts).
+ */
+export function tryMail(m: MailMessage): Promise<{ error: Error | null; transient: boolean }> {
+  return trackInFlight(async () => {
+    const content: ContentState = { started: false };
+    try {
+      await deliverMail(m, content);
+      return { error: null, transient: false };
+    } catch (err) {
+      return { error: err as Error, transient: transientMailError(err, content.started) };
+    }
+  });
+}
+
+function scheduleRetry(m: MailMessage, first: Error, settle: Settle): void {
   const finish = (retry: boolean) => {
     pendingRetries.delete(giveUp);
     clearTimeout(timer);
@@ -258,7 +263,7 @@ function scheduleRetry(m: MailMessage, first: Error, settle: Settle, { stillWant
       trackInFlight(async () => {
         let error: Error | null = first;
         try {
-          if (retry && (!stillWanted || (await stillWanted()))) {
+          if (retry) {
             await deliverMail(m);
             error = null;
           }
