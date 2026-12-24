@@ -75,7 +75,8 @@ export function UndoButton({ projectId, shortcut = false, inDialog = false, clas
       // Con un modal abierto solo cuenta si es el de una tarea (el contexto del deshacer).
       if (document.querySelector("[role=dialog]") && !taskId) return;
       e.preventDefault();
-      void run(redo);
+      // Dejar las teclas pulsadas lo deshacía todo de golpe: cada pulsación, una cosa.
+      if (!e.repeat) void run(redo);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
