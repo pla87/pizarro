@@ -3,19 +3,13 @@
 import { RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
-import { pageIsHeld } from "@/lib/leave-guard";
+import { pageIsBusy } from "@/lib/leave-guard";
 import { NEW_VERSION_EVENT } from "@/lib/stale-action";
 
 const CHECK_MS = 5 * 60_000;
 /** Al volver a la pestaña: como mucho una comprobación cada 30 s (fuera de la periódica). */
 const RETURN_MIN_MS = 30_000;
 const BUILD = process.env.NEXT_PUBLIC_BUILD_ID ?? "";
-
-/** ¿Hay algo a medias (un modal abierto, un campo con foco o una subida en cola)? Entonces no se recarga sola. */
-export function busy(): boolean {
-  const active = document.activeElement as HTMLElement | null;
-  return pageIsHeld() || !!document.querySelector("[role=dialog]") || !!active?.closest("input, textarea, select, [contenteditable=true]");
-}
 
 /** Recarga la página una vez (no más de una cada 30 s, para no entrar en bucle). */
 export function reloadForNewVersion(): boolean {
@@ -67,7 +61,7 @@ export function VersionWatcher() {
         }
       }
       if (!stale) return;
-      if (!busy()) reloadForNewVersion();
+      if (!pageIsBusy()) reloadForNewVersion();
       else if (Date.now() >= quietUntil.current) setOutdated(true);
     };
     const onReturn = () => void check(true);

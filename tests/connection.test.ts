@@ -7,7 +7,7 @@ import {
   reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, subscribeConnection,
 } from "../src/lib/connection";
 import { pollJob, type TransferPollState } from "../src/components/transfer/pollJob";
-import { actionThrowMessage } from "../src/lib/stale-action";
+import { actionThrowMessage, NEW_VERSION_EVENT } from "../src/lib/stale-action";
 
 type Health = "ok" | "down" | "shutting_down" | "disk" | "proxy502";
 let health: Health = "ok";
@@ -104,6 +104,32 @@ describe("la red cae con la página ya pedida (installPageRetry)", () => {
     answer = () => new Response("no está", { status: 404 });
     assert.equal((await page()).status, 404);
     assert.equal(asked, 6);
+  });
+
+  test("un refresco que ya sirve otra compilación espera a que no haya nada a medias; abrir otra página, no", async () => {
+    remove();
+    const events: string[] = [];
+    Object.assign((globalThis as { window?: object }).window!, { location: { href: "http://x/p/1" }, dispatchEvent: (e: Event) => events.push(e.type) });
+    let busy = true;
+    remove = installPageRetry(globalThis, { build: "1-0-0-a", busy: () => busy });
+    const from = (build: string) => new Response("la página", { headers: { "x-nextjs-deployment-id": build } });
+    answer = () => from("1-0-0-a");
+    await page();
+    assert.deepEqual([asked, events], [1, []], "la misma compilación, al momento");
+    answer = () => from("1-0-0-b");
+    let served = 0;
+    const waiting = [page(), page()].map((p) => p.then(() => served++));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual([asked, served, events], [3, 0, [NEW_VERSION_EVENT]], "con un diálogo abierto se avisa y no se recarga");
+    // Otra página (un enlace que se pulsa) no espera: se va a ella igual.
+    await (globalThis as { fetch: typeof fetch }).fetch("/p/2?_rsc=a", RSC);
+    assert.equal(asked, 4);
+    busy = false;
+    await Promise.all(waiting);
+    assert.deepEqual([asked, served], [6, 2], "cerrado, la página se pide otra vez (y Next la recarga)");
+    // Sin nada a medias, al momento.
+    await page();
+    assert.equal(asked, 7);
   });
 });
 

@@ -7,6 +7,8 @@
 // Si no responde, no refresca: lo deja pendiente, marca «sin conexión» (aviso persistente, ver ConnectionNotice) y lo
 // vuelve a intentar al volver la red (evento `online`) o cada cierto tiempo, cada vez más espaciado.
 
+import { pageIsBusy } from "./leave-guard";
+
 /** Mensaje de una acción que no llegó al servidor (sin red o servidor caído). */
 export const OFFLINE_MESSAGE = "Sin conexión: no se ha guardado";
 
@@ -164,6 +166,36 @@ function isPageRequest(init: RequestInit | undefined): boolean {
   return !!h && h["rsc"] === "1" && !Object.keys(h).some((k) => k.startsWith("next-router-prefetch") || k.startsWith("next-router-segment-prefetch"));
 }
 
+/** Evento de window con el que cualquier código cliente pide mostrar el aviso de versión nueva (VersionWatcher). */
+export const NEW_VERSION_EVENT = "pz:new-version";
+/** La compilación de esta página, como la escribe Next en la cabecera de las suyas (deploymentId, next.config.ts). */
+const OWN_BUILD = (process.env.NEXT_PUBLIC_BUILD_ID ?? "").replace(/[^a-zA-Z0-9_-]/g, "-");
+const BUILD_HEADER = "x-nextjs-deployment-id";
+const BUSY_POLL_MS = 1000;
+
+/** ¿Es la página que ya se ve (un refresco) y no otra que se abre? */
+function isRefresh(input: RequestInfo | URL): boolean {
+  const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, window.location.href);
+  url.searchParams.delete("_rsc");
+  const here = new URL(window.location.href);
+  return url.pathname === here.pathname && url.searchParams.toString() === here.searchParams.toString();
+}
+
+/** Espera a que no haya nada a medias en la página (una sola espera para todos los refrescos). */
+let freeing: Promise<void> | null = null;
+function untilFree(busy: () => boolean): Promise<void> {
+  freeing ??= new Promise<void>((resolve) => {
+    window.dispatchEvent(new Event(NEW_VERSION_EVENT));
+    const timer = setInterval(() => {
+      if (busy()) return;
+      clearInterval(timer);
+      freeing = null;
+      resolve();
+    }, BUSY_POLL_MS);
+  });
+  return freeing;
+}
+
 /** Respuestas del proxy de delante mientras el servidor no está (no las da la aplicación a una petición de página). */
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 
@@ -171,19 +203,31 @@ const GATEWAY_ERRORS = new Set([502, 503, 504]);
  * La red puede caer con la página ya pedida: el sondeo de `safeRefresh` no lo evita, y Next cambiaba la página por la de error
  * del navegador (con lo escrito dentro). Una petición de página que no llega espera a que el servidor responda y se repite;
  * mientras, se sigue viendo la página, con el aviso «Sin conexión». Si el servidor responde y aun así falla tres veces, sigue
- * como antes. Devuelve la función que lo quita.
+ * como antes.
+ *
+ * Y si la página que se refresca la sirve ya otra compilación (el servidor se ha actualizado), Next la recarga entera: con
+ * un diálogo abierto o algo a medio escribir se perdía. Entonces sale «Hay una versión nueva» y el refresco espera a que
+ * no haya nada a medias. Devuelve la función que lo quita.
  */
-export function installPageRetry(target: { fetch: typeof fetch } = window): () => void {
+export function installPageRetry(target: { fetch: typeof fetch } = window, own = { build: OWN_BUILD, busy: pageIsBusy }): () => void {
   install();
   const original = target.fetch;
   const retrying: typeof fetch = async (input, init) => {
     if (!isPageRequest(init)) return original.call(target, input, init);
     for (let left = 2; ; ) {
+      const refresh = !!own.build && isRefresh(input);
+      if (refresh && freeing) await freeing;
       let res: Response | null = null;
       let failure: unknown;
       try {
         res = await original.call(target, input, init);
-        if (!GATEWAY_ERRORS.has(res.status)) return res;
+        if (!GATEWAY_ERRORS.has(res.status)) {
+          const build = res.headers.get(BUILD_HEADER);
+          if (!refresh || !build || build === own.build || !own.busy()) return res;
+          await res.body?.cancel(); // la conexión no se queda ocupada mientras
+          await untilFree(own.busy);
+          continue;
+        }
       } catch (err) {
         if (init?.signal?.aborted || !isNetworkError(err)) throw err;
         failure = err;

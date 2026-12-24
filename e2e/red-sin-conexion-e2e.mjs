@@ -10,7 +10,7 @@
 // Subidas sin red (subidas): un documento y un PDF pegado a una tarea esperan, dicen cuáles son, avisan al recargar y suben
 // al volver la red, sin repetirse.
 // La red cae con la página ya pedida (envuelo): se espera y se repite. «Atrás» (atras) trae la lista al día.
-// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras. Misma base y servidor que tablero-e2e.mjs (por
+// PART=off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras,version. Misma base y servidor que tablero-e2e.mjs (por
 // HTTP, sin TLS):
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs
 import fs from "node:fs";
@@ -19,7 +19,7 @@ import path from "node:path";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras").split(",");
+const only = (process.env.PART || "off,down,tabs,gone,title,col,url,lazy,detail,field,a11y,borrador,subidas,envuelo,atras,version").split(",");
 
 await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`); // de una pasada anterior interrumpida
 await L.prepareUsers();
@@ -799,6 +799,48 @@ if (only.includes("envuelo")) try {
   await L.cleanBoard();
 } catch (e) {
   L.check("ENVUELO: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
+}
+
+// --- El servidor se actualiza con algo a medio escribir: la página no se recarga hasta que se termina ------------------------
+if (only.includes("version")) try {
+  L.scenario("version: el servidor se actualiza con un diálogo abierto");
+  await L.cleanBoard();
+  await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`);
+  await L.q(`INSERT INTO "Column"(id,"projectId",name,position) VALUES ('bh48b_col',$1,'Temporal',99999)`, [p.id]);
+  const a = await L.session();
+  const b = await L.session({ email: L.USER2 });
+  const { page } = a;
+  await L.liveOpen(page);
+  await page.evaluate(() => { window.__same = true; });
+  await page.getByRole("button", { name: "Varias tareas" }).first().click();
+  const box = U.dialog(page).locator("textarea").first();
+  await box.fill("línea uno\nlínea dos");
+  // Desde aquí, las páginas las sirve otra compilación (Next la dice en esta cabecera y, si no es la suya, recarga entera).
+  let served = 0;
+  await page.route("**/*", async (route) => {
+    if (route.request().headers()["rsc"] !== "1") return route.fallback();
+    const res = await route.fetch();
+    served++;
+    await route.fulfill({ response: res, headers: { ...res.headers(), "x-nextjs-deployment-id": "otra-compilacion" } });
+  });
+  await L.colLoc(b.page, "Temporal").getByRole("button", { name: "Opciones de columna" }).click();
+  await b.page.getByRole("menuitem", { name: /Borrar/ }).click();
+  await b.page.getByRole("dialog").getByRole("button", { name: /Borrar|Eliminar/ }).last().click().catch(() => {});
+  await L.checkEventually("VERSION: el tablero se pide a la compilación nueva", () => served > 0, { timeout: 25000 });
+  await L.checkEventually("VERSION: sale el aviso «Hay una versión nueva»", () => page.getByText("Hay una versión nueva de Pizarro").first().isVisible(), { timeout: 8000 });
+  await L.sleep(1500);
+  L.eq("VERSION: lo escrito sigue, sin recargar", [await page.evaluate(() => !!window.__same), await box.inputValue({ timeout: 3000 }).catch(() => null)], [true, "línea uno\nlínea dos"]);
+  await page.unroute("**/*");
+  await box.fill("");
+  await page.keyboard.press("Escape");
+  await L.eqEventually("VERSION: al cerrarlo llega el cambio", () => page.locator('[aria-label="Temporal"]').count(), 0, { timeout: 15000 });
+  L.assertNoErrors("VERSION", [a, b]);
+  await a.ctx.close();
+  await b.ctx.close();
+  await L.q(`DELETE FROM "Column" WHERE id='bh48b_col'`);
+  await L.cleanBoard();
+} catch (e) {
+  L.check("VERSION: el escenario termina sin excepción", false, String(e?.message ?? e).slice(0, 300));
 }
 
 // --- «Atrás» del navegador después de cambiar algo: la lista no se queda como estaba ----------------------------------------
