@@ -22,7 +22,7 @@ import { isUniqueColumnRole, MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MA
 import { parseSubtaskLines } from "@/lib/kinds-special";
 import { SubtaskLinesNote } from "@/components/kinds/SubtaskLinesNote";
 import { normalizeTaskFields, type TaskFieldKey } from "@/lib/task-fields";
-import { dropColumnDefaultKind, followKindRename, generalKindUsed, missingTemplateName, type MissingTemplateName, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed } from "@/lib/project-templates-core";
+import { dropColumnDefaultKind, followKindRename, generalKindUsed, missingTemplateName, type MissingTemplateName, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, MAX_TEMPLATES, setGeneralKindUsed, templateListProblem, type TemplateListProblem } from "@/lib/project-templates-core";
 import type { TemplateDto, TemplateInput } from "@/lib/project-templates";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
@@ -159,6 +159,21 @@ function missingNameMessage({ what, n }: MissingTemplateName, t: T): string {
   }
 }
 
+/** «Sobran 2 tipos propios: hay 32 y caben 30.» o «La etiqueta «Urgente» está repetida…»: qué impidió guardar. */
+function listProblemMessage(p: TemplateListProblem, t: T): string {
+  if ("max" in p) {
+    const n = p.total - p.max;
+    const v = { n, total: p.total, max: p.max };
+    if (p.what === "kind") return n === 1 ? t("Sobra 1 tipo propio: hay {total} y caben {max}.", v) : t("Sobran {n} tipos propios: hay {total} y caben {max}.", v);
+    return n === 1 ? t("Sobra 1 etiqueta: hay {total} y caben {max}.", v) : t("Sobran {n} etiquetas: hay {total} y caben {max}.", v);
+  }
+  switch (p.what) {
+    case "column": return t("La columna «{name}» está repetida: cambia el nombre de una o quítala.", { name: p.name });
+    case "kind": return t("El tipo «{name}» está repetido: cambia el nombre de uno o quítalo.", { name: p.name });
+    case "label": return t("La etiqueta «{name}» está repetida: cambia el nombre de una o quítala.", { name: p.name });
+  }
+}
+
 /** El borrador sin las claves locales de las filas, para saber si ha cambiado desde que se abrió. */
 function draftKey(d: Draft): string {
   return JSON.stringify({ ...d, columns: withoutKeys(d.columns), kinds: withoutKeys(d.kinds), labels: withoutKeys(d.labels), releaseTemplates: withoutKeys(d.releaseTemplates) });
@@ -275,6 +290,16 @@ export function TemplatesAdmin({ templates, generalKinds, kindLabels, projects, 
     if (long) {
       toast(`${long.name}: ${longKind ? t("El texto inicial es demasiado largo.") : t("La plantilla es demasiado larga.")}`, "error");
       document.getElementById(nameFieldId(long.key))?.focus();
+      return;
+    }
+    const problem = templateListProblem(editing.draft);
+    if (problem) {
+      toast(listProblemMessage(problem, t), "error");
+      if ("key" in problem) {
+        const id = nameFieldId(problem.key);
+        setInvalid(id);
+        document.getElementById(id)?.focus();
+      }
       return;
     }
     // La respuesta de un guardado solo cierra su formulario, no el que se haya abierto después.

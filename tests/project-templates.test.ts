@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildTemplateApplication, templateInputSchema } from "../src/lib/project-templates";
 import { POSITION_STEP } from "../src/lib/positions";
-import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, missingTemplateName, setGeneralKindUsed } from "../src/lib/project-templates-core";
+import { dropColumnDefaultKind, followKindRename, generalKindUsed, MAX_TEMPLATE_COLUMNS, MAX_TEMPLATE_KINDS, MAX_TEMPLATE_LABELS, missingTemplateName, setGeneralKindUsed, templateListProblem } from "../src/lib/project-templates-core";
 
 const base = {
   name: "Web",
@@ -167,6 +167,20 @@ test("editor de plantillas: dice qué nombre falta (la plantilla, la columna 3, 
   // Cabeceras y pies se cuentan por separado, como se ven en el editor.
   assert.deepEqual(missingTemplateName({ ...draft, releaseTemplates: [{ ...row("", "r9"), kind: "FOOTER" }, ...draft.releaseTemplates] }), { what: "footer", n: 1, key: "r9" });
   assert.deepEqual(missingTemplateName({ ...draft, labels: [row("Urgente", "l1"), row("\t", "l2")] }), { what: "label", n: 2, key: "l2" });
+});
+
+test("editor de plantillas: dice cuántos tipos o etiquetas sobran y qué nombre se repite (y en qué fila)", () => {
+  const row = (name: string, key: string) => ({ name, key });
+  const rows = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => row(`${prefix} ${i}`, `${prefix}${i}`));
+  const draft = { columns: rows(3, "c"), kinds: rows(MAX_TEMPLATE_KINDS, "k"), labels: rows(MAX_TEMPLATE_LABELS, "l") };
+  assert.equal(templateListProblem(draft), null);
+  assert.deepEqual(templateListProblem({ ...draft, kinds: rows(32, "k") }), { what: "kind", total: 32, max: 30 });
+  assert.deepEqual(templateListProblem({ ...draft, labels: rows(51, "l") }), { what: "label", total: 51, max: 50 });
+  // Se compara como al guardar: sin mirar mayúsculas ni espacios repetidos (las tildes sí distinguen).
+  assert.deepEqual(templateListProblem({ ...draft, labels: [row("urgente 🔥", "l1"), row("Web", "l2"), row("Urgente  🔥 ", "l3")] }), { what: "label", name: "Urgente  🔥", key: "l3" });
+  assert.deepEqual(templateListProblem({ ...draft, kinds: [row("Bug", "k1"), row("bug", "k2")] }), { what: "kind", name: "bug", key: "k2" });
+  assert.deepEqual(templateListProblem({ ...draft, columns: [row("Hecho", "c1"), row("Hecho", "c2")] }), { what: "column", name: "Hecho", key: "c2" });
+  assert.equal(templateListProblem({ ...draft, labels: [row("Érase", "l1"), row("Erase", "l2")] }), null);
 });
 
 test("etiquetas que solo cambian en mayúsculas: no se guardan dos y una plantilla antigua que las tenga crea una", () => {

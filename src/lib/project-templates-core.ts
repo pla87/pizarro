@@ -1,6 +1,8 @@
 // Límites de las plantillas de proyecto, sin zod: los usa el editor de plantillas en el navegador (los esquemas que los
 // aplican están en project-templates.ts, solo en el servidor).
 
+import { labelKey } from "./name-spaces";
+
 /** El mismo tope que un proyecto (`columns.ts`): «Crear plantilla desde un proyecto» no deja columnas fuera. */
 export const MAX_TEMPLATE_COLUMNS = 30;
 export const MAX_TEMPLATE_KINDS = 30;
@@ -100,6 +102,28 @@ export function missingTemplateName(d: { name: string; columns: NamedRow[]; kind
   for (const [what, list] of lists) {
     const i = list.findIndex((x) => !x.name.trim());
     if (i >= 0) return { what, n: i + 1, key: list[i]!.key };
+  }
+  return null;
+}
+
+// --- Listas con de más o con nombres repetidos al guardar ---
+
+/** Lista que no se puede guardar: con más filas de las que caben (`total` de `max`) o con un nombre repetido (`name`; `key`: la fila que lo repite). */
+export type TemplateListProblem =
+  | { what: "kind" | "label"; total: number; max: number }
+  | { what: "column" | "kind" | "label"; name: string; key: string };
+
+/**
+ * Primera lista con de más o con un nombre repetido (comparado como al guardar: labelKey). El servidor solo decía «Máximo
+ * 30 tipos propios.» o «Hay etiquetas con el mismo nombre.», sin decir cuántos sobraban ni cuál se repetía.
+ */
+export function templateListProblem(d: { columns: NamedRow[]; kinds: NamedRow[]; labels: NamedRow[] }): TemplateListProblem | null {
+  if (d.kinds.length > MAX_TEMPLATE_KINDS) return { what: "kind", total: d.kinds.length, max: MAX_TEMPLATE_KINDS };
+  if (d.labels.length > MAX_TEMPLATE_LABELS) return { what: "label", total: d.labels.length, max: MAX_TEMPLATE_LABELS };
+  for (const [what, list] of [["column", d.columns], ["kind", d.kinds], ["label", d.labels]] as const) {
+    const seen = new Set<string>();
+    const twin = list.find((x) => seen.has(labelKey(x.name)) || !seen.add(labelKey(x.name)));
+    if (twin) return { what, name: twin.name.trim(), key: twin.key };
   }
   return null;
 }

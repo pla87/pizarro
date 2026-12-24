@@ -859,4 +859,12 @@ export const admin: Record<string, string> = {
   // Ronda 79: resumen diario rechazado para siempre por el servidor de correo.
   "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana":
     "Daily digest not sent to {name}: the mail server rejects the address ({error}). Not retried until tomorrow",
+  // Guardar una plantilla: qué sobra o qué se repite
+  "Sobra 1 tipo propio: hay {total} y caben {max}.": "There is 1 custom type too many: there are {total} and the maximum is {max}.",
+  "Sobran {n} tipos propios: hay {total} y caben {max}.": "There are {n} custom types too many: there are {total} and the maximum is {max}.",
+  "Sobra 1 etiqueta: hay {total} y caben {max}.": "There is 1 label too many: there are {total} and the maximum is {max}.",
+  "Sobran {n} etiquetas: hay {total} y caben {max}.": "There are {n} labels too many: there are {total} and the maximum is {max}.",
+  "La columna «{name}» está repetida: cambia el nombre de una o quítala.": "The column “{name}” is repeated: rename one of them or remove it.",
+  "El tipo «{name}» está repetido: cambia el nombre de uno o quítalo.": "The type “{name}” is repeated: rename one of them or remove it.",
+  "La etiqueta «{name}» está repetida: cambia el nombre de una o quítala.": "The label “{name}” is repeated: rename one of them or remove it.",
 };
