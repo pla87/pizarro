@@ -253,6 +253,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
       (name) => (what) => {
         for (const i of byLabel.get(labelKey(name)) ?? []) if (++labelFails[i]! <= LABEL_NOTICES_PER_TASK) items[i]!.skipped.push(what);
       },
+      { unmetered: true },
     );
     labelFails.forEach((n, i) => {
       if (n > LABEL_NOTICES_PER_TASK) items[i]!.skipped.push(t("{n} etiquetas más (no se han podido crear)", { n: n - LABEL_NOTICES_PER_TASK }));

@@ -345,10 +345,11 @@ test("actionTextFits: lo que cabe en una acción de servidor (1 MB) medido en JS
 
 test("los nombres de los avisos de la vista previa se recortan sin partir emojis", () => {
   const name = `${"a".repeat(39)}👨‍👩‍👧 y más`;
-  const { notices } = importPreview({ column: name }, { columns: [], kinds: [] }, null, esT);
+  const none = { columns: [], kinds: [], users: [], deliverables: [], enabledFields: [] };
+  const { notices } = importPreview({ column: name }, none, null, esT);
   // Con slice(0, 40) quedaba medio emoji (un sustituto suelto); ahora el emoji entero o nada.
   assert.equal(notices[0], `columna «${"a".repeat(39)}…» (no existe)`);
-  const short = importPreview({ column: `${"a".repeat(30)}👨‍👩‍👧${"b".repeat(20)}` }, { columns: [], kinds: [] }, null, esT).notices[0]!;
+  const short = importPreview({ column: `${"a".repeat(30)}👨‍👩‍👧${"b".repeat(20)}` }, none, null, esT).notices[0]!;
   assert.equal(short, `columna «${"a".repeat(30)}👨‍👩‍👧b…» (no existe)`);
 });
 

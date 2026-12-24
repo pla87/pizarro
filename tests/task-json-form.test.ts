@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseTasksText, strictJsonFormat, stringifyTaskJson } from "../src/lib/task-json";
-import { fillNewTaskForm, importDiscardQuestion, importPreview, newTaskFormJson, type FormProject } from "../src/lib/task-json-form";
+import { fillNewTaskForm, importDiscardQuestion, importLeftovers, importPreview, newTaskFormJson, type FormProject } from "../src/lib/task-json-form";
 import { EMPTY_FIELDS_FORM } from "../src/lib/fields-form";
 import { esT } from "../src/i18n/shared";
 
@@ -79,6 +79,27 @@ test("tipo general por su nombre guardado aunque se vea traducido («Respuesta»
   const one = readOne(COPIED);
   assert.equal(fillNewTaskForm(one.task, one.problems, en, 50, esT).form.kindId, "kind_respuesta");
   assert.deepEqual(importPreview(one.task, en, null, esT).notices, []);
+});
+
+test("vista previa de «Importar»: dice ya la persona sin acceso, el entregable y los campos que no van a entrar", () => {
+  const notices = (over: object) => importPreview(readOne(JSON.stringify({ format: "pizarro.task", title: "a", ...over })).task, project, null, esT).notices;
+  assert.deepEqual(notices({ assignee: { name: "Luis" }, deliverable: "Vídeo", priority: "high", client: "Acme", cost: 10 }), [
+    "responsable «Luis» (sin acceso al proyecto)", "entregable «Vídeo» (no existe)", "prioridad (campo no activado)", "cliente (campo no activado)", "coste (campo no activado)",
+  ]);
+  assert.deepEqual(notices({ assignee: { name: "Ana" } }), []);
+  assert.deepEqual(notices({ assignee: { name: "Luis", email: "luis@example.com" } }), [], "el navegador no conoce los emails: se dice al terminar");
+  assert.deepEqual(notices({ assignee: null, deliverable: null, priority: null, costPaid: false }), [], "lo vacío no se pierde");
+});
+
+test("lo que no se ha podido aplicar al importar: lo repetido, junto, y las menciones como nombres", () => {
+  const lost = importLeftovers({
+    warnings: ["Los comentarios no se importan."],
+    failed: [{ n: 4, title: null, text: "no es un JSON válido" }],
+    notices: [
+      { title: "Una", text: "responsable «Luis» (sin acceso al proyecto)" }, { title: "Llamar a @[Ana](user:abc123)", text: "color" }, { title: "Dos", text: "responsable «Luis» (sin acceso al proyecto)" },
+    ],
+  }, esT);
+  assert.deepEqual(lost, ["Los comentarios no se importan.", "tarea 4: no es un JSON válido", "responsable «Luis» (sin acceso al proyecto) en 2 tareas", "«Llamar a @Ana»: color"]);
 });
 
 test("columna: la del JSON si existe en el proyecto; si no, no se toca (se queda la de partida) y se avisa", () => {
