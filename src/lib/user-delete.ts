@@ -117,10 +117,12 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     await discardUndo({ userId });
     await discardUserTransfers(userId);
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
-    // Informes semanales que iban a su dirección: se desactivan. Sin la cuenta, esa dirección ya no es de nadie y
-    // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador).
+    // Informes semanales que iban a su dirección (activados o no): se quitan. Sin la cuenta, esa dirección ya no es de nadie,
+    // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador) y seguiría a la vista
+    // en los ajustes del proyecto. La baja que dio de otro informe tampoco conserva su dirección.
     const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: sameText(user.email) }, select: { projectId: true } });
-    if (reportsOff.length) await tx.reportSchedule.updateMany({ where: { projectId: { in: reportsOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    await tx.reportSchedule.deleteMany({ where: { recipient: sameText(user.email) } });
+    await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(user.email) }, data: { unsubscribedEmail: null, unsubscribedAt: null } });
     // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
     // miembros): se decide con quien queda de verdad.
     await tx.$queryRaw`SELECT p."id" FROM "Project" p JOIN "ProjectMember" m ON m."projectId" = p."id" WHERE m."userId" = ${userId} AND p."isPrivate" ORDER BY p."id" FOR NO KEY UPDATE OF p`;
