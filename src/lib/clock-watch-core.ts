@@ -4,6 +4,8 @@
 export const CLOCK_JUMP_MS = 10 * 60_000;
 /** Recién encendido, un equipo sin pila arranca con una hora antigua hasta que se sincroniza: aún no cuenta. */
 export const CLOCK_BOOT_MS = 10 * 60_000;
+/** Cuánto falta para fiarse del reloj de un equipo que lleva encendido `up`: su primera comprobación espera ese rato. */
+export const bootCheckWait = (up: number): number => (up < CLOCK_BOOT_MS ? CLOCK_BOOT_MS - up + 1_000 : 0);
 /** Saltos que recuerda el aviso: el del reloj que se fue y el de cuando se corrigió, y alguno más. */
 const CLOCK_JUMPS_KEPT = 3;
 
@@ -50,6 +52,11 @@ export function parseClockJumps(value: string | null | undefined): ClockJump[] {
   } catch {
     return [];
   }
+}
+
+/** La lista sin los de `seen`. */
+export function withoutJumps(jumps: ClockJump[], seen: ClockJump[]): ClockJump[] {
+  return jumps.filter((j) => !seen.some((s) => s.from === j.from && s.to === j.to));
 }
 
 /** La lista con un salto más, o null si es el que ya anotó otro proceso del mismo servidor. */

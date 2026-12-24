@@ -24,7 +24,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
       <h1 className="text-xl font-bold">{t("Administración")}</h1>
       {otherInstance && <InstanceNotice since={otherInstance.since} />}
-      {clockJumps.length > 0 && <ClockNotice jumps={clockJumps.map((j) => ({ from: when(j.from), to: when(j.to) }))} now={when(new Date())} />}
+      {clockJumps.length > 0 && <ClockNotice seen={clockJumps} jumps={clockJumps.map((j) => ({ from: when(j.from), to: when(j.to) }))} now={when(new Date())} />}
       {disk && <DiskNotice freeBytes={disk.freeBytes} minBytes={disk.minBytes} />}
       {update && <UpdateNotice version={update.version} url={update.url} platform={setupCodeSource()} />}
       <AdminTabs />

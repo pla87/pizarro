@@ -1,7 +1,7 @@
 import "server-only";
 import os from "node:os";
 import { cache } from "react";
-import { clockJump, clockWentBack, forwardLimit, parseClockJumps, withJump, type ClockJump, type ClockSample } from "./clock-watch-core";
+import { bootCheckWait, CLOCK_JUMP_MS, clockJump, clockWentBack, forwardLimit, parseClockJumps, withJump, withoutJumps, type ClockJump, type ClockSample } from "./clock-watch-core";
 import { db } from "./db";
 import { logEvent } from "./log";
 import { invalidateMemo, memo } from "./memo";
@@ -38,19 +38,45 @@ export async function lastSeenTime(): Promise<number | null> {
   return times.length ? Math.max(...times) : null;
 }
 
+/**
+ * El reloj ha vuelto atrás: lo que se dejó «para dentro de un momento» con la hora adelantada no saldría hasta que llegara
+ * esa hora (días, o meses). Los avisos y emails en espera salen en la pasada siguiente, y las tareas de fondo dejan de
+ * figurar en el futuro (si no, cada arranque volvía a ver el mismo salto).
+ */
+export async function settleFutureTimes(now: Date = new Date()): Promise<void> {
+  const beyond = (ms: number) => ({ gt: new Date(now.getTime() + ms) });
+  // Las esperas de verdad son de segundos o de 5 minutos; un reintento de email en curso se reserva 10.
+  await db.pendingAssignedNotice.updateMany({ where: { sendAfter: beyond(6 * 60_000) }, data: { sendAfter: now, claimedAt: null } });
+  await db.pendingDueNotice.updateMany({ where: { sendAfter: beyond(6 * 60_000) }, data: { sendAfter: now, claimedAt: null } });
+  await db.notification.updateMany({ where: { emailRetryAt: beyond(CLOCK_JUMP_MS + 60_000) }, data: { emailRetryAt: now } });
+  await db.jobRun.updateMany({ where: { lastStartedAt: beyond(0) }, data: { lastStartedAt: now } });
+  await db.jobRun.updateMany({ where: { lastFinishedAt: beyond(0) }, data: { lastFinishedAt: now } });
+}
+
 /** Vigila el reloj, una vez por proceso; nunca lanza. */
 export function startClockWatch(): void {
   const g = globalThis as unknown as { __pzClockWatch?: boolean };
   if (g.__pzClockWatch) return;
   g.__pzClockWatch = true;
   const limit = forwardLimit(os.release());
-  const note = (jump: ClockJump | null) => void (jump && recordClockJump(jump).catch((err) => console.error("[clock]", err)));
+  const failed = (err: unknown) => console.error("[clock]", err);
+  const note = async (jump: ClockJump | null) => {
+    if (!jump) return;
+    await recordClockJump(jump);
+    if (jump.to < jump.from) await settleFutureTimes();
+  };
   let last = sample();
   // Antes de la primera pasada del mantenimiento, que vuelve a escribir esas fechas.
-  void lastSeenTime().then((seen) => note(clockWentBack(seen, sample())), (err) => console.error("[clock]", err));
+  // Recién encendido, un equipo sin pila aún puede ponerse en hora: se mira pasado ese rato, con lo leído ahora.
+  void lastSeenTime().then((seen) => {
+    const check = () => note(clockWentBack(seen, sample())).catch(failed);
+    const wait = bootCheckWait(last.up);
+    if (!wait) return check();
+    setTimeout(() => void check(), wait).unref?.();
+  }, failed);
   setInterval(() => {
     const now = sample();
-    note(clockJump(last, now, limit));
+    void note(clockJump(last, now, limit)).catch(failed);
     last = now;
   }, CHECK_MS).unref?.();
 }
@@ -60,8 +86,11 @@ export const getClockJumps = cache(() =>
   memo(JUMPS_MEMO, async () => parseClockJumps((await db.appState.findUnique({ where: { key: JUMPS_KEY }, select: { value: true } }))?.value)),
 );
 
-/** Quita el aviso; otro salto vuelve a avisar. */
-export async function dismissClockJumps(): Promise<void> {
-  await db.appState.deleteMany({ where: { key: JUMPS_KEY } });
+/** Quita del aviso los saltos que se estaban viendo; otro (también el que llegó mientras tanto) sigue ahí. */
+export async function dismissClockJumps(seen: ClockJump[]): Promise<void> {
+  const row = await db.appState.findUnique({ where: { key: JUMPS_KEY }, select: { value: true } });
+  const left = withoutJumps(parseClockJumps(row?.value), seen);
+  if (left.length) await db.appState.updateMany({ where: { key: JUMPS_KEY }, data: { value: JSON.stringify(left) } });
+  else await db.appState.deleteMany({ where: { key: JUMPS_KEY } });
   invalidateMemo(JUMPS_MEMO);
 }

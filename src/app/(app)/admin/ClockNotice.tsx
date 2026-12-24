@@ -8,7 +8,7 @@ import { useActionTransition } from "@/components/useActionTransition";
 import { useT } from "@/i18n/client";
 
 /** Aviso de que el reloj del servidor ha dado un salto (lib/clock-watch.ts). Las fechas llegan ya escritas, en la zona de la app. */
-export function ClockNotice({ jumps, now }: { jumps: { from: string; to: string }[]; now: string }) {
+export function ClockNotice({ jumps, seen, now }: { jumps: { from: string; to: string }[]; /** Los mismos, como están guardados. */ seen: { from: string; to: string }[]; now: string }) {
   const t = useT();
   const router = useRouter();
   const toast = useToast();
@@ -32,7 +32,7 @@ export function ClockNotice({ jumps, now }: { jumps: { from: string; to: string 
         title={t("Quitar este aviso")}
         disabled={pending}
         onClick={() => start(async () => {
-          const res = await dismissClockNotice();
+          const res = await dismissClockNotice(seen);
           if (!res.ok) return toast(res.error, "error");
           router.refresh();
         })}

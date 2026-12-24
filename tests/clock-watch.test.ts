@@ -1,7 +1,7 @@
 // Saltos del reloj del servidor (clock-watch-core.ts): qué cuenta como salto y qué se recuerda.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clockJump, clockWentBack, forwardLimit, parseClockJumps, withJump } from "../src/lib/clock-watch-core";
+import { bootCheckWait, clockJump, clockWentBack, forwardLimit, parseClockJumps, withJump } from "../src/lib/clock-watch-core";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const T0 = Date.parse("2026-12-24T12:00:00Z");
@@ -20,6 +20,10 @@ test("un salto es la diferencia entre lo que avanza el reloj y lo que lleva ence
 test("recién encendido no cuenta: aún se está sincronizando", () => {
   assert.equal(clockJump(at(0, MIN), at(90 * DAY, 2 * MIN)), null);
   assert.equal(clockWentBack(T0 + DAY, at(0, 2 * MIN)), null);
+  // La comprobación del arranque espera lo que falta; si para entonces no se ha puesto en hora, es un salto.
+  const wait = bootCheckWait(2 * MIN);
+  assert.ok(clockWentBack(T0 + DAY, at(wait, 2 * MIN + wait)));
+  assert.equal(bootCheckWait(DAY), 0);
 });
 
 test("en Docker Desktop y WSL, un salto adelante corto es que se ha suspendido el ordenador; hacia atrás, siempre es un salto", () => {
