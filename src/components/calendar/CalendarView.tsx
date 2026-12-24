@@ -84,7 +84,7 @@ interface Preview {
 }
 
 /** Un cambio hecho desde el calendario. Ctrl+Z los deshace del último al primero (los 10 últimos, como en el tablero). */
-type Change = { kind: "task"; taskId: string; projectId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string; to: string };
+type Change = { kind: "task"; taskId: string; projectId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; /** null: alguien le había quitado la fecha. */ from: string | null; to: string };
 
 /** Los mismos que guarda el tablero (saveUndo). */
 const UNDO_STEPS = 10;
@@ -491,7 +491,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
-      addChange({ kind: "deliverable", id: d.id, from: res.data.from ?? from, to });
+      addChange({ kind: "deliverable", id: d.id, from: res.data.from, to });
       moved(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }), from, res.data.from);
       safeRefresh();
     },
@@ -518,7 +518,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (!res.ok) return refused(res.error);
         setDelOverrides((o) => ({ ...o, [last.id]: last.from }));
         drop();
-        toast(t("Deshecho: {label}", { label: t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) }), "undo");
+        toast(t("Deshecho: {label}", { label: last.from ? t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) : t("Entregable sin fecha") }), "undo");
         safeRefresh();
         return;
       }

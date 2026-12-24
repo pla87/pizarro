@@ -585,20 +585,22 @@ export async function updateDeliverable(deliverableId: string, input: Partial<z.
  * Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo.
  * `expected` (al deshacer): la fecha que se le puso; si ya tiene otra, alguien la cambió después y no se toca (`changed`).
  */
-export async function moveDeliverable(deliverableId: string, dueDate: string, expected?: string) {
+export async function moveDeliverable(deliverableId: string, dueDate: string | null, expected?: string) {
   return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate, expected] }, async (): Promise<{ from: string | null; changed?: true }> => {
     const d = await findDeliverable(deliverableId);
-    const day = v.dayIso.parse(dueDate);
-    if (!day) throw new AppError("Fecha no válida.");
+    // Sin fecha solo al deshacer: es como estaba si alguien se la quitó justo antes de moverlo.
+    const day = dueDate === null ? null : v.dayIso.parse(dueDate);
+    if (dueDate !== null && !day) throw new AppError("Fecha no válida.");
     const was = expected === undefined ? undefined : v.dayIso.parse(expected);
-    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: isoToDate(day) } });
+    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: day ? isoToDate(day) : null } });
     if (!count) {
       const store = actionContext.getStore();
       if (store) store.noPublish = true;
       describeAction("Deshacer pendiente de confirmar: la fecha del entregable «{name}» cambió después", { name: d.name });
       return { from: dateToIso(d.dueDate), changed: true };
     }
-    describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
+    if (day) describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
+    else describeAction("Dejó sin fecha el entregable «{name}»", { name: d.name });
     return { from: dateToIso(d.dueDate) };
   });
 }

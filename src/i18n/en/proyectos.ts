@@ -275,6 +275,7 @@ export const proyectos: Record<string, string> = {
   "Creó el entregable «{name}»": "Created the deliverable “{name}”",
   "Modificó el entregable «{name}»": "Edited the deliverable “{name}”",
   "Movió el entregable «{name}» al {day}": "Moved the deliverable “{name}” to {day}",
+  "Dejó sin fecha el entregable «{name}»": "Removed the date from the deliverable “{name}”",
   "Borró el entregable «{name}»": "Deleted the deliverable “{name}”",
   // v1.76: quién mantiene el acceso al pasar un proyecto a privado
   "tú": "you",

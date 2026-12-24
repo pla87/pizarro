@@ -26,6 +26,7 @@ export const calendar: Record<string, string> = {
   "Arrastra tareas, rangos y entregables para cambiar sus fechas.": "Drag tasks, ranges and deliverables to change their dates.",
   "Rango cambiado: {from} → {to}": "Range changed: {from} → {to}",
   "Entregable movido al {date}": "Deliverable moved to {date}",
+  "Entregable sin fecha": "Deliverable without a date",
   "{text}. Ojo: desde que abriste el calendario se había cambiado al {date}.": "{text}. Note: it had been changed to {date} since you opened the calendar.",
   "{text}. Ojo: desde que abriste el calendario se le había quitado la fecha.": "{text}. Note: its date had been removed since you opened the calendar.",
 

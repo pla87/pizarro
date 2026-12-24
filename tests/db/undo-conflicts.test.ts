@@ -655,6 +655,11 @@ describe("deshacer sin perder lo que ha pasado entretanto", () => {
     assert.equal(await due(), "2026-12-20");
     assert.equal(expectOk(await moveDeliverable(d.id, "2026-12-10", "2026-12-20")).changed, undefined);
     assert.equal(await due(), "2026-12-10");
+    // Sin fecha (se la acababan de quitar) al moverlo: deshacer lo deja otra vez sin ella.
+    await db.deliverable.update({ where: { id: d.id }, data: { dueDate: null } });
+    assert.equal(expectOk(await moveDeliverable(d.id, "2026-12-22")).from, null);
+    assert.deepEqual(expectOk(await moveDeliverable(d.id, null, "2026-12-22")), { from: "2026-12-22" });
+    assert.equal((await db.deliverable.findUniqueOrThrow({ where: { id: d.id } })).dueDate, null);
   });
 
   test("deshacer el rol «Presupuesto» que activó el campo Coste: pregunta si ya hay tareas con coste en cualquier columna", async () => {
