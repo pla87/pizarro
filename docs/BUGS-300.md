@@ -109,38 +109,38 @@ Coste: S (menos de una hora), M (medio día), L (más de un día). Las hechas sa
 | 27 | Buscador de Documentación: rehacer la búsqueda al cerrar una nota cambiada | Todos | S | Cuando se pida |
 | 28 | Archivar en lote: contar solo las archivadas de verdad | Todos | S | Hecha (ronda 90) |
 | 29 | Descargas grandes que se puedan reanudar | Todos | M | Cuando se pida |
-| 30 | Importar CSV de Asana y Linear: avisar de las tareas que ya estaban terminadas (el JSON de Asana ya las aparta) | Quien migra | S | Sí |
-| 31 | Crear proyecto desde CSV: avisar de la fecha que se pierde cuando una fila pasa a ser subtarea | Quien migra | S | Sí |
-| 32 | Importar CSV de Excel que empieza por «sep=;» | Quien migra | S | Sí |
-| 33 | Guardar una plantilla con tipos o etiquetas de más o repetidos: decir cuántos sobran o cuál se repite | Administradores | S | Sí |
-| 34 | Releases, Mis tareas y Calendario: ponerse al día al volver a la pestaña, como el tablero | Todos | S | Sí |
-| 35 | Calendario: si otra persona borró la tarea que mueves, quitarla de la vista | Equipos | S | Sí |
-| 36 | Ajustes del proyecto: preguntar antes de quitar a una persona, como en Administración | Administradores | S | Sí |
-| 37 | «Asignación a persona»: no cerrar el diálogo hasta que se haya guardado | Equipos | S | Sí |
-| 38 | Nuevo usuario: preguntar al cerrar con datos escritos | Administradores | S | Sí |
-| 39 | Borrador también para la subtarea a medio escribir y el comentario que se está editando | Todos | M | Sí |
-| 40 | «Compartir fuera»: contar solo lo que de verdad se envió de una descarga cortada | Quien recibe el enlace | S | Sí |
-| 41 | Copias: decir en español que no se puede escribir en el disco, en vez del texto del sistema | Quien instala | S | Sí |
-| 42 | Que el reintento de un email de aviso sobreviva a un reinicio del servidor | Todos | M | Sí |
+| 30 | Importar CSV de Asana y Linear: avisar de las tareas que ya estaban terminadas (el JSON de Asana ya las aparta) | Quien migra | S | Hecha (ronda 93) |
+| 31 | Crear proyecto desde CSV: avisar de la fecha que se pierde cuando una fila pasa a ser subtarea | Quien migra | S | Hecha (ronda 93) |
+| 32 | Importar CSV de Excel que empieza por «sep=;» | Quien migra | S | Hecha (ronda 93) |
+| 33 | Guardar una plantilla con tipos o etiquetas de más o repetidos: decir cuántos sobran o cuál se repite | Administradores | S | Hecha (ronda 93) |
+| 34 | Releases, Mis tareas y Calendario: ponerse al día al volver a la pestaña, como el tablero | Todos | S | Hecha (ronda 93) |
+| 35 | Calendario: si otra persona borró la tarea que mueves, quitarla de la vista | Equipos | S | Hecha (ronda 93) |
+| 36 | Ajustes del proyecto: preguntar antes de quitar a una persona, como en Administración | Administradores | S | Hecha (ronda 93) |
+| 37 | «Asignación a persona»: no cerrar el diálogo hasta que se haya guardado | Equipos | S | Hecha (ronda 93) |
+| 38 | Nuevo usuario: preguntar al cerrar con datos escritos | Administradores | S | Hecha (ronda 93) |
+| 39 | Borrador también para la subtarea a medio escribir y el comentario que se está editando | Todos | M | Hecha (ronda 93) |
+| 40 | «Compartir fuera»: contar solo lo que de verdad se envió de una descarga cortada | Quien recibe el enlace | S | Hecha (ronda 93) |
+| 41 | Copias: decir en español que no se puede escribir en el disco, en vez del texto del sistema | Quien instala | S | Hecha (ronda 93) |
+| 42 | Que el reintento de un email de aviso sobreviva a un reinicio del servidor | Todos | M | Hecha (ronda 93) |
 | 43 | Plantilla creada desde un proyecto: llevar también los días de espera, el destino de Rutinas y la cabecera del plan | Administradores | M | Cuando se pida |
 | 44 | PDF «Plan de persona»: tablas legibles en el resumen | Equipos | M | Cuando se pida |
 | 45 | Aviso cuando el reloj del servidor da un salto | Quien instala | S | Cuando se pida |
 | 46 | Visor de Documentación: título al día si otra persona renombra | Equipos | S | Cuando se pida |
 | 47 | Ajustes → Tablero a 320 px con nombres de 60 letras sin espacios | Móvil | S | Cuando se pida |
-| 48 | Detalle abierto por dos personas: ver al momento las subtareas que añade la otra | Equipos | M | Sí |
-| 49 | Decir en su tablero, al momento, a quien le quitan el acceso a un proyecto | Equipos | S | Sí |
-| 50 | Al deshacer la creación de una tarea, decir cuántas subtareas y comentarios de otras personas se van con ella | Equipos | S | Sí |
-| 51 | Ajustes: si otra persona cambió la descripción del proyecto con el formulario abierto, avisar antes de guardar | Administradores | S | Sí |
-| 52 | Al deshacer una asignación, retirar también el aviso que recibió la persona | Equipos | S | Sí |
-| 53 | Móvil: que «atrás» cierre Filtrar, el menú de una columna y Suscribirse, como ya hace con los diálogos | Móvil | M | Sí |
-| 54 | Calendario: soltar un rango fuera de la cuadrícula lo deja donde estaba, como a una tarea suelta | Tableta | S | Sí |
-| 55 | Móvil: zonas de toque más grandes en las subtareas y en Responder, Editar y Borrar de un comentario | Móvil | S | Sí |
-| 56 | Lector de pantalla: nombre en las casillas de la descripción y título de página en el tablero del móvil | Accesibilidad | S | Sí |
-| 57 | Comprimir los datos del archivo al exportar un proyecto (los adjuntos ya vienen comprimidos) | Todos | S | Sí |
+| 48 | Detalle abierto por dos personas: ver al momento las subtareas que añade la otra | Equipos | M | Hecha (ronda 93) |
+| 49 | Decir en su tablero, al momento, a quien le quitan el acceso a un proyecto | Equipos | S | Hecha (ronda 93) |
+| 50 | Al deshacer la creación de una tarea, decir cuántas subtareas y comentarios de otras personas se van con ella | Equipos | S | Hecha (ronda 93) |
+| 51 | Ajustes: si otra persona cambió la descripción del proyecto con el formulario abierto, avisar antes de guardar | Administradores | S | Hecha (ronda 93) |
+| 52 | Al deshacer una asignación, retirar también el aviso que recibió la persona | Equipos | S | Hecha (ronda 93) |
+| 53 | Móvil: que «atrás» cierre Filtrar, el menú de una columna y Suscribirse, como ya hace con los diálogos | Móvil | M | Hecha (ronda 93) |
+| 54 | Calendario: soltar un rango fuera de la cuadrícula lo deja donde estaba, como a una tarea suelta | Tableta | S | Hecha (ronda 93) |
+| 55 | Móvil: zonas de toque más grandes en las subtareas y en Responder, Editar y Borrar de un comentario | Móvil | S | Hecha (ronda 93) |
+| 56 | Lector de pantalla: nombre en las casillas de la descripción y título de página en el tablero del móvil | Accesibilidad | S | Hecha (ronda 93) |
+| 57 | Comprimir los datos del archivo al exportar un proyecto (los adjuntos ya vienen comprimidos) | Todos | S | Hecha (ronda 93) |
 | 58 | Móvil: deslizar para pasar de una imagen a otra | Móvil | M | Cuando se pida |
 | 59 | Importar un proyecto: que los enlaces a su documentación dentro de las releases lleven al proyecto nuevo | Quien migra | M | Cuando se pida |
 | 60 | Calendario: deshacer más de un cambio seguido | Todos | M | Cuando se pida |
-| 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Cuando se pida |
+| 61 | Textos que se cortan: barra de selección con el móvil en horizontal en inglés y Novedades a 320 px | Móvil | S | Hecha (ronda 93) |
 
 ## Vueltas
 

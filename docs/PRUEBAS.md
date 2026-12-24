@@ -1285,3 +1285,29 @@ Del 13 al 15, con un teléfono Android y la app instalada.
 11. **Vista Lista** con tareas vencidas: solo se desplaza la lista, no la página.
 12. **Instalación de prueba, variables:** pon `APP_URL` sin `https://` y mira el log al arrancar: dice cómo la lee, y los enlaces de los
     emails funcionan. *Administración → Ajustes → Descargar diagnóstico* no debe traer avisos nuevos.
+
+## 42. Novedades de la ronda 93 (la versión siguiente a la v1.86.1)
+
+Con dos cuentas (la tuya y una de prueba), en dos navegadores.
+
+1. **Aviso de asignación, a los 20 s:** asigna una tarea a la otra persona. A los 20 segundos le sale el número en la campana, sin
+   recargar, y le llega el email. Asígnasela y deshazlo antes de 20 s: no le llega nada. Deshazlo después, sin que lo haya leído: el
+   aviso desaparece (el email ya enviado, no).
+2. **Subtareas a la vez:** los dos con la misma tarea abierta. Lo que uno añade, marca, ordena o borra le sale al otro al momento, y
+   lo que el otro está escribiendo no se pierde.
+3. **Quitar el acceso:** con la otra persona escribiendo un comentario en el tablero, quítala del proyecto. A ella le sale «Ya no tienes
+   acceso a este proyecto.» con «Copiar tu texto». Al quitarla, *Ajustes → Miembros* pregunta antes.
+4. **Deshacer una tarea nueva** en la que la otra persona ha añadido subtareas y comentarios: la pregunta dice cuántos se pierden.
+5. **Ajustes → General, a la vez:** cambiad los dos la descripción del proyecto. Al segundo le sale lo que guardó el primero y elige:
+   «Quedarme con la mía» o «Usar la otra».
+6. **Borradores:** escribe a medias una subtarea y edita a medias un comentario, recarga y abre la tarea: lo escrito sigue ahí.
+7. **Volver a la pestaña:** con *Calendario*, *Mis tareas* o *Releases* abiertos más de un minuto en segundo plano, cambia algo desde la
+   otra cuenta y vuelve: ya está al día.
+8. **Calendario:** arrastra el borde de una tarea de varios días y suéltalo fuera de la cuadrícula: se queda como estaba.
+9. **Teléfono, botón «atrás»:** con *Filtrar*, el menú de una columna o *Suscribirse* abiertos, «atrás» los cierra sin salir del
+   tablero. En una tarea, las casillas de las subtareas y «Responder», «Editar» y «Borrar» se aciertan con el dedo a la primera.
+10. **Importar:** pega o sube un CSV guardado con Excel que empiece por `sep=;`, y uno de Asana o Linear con tareas terminadas: entran
+    solo las pendientes y dice cuántas ha dejado fuera.
+11. **Exportar un proyecto** con pocos adjuntos: el archivo pesa mucho menos que antes, y se importa igual.
+12. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
+    descripción dice su texto.
