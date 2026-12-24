@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { afterDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, withSmtpDown, withSmtpRejecting } from "./helpers";
+import { afterDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, nowAfter, waitForLockWaiter, withSmtpDown, withSmtpRejecting } from "./helpers";
 import { flushLogs } from "../../src/lib/log";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { gatherDigest, sendDueDigests } from "../../src/lib/periodic-mail";
@@ -25,7 +25,7 @@ describe("resumen diario", () => {
     await makeTask(f, { title: "Mía", createdById: user.id });
     await makeTask(f, { title: "De otra persona", createdById: other.id });
     await makeTask(f, { title: "Sin autor", createdById: null });
-    const now = new Date();
+    const now = await nowAfter();
     const d = await gatherDigest({ id: user.id, role: "MEMBER" }, now, now.toISOString().slice(0, 10));
     assert.deepEqual(d.created.filter((x) => x.projectId === f.project.id).map((x) => x.title).sort(), ["De otra persona", "Sin autor"]);
   });
@@ -47,7 +47,7 @@ describe("resumen diario", () => {
     // Terminada y vuelta a abrir: ya no lo está.
     await done(f, "Reabierta", false);
     await db.task.updateMany({ where: { title: "Reabierta", projectId: f.project.id }, data: { columnId: f.columns.doing } });
-    const now = new Date();
+    const now = await nowAfter();
     const d = await gatherDigest({ id: user.id, role: "MEMBER" }, now, now.toISOString().slice(0, 10));
     assert.deepEqual(d.done.filter((x) => [f.project.id, foreign.project.id].includes(x.projectId)).map((x) => x.title).sort(), ["Terminada", "Terminada y archivada"]);
   });
@@ -93,7 +93,7 @@ async function countQueries<T>(fn: () => Promise<T>): Promise<{ result: T; sql: 
 describe("resumen diario: «Asignadas a ti»", () => {
   const today = () => new Date().toISOString().slice(0, 10);
   const assignedOf = async (user: { id: string }, projectId: string) =>
-    (await gatherDigest({ id: user.id, role: "MEMBER" }, new Date(), today())).assigned.filter((x) => x.projectId === projectId);
+    (await gatherDigest({ id: user.id, role: "MEMBER" }, await nowAfter(), today())).assigned.filter((x) => x.projectId === projectId);
 
   // Antes salía la tarea aunque al rato se la hubieran pasado a otra persona (solo se miraban los avisos).
   test("solo las que siguen siendo de la persona", async () => {
@@ -160,7 +160,7 @@ describe("resumen diario: «Asignadas a ti»", () => {
       await loginAs(other);
       expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: user.id, tasks: Array.from({ length: n }, (_, i) => ({ title: `T${i}`, kindId: f.kindId })) }));
       await afterDone();
-      const { result, sql } = await countQueries(() => gatherDigest({ id: user.id, role: "MEMBER" }, new Date(), today()));
+      const { result, sql } = await countQueries(async () => gatherDigest({ id: user.id, role: "MEMBER" }, await nowAfter(), today()));
       assert.equal(result.assigned.filter((x) => x.projectId === f.project.id).length, n);
       counts.push(sql.filter((s) => /^\s*SELECT/i.test(s)).length);
     }
@@ -227,7 +227,7 @@ describe("resumen diario y apagado ordenado", () => {
         await locked;
       }, { timeout: 30_000 });
       await ready;
-      const now = new Date();
+      const now = await nowAfter();
       const pass = sendDueDigests(now);
       await waitForLockWaiter();
       const exits: number[] = [];
@@ -278,7 +278,7 @@ describe("email del resumen diario", () => {
       const task = await makeTask(f, { title: "Vencida y asignada", createdById: user.id, dueDate: new Date(Date.now() - 3 * 86_400_000) });
       await db.task.update({ where: { id: task.id }, data: { assigneeId: user.id } });
       await db.notification.create({ data: { userId: user.id, actorId: other.id, taskId: task.id, type: "ASSIGNED", excerpt: "Vencida y asignada" } });
-      const now = new Date();
+      const now = await nowAfter();
       await db.user.updateMany({ where: { id: { not: user.id } }, data: { dailyDigest: false } });
       // Hace 26 h: siempre otro día en la zona de la app (con 20 h, de 20:00 a medianoche era «hoy» y no tocaba).
       await db.user.update({ where: { id: user.id }, data: { locale: "EN", dailyDigest: true, digestHour: 0, lastDigestAt: new Date(now.getTime() - 26 * 3_600_000) } });
@@ -310,7 +310,7 @@ describe("resumen diario con el SMTP caído", () => {
     await makeTask(f, { title: "Novedad", createdById: other.id });
     await db.user.updateMany({ where: { id: { notIn: [a.id, b.id] } }, data: { dailyDigest: false } });
     await db.user.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: null } });
-    const now = new Date();
+    const now = await nowAfter();
     assert.equal(await withSmtpDown(() => sendDueDigests(now)), 0);
     await flushLogs();
     assert.equal(await db.appLog.count({ where: { action: "digest.failed", userId: { in: [a.id, b.id] } } }), 1, "solo se intenta la primera persona");
@@ -323,7 +323,7 @@ describe("resumen diario con el SMTP caído", () => {
     const [me, other] = [await makeUser(), await makeUser()];
     const f = await makeProject({ members: [me, other] });
     await makeTask(f, { title: "Novedad de ayer", createdById: other.id });
-    const now = new Date();
+    const now = await nowAfter();
     await db.user.updateMany({ where: { id: { not: me.id } }, data: { dailyDigest: false } });
     await db.user.update({ where: { id: me.id }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: new Date(now.getTime() + 5 * 86_400_000) } });
     // Se intenta enviar (sin servidor de correo): con el periodo vacío no se intentaba nada.
@@ -342,7 +342,7 @@ describe("resumen diario con el SMTP caído", () => {
     await makeTask(f, { title: "Novedad", createdById: other.id });
     await db.user.updateMany({ where: { id: { notIn: [a.id, b.id] } }, data: { dailyDigest: false } });
     await db.user.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { dailyDigest: true, digestHour: 0, lastDigestAt: null } });
-    const now = new Date();
+    const now = await nowAfter();
     const failed = async () => {
       await flushLogs();
       return (await db.appLog.findMany({ where: { action: "digest.failed", userId: { in: [a.id, b.id] } }, select: { userId: true } })).map((r) => r.userId);
@@ -409,7 +409,7 @@ describe("resumen diario con el SMTP caído", () => {
       // La primera consulta de comentarios (solo la hace quien tiene marcados los comentarios) falla como un socket de PostgreSQL agotado; las demás van bien.
       let calls = 0;
       delegate.findMany = (...args) => (++calls === 1 ? Promise.reject(Object.assign(new Error("read ETIMEDOUT"), { code: "ETIMEDOUT" })) : findMany.apply(delegate, args));
-      const now = new Date();
+      const now = await nowAfter();
       assert.equal(await sendDueDigests(now), 1, "la otra persona sí lo recibe");
       await flushLogs();
       assert.equal(await db.appLog.count({ where: { action: "digest.failed", userId: { in: [a.id, b.id] } } }), 1);

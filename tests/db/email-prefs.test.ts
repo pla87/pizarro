@@ -8,7 +8,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { addComment } from "../../src/actions/tasks";
 import { sendProjectAddedMail } from "../../src/lib/auth-mail";
-import { afterDone, asUser, db, expectFail, expectOk, makeProject, makeTask, makeUser } from "./helpers";
+import { afterDone, asUser, db, expectFail, expectOk, makeProject, makeTask, makeUser, nowAfter } from "./helpers";
 import { mentionToken } from "../../src/lib/mentions";
 import { deliver, emailWanted, notifyReportUnsubscribed, notifyShareRevoked } from "../../src/lib/notify";
 import { gatherDigest, sendDueDigests } from "../../src/lib/periodic-mail";
@@ -122,7 +122,7 @@ describe("envío al momento y en el resumen", () => {
     const { author, reader, f, task } = await setup({ dailyDigest: true, digestHour: 0, lastDigestAt: null, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: true });
     await mention(author, reader, task.id);
     assert.equal((await mails()).filter((m) => m.to === reader.email).length, 0, "con resumen diario no sale al momento");
-    const now = new Date();
+    const now = await nowAfter();
     const today = now.toISOString().slice(0, 10);
     const prefs = await db.user.findUniqueOrThrow({ where: { id: reader.id }, select: { id: true, role: true, notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true } });
     const d = await gatherDigest(prefs, now, today);
@@ -133,7 +133,7 @@ describe("envío al momento y en el resumen", () => {
     assert.deepEqual([without.mentions, without.notes], [[], []]);
     const mine = await makeTask(f, { createdById: author.id });
     await db.task.update({ where: { id: mine.id }, data: { assigneeId: reader.id } });
-    const later = new Date();
+    const later = await nowAfter();
     const none = await gatherDigest(prefs, later, today);
     assert.deepEqual([none.assigned, none.dueToday, none.overdue], [[], [], []]);
     const all = await gatherDigest({ ...prefs, notifyAssignedEmail: true }, later, today);
@@ -146,13 +146,13 @@ describe("envío al momento y en el resumen", () => {
     await db.user.updateMany({ where: { id: { not: reader.id }, dailyDigest: true }, data: { dailyDigest: false } });
     const mine = async () => (await mails()).filter((m) => m.to === reader.email && m.subject.includes("resumen diario")).length;
     await db.user.update({ where: { id: reader.id }, data: { emailNotices: false } });
-    await sendDueDigests(new Date());
+    await sendDueDigests(await nowAfter());
     assert.equal(await mine(), 0);
     await db.user.update({ where: { id: reader.id }, data: { emailNotices: true, notifyEmail: false, notifyAssignedEmail: false, notifyDueEmail: false, notifyCommentEmail: false } });
-    await sendDueDigests(new Date());
+    await sendDueDigests(await nowAfter());
     assert.equal(await mine(), 0);
     await db.user.update({ where: { id: reader.id }, data: { notifyDueEmail: true } });
-    await sendDueDigests(new Date());
+    await sendDueDigests(await nowAfter());
     assert.equal(await mine(), 1);
   });
 
@@ -240,7 +240,7 @@ describe("revisión de «Avisos por email» (vuelta 2)", () => {
       { userId: reader.id, actorId: author.id, taskId: task.id, type: "DUE_CHANGED", excerpt: "x" },
       { userId: reader.id, actorId: null, taskId: task.id, type: "WAITING", excerpt: "y" },
     ] });
-    const now = new Date();
+    const now = await nowAfter();
     const today = now.toISOString().slice(0, 10);
     const d = await gatherDigest(reader, now, today);
     assert.deepEqual(d.changes?.map((i) => [i.taskId, i.count]), [[task.id, 2]]);
@@ -268,7 +268,7 @@ describe("revisión de «Avisos por email» (vuelta 2)", () => {
     // En «mentioned», un comentario con mención (ya sale en menciones) y otro sin ella.
     const withMention = await db.taskComment.create({ data: { taskId: mentioned.id, authorId: author.id, body: "con mención" } });
     await db.notification.create({ data: { userId: reader.id, actorId: author.id, taskId: mentioned.id, commentId: withMention.id, type: "MENTION", excerpt: "m" } });
-    const now = new Date();
+    const now = await nowAfter();
     const d = await gatherDigest(reader, now, now.toISOString().slice(0, 10));
     assert.deepEqual(new Set(d.comments.map((i) => i.taskId)), new Set([followed.id, explicit.id, mentioned.id]));
     assert.equal(d.comments.find((i) => i.taskId === mentioned.id)?.count, 1, "el comentario con mención no se cuenta otra vez");

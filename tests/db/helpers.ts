@@ -188,6 +188,16 @@ export const NOT_FOUND = /No encontrado o sin acceso/;
 export const FORBIDDEN = /No tienes permiso/;
 export const SESSION_EXPIRED = /Sesión caducada/;
 
+/**
+ * «Ahora», ya pasado el milisegundo de lo último que se ha creado. El resumen diario trae lo de antes de ese instante, sin
+ * incluirlo (lo que caiga justo en él sale en el siguiente): con un `new Date()` a secas, a veces era el mismo.
+ */
+export async function nowAfter(): Promise<Date> {
+  const t = Date.now();
+  while (Date.now() <= t + 1) await new Promise((r) => setTimeout(r, 1));
+  return new Date();
+}
+
 /** Espera a que terminen las tareas lanzadas con `after()` de next/server (ver stubs/server.mjs). */
 export async function afterDone(): Promise<void> {
   const g = globalThis as unknown as { __pzAfter?: Promise<unknown>[] };

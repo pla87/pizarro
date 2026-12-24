@@ -6,7 +6,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { afterDone, asUser, db, expectOk, loginAs, makeProject, makeUser } from "./helpers";
+import { afterDone, asUser, db, expectOk, loginAs, makeProject, makeUser, nowAfter } from "./helpers";
 import { createNote, deleteDocument, deleteDocumentForever, saveNote } from "../../src/actions/documents";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { mentionToken } from "../../src/lib/mentions";
@@ -129,7 +129,7 @@ describe("notas: avisos de mención", () => {
     assert.deepEqual(sent.map((s) => s.userId), [now_.id]);
 
     // El resumen diario trae las menciones en notas de quien las tiene marcadas (con cualquier frecuencia; solo se envía a quien lo eligió).
-    const nowDate = new Date();
+    const nowDate = await nowAfter();
     const today = nowDate.toISOString().slice(0, 10);
     const digestOf = async (u: { id: string }) => {
       const row = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { id: true, role: true, notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true } });
