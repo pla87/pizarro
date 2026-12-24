@@ -56,6 +56,44 @@ describe("deshacer con cambios ajenos posteriores", () => {
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Propia");
   });
 
+  test("si otra persona ha deshecho lo suyo después, también se pregunta: no vuelve lo que acaba de quitar", async () => {
+    const { ana, luis, f } = await team();
+    const pid = f.project.id;
+    const task = await makeTask(f, { title: "Con fecha" });
+    const row = () => db.task.findUniqueOrThrow({ where: { id: task.id } });
+    const force = async () => expectOk(await undoChecked(pid, null, expectOk(await undoChecked(pid)).conflict!.entryId));
+    await loginAs(luis);
+    expectOk(await updateTask(task.id, { dueDate: "2027-01-01" }));
+    await loginAs(ana);
+    expectOk(await updateTask(task.id, { dueDate: "2027-01-10" }));
+    await loginAs(luis);
+    await force();
+    assert.equal((await row()).dueDate, null);
+    await loginAs(ana);
+    const res = expectOk(await undoChecked(pid));
+    assert.match(res.conflict?.message ?? "", /Esto ha cambiado después/);
+    assert.equal((await row()).dueDate, null, "no vuelve la fecha que Luis acaba de quitar");
+    // Si Luis rehace lo suyo, todo está como lo dejó Ana: ya no hay nada que preguntar.
+    await loginAs(luis);
+    expectOk(await redoChecked(pid));
+    await loginAs(ana);
+    assert.equal(expectOk(await undoChecked(pid)).conflict, undefined);
+
+    // Mover y reordenar: la tarjeta no salta de columna sin preguntar.
+    const [a, b] = [await makeTask(f, { title: "A" }), await makeTask(f, { title: "B" })];
+    await loginAs(luis);
+    expectOk(await moveTask(b.id, f.columns.doing, null, null));
+    await loginAs(ana);
+    expectOk(await moveTask(b.id, f.columns.doing, null, null));
+    expectOk(await updateTask(b.id, { title: "B (Ana)" }));
+    expectOk(await updateTask(a.id, { title: "A (Ana)" }));
+    await loginAs(luis);
+    await force();
+    await loginAs(ana);
+    assert.equal(expectOk(await undoChecked(pid)).conflict, undefined, "otra tarea: sin preguntar");
+    assert.ok(expectOk(await undoChecked(pid)).conflict, "la que ha movido Luis: se pregunta");
+  });
+
   test("deshacer la creación: avisa con su nombre y con lo que añadió (que se borraría); aceptar la borra", async () => {
     const { me, ana, f } = await team();
     await loginAs(me);

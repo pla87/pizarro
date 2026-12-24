@@ -157,6 +157,35 @@ async function applyChecked(kind: UndoKind, user: { id: string }, pid: string, e
 
 type Entry = NonNullable<Awaited<ReturnType<typeof db.undoEntry.findFirst>>>;
 
+/** Ids de tareas, columnas y filas que nombra una entrada (y la tarea en la que se hizo). */
+function idsIn(ops: unknown, taskId: string | null): Set<string> {
+  const ids = new Set([...JSON.stringify(ops).matchAll(/"(?:id|taskId)":"([^"]+)"/g)].map((m) => m[1]!));
+  if (taskId) ids.add(taskId);
+  return ids;
+}
+
+/**
+ * Lo que otras personas pueden deshacer, hecho después de `entry` y sobre lo mismo. Deshacer o rehacer no deja historial (lo
+ * quita o lo devuelve con su fecha), así que a esas personas no se les preguntaba y volvía a poner lo que se acababa de quitar:
+ * quien aplica `entry` les deja la huella de antes (ver markForeign).
+ */
+async function foreignLater(userId: string, projectId: string, entry: Entry): Promise<{ id: string; ops: UndoOp[] }[]> {
+  const rows = await db.undoEntry.findMany({
+    where: { projectId, userId: { not: userId }, kind: "UNDO", fingerprint: null, createdAt: { gt: entry.createdAt } },
+    orderBy: { createdAt: "desc" }, take: 200, select: { id: true, taskId: true, ops: true },
+  });
+  if (!rows.length) return [];
+  const mine = idsIn(entry.ops, entry.taskId);
+  return rows.filter((r) => [...idsIn(r.ops, r.taskId)].some((id) => mine.has(id))).map((r) => ({ id: r.id, ops: r.ops as unknown as UndoOp[] }));
+}
+
+/** A las que ya no ven lo que dejaron, su huella de antes: al deshacerlas se pregunta («Esto ha cambiado después»). */
+async function markForeign(projectId: string, foreign: { id: string; ops: UndoOp[] }[], before: string[]): Promise<void> {
+  if (!foreign.length) return;
+  const now = await fingerprintsOf(projectId, foreign);
+  for (const [i, f] of foreign.entries()) if (now[i] !== before[i]) await db.undoEntry.updateMany({ where: { id: f.id, fingerprint: null }, data: { fingerprint: before[i] } });
+}
+
 /** Aplica una entrada concreta de la pila (la última o una elegida) y deja la contraria para alternar. */
 async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, entry: Entry, opts: { force?: boolean } = {}): Promise<Result> {
   const undo = kind === "UNDO";
@@ -188,9 +217,13 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   // salen de una sola lectura del estado (fingerprintsOf), antes y después de aplicar, no de una lectura por entrada.
   let siblings: { id: string; ops: unknown; fingerprint: string | null }[];
   let prints: string[];
+  let foreign: { id: string; ops: UndoOp[] }[];
+  let foreignPrints: string[];
   try {
     siblings = await db.undoEntry.findMany({ where: { userId: user.id, projectId: pid, fingerprint: { not: null }, id: { not: entry.id } }, select: { id: true, ops: true, fingerprint: true } });
     prints = await fingerprintsOf(pid, [...(entry.fingerprint ? [{ ops }] : []), ...siblings.map((s) => ({ ops: s.ops as unknown as UndoOp[] }))]);
+    foreign = await foreignLater(user.id, pid, entry);
+    foreignPrints = foreign.length ? await fingerprintsOf(pid, foreign) : [];
   } catch (err) {
     await restore();
     throw err;
@@ -258,6 +291,7 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   if (changed.length) {
     await db.$executeRaw`UPDATE "UndoEntry" AS u SET "fingerprint" = v."fp" FROM (VALUES ${Prisma.join(changed)}) AS v("id", "fp") WHERE u."id" = v."id"`;
   }
+  await markForeign(pid, foreign, foreignPrints);
   const [remaining, redoable] = await Promise.all([
     db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "UNDO", createdAt: { gt: undoSince() } } }),
     db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "REDO", createdAt: { gt: undoSince() } } }),
