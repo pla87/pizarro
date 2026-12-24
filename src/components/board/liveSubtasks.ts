@@ -36,6 +36,9 @@ export function useLiveSubtasks({ taskId, detail, setDetail, initialDetail, edit
   const changes = useRef(0);
   /** Falta volver a leer: llegó un aviso cuando no se podía aplicar. */
   const stale = useRef(false);
+  /** De lo que falta por leer, algo es de otra persona (o no se sabe): entra en cómo estaba al abrir. */
+  const foreign = useRef(false);
+  const me = board.currentUserId;
   const request = useRef<() => void>(() => {});
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,10 +55,15 @@ export function useLiveSubtasks({ taskId, detail, setDetail, initialDetail, edit
       if (!alive || !res?.ok) return;
       const now = shown.current;
       if (now.subtasks !== before || now.dragging || changes.current !== at) return request.current();
+      const theirs = foreign.current;
+      // Con una a medio renombrar se vuelve a leer al terminar: lo ajeno que falte sigue siendo ajeno.
+      foreign.current = theirs && !!now.editingId;
       const next = mergeSubtasks(before, res.data, now.editingId);
       if (now.editingId) stale.current = true;
       if (sameSubtasks(before, next)) return;
-      if (initialDetail.current) initialDetail.current = { ...initialDetail.current, subtasks: rebaseSubtasks(initialDetail.current.subtasks, before, next) };
+      // Un aviso de la propia persona (su Ctrl+Z, otra pestaña) no cambia cómo estaba al abrir: lo que ha hecho desde
+      // entonces, también lo que acaba de pegar mientras se leía, sigue siendo suyo y «Cerrar sin guardar» lo deshace.
+      if (theirs && initialDetail.current) initialDetail.current = { ...initialDetail.current, subtasks: rebaseSubtasks(initialDetail.current.subtasks, before, next) };
       // Si han borrado la que tiene el foco, pasa a la de al lado (caía en <body>).
       if (document.activeElement instanceof HTMLElement && before.some((s) => !next.some((x) => x.id === s.id))) keepFocusNear(document.activeElement);
       setDetail((d) => (d ? { ...d, subtasks: next } : d));
@@ -65,7 +73,10 @@ export function useLiveSubtasks({ taskId, detail, setDetail, initialDetail, edit
       timer = setTimeout(() => void refresh(), LIVE_DELAY_MS);
     };
     const onChange = (e: Event) => {
-      if (touchesSubtasks((e as CustomEvent<RemoteChange>).detail, taskId)) request.current();
+      const change = (e as CustomEvent<RemoteChange>).detail;
+      if (!touchesSubtasks(change, taskId)) return;
+      if (change.userId !== me) foreign.current = true;
+      request.current();
     };
     window.addEventListener(REMOTE_CHANGE_EVENT, onChange);
     return () => {
@@ -74,7 +85,7 @@ export function useLiveSubtasks({ taskId, detail, setDetail, initialDetail, edit
       request.current = () => {};
       window.removeEventListener(REMOTE_CHANGE_EVENT, onChange);
     };
-  }, [taskId, setDetail, initialDetail]);
+  }, [taskId, setDetail, initialDetail, me]);
   const loaded = !!detail;
   useEffect(() => {
     if (stale.current && loaded && !editingId && !dragging) request.current();

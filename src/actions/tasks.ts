@@ -1794,7 +1794,10 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Lo que otras personas hicieron en el rato no se pisa: se lee de sus entradas y de su historial.
     // Siempre se consulta lo que hicieron otras personas: lo que tocaron después no se revierte, ni con pilas completas.
     const others = await othersActivity(user.id, projectId, id, openedAt);
-    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), others);
+    // Una subtarea que creó ella en el rato no estaba al abrir, aunque la instantánea la traiga (el refresco en vivo del
+    // detalle pudo tomarla por la de otra persona): se quita como las demás suyas.
+    const opened = snap.subtasks?.filter((s) => !mine.subtasksMade.has(s.id));
+    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, opened, subs.map((s) => s.id), others);
     else {
       // Lo que se sabe que tocaron otras personas (todo, si `others.complete`; si no, al menos eso) queda como lo dejaron.
       // El texto (título y descripción) no: lo protege `since` más abajo, con su aviso.
@@ -1866,8 +1869,8 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     const subCreate: { id: string; title: string; done: boolean; position: number }[] = [];
     const subUpdate: { id: string; data: { title?: string; done?: boolean; position?: number } }[] = [];
     const subDelete: string[] = [];
-    if (snap.subtasks) {
-      const want = new Map(snap.subtasks.map((s) => [s.id, s]));
+    if (opened) {
+      const want = new Map(opened.map((s) => [s.id, s]));
       for (const s of subs) {
         const w = want.get(s.id);
         if (!w) {

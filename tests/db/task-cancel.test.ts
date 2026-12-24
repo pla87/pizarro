@@ -352,6 +352,28 @@ describe("Cancelar solo deshace lo que hizo esa persona desde que abrió el deta
     assert.equal(await db.taskLink.count({ where: { id: linkA.id } }), 0);
   });
 
+  test("una subtarea creada aquí se quita aunque la instantánea la traiga (el refresco en vivo la tomó por ajena); la que se borró y volvió con Ctrl+Z, no", async () => {
+    const me = await makeUser();
+    const f = await makeProject({ members: [me] });
+    const task = await makeTask(f, { subtasks: ["había", "borrada y devuelta", "borrada"] });
+    await new Promise((r) => setTimeout(r, 20));
+    const snap = await snapshotOf(task.id);
+    const [, back, gone] = snap.subtasks!;
+    await loginAs(me);
+    expectOk(await deleteSubtask(back!.id));
+    expectOk(await undoLast(f.project.id));
+    const [mine, minePurged] = [expectOk(await addSubtask(task.id, "mía")), expectOk(await addSubtask(task.id, "mía y borrada"))];
+    expectOk(await deleteSubtask(minePurged.id));
+    expectOk(await deleteSubtask(gone!.id));
+    const wrong = [mine, minePurged].map((s, i) => ({ id: s.id, title: `mía ${i}`, done: false, position: 90_000 + i }));
+    assert.equal(expectOk(await restoreTaskSnapshot(task.id, { ...snap, subtasks: [...snap.subtasks!, ...wrong] })).changed, true);
+    const titles = async () => (await db.subtask.findMany({ where: { taskId: task.id }, orderBy: { position: "asc" } })).map((s) => s.title);
+    assert.deepEqual(await titles(), ["había", "borrada y devuelta", "borrada"]);
+    // «Deshacer» lo descartado la devuelve.
+    expectOk(await undoLast(f.project.id));
+    assert.deepEqual(await titles(), ["había", "borrada y devuelta", "mía"]);
+  });
+
   test("con solo cambios de otras personas no hace nada ni deja entrada", async () => {
     const { a, b, f } = await twoPeople();
     const task = await makeTask(f, { title: "T" });

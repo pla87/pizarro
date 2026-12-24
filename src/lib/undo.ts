@@ -354,6 +354,8 @@ interface TouchedTask {
   subtaskFields: Map<string, Set<SubtaskKey>>;
   subtaskBefore: Map<string, Partial<Record<SubtaskKey, unknown>>>;
   subtasksCreated: Set<string>;
+  /** De las creadas, las que seguro que no estaban antes: su primera entrada del rato es de haberla creado (no de devolverla). */
+  subtasksMade: Set<string>;
   subtasksDeleted: Map<string, Deleted<SubtaskRow>>;
   attachmentsCreated: Set<string>;
   attachmentsDeleted: Map<string, Deleted<AttachmentRow>>;
@@ -377,7 +379,7 @@ function noteDeleted<R extends { id: string }>(map: Map<string, Deleted<R>>, row
  */
 export function touchedTask(entries: { kind: UndoKind; ops: unknown }[], taskId: string): TouchedTask {
   const out: TouchedTask = {
-    fields: new Set(), labels: false, subtaskFields: new Map(), subtaskBefore: new Map(), subtasksCreated: new Set(), subtasksDeleted: new Map(),
+    fields: new Set(), labels: false, subtaskFields: new Map(), subtaskBefore: new Map(), subtasksCreated: new Set(), subtasksMade: new Set(), subtasksDeleted: new Map(),
     attachmentsCreated: new Set(), attachmentsDeleted: new Map(), linksCreated: new Set(), linksDeleted: new Map(), spawned: new Set(), labelsCreated: new Set(),
   };
   for (const e of entries) {
@@ -406,7 +408,10 @@ export function touchedTask(entries: { kind: UndoKind; ops: unknown }[], taskId:
           out.subtaskBefore.set(op.id, before);
           break;
         }
-        case "subtask.remove": out.subtasksCreated.add(op.id); break;
+        case "subtask.remove":
+          out.subtasksCreated.add(op.id);
+          if (e.kind === "UNDO" && !out.subtasksDeleted.has(op.id)) out.subtasksMade.add(op.id);
+          break;
         case "subtask.restore": if (op.row.taskId === taskId) noteDeleted(out.subtasksDeleted, op.row, e.kind); break;
         case "attachment.remove": out.attachmentsCreated.add(op.id); break;
         case "attachment.restore": if (op.row.taskId === taskId) noteDeleted(out.attachmentsDeleted, op.row, e.kind); break;
