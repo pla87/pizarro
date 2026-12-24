@@ -25,7 +25,7 @@ el diálogo que se cierra al archivar, la copia de un duplicado) y lo que escrib
 tarea, `TaskEvent`) se comprueban con `L.eqEventually` / `L.checkEventually`, no justo después de ver el cambio en la BD;
 lo optimista (arrastrar, Alt+flechas) puede comprobarse al momento. Recargar y navegar con `L.reload` / `L.goto`: si la
 respuesta de una acción llega justo al empezar la recarga, Chromium la cancela (`net::ERR_ABORTED; maybe frame was
-detached?`) y se repite.
+detached?`, o ningún error y la página que no llega a pedirse) y se repite.
 
 ### Instalación desde cero
 
@@ -33,7 +33,7 @@ Base vacía (la borra y la crea: solo nombres `pz_*`, distinta de la de la QA) y
 con el buzón de pruebas, en el puerto de `BASE` (debe estar libre). Comprueba que `npm start` hace las tareas de arranque
 (código de `/setup` en la terminal, `system.boot`, plantillas, historial de versiones), el asistente (cambiar de idioma
 en el paso 2 no lo reinicia; el acceso sale en el idioma elegido), el segundo paso obligatorio del admin con un solo
-«Atrás», *Administración → Ajustes → Instalación*, el email de prueba, invitar en otro idioma y «Reenviar invitación»,
+«Atrás», *Administración → Ajustes → Instalación*, el aviso de que el reloj del servidor ha dado un salto, el email de prueba, invitar en otro idioma y «Reenviar invitación»,
 el idioma al pasar de `/reset` al acceso, cambiar de idioma en «Mi perfil» sin desmontar la página y el detalle de una
 tarea sin Google. Anota los avisos de Node del servidor con `e2e/warn-hook.mjs` y falla si aparece el de pg
 «client is already executing a query».
@@ -435,7 +435,8 @@ cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-
 crear), las apariciones futuras previstas en el calendario (tenues, con borde discontinuo e icono de repetir, abren la
 tarea original; ninguna hoy ni antes, ni de una tarea repetida sin fecha límite; un mes dos años después), la serie con
 `RRULE` en la suscripción `.ics`, y lo mismo a 390 px. Desde la ronda 89 (`undo`), «Deshacer» del calendario no toca otro
-cambio posterior y la cabecera del móvil sigue a la vista.
+cambio posterior y la cabecera del móvil sigue a la vista; desde la ronda 94, Ctrl+Z deshace varios cambios uno a uno, dice cuándo no
+quedan y se salta el de una tarea borrada.
 Desde la ronda 93, `suelta`: soltar una barra de varios días (tarea o entregable) fuera de la cuadrícula no la mueve, con el
 ratón y con el dedo.
 Y `borrada`: mover algo que otra persona ha borrado lo quita de la vista y deja el foco en lo de al lado.
@@ -658,10 +659,12 @@ desde ⋯ la quita de la lista; en la papelera se ve su texto y se restaura. `en
 abierta luego desde la lista, la dirección no lo lleva; con Atrás se cierra igual, sin salir de la página; un `?doc=` que
 no existe avisa «Ese documento ya no está en la Documentación» y también se quita. Caza de bugs rv8: abierta desde un
 aviso de la campana (sin recargar) y cerrada con Atrás, otro Atrás vuelve a Avisos, Adelante a la lista sin `?doc=` y otro
-Adelante vuelve a abrir la nota con su `?doc=` (la dirección y el visor coinciden; recargar enseña lo mismo). Misma base y servidor:
+Adelante vuelve a abrir la nota con su `?doc=` (la dirección y el visor coinciden; recargar enseña lo mismo). Ronda 94: en `buscar`,
+la nota a la que se le quita la palabra buscada deja de salir; y `titulo`: la nota abierta coge el nombre que le ponga otra persona al
+volver a la pestaña, sin pisar el que se esté escribiendo. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs   # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,titulo,conflicto,visual,papelera (crear va siempre)
 ```
 
 ## Cuentas
@@ -867,13 +870,14 @@ de página. **flotantes**: al cerrar «Nueva tarea» el foco vuelve al «+»; un
 el «atrás» del navegador. **teclado**: con la zona visible encogida, los avisos salen por encima (iOS) y el pie de una nota se recoge
 (Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**:
 un menú abierto se cierra si su botón deja de verse. **estrecho**: los textos de la barra de selección (844 y 1280 px, en español y en
-inglés), de Novedades y de «Proyectos existentes» (320 px) caben. **lector**: el tablero tiene un solo título de página, también en el
+inglés), de Novedades, de «Proyectos existentes» y, con nombres de 60 letras sin espacios, de *Ajustes → Tablero* (320 px) caben.
+**visor** (ronda 94): en la imagen ampliada, deslizar el dedo pasa de una a otra; un roce, un gesto vertical o dos dedos, no. **lector**: el tablero tiene un solo título de página, también en el
 móvil, y cada casilla de una descripción se llama como su línea. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un
 fallo el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los
 colores se distinguen.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,visor,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
 ```
 
 ## Accesibilidad

@@ -268,8 +268,25 @@ async function navigateRetrying(go) {
   }
 }
 export const goto = (page, url, opts) => navigateRetrying(() => page.goto(url, opts));
+/**
+ * A veces Chromium cancela así la recarga sin dar ningún error, y Playwright la espera 30 s: si en 5 s ni ha salido la
+ * petición de la página, cuenta como cancelada. Una que ha salido y no contesta falla como siempre.
+ */
+async function reloadOnce(page) {
+  let sent = false;
+  const onRequest = (r) => { sent ||= r.isNavigationRequest(); };
+  page.on("request", onRequest);
+  try {
+    const going = page.reload().then(() => true);
+    going.catch(() => {});
+    if (!(await Promise.race([going, sleep(5000)])) && !sent) throw new Error("net::ERR_ABORTED: la recarga no llegó a salir");
+    await going;
+  } finally {
+    page.off("request", onRequest);
+  }
+}
 export async function reload(page) {
-  await navigateRetrying(() => page.reload());
+  await navigateRetrying(() => reloadOnce(page));
   await board(page);
 }
 /** Espera a que el canal en vivo (SSE) del tablero esté abierto: la raíz del tablero lleva data-live="open" (Board.tsx). */

@@ -206,7 +206,7 @@ if (only.includes("escapar")) {
   await rel.getByRole("button", { name: "Marcar como desplegado" }).click();
   await page.locator("[role=dialog]").filter({ hasText: "Desplegar la release" }).getByRole("button", { name: "Marcar como desplegado" }).click();
   await L.eqEventually("ESC: la release guardada lleva ese Markdown", async () => (await L.q(`SELECT content FROM "Release" WHERE "projectId"=$1 ORDER BY number DESC LIMIT 1`, [PID]))[0]?.content ?? null, md);
-  await page.goto(`${L.BASE}/p/${PID}/releases`);
+  await L.goto(page, `${L.BASE}/p/${PID}/releases`);
   const entry = page.locator("article h2 button[aria-expanded]").first();
   await entry.waitFor({ timeout: 15000 });
   await entry.click();

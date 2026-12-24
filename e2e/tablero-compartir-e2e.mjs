@@ -14,6 +14,8 @@ const TITLE = "Artículo compartido r57";
 const URL_SHARED = "https://example.com/articulo-r57";
 
 await L.prepareUsers();
+// El texto de la descripción se lee en el editor con barra: otra suite puede haber dejado el modo Markdown.
+await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
 await L.cleanBoard();
 const proj = await L.project();
 
