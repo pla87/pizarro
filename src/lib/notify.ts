@@ -552,6 +552,8 @@ export async function notifyTask(opts: {
   excerpt: string;
   /** Comentario que provoca el aviso (COMMENT, REPLY y MENTION de un comentario). */
   commentId?: string;
+  /** Tope propio de sus envíos externos, si no es el de la acción en curso (ActionContext.notifyBucket). */
+  bucket?: { key: string; limit: number } | null;
   /** Fuera de una petición (planificador): el envío externo se hace aquí mismo, sin `after`. */
   immediate?: boolean;
 }): Promise<{ recipients: string[] }> {
@@ -570,7 +572,7 @@ export async function notifyTask(opts: {
   });
   const createdIds = created.map((c) => c.id);
   // Por email, Telegram o WhatsApp solo si la persona lo quiere para este tipo (lo decide deliver).
-  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds);
+  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds, opts.bucket);
   logEvent({
     category: "notify", action: `notify.${opts.type.toLowerCase()}`, label: { k: "{n} aviso(s) {type} creados ({external} con envío externo)", p: { n: createdIds.length, type: opts.type, external: external.size } },
     userId: opts.actorId ?? undefined, projectId: opts.projectId,
@@ -625,7 +627,7 @@ async function withinHourly<R extends { userId: string }>(rows: R[], by: string 
  * se limitan: uno por persona y tarea cada 10 minutos (con otra fecha límite, sale siempre) y un tope por hora: por autor o, en los avisos del sistema,
  * por destinatario; lo hecho desde «Compartir fuera», por enlace (el cubo de la acción, ActionContext.notifyBucket).
  */
-async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, projectId: string, excerpt: string, recipientIds: string[], newIds: string[]): Promise<Set<string>> {
+async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, projectId: string, excerpt: string, recipientIds: string[], newIds: string[], ownBucket?: { key: string; limit: number } | null): Promise<Set<string>> {
   const since = new Date(Date.now() - DEDUPE_MINUTES * 60_000);
   const recent = await db.notification.findMany({
     where: {
@@ -652,7 +654,7 @@ async function externalAllowed(actorId: string | null, type: NotificationKind, t
     loadMessagingConfig(),
   ]);
   const wanted = new Set(prefs.filter((u) => externalWanted(type, u, messaging)).map((u) => u.id));
-  const bucket = actionContext.getStore()?.notifyBucket ?? null;
+  const bucket = ownBucket ?? actionContext.getStore()?.notifyBucket ?? null;
   const allowed = new Set<string>();
   for (const id of recipientIds) {
     if (skip.has(id) || !wanted.has(id)) continue;

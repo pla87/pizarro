@@ -1,7 +1,7 @@
 // Avisos (menciones, asignaciones) y quién los recibe según la visibilidad del proyecto, contra PostgreSQL real.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
+import { assignedDone, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND } from "./helpers";
 import { addComment, createTask, createTasks, updateTask } from "../../src/actions/tasks";
 import { mentionToken } from "../../src/lib/mentions";
 import { deliver, mentionEmail } from "../../src/lib/notify";
@@ -198,6 +198,7 @@ describe("avisos de asignación en lote", () => {
     const f = await makeProject({ members: [actor, assignee] });
     await loginAs(actor);
     const made = expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: [{ title: "Uno", kindId: f.kindId }, { title: "Dos", kindId: f.kindId }] }));
+    await assignedDone();
     const notes = await db.notification.findMany({ where: { userId: assignee.id, type: "ASSIGNED" } });
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.taskId, made[0]!.id);
@@ -212,6 +213,7 @@ describe("avisos de asignación en lote", () => {
     const f = await makeProject({ members: [actor, assignee] });
     await loginAs(actor);
     expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: ["a", "b", "c"].map((title) => ({ title, kindId: f.kindId })) }));
+    await assignedDone();
     const n = await db.notification.findFirstOrThrow({ where: { userId: assignee.id, type: "ASSIGNED" } });
     const en = makeT("en");
     assert.equal(notificationBody("ASSIGNED", n.excerpt, en, "en-US"), "3 tasks");
@@ -240,6 +242,7 @@ describe("avisos de asignación en lote", () => {
     }
     // Una sola tarea: el extracto sigue siendo su título.
     expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: assignee.id, tasks: [{ title: "Sola", kindId: f.kindId }] }));
+    await assignedDone();
     const one = await db.notification.findFirstOrThrow({ where: { userId: assignee.id, type: "ASSIGNED", excerpt: { not: n.excerpt } } });
     assert.equal(notificationBody("ASSIGNED", one.excerpt, en, "en-US"), "Sola");
   });

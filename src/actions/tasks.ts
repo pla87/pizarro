@@ -38,8 +38,8 @@ import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
 import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
+import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
-import { assignedBatchExcerpt } from "@/lib/notification-text";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
 import { isFollowing } from "@/lib/followers";
 import { loadTaskHistory } from "@/lib/task-events";
@@ -251,7 +251,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const descMentions = extractMentionIds(data.description);
     await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: descMentions, text: data.description });
     await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
-    if (assigneeId) await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: [assigneeId], excerpt: makeExcerpt(data.title) });
+    if (assigneeId) await queueAssignedNotices([{ taskId: task.id, from: null }], user.id);
     return withClip(await loadBoardTask(task.id), clipOf(input.title));
   });
 }
@@ -385,9 +385,7 @@ export async function createTasks(input: z.input<typeof createManySchema>, reque
     await noteTaskCreated(user.id, data.projectId, data.columnId);
     describeAction("Creó {count} en «{col}»: {titles}", { count: tasksN(ids.length), col: await columnName(data.columnId), titles: cutText(data.tasks.map((t) => `«${mentionsToPlain(t.title)}»`).join(", "), 600) }, { taskIds: ids });
     // Un solo aviso para todo el lote (enlaza a la primera tarea), como createTask pero sin inundar al responsable.
-    if (assigneeId && ids[0]) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: ids[0], projectId: data.projectId, recipientIds: [assigneeId], excerpt: ids.length === 1 ? makeExcerpt(data.tasks[0]!.title) : assignedBatchExcerpt(ids.length) });
-    }
+    if (assigneeId) await queueAssignedNotices(ids.map((id) => ({ taskId: id, from: null })), user.id);
     const rows = await loadBoardTasksByIds(ids);
     // `ids` conserva el orden de entrada (la tarea i es la línea i): ahí se sabe qué título llegó demasiado largo.
     const clips = new Map(ids.map((id, i) => [id, clipOf(input.tasks[i]?.title)] as const));
@@ -494,7 +492,7 @@ export async function duplicateTask(taskId: string, target?: z.input<typeof dupl
       return { id: row.id, notify: rule && rule.assigneeId !== src.assigneeId ? rule : null };
     });
     addUndo({ t: "task.remove", id: copy.id });
-    if (copy.notify) await notifyAssigned(copy.notify, [copy.id], user.id, [{ id: copy.id, title }]);
+    if (copy.notify) await notifyAssigned(copy.notify, [{ taskId: copy.id, from: null }], user.id);
     noteTasks([copy.id]);
     if (evergreen) describeAction("Duplicó «{title}» como fija en «{col}»", { title: mentionsToPlain(src.title), col: await columnName(columnId) }, { taskId: copy.id });
     else if (columnId === src.columnId) describeAction("Duplicó «{title}»", { title: mentionsToPlain(src.title) }, { taskId: copy.id });
@@ -915,9 +913,9 @@ async function applyTaskUpdate(
     }
     // Asignación y cambio de fecha: avisan a la persona asignada (nunca a quien hace el cambio).
     const assigneeChanged = data.assigneeId !== undefined && data.assigneeId !== prev.assigneeId;
-    if (assigneeChanged && data.assigneeId) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId, projectId, recipientIds: [data.assigneeId], excerpt: makeExcerpt(data.title ?? prev.title) });
-    }
+    // La asignación, a los pocos segundos y a quien la tenga entonces (assigned-notices.ts): también se anota al dejarla sin
+    // nadie, para que quitar a la persona y volver a ponerla no la avise de lo que ya tenía.
+    if (assigneeChanged) await queueAssignedNotices([{ taskId, from: prev.assigneeId }], user.id);
     const oldDue = dateToIso(prev.dueDate);
     const assigneeNow = data.assigneeId !== undefined ? data.assigneeId : prev.assigneeId;
     // Cambio de fecha: no avisa al instante, sino tras unos minutos sin más cambios y con la fecha final
@@ -1994,6 +1992,7 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     }
     forgetAttachments([...attDelete, ...spawnedAtts]);
     if (fields.columnId !== undefined) await resolvePositionTies([id]);
+    if (fields.assigneeId !== undefined) await settleUndoneAssignees(new Map([[id, task.assigneeId]]), user.id, openedAt);
     if (fields.dueDate !== undefined) await noticeUndoneDue(new Map([[id, { due: dateToIso(task.dueDate), assigneeId: task.assigneeId }]]), user.id, openedAt);
     describeAction("Canceló los cambios en «{title}»", { title: mentionsToPlain(task.title) }, { taskId: id });
     // `removed`: tareas que han desaparecido del tablero (la siguiente aparición retirada), para quitarlas sin esperar al refresco.

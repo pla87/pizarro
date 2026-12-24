@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { afterDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, nowAfter, waitForLockWaiter, withSmtpDown, withSmtpRejecting } from "./helpers";
+import { afterDone, assignedDone, db, expectOk, loginAs, makeProject, makeTask, makeUser, nowAfter, waitForLockWaiter, withSmtpDown, withSmtpRejecting } from "./helpers";
 import { flushLogs } from "../../src/lib/log";
 import { updateEmailPrefs } from "../../src/actions/collab-prefs";
 import { gatherDigest, sendDueDigests } from "../../src/lib/periodic-mail";
@@ -116,7 +116,7 @@ describe("resumen diario: «Asignadas a ti»", () => {
     await loginAs(other);
     const titles = Array.from({ length: 30 }, (_, i) => `Lote ${String(i).padStart(2, "0")}`);
     expectOk(await createTasks({ projectId: f.project.id, columnId: f.columns.todo, assigneeId: user.id, tasks: titles.map((title) => ({ title, kindId: f.kindId })) }));
-    await afterDone();
+    await assignedDone();
     assert.equal(await db.notification.count({ where: { userId: user.id, type: "ASSIGNED" } }), 1, "un solo aviso para el lote");
     const items = await assignedOf(user, f.project.id);
     assert.deepEqual(items.map((x) => x.title).sort(), titles);
@@ -138,8 +138,8 @@ describe("resumen diario: «Asignadas a ti»", () => {
       rows.push(await db.task.update({ where: { id: t.id }, data: { assigneeId: user.id, createdAt: old } }));
     }
     await loginAs(other);
-    await notifyAssigned({ projectId: f.project.id, assigneeId: user.id }, rows.map((r) => r.id), other.id, rows);
-    await afterDone();
+    await notifyAssigned({ assigneeId: user.id }, rows.map((r) => ({ taskId: r.id, from: null })), other.id);
+    await assignedDone();
     const items = await assignedOf(user, f.project.id);
     assert.deepEqual(items.map((x) => [x.title, x.more]), [["Primera del lote", 2]]);
     const digest = buildDigest({ ...emptyDigestInput(), assigned: items });

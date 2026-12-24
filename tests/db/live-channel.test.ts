@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
-import { db, expectOk, inRequest, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
+import { assignedDone, db, expectOk, inRequest, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
 import { GET as eventsRoute } from "../../src/app/api/projects/[projectId]/events/route";
 import { GET as boardTasksRoute } from "../../src/app/api/projects/[projectId]/board-tasks/route";
 import { DELETE as viewersDelete, GET as viewersGet } from "../../src/app/api/tasks/[taskId]/viewers/route";
@@ -61,6 +61,29 @@ describe("canal en vivo: cortado mientras se abre", () => {
     assert.match(first, /retry: 3000/);
     ac.abort();
     assert.equal(openStreamCount(user.id), 0);
+    await reader.cancel().catch(() => {});
+  });
+});
+
+describe("canal en vivo: avisos sin leer", () => {
+  test("un aviso que llega fuera de una acción (una asignación, pasados sus segundos) manda el número de sin leer", async () => {
+    const [ana, me] = [await makeUser(), await makeUser()];
+    const f = await makeProject({ members: [ana, me] });
+    const task = await makeTask(f);
+    await loginAs(ana);
+    const ac = new AbortController();
+    const reader = (await events(f.project.id, ac.signal)).body!.getReader();
+    let text = "";
+    const until = async (re: RegExp) => {
+      while (!re.test(text)) text += new TextDecoder().decode((await reader.read()).value);
+    };
+    await loginAs(me);
+    expectOk(await updateTask(task.id, { assigneeId: ana.id }));
+    await until(/event: change/);
+    assert.doesNotMatch(text, /event: unread/, "aún no: espera sus segundos");
+    await assignedDone();
+    await until(/event: unread\ndata: \{"count":1\}\n/);
+    ac.abort();
     await reader.cancel().catch(() => {});
   });
 });

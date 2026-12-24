@@ -61,6 +61,7 @@ import { ListView } from "./ListView";
 import { ProjectIntroNotice, useProjectIntro } from "./ProjectIntroNotice";
 import { replaceUrlKeepingState } from "@/lib/replace-url";
 import { taskIdFromHash } from "@/lib/task-link";
+import { announceUnreadCount } from "@/lib/unread-core";
 import { parseStoredView, parseViewParam, viewStorageKey, type BoardView } from "./listSort";
 import { ViewToggle } from "./ViewToggle";
 import { SelectionBar } from "./SelectionBar";
@@ -991,6 +992,14 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       live.checkedAt = !missed && liveCursor.current ? performance.now() : 0;
       if (undrained !== null && undrained !== data.project.id) incoming.current = [];
       else if (undrained !== null && !missed) drainIncoming();
+    });
+    // Un aviso que ha llegado (o se ha retirado) sin que cambie el tablero: solo el contador de «Avisos».
+    source.addEventListener("unread", (e) => {
+      try {
+        announceUnreadCount((JSON.parse((e as MessageEvent<string>).data) as { count: number }).count);
+      } catch {
+        // Ilegible: el contador se pone al día con la siguiente recarga.
+      }
     });
     source.addEventListener("change", (e) => {
       heard();

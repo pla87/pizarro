@@ -28,10 +28,9 @@ import { requireUser } from "./session";
 import * as v from "./validation";
 import { dateToIso, isoToDate, todayIso } from "./dates";
 import { normalizeRecurrence } from "./recurrence-date";
-import { assignedBatchExcerpt } from "./notification-text";
-import { notifyTask } from "./notify";
+import { queueAssignedNotices } from "./assigned-notices";
 import { fieldData, pickTaskFields, type taskFieldSchema } from "./task-field-input";
-import { excerpt as makeExcerpt, mentionsToPlain } from "./mentions";
+import { mentionsToPlain } from "./mentions";
 import { getLocale, getT } from "@/i18n/server";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "./task-json";
 import { withoutHash } from "./closest-name";
@@ -350,14 +349,7 @@ export async function importTasks(projectId: string, text: string, opts: z.input
     const notices: ImportNotice[] = items.flatMap((it) => it.skipped.map((text) => ({ n: it.n, title: it.title, text })));
     describeAction("Importó {count} desde JSON", { count: tasksN(ids.length) }, { taskIds: ids, notices: notices.length, failed: failed.length, labels: createdLabels.length });
     // Un aviso por responsable (no uno por tarea), como al crear varias.
-    const byAssignee = new Map<string, number[]>();
-    items.forEach((_, i) => {
-      const a = finalAssignee[i];
-      if (a && a !== user.id) (byAssignee.get(a) ?? byAssignee.set(a, []).get(a)!).push(i);
-    });
-    for (const [assigneeId, list] of byAssignee) {
-      await notifyTask({ type: "ASSIGNED", actorId: user.id, taskId: ids[list[0]!]!, projectId: pid, recipientIds: [assigneeId], excerpt: list.length === 1 ? makeExcerpt(items[list[0]!]!.title) : assignedBatchExcerpt(list.length) });
-    }
+    await queueAssignedNotices(ids.flatMap((taskId, i) => (finalAssignee[i] && finalAssignee[i] !== user.id ? [{ taskId, from: null }] : [])), user.id);
     return { tasks: await loadBoardTasksByIds(ids), notices, failed: failed.sort((a, b) => a.n - b.n), warnings: read.warnings };
   });
 }

@@ -66,6 +66,26 @@ export function publishChange(change: Omit<ProjectChange, "at" | "cid" | "seq">)
   return cid;
 }
 
+// --- Avisos sin leer ---------------------------------------------------------------
+// Un aviso que se crea (o se retira) fuera de la acción que lo provocó no llega con ningún cambio del tablero: se le dice a
+// las pestañas de esa persona para que pongan al día el contador de «Avisos» (assigned-notices.ts).
+
+const unreadListeners = (globalThis as unknown as { __pzUnread?: Map<string, Set<() => void>> }).__pzUnread ??= new Map();
+
+export function subscribeUnread(userId: string, listener: () => void): () => void {
+  const set = unreadListeners.get(userId) ?? new Set();
+  unreadListeners.set(userId, set.add(listener));
+  return () => {
+    set.delete(listener);
+    if (!set.size) unreadListeners.delete(userId);
+  };
+}
+
+/** Ha cambiado cuántos avisos sin leer tienen estas personas. */
+export function publishUnread(userIds: Iterable<string>): void {
+  for (const id of new Set(userIds)) for (const listener of unreadListeners.get(id) ?? []) listener();
+}
+
 // --- Registro de conexiones abiertas ----------------------------------------------
 // Para poder cortar los canales SSE de quien pierde el acceso (desactivado, sesiones borradas,
 // sacado de un proyecto) sin esperar a que cierre la pestaña. En memoria, como el resto.

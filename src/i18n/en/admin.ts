@@ -555,6 +555,10 @@ export const admin: Record<string, string> = {
   "Disco lleno: no se pudo guardar una subida de {size}": "Disk full: an upload of {size} could not be saved",
   "Documentos de la papelera borrados (más de {days} días): {n}": "Documents deleted from the trash (older than {days} days): {n}",
   "{n} aviso(s) de cambio de fecha enviados tras esperar": "{n} due date change notice(s) sent after waiting",
+  "{n} aviso(s) de asignación no se pudieron enviar (se reintentan pasados unos minutos): {error}":
+    "{n} assignment notice(s) could not be sent (they will be retried in a few minutes): {error}",
+  "Aviso de asignación descartado: su envío lleva más de un día fallando desde el primer intento":
+    "Assignment notice discarded: sending it has been failing for more than a day since the first attempt",
   "{n} aviso(s) de cambio de fecha no se pudieron enviar (se reintentan pasados unos minutos): {error}":
     "{n} due date change notice(s) could not be sent (retried in a few minutes): {error}",
   "Aviso de cambio de fecha descartado: su envío lleva más de un día fallando desde el primer intento":

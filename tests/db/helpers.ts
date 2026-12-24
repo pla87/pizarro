@@ -204,6 +204,13 @@ export async function afterDone(): Promise<void> {
   while (g.__pzAfter?.length) await Promise.all(g.__pzAfter.splice(0));
 }
 
+/** Crea ya los avisos de asignación que esperan sus segundos (assigned-notices.ts), como si hubieran pasado. */
+export async function assignedDone(): Promise<void> {
+  await afterDone();
+  const { ASSIGN_NOTICE_DELAY_MS, deliverAssignedNotices } = await import("../../src/lib/assigned-notices");
+  await deliverAssignedNotices(new Date(Date.now() + ASSIGN_NOTICE_DELAY_MS + 1_000));
+}
+
 /** Espera a que alguna conexión de la base quede bloqueada esperando un candado (la acción ya llegó a la transacción y
  *  espera a otra que sigue abierta). Las pruebas con base van de una en una, así que la que espera es la de la prueba. */
 export async function waitForLockWaiter(): Promise<void> {

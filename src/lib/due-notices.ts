@@ -8,12 +8,10 @@ import { isShuttingDown } from "./shutdown";
 // Avisos de cambio de fecha límite agrupados: mover una tarjeta varias veces seguidas (arrastrando en el
 // calendario, Alt+flechas…) no genera un aviso por movimiento. Cada cambio actualiza una fila pendiente por
 // tarea y destinatario (fecha original → última fecha) y retrasa su envío (debounce); cuando pasa el tiempo
-// sin nuevos cambios, el planificador crea UN aviso con la fecha final. Si ésta coincide con la original, no avisa.
+// sin nuevos cambios, el planificador (notice-scheduler.ts) crea UN aviso con la fecha final. Si ésta coincide con la original, no avisa.
 
 /** Tiempo sin nuevos cambios de fecha tras el cual se envía el aviso. */
 export const DUE_NOTIFY_DELAY_MS = 5 * 60_000;
-/** Cada cuánto mira el planificador si hay avisos que enviar (el aviso sale entre 5 y 6 min después del último cambio). */
-const DUE_NOTIFY_POLL_MS = 60_000;
 
 /**
  * Anota (o actualiza) el cambio de fecha pendiente de avisar a `recipientId`. Conserva la fecha original del
@@ -158,17 +156,4 @@ async function noticeProject(row: ClaimedNotice, now: Date): Promise<string | nu
   if (task.column.isDone) return null;
   // La fecha actual ya no es la que se iba a comunicar (Cancelar/deshacer/rehacer): el aviso sería falso.
   return (task.dueDate ? task.dueDate.toISOString().slice(0, 10) : null) === row.toDue ? task.projectId : null;
-}
-
-/** Arranca el planificador una sola vez por proceso; nunca lanza. */
-export function startDueNoticeScheduler(): void {
-  const g = globalThis as unknown as { __pzDueNotices?: boolean };
-  if (g.__pzDueNotices) return;
-  g.__pzDueNotices = true;
-  let running = false;
-  setInterval(() => {
-    if (running || isShuttingDown()) return;
-    running = true;
-    deliverDueNotices().catch((err) => console.error("[due-notices]", err)).finally(() => { running = false; });
-  }, DUE_NOTIFY_POLL_MS).unref?.();
 }

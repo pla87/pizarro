@@ -12,6 +12,7 @@ import { getT } from "@/i18n/server";
 import { MAX_ACTIVE_TASKS_PER_PROJECT } from "./constants";
 import { columnRoomProblem } from "./column-capacity";
 import { lockAssignable } from "./access";
+import type { AssigneeChange } from "./assigned-notices";
 import { columnAssignment, notifyAssigned, type ColumnAssignment } from "./column-assign";
 import { logError, logEvent } from "./log";
 import { mentionsToPlain } from "./mentions";
@@ -409,14 +410,14 @@ export async function spawnRecurrences(taskIds: string[], actorId: string | null
   }
   await flush();
   // Las que una columna «Asignación a persona» ha dado a otra persona: un aviso por columna (como cualquier asignación).
-  const handedOver = new Map<ColumnAssignment, { id: string; title: string }[]>();
+  const handedOver = new Map<ColumnAssignment, AssigneeChange[]>();
   const columnOf = new Map(plan.map((p) => [p.src.id, p.columnId]));
   for (const { src, id } of spawned) {
     const rule = assignRules.get(columnOf.get(src.id)!);
-    if (rule && rule.assigneeId !== src.assigneeId) (handedOver.get(rule) ?? handedOver.set(rule, []).get(rule)!).push({ id, title: src.title });
+    if (rule && rule.assigneeId !== src.assigneeId) (handedOver.get(rule) ?? handedOver.set(rule, []).get(rule)!).push({ taskId: id, from: null });
   }
   for (const [rule, rows] of handedOver) {
-    await notifyAssigned(rule, rows.map((r) => r.id), actorId, rows).catch((err) => console.error("[recurrence] aviso de asignación", err));
+    await notifyAssigned(rule, rows, actorId).catch((err) => console.error("[recurrence] aviso de asignación", err));
   }
   // Las demás pestañas piden también las apariciones nuevas (canal en vivo; fuera de una acción no hace nada).
   noteTasks(created);
