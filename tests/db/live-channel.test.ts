@@ -356,3 +356,13 @@ describe("canal de acceso de las demás páginas (api/access-events)", () => {
     assert.equal((await accessEventsRoute(new Request("http://localhost/api/access-events"))).status, 401);
   });
 });
+
+test("asignar una tarea no deja a quien la asigna como «?» en «Quién está»", async () => {
+  const [ana, luis] = [await makeUser({ name: "Ana Presente" }), await makeUser()];
+  const f = await makeProject({ members: [ana, luis] });
+  const task = await makeTask(f);
+  await loginAs(ana);
+  expectOk(await inRequest(() => updateTask(task.id, { assigneeId: luis.id })));
+  await assignedDone();
+  assert.deepEqual(activeUsers(f.project.id).map((u) => u.name), ["Ana Presente"]);
+});
