@@ -30,7 +30,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     () => "es",
   );
   return (
-    <html lang={locale}>
+    <html lang={locale} translate="no">
       <body style={{ fontFamily: "system-ui, sans-serif", display: "grid", placeItems: "center", minHeight: "100vh", margin: 0 }}>
         <Content reset={reset} locale={locale} />
       </body>

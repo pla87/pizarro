@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Search }) {
   return (
     <I18nProvider locale={locale}>
       <AuthCard wide title={t("Licencia de Pizarro")}>
-        <div className="space-y-4 text-sm" data-testid="license" lang={locale}>
+        <div className="space-y-4 text-sm" data-testid="license" lang={locale} translate="yes">
           <StaticMarkdown t={t}>{body}</StaticMarkdown>
           <p className="text-xs text-slate-500">
             <a className="underline" href={locale === "en" ? "/licencia?lang=es" : "/licencia?lang=en"}>{t("Ver la licencia en el otro idioma")}</a>

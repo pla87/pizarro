@@ -65,8 +65,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Carga (con caché) los ajustes de la instalación: appTimeZone() usa la zona guardada si no hay APP_TIMEZONE.
   await getInstanceSettings();
   // data-tz: zona horaria de la app para las fechas del navegador (format.ts), leída al arrancar y no al compilar.
+  // translate="no": el traductor del navegador cambia por su cuenta los textos que pinta React; al cambiar uno, la pantalla se
+  // caía («Algo ha fallado», también al elegir la contraseña de una invitación) o seguía enseñando el dato de antes. Las
+  // páginas que solo se leen (textos legales, licencia, presentación) sí se dejan traducir (translate="yes").
   return (
-    <html lang={locale} data-theme={theme} data-accent={accent} data-tz={appTimeZone()}>
+    <html lang={locale} translate="no" data-theme={theme} data-accent={accent} data-tz={appTimeZone()}>
       <body>
         <I18nProvider locale={locale}>
           {/* En el layout raíz (no solo en la app con sesión): acceso, verificación en dos pasos y demás pantallas públicas también
