@@ -20,7 +20,7 @@ import { archiveTasks, deleteTasks, duplicateTask, makeEvergreen, moveTask, move
 import { placeColumn } from "@/actions/columns";
 import { showAssignedNotice } from "./assignNotice";
 import { COLUMN_DRAG_PREFIX, COLUMN_DROPPABLE_PREFIX, columnDragCollision, createBoardCollisionDetection } from "@/lib/collision";
-import { compareTaskOrder, insertBefore, moveOnto, neighboursOf, positionBetween, spreadPositions } from "@/lib/positions";
+import { compareTaskOrder, insertBefore, lastOnTitle, moveOnto, neighboursOf, positionBetween, spreadPositions } from "@/lib/positions";
 import type { BoardColumn, BoardData, BoardPageData, BoardTask, LabelOption } from "@/lib/types";
 import { MAX_SELECTION_ACTION } from "@/lib/constants";
 import { unpackBoardTask, type BoardTaskWire } from "@/lib/board-task-wire";
@@ -101,6 +101,8 @@ const ImportTasksDialog = lazyDialog(loadImportTasksDialog, (m) => m.ImportTasks
 
 /** Contenedor virtual del arrastre de una tarea fija (evergreen): origen fuera de las listas ordenables. */
 const EVERGREEN_ORIGIN = "__evergreen__";
+/** Reloj de los manejadores del arrastre (nunca se llama al dibujar). */
+const clock = () => performance.now();
 /** Tiempo tras cambiar de lista durante el que la tarjeta arrastrada no vuelve a la lista de la que salió (ver onDragOver). */
 const PINGPONG_MS = 60;
 /** Entradas del historial que se guardan al cambiar de columna en móvil (atrás vuelve a ellas). */
@@ -1778,15 +1780,19 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       const target = findContainer(dragItems, overId);
       if (target && target !== from) to = target;
     }
-    if (!to) return;
+    if (!to) {
+      const moved = lastOnTitle(dragItems, id, overId, dragOrigin.current?.columnId);
+      if (moved) setDragItems(moved);
+      return;
+    }
     // Vaivén: si justo al cambiar de lista lo que queda bajo el puntero es la lista de la que venía (la tarjeta empuja a las
     // demás, el panel de fijas cambia de alto…), volver allí haría cambiar de nuevo lo que hay debajo, y así sin fin: cada
     // vuelta es un dibujo de dnd-kit seguido de otro del tablero, y React lo corta con «Maximum update depth exceeded»
     // (error #185, la pantalla «Algo ha fallado»). Volver a la lista de la que acaba de salir no se hace hasta pasado un
     // momento; mientras, la tarjeta se queda donde está (y al soltar va a la lista que hay bajo el puntero: onDragEnd).
     const last = lastContainerMove.current;
-    if (last && last.to === from && last.from === to && performance.now() - last.at < PINGPONG_MS) return;
-    lastContainerMove.current = { from, to, at: performance.now() };
+    if (last && last.to === from && last.from === to && clock() - last.at < PINGPONG_MS) return;
+    lastContainerMove.current = { from, to, at: clock() };
     // Una fija que sale de su panel a una lista: su fila se vuelve a montar al terminar (ver EvergreenPanel, `remounts`).
     if (from === EVERGREEN_ORIGIN && to !== EVERGREEN_ORIGIN) evergreenLeftPanel.add(id);
     setDragItems(to === EVERGREEN_ORIGIN
@@ -1904,6 +1910,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       if (now && target && target !== now && target !== EVERGREEN_ORIGIN) {
         current = { ...current, [now]: current[now]!.filter((x) => x !== id), [target]: insertBefore(current[target]!, id, overId) };
       }
+      current = lastOnTitle(current, id, overId, origin?.columnId) ?? current;
     }
     const copy = mouseDrag.current && duplicateRef.current;
     // Ctrl al soltar una selección: se copia solo la tarjeta cogida (duplicar es siempre de una en una).

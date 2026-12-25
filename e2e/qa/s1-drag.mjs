@@ -61,6 +61,25 @@ export async function run() {
   await U.undoKey(p, "Control+z");
   await L.eqEventually("deshacer soltar sobre el título", () => L.dbOrder(COL.backlog), ["A", "B", "C", "D"]);
 
+  // --- igual si de camino pasa por encima de la primera de esa columna ---
+  {
+    const box = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const [ax, ay] = await box(U.cardLoc(p, "A"));
+    const [xx, xy] = await box(U.cardLoc(p, "X"));
+    const [hx, hy] = await box(U.colLoc(p, COL.doing).locator("header").first());
+    await p.mouse.move(ax, ay);
+    await p.mouse.down();
+    await p.mouse.move(ax + 8, ay + 8, { steps: 4 });
+    await p.mouse.move(xx, xy - 8, { steps: 12 });
+    await L.sleep(400);
+    await p.mouse.move(hx, hy, { steps: 6 });
+    await L.sleep(300);
+    await p.mouse.up();
+    await L.eqEventually("al título de otra columna pasando por sus tarjetas: al final (BD)", () => L.dbOrder(COL.doing), ["X", "Y", "A"]);
+    await U.undoKey(p, "Control+z");
+    await L.eqEventually("deshacer ese paso", () => L.dbOrder(COL.doing), ["X", "Y"]);
+  }
+
   // --- soltar sobre el título de otra columna: al final ---
   await U.drag(p, "A", { title: COL.doing });
   await L.eqEventually("soltar sobre el título de otra columna: al final (BD)", () => L.dbOrder(COL.doing), ["X", "Y", "A"]);

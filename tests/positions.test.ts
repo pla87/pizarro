@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareTaskOrder, insertBefore, moveOnto, needsRebalance, neighboursOf, positionBetween, POSITION_STEP } from "../src/lib/positions";
+import { compareTaskOrder, insertBefore, lastOnTitle, moveOnto, needsRebalance, neighboursOf, positionBetween, POSITION_STEP } from "../src/lib/positions";
 
 test("posiciones entre vecinos", () => {
   assert.equal(positionBetween(null, null), POSITION_STEP);
@@ -56,4 +56,13 @@ test("orden de tarjetas: posición y, si coinciden, id (como el servidor)", () =
   const list = [{ id: "b", position: 1 }, { id: "a", position: 1 }, { id: "c", position: 0.5 }];
   assert.deepEqual([...list].sort(compareTaskOrder).map((t) => t.id), ["c", "a", "b"]);
   assert.deepEqual([...list].reverse().sort(compareTaskOrder).map((t) => t.id), ["c", "a", "b"]);
+});
+
+test("lastOnTitle: sobre el título de otra columna queda la última aunque ya estuviera en ella; en la suya no la toca", () => {
+  const items = { a: ["1"], b: ["x", "2", "3"] };
+  assert.deepEqual(lastOnTitle(items, "x", "col:b", "a"), { a: ["1"], b: ["2", "3", "x"] });
+  assert.equal(lastOnTitle(items, "x", "col:b", "b"), null);
+  assert.equal(lastOnTitle(items, "3", "col:b", "a"), null);
+  assert.equal(lastOnTitle(items, "x", "col:a", "a"), null);
+  assert.equal(lastOnTitle(items, "x", "2", "a"), null);
 });
