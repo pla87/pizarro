@@ -410,7 +410,10 @@ test("coste y horas del informe: suma todas las tareas activas (con las fijas), 
   await db.task.createMany({
     data: Array.from({ length: 30 }, (_, i) => ({ projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: `T${i}`, position: i + 1, cost: "1.10", costPaid: i < 10, estimatedHours: "0.25", evergreen: i === 0, archivedAt: i === 29 ? new Date() : null })),
   });
-  assert.deepEqual((await reportCounts(f.project.id, "2026-11-20", "es")).totals, { cost: "31.90", paid: "11.00", estimatedHours: "7.25", actualHours: "0" });
+  const counts = await reportCounts(f.project.id, "2026-11-20", "es");
+  assert.deepEqual(counts.totals, { cost: "31.90", paid: "11.00", estimatedHours: "7.25", actualHours: "0" });
+  // La archivada no suma, y el informe lo dice.
+  assert.equal(counts.archived, 1);
 });
 
 test("informe: una tarea terminada y archivada esta semana sale en «Terminadas en los últimos 14 días»", async () => {

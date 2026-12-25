@@ -350,6 +350,9 @@ export const server: Record<string, string> = {
   // Informe semanal: dirección externa que conserva quien no es administrador
   "Solo un administrador puede mantener una dirección externa: elige a una persona del proyecto.": "Only an administrator can keep an external address: choose someone in the project.",
   // Informe PDF: tareas fijas fuera del avance (ronda 57)
+  "Tareas archivadas: {n} (no cuentan en este avance ni en las pendientes)": "Archived tasks: {n} (not counted in this progress or in pending)",
+  "Tareas archivadas: {n} (no cuentan en este avance ni en las pendientes; en el de los entregables, sí)": "Archived tasks: {n} (not counted in this progress or in pending; they do count in the deliverables' progress)",
+  "Estos totales no incluyen las tareas archivadas.": "These totals do not include archived tasks.",
   "Tareas fijas: {n} (siempre en la release o el plan; no cuentan en el avance ni en las pendientes)": "Pinned tasks: {n} (always in the release or the plan; not counted in progress or pending)",
   // PDF: la petición se canceló mientras esperaba turno o se pintaba
   "Petición cancelada": "Request canceled",

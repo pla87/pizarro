@@ -317,7 +317,7 @@ export async function reportCounts(projectId: string, today: string, locale: Loc
   const group = (where: Prisma.TaskWhereInput) => db.task.groupBy({ by: ["columnId", "assigneeId", "kindId"], where: { ...active, ...where }, _count: { _all: true } });
   const day = isoToDate(today);
   const sums = { _sum: { cost: true, estimatedHours: true, actualHours: true } } as const;
-  const [totals, paid, all, overdue, dueSoon, withoutDue, fixed] = await Promise.all([
+  const [totals, paid, all, overdue, dueSoon, withoutDue, fixed, archived] = await Promise.all([
     // Con las fijas, como la tabla de campos opcionales.
     db.task.aggregate({ where: { projectId, archivedAt: null }, ...sums }),
     db.task.aggregate({ where: { projectId, archivedAt: null, costPaid: true }, _sum: { cost: true } }),
@@ -326,6 +326,7 @@ export async function reportCounts(projectId: string, today: string, locale: Loc
     group({ dueDate: { gte: day, lte: isoToDate(addDaysIso(today, 7)) } }),
     group({ dueDate: null }),
     db.task.count({ where: { projectId, archivedAt: null, evergreen: true } }),
+    db.task.count({ where: { projectId, archivedAt: { not: null } } }),
   ]);
   const key = (g: { columnId: string; assigneeId: string | null; kindId: string }) => `${g.columnId}|${g.assigneeId ?? ""}|${g.kindId}`;
   const countOf = (groups: Awaited<ReturnType<typeof group>>) => new Map(groups.map((g) => [key(g), g._count._all]));
@@ -350,6 +351,7 @@ export async function reportCounts(projectId: string, today: string, locale: Loc
       withoutDue: noDueN.get(key(g)) ?? 0,
     })),
     fixed,
+    archived,
     totals: {
       cost: totals._sum.cost?.toFixed(2) ?? "0", paid: paid._sum.cost?.toFixed(2) ?? "0",
       estimatedHours: totals._sum.estimatedHours?.toFixed(2) ?? "0", actualHours: totals._sum.actualHours?.toFixed(2) ?? "0",

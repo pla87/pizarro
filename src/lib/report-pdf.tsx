@@ -363,6 +363,7 @@ function fieldsBlocks(r: Report, t: T, locale: string, big: boolean): Block[] {
   const totals: string[] = [];
   if (has("cost")) totals.push(t("Coste: {total} · pagado {paid} · pendiente {pending}", { total: formatEuro(f.totals.cost, locale), paid: formatEuro(f.totals.paid, locale), pending: formatEuro(f.totals.pending, locale) }));
   if (has("hours")) totals.push(t("Horas: {est} estimadas · {act} reales", { est: formatHours(f.totals.estimatedHours, locale), act: formatHours(f.totals.actualHours, locale) }));
+  const archived = totals.length > 0 && r.kpis.archived > 0;
   // Anchos: el título ocupa lo que dejan las demás columnas.
   const extra: Col<ReportFieldRow>[] = [];
   if (has("priority")) extra.push({ label: t("Prioridad"), width: "10%", render: (x) => (x.priority ? t(PRIORITY_LABEL[x.priority]) : "—") });
@@ -377,11 +378,13 @@ function fieldsBlocks(r: Report, t: T, locale: string, big: boolean): Block[] {
     <>
       <Text style={s.h2} minPresenceAhead={70}>{t("Campos opcionales")}</Text>
       {totals.map((line) => <Text key={line} style={[s.small, { marginBottom: 2, fontFamily: "Helvetica-Bold" }]}>{line}</Text>)}
+      {archived ? <Text style={[s.small, { marginBottom: 2 }]}>{t("Estos totales no incluyen las tareas archivadas.")}</Text> : null}
     </>
   );
+  const leadUnits = totals.length + (archived ? 1 : 0);
   // Sin filas, el título y los totales solos (como siempre: Table no pinta nada).
-  if (!f.rows.length) return [{ node: lead, units: 3 + totals.length }];
-  return tableBlocks(f.rows, cols, (x) => rowUnits(x.title, titleWidth), big, (table, first) => <>{first ? lead : null}{table}</>, 2 + totals.length);
+  if (!f.rows.length) return [{ node: lead, units: 3 + leadUnits }];
+  return tableBlocks(f.rows, cols, (x) => rowUnits(x.title, titleWidth), big, (table, first) => <>{first ? lead : null}{table}</>, 2 + leadUnits);
 }
 
 /** «… y 120 más · Abrir el tablero» debajo de un listado recortado (informe semanal por email, Report.listLimit). */
@@ -418,7 +421,7 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
 
   const build = (big: boolean): Block[] => [
     {
-      units: 22 + (r.omittedTasks || trimmed ? 2 : 0) + (shared.length ? 1 : 0) + (r.project.description ? textUnits(r.project.description, 110) : 0),
+      units: 22 + (r.omittedTasks || trimmed ? 2 : 0) + (shared.length ? 1 : 0) + (k.archived ? 1 : 0) + (r.project.description ? textUnits(r.project.description, 110) : 0),
       node: (
         <>
           <View style={s.header}>
@@ -444,6 +447,8 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
             {pendingTypes ? <Text style={[s.small, { marginTop: 6 }]}>{t("Por tipo: {types}", { types: pendingTypes })}</Text> : null}
             {shared.length ? <Text style={[s.small, { marginTop: 2 }]}>{t("Compartidas fuera: {list}", { list: shared.map((c) => `${t("«{title}»", { title: c.name })} (${c.share})`).join(" · ") })}</Text> : null}
             {k.fixed ? <Text style={[s.small, { marginTop: 2 }]}>{t("Tareas fijas: {n} (siempre en la release o el plan; no cuentan en el avance ni en las pendientes)", { n: num(k.fixed) })}</Text> : null}
+            {/* El avance de cada entregable sí las cuenta (como hechas): sin decirlo, las dos cifras no cuadraban. */}
+            {k.archived ? <Text style={[s.small, { marginTop: 2 }]}>{r.deliverables.length ? t("Tareas archivadas: {n} (no cuentan en este avance ni en las pendientes; en el de los entregables, sí)", { n: num(k.archived) }) : t("Tareas archivadas: {n} (no cuentan en este avance ni en las pendientes)", { n: num(k.archived) })}</Text> : null}
             {attention.length ? <Text style={[s.small, { marginTop: 2, color: C.amber }]}>{t("Atención: {items}", { items: attention.join(" · ") })}</Text> : null}
             {trimmed ? (
               <Text style={[s.small, { marginTop: 2, color: C.amber }]}>
