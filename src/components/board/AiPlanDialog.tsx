@@ -97,7 +97,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const [busy, setBusy] = useState(false);
   const targets = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position).filter((c) => c.id !== column.id), [board.columns, column.id]);
   const [moveOn, setMoveOn] = useState(saved?.moveOn ?? false);
-  const [moveTo, setMoveTo] = useState(() => saved?.moveTo || targets[targets.findIndex((c) => c.position > column.position)]?.id ?? targets[0]?.id ?? "");
+  const [moveTo, setMoveTo] = useState(() => saved?.moveTo ?? targets[targets.findIndex((c) => c.position > column.position)]?.id ?? targets[0]?.id ?? "");
   // La columna de destino ya no existe (otra persona la ha borrado con el diálogo abierto): el desplegable enseñaba otra y
   // al guardar no se movía nada, sin decirlo. Se pasa a la primera que haya y, si se iban a mover, se avisa.
   const [lostTarget, setLostTarget] = useState<{ name: string } | null>(null);
