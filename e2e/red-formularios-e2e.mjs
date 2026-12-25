@@ -347,7 +347,8 @@ if (only.includes("recargar")) {
   const comments = () => L.q(`SELECT body FROM "TaskComment" WHERE "taskId"=$1`, [id]).then((x) => x.map((c) => c.body));
   const steps = () => L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1`, [id]).then((x) => x.map((c) => c.title));
   const open = async () => {
-    if (!(await dialog.count())) await L.cardLoc(page, "r94 base").click();
+    // Tras recargar, el tablero reabre la tarea él solo: la tarjeta puede quedar detrás justo al ir a pulsarla.
+    await L.waitFor(async () => (await dialog.count()) || (await L.cardLoc(page, "r94 base").click({ timeout: 1000 }).then(() => true, () => false)), { timeout: 15000 });
     await L.waitFor(() => dialog.getByPlaceholder("Añadir subtarea…").isEnabled(), { timeout: 10000 });
   };
   const box = dialog.getByLabel("Nuevo comentario");
