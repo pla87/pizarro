@@ -9,7 +9,7 @@ import { BodyTooLargeError, declaredLength, readBodyLimited } from "@/lib/upload
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Cuerpo: `{"accent":"forest"}`; sobra con muy poco. */
+/** Cuerpo: `{"accent":"forest","seen":{…}}` (`seen`, el color que había, ver changeAppIcon); sobra con muy poco. */
 const MAX_BODY = 256;
 
 /**
@@ -37,12 +37,13 @@ export async function POST(req: Request) {
     if (err instanceof BodyTooLargeError) return new Response(null, { status: 413 });
     throw err;
   }
-  let accent: unknown = null;
+  let sent = null as { accent?: unknown; seen?: unknown } | null;
   try {
-    accent = (JSON.parse(raw) as { accent?: unknown } | null)?.accent;
+    sent = JSON.parse(raw) as typeof sent;
   } catch {}
+  const accent = sent?.accent;
   if (typeof accent !== "string" || !(APP_ICON_ACCENTS as readonly string[]).includes(accent)) return new Response(null, { status: 400 });
   // Lo mismo que la acción `saveAppIcon`, con su nombre en el registro (sin importarla: ver app-icon-save.ts).
-  const res = await runAction({ name: "settings.saveAppIcon", args: [accent] }, () => changeAppIcon(accent));
+  const res = await runAction({ name: "settings.saveAppIcon", args: [accent] }, () => changeAppIcon(accent, sent?.seen));
   return new Response(null, { status: res.ok ? 204 : 400 });
 }

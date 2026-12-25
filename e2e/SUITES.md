@@ -941,10 +941,11 @@ editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entrega
 ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no) y
 `choque` (dos administradores cambian la misma descripción del proyecto: el aviso, «Quedarme con la mía» y «Usar la otra»).
 Desde la ronda 94: `recargar` (lo guardado con la respuesta perdida no se duplica tampoco tras recargar) y `temprano` (enviar un
-formulario antes de que cargue el JavaScript no lo recarga ni borra lo escrito). Misma base y servidor:
+formulario antes de que cargue el JavaScript no lo recarga ni borra lo escrito). Desde la ronda 95: `administradores` (el espacio
+de un proyecto, el icono de la app y borrar un tipo de tarea cuando otra persona acaba de cambiar lo mismo). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,temprano
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,administradores,temprano
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)

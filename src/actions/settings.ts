@@ -53,9 +53,9 @@ export async function saveInstallationSettings(input: { orgName: string; locale:
  * Administración → Ajustes → «Icono de la app»: color del icono de esta instalación (pestaña, pantalla de inicio y app
  * instalada), para distinguirla de otra instalación de Pizarro en el mismo móvil.
  */
-export async function saveAppIcon(accent: string) {
+export async function saveAppIcon(accent: string, seen?: Record<string, string>) {
   // La misma función que usa el guardado con sendBeacon al cerrar la pestaña (/api/admin/app-icon).
-  return runAction({ name: "settings.saveAppIcon", args: [accent] }, () => changeAppIcon(accent));
+  return runAction({ name: "settings.saveAppIcon", args: [accent] }, () => changeAppIcon(accent, seen));
 }
 
 /** Administración → Ajustes → «Icono de la app»: etiqueta propia bajo el icono (hasta 12 caracteres; vacía = automática). */

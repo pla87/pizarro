@@ -597,6 +597,12 @@
       "src/app/(app)/p/[projectId]/docs/**"
     ],
     "red-formularios-e2e": [
+      "src/actions/kinds.ts",
+      "src/actions/storage.ts",
+      "src/components/kinds/**",
+      "src/lib/app-icon-save.ts",
+      "src/app/(app)/admin/settings/AppIconSettingsSection.tsx",
+      "src/app/(app)/p/[projectId]/settings/StorageSection.tsx",
       "src/components/ConnectionNotice.tsx",
       "src/components/ReleaseTemplateList.tsx",
       "src/components/auth/**",

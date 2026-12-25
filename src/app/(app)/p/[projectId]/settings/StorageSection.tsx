@@ -6,9 +6,11 @@ import { useEffect, useState, useTransition } from "react";
 import { deleteStorageItem, previewStorageCleanup, refreshProjectStorage, runStorageCleanup, setProjectStorageQuota } from "@/actions/storage";
 import { cn } from "@/components/ui/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { useToast } from "@/components/ui/Toast";
 import { useIntlLocale, useT } from "@/i18n/client";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { formatPercent, formatQuotaMb, formatSize } from "@/lib/format-size";
 import { QUOTA_MAX_MB, QUOTA_MIN_MB, quotaMbValid, type QuotaSource } from "@/lib/quota";
 import { actionThrowResult } from "@/lib/stale-action";
@@ -28,6 +30,14 @@ export function StorageSection({ projectId, isAdmin, initial, initialLargest }: 
   const [archivedDays, setArchivedDays] = useState(0);
   const [releaseDays, setReleaseDays] = useState(90);
   const [quotaText, setQuotaText] = useState(storage.override === null ? "" : String(storage.override));
+  // La cuota de la que se partió al escribir y si otro administrador ha puesto otra entretanto (no se ha guardado).
+  const [quotaBase, setQuotaBase] = useState(storage.override);
+  const [quotaConflict, setQuotaConflict] = useState(false);
+  const showQuota = (override: number | null) => {
+    setQuotaText(override === null ? "" : String(override));
+    setQuotaBase(override);
+    setQuotaConflict(false);
+  };
   const [busy, setBusy] = useState<string | null>(null);
   // Ficheros que borraría cada limpieza con el filtro elegido (null = aún no se sabe): sin nada, el botón no haría nada.
   const [matching, setMatching] = useState<{ oldReleases: number | null; archivedTasks: number | null }>({ oldReleases: null, archivedTasks: null });
@@ -43,6 +53,7 @@ export function StorageSection({ projectId, isAdmin, initial, initialLargest }: 
     if (!res.ok) return toast(res.error, "error");
     setStorage(res.data.storage);
     setLargest(res.data.largest);
+    return res.data.storage;
   };
 
   // Con la antigüedad elegida: ¿hay algo que borrar? (la misma consulta que el diálogo de confirmación).
@@ -73,11 +84,17 @@ export function StorageSection({ projectId, isAdmin, initial, initialLargest }: 
 
   const saveQuota = (value: number | null) =>
     start(async () => {
-      const res = await setProjectStorageQuota(projectId, value).catch((e) => actionThrowResult(e, t));
+      const res = await setProjectStorageQuota(projectId, value, seenFields({ storageQuotaMb: value }, { storageQuotaMb: quotaBase })).catch((e) => actionThrowResult(e, t));
+      if (isEditConflict(res)) return setQuotaConflict(true);
       if (!res.ok) return toast(res.error, "error");
       toast(t("Proyecto actualizado"));
-      if (value === null) setQuotaText("");
+      showQuota(value);
       await reload();
+    });
+  const reloadQuota = () =>
+    start(async () => {
+      const now = await reload();
+      if (now) showQuota(now.override);
     });
 
   const cleanup = async (kind: Kind, days: number, text: { title: string; what: string; confirmLabel: string }) => {
@@ -213,6 +230,7 @@ export function StorageSection({ projectId, isAdmin, initial, initialLargest }: 
             <button type="button" className="btn-secondary py-1.5" disabled={pending || storage.override === null} onClick={() => saveQuota(null)}>{t("Usar la general")}</button>
           </div>
           {quotaText.trim() !== "" && !quotaValid && <p className="text-xs text-red-600" role="alert">{t("Debe ser un número entero de MB, entre {min} y {max}.", { min: QUOTA_MIN_MB, max: QUOTA_MAX_MB.toLocaleString(locale) })}</p>}
+          {quotaConflict && <EditConflictNotice onReload={reloadQuota} />}
         </form>
       )}
 

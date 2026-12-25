@@ -11,7 +11,7 @@ import { useRadioGroup } from "@/components/ui/useRadioGroup";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useT } from "@/i18n/client";
 import { APP_ICON_ACCENTS, APP_ICON_LABEL, appIconUrl, appNames, appShortNameLength, cleanAppShortName, SHORT_NAME_MAX, shortNameSource, type AppIconAccent } from "@/lib/app-icon-core";
-import { isEditConflict } from "@/lib/edit-conflict-core";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { actionThrowResult } from "@/lib/stale-action";
 
 /**
@@ -68,14 +68,29 @@ export function AppIconSettingsSection({ initial, orgName, shortName: initialSho
   const pending = useRef<AppIconAccent | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(0);
+  /** El guardado en curso: el siguiente espera a que acabe para decir de qué color parte. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  /** Otro administrador ha puesto otro color entretanto: no se ha guardado. */
+  const [conflict, setConflict] = useState(false);
   const save = useCallback((value: AppIconAccent) => {
     if (value === sent.current) return;
     sent.current = value;
     const mine = ++latest.current;
-    // Next manda las acciones de una en una: gana la última y, si falla, solo ella vuelve al color que había guardado.
-    start(async () => {
-      const res = await saveAppIcon(value);
+    const send = saving.current.then(async () => {
+      const res = await saveAppIcon(value, seenFields({ accent: value }, { accent: saved.current }));
       if (res.ok) saved.current = value;
+      return res;
+    });
+    saving.current = send.catch(() => {});
+    // Van de uno en uno: gana el último y, si falla, solo él vuelve al color que había guardado.
+    start(async () => {
+      const res = await send;
+      setConflict(isEditConflict(res));
+      if (isEditConflict(res)) {
+        // Lo elegido sigue a la vista, con el aviso; se puede volver a elegir después de recargar.
+        if (mine === latest.current) sent.current = saved.current;
+        return;
+      }
       if (!res.ok) {
         if (mine === latest.current) {
           sent.current = saved.current;
@@ -106,7 +121,9 @@ export function AppIconSettingsSection({ initial, orgName, shortName: initialSho
     const value = pending.current;
     pending.current = null;
     if (value === null || value === sent.current) return;
-    const queued = typeof navigator.sendBeacon === "function" && navigator.sendBeacon(APP_ICON_BEACON_URL, JSON.stringify({ accent: value }));
+    // Con otro guardado en curso no se sabe de qué color parte: va sin decirlo, y se guarda sin comparar.
+    const seen = sent.current === saved.current ? seenFields({ accent: value }, { accent: saved.current }) : undefined;
+    const queued = typeof navigator.sendBeacon === "function" && navigator.sendBeacon(APP_ICON_BEACON_URL, JSON.stringify({ accent: value, seen }));
     if (!queued) return save(value);
     // Sin respuesta que esperar: se da por guardado, y una acción anterior aún en curso que falle ya no lo deshace.
     sent.current = value;
@@ -206,6 +223,7 @@ export function AppIconSettingsSection({ initial, orgName, shortName: initialSho
           </button>
         ))}
       </div>
+      {conflict && <EditConflictNotice />}
       <div className="space-y-1">
         <label htmlFor="app-short-name" className="text-sm font-medium">{t("Nombre bajo el icono (opcional)")}</label>
         <div className="flex flex-wrap items-center gap-2">

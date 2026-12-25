@@ -6,7 +6,8 @@ import { describeAction } from "@/lib/action-context";
 import { runAction } from "@/lib/action";
 import { findManageableProject } from "@/lib/access";
 import { db } from "@/lib/db";
-import { appStateVersion, assertVersion } from "@/lib/edit-conflict";
+import { lockProject } from "@/lib/caps";
+import { appStateVersion, assertFieldsSeen, assertVersion } from "@/lib/edit-conflict";
 import { inTurn } from "@/lib/in-turn";
 import { AppError, forbidden } from "@/lib/errors";
 import { QUOTA_MAX_MB, QUOTA_MIN_MB, type QuotaSetting } from "@/lib/quota";
@@ -56,14 +57,21 @@ export async function saveStorageQuotas(input: { project: QuotaSetting; total: Q
   }));
 }
 
-/** Cuota propia de un proyecto (MB) o null para usar la general. Solo administradores. */
-export async function setProjectStorageQuota(projectId: string, quotaMb: number | null) {
+/**
+ * Cuota propia de un proyecto (MB) o null para usar la general. Solo administradores. `seen`: la que había en la pantalla
+ * (seenFields); si otro administrador ha puesto otra entretanto, no se pisa y se avisa.
+ */
+export async function setProjectStorageQuota(projectId: string, quotaMb: number | null, seen?: Record<string, string>) {
   return runAction({ name: "storage.setProjectQuota", args: [projectId, quotaMb] }, async () => {
     const user = await requireUser();
     if (user.role !== "ADMIN") throw forbidden();
     const project = await findManageableProject(user, projectId);
     const next = quotaMb === null ? null : mb.parse(quotaMb);
-    await db.project.update({ where: { id: project.id }, data: { storageQuotaMb: next } });
+    await db.$transaction(async (tx) => {
+      await lockProject(tx, project.id);
+      assertFieldsSeen(seen, { storageQuotaMb: next }, await tx.project.findUniqueOrThrow({ where: { id: project.id }, select: { storageQuotaMb: true } }));
+      await tx.project.update({ where: { id: project.id }, data: { storageQuotaMb: next } });
+    });
     describeAction("Cambió la cuota de almacenamiento del proyecto a {value}", { value: next === null ? { k: "la general" } : `${next} MB` });
     revalidatePath(`/p/${project.id}/settings`);
   });

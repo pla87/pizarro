@@ -4,13 +4,14 @@
 // páginas legales pintadas en el servidor. Misma base y servidor que tablero-e2e.mjs (arrancado con `next start`, sin
 // TRUST_PROXY). «Nuevo usuario» con datos escritos pregunta al cerrar y dos administradores que cambian la misma
 // descripción del proyecto (ronda 93). Ronda 94: lo que se guardó con la respuesta perdida no se duplica tampoco tras recargar (una
-// tarea, «Varias tareas», un comentario y una subtarea), y la lista de «Varias tareas» vuelve si se recarga a medias:
+// tarea, «Varias tareas», un comentario y una subtarea), y la lista de «Varias tareas» vuelve si se recarga a medias.
+// Ronda 95: con dos administradores a la vez, el espacio de un proyecto, el icono de la app y borrar un tipo de tarea:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,temprano").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,administradores,temprano").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -579,6 +580,82 @@ if (only.includes("choque")) {
     await L.q(`UPDATE "Project" SET name=$2, description=$3 WHERE id=$1`, [p.id, name, description]);
     await L.q(`UPDATE "User" SET role='MEMBER' WHERE email = ANY($1)`, [[L.ADMIN, L.USER2]]);
     for (const s of people) await s.ctx.close();
+  }
+}
+
+// --- (Ronda 95) Dos administradores: el espacio de un proyecto, el icono de la app y borrar un tipo ---------------------------
+if (only.includes("administradores")) {
+  L.scenario("administradores: lo que otra persona acaba de cambiar no se pisa sin decirlo");
+  const s = await L.session();
+  const { page } = s;
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
+  const quota = async () => (await L.q(`SELECT "storageQuotaMb" q FROM "Project" WHERE id=$1`, [p.id]))[0].q;
+  const icon = async () => (await L.q(`SELECT value FROM "AppState" WHERE key='instance.appIcon'`))[0]?.value ?? null;
+  const setIcon = (value) => L.q(`INSERT INTO "AppState"(key, value, "updatedAt") VALUES ('instance.appIcon', $1, NOW()) ON CONFLICT (key) DO UPDATE SET value=$1`, [value]);
+  const [quotaBefore, iconBefore] = [await quota(), await icon()];
+  await L.seedTasks(L.COL.backlog, ["r95 tarea"]);
+  const task = await L.dbTask("r95 tarea");
+  const kindOf = async () => (await L.q(`SELECT "kindId" k FROM "Task" WHERE id=$1`, [task.id]))[0].k;
+  try {
+    // Espacio del proyecto: otra persona lo pone con el formulario ya abierto.
+    await L.q(`UPDATE "Project" SET "storageQuotaMb"=NULL WHERE id=$1`, [p.id]);
+    await page.goto(`${L.BASE}/p/${p.id}/settings?tab=adjuntos`);
+    await page.waitForLoadState("networkidle");
+    const storage = page.locator("section#almacenamiento");
+    const field = storage.locator("#p-storage-quota");
+    await L.q(`UPDATE "Project" SET "storageQuotaMb"=5000 WHERE id=$1`, [p.id]);
+    await field.fill("7000");
+    await storage.getByRole("button", { name: "Guardar", exact: true }).click();
+    const notice = storage.getByTestId("edit-conflict");
+    await L.eqEventually("ADMINISTRADORES: el espacio que ha puesto otra persona no se pisa, y se dice", async () => [await quota(), await notice.count(), await field.inputValue()], [5000, 1, "7000"]);
+    await notice.getByRole("button", { name: "Recargar" }).click();
+    await L.eqEventually("ADMINISTRADORES: «Recargar» trae lo suyo y quita el aviso", async () => [await field.inputValue(), await notice.count()], ["5000", 0]);
+    await field.fill("7000");
+    await storage.getByRole("button", { name: "Guardar", exact: true }).click();
+    await L.eqEventually("ADMINISTRADORES: … y entonces sí se guarda", async () => [await quota(), await notice.count()], [7000, 0]);
+
+    // Icono de la app.
+    await setIcon("blue");
+    await page.goto(`${L.BASE}/admin/settings`);
+    const section = page.locator("[data-app-icon-settings]");
+    await section.waitFor({ timeout: 15000 });
+    await page.waitForLoadState("networkidle");
+    const shown = await section.locator("[role=radio][aria-checked=true]").getAttribute("data-app-icon");
+    const [theirs, mine, next] = ["eva", "forest", "mono", "sienna"].filter((x) => x !== shown);
+    await setIcon(theirs);
+    await section.locator(`[data-app-icon=${mine}]`).click();
+    await L.eqEventually("ADMINISTRADORES: el icono que ha puesto otra persona no se pisa, y se dice", async () => [await icon(), await section.getByTestId("edit-conflict").count()], [theirs, 1]);
+    // Dos colores seguidos son de la misma persona: no chocan entre sí.
+    await setIcon(shown);
+    await section.locator(`[data-app-icon=${next}]`).click();
+    await section.locator(`[data-app-icon=${mine}]`).click();
+    await L.eqEventually("ADMINISTRADORES: dos colores seguidos se guardan los dos, sin aviso", async () => [await icon(), await section.getByTestId("edit-conflict").count()], [mine, 0]);
+
+    // Borrar un tipo cuando otra persona acaba de renombrar el de destino.
+    for (const [id, name, position] of [["e2e_r95_from", "r95 quitar", 90001], ["e2e_r95_to", "r95 destino", 90002]]) await L.q(`INSERT INTO "TaskKind"(id, name, color, position, "projectId") VALUES ($1, $2, '#3b82f6', $3, $4)`, [id, name, position, p.id]);
+    await L.q(`UPDATE "Task" SET "kindId"='e2e_r95_from' WHERE id=$1`, [task.id]);
+    await page.goto(`${L.BASE}/p/${p.id}/settings?tab=tablero`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Borrar r95 quitar", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Borrar «r95 quitar»" });
+    const target = dialog.getByLabel("Tipo de destino");
+    await target.selectOption({ label: "r95 destino" });
+    await L.q(`UPDATE "TaskKind" SET name='r95 otra cosa' WHERE id='e2e_r95_to'`);
+    await dialog.getByRole("button", { name: "Borrar tipo" }).click();
+    await page.getByText("que ahora se llama «r95 otra cosa»").first().waitFor({ timeout: 10000 });
+    L.eq("ADMINISTRADORES: con el tipo de destino renombrado, la tarea no se mueve", await kindOf(), "e2e_r95_from");
+    await L.eqEventually("ADMINISTRADORES: … y el diálogo enseña su nombre de ahora", () => target.locator("option:checked").innerText(), "r95 otra cosa");
+    await dialog.getByRole("button", { name: "Borrar tipo" }).click();
+    await L.eqEventually("ADMINISTRADORES: al aceptarlo, el tipo se borra y la tarea pasa a ese", async () => [await kindOf(), await dialog.count()], ["e2e_r95_to", 0]);
+    L.assertNoErrors("ADMINISTRADORES", [s]);
+  } finally {
+    await L.q(`DELETE FROM "Task" WHERE id=$1`, [task.id]);
+    await L.q(`DELETE FROM "TaskKind" WHERE id IN ('e2e_r95_from', 'e2e_r95_to')`);
+    await L.q(`UPDATE "Project" SET "storageQuotaMb"=$2 WHERE id=$1`, [p.id, quotaBefore]);
+    if (iconBefore === null) await L.q(`DELETE FROM "AppState" WHERE key='instance.appIcon'`);
+    else await setIcon(iconBefore);
+    await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
+    await s.ctx.close();
   }
 }
 
