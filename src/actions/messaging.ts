@@ -22,7 +22,7 @@ import { rateLimit, rateLimitReached } from "@/lib/rate-limit";
 import { requireAdmin, requireUser } from "@/lib/session";
 import { createTelegramLinkCode, disconnectTelegramChat, getBot, releaseTelegramBot, sendTelegramMessage, syncTelegram } from "@/lib/telegram";
 import * as v from "@/lib/validation";
-import { clearWhatsappAuthError, sendWhatsappCode, sendWhatsappNotice, whatsappLocale } from "@/lib/whatsapp";
+import { sendWhatsappCode, sendWhatsappNotice, whatsappLocale } from "@/lib/whatsapp";
 import { codeTemplateAdminText, codeTemplateUserText } from "@/lib/whatsapp-code-text";
 import { getT } from "@/i18n/server";
 import { makeT, toLocale, type T } from "@/i18n/core";
@@ -162,8 +162,6 @@ export async function saveWhatsappSettings(form: WhatsappForm) {
     // Sin el campo (una llamada anterior a este ajuste), se conserva el tope diario guardado.
     const value = form.dailyLimit === undefined ? { ...checked.value, dailyLimit: before.whatsappSettings.dailyLimit === null ? "" : String(before.whatsappSettings.dailyLimit) } : checked.value;
     const change = await persistWhatsapp(value, { token, clearToken: Boolean(form.clearToken), enabled, since: form.since });
-    // Otro token: el rechazo del anterior ya no vale (si el nuevo tampoco sirve, lo dirá el próximo envío).
-    if (token || form.clearToken) clearWhatsappAuthError();
     const { whatsapp: cfg, whatsappSettings } = await loadMessagingConfig({ fresh: true });
     describeAction("Cambió la configuración de WhatsApp", {
       template: cfg.templateName, lang: cfg.templateLang, langEn: checked.value.templateLangEn || null, codeTemplate: cfg.codeTemplateName, codeLang: cfg.codeTemplateLang,
