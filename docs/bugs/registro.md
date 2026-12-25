@@ -1,11 +1,11 @@
 # Registro de fallos por papeles
 
-Búsqueda de 6 horas del 24 de diciembre de 2026, sobre la rama de trabajo (v1.87.0 más los cambios de la ronda 94). Papeles y mapa del
+Búsqueda de 6 horas del 24 y 25 de diciembre de 2026, sobre la rama de trabajo (v1.87.0 más los cambios de la ronda 94). Papeles y mapa del
 producto: [`mapa.md`](mapa.md). Los fallos de seguridad no se describen aquí hasta que estén arreglados y publicados: en su fila pone
 «seguridad, en privado» y se le cuentan al propietario.
 
 Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), **alta** (bloquea algo principal o se pierde trabajo),
-**media** (estorba o engaña), **baja** (detalle). Estado: arreglado, abierto, decisión (la toma el propietario) o sospecha (sin reproducir).
+**media** (estorba o engaña), **baja** (detalle). En total, 159: ninguna crítica, 7 altas, 76 medias y 76 bajas, todas arregladas; lo que queda abierto, más abajo. Estado: arreglado, abierto, decisión (la toma el propietario) o sospecha (sin reproducir).
 
 | Nº | Papel | Pasos | Qué pasa | Qué debería pasar | Gravedad | Estado | Commit |
 |---|---|---|---|---|---|---|---|
@@ -160,6 +160,52 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 149 | Usuario habitual | Poner en negrita «Nota:» con el texto pegado detrás; cruzar una negrita y una cursiva; negrita en medio de un código | En la tarea guardada se veían los asteriscos («**Nota:**texto»), «<em>» o las marcas dentro del código | El formato se ve; el signo del borde queda fuera de la marca | baja | arreglado | badccfcc |
 | 150 | Usuario habitual | Escribir una dirección con «_» («…/mi_pagina») al final de la descripción y guardar sin espacio detrás | El enlace se cortaba en el «_» y llevaba a otra página | El enlace es la dirección entera | media | arreglado | badccfcc |
 | 151 | Usuario habitual | En el editor, una línea separadora dentro de una lista; un elemento de lista citado que empieza por «>»; una mención pegada a «!» | El párrafo de encima pasaba a título; el texto desaparecía; la mención salía como «[imagen: @Ana]» | Se guardan y se ven como en el editor | baja | arreglado | badccfcc |
+| 152 | 8. Persona torpe | Pegar en una tarea una tabla de Word o de una web con «**Precio:**20 €» (negrita pegada al texto de al lado) | En la celda se veían los asteriscos | La negrita, sin signos a la vista | baja | arreglado | 1159f49e |
+| 153 | 8. Persona torpe | Pegar o escribir una frase en negrita que empieza por un enlace con más formato dentro, o un subrayado con una negrita al final | Al guardar, las marcas se cruzaban: el enlace se rompía o se veían «~~» y «**» | El enlace funciona y el formato se ve | baja | arreglado | 87b1e8c7 |
+| 154 | 3. Usuario habitual | Dejar en la descripción una lista de casillas con alguna vacía, para rellenarla luego, y volver a abrirla | Se veía «[ ]» en vez de la casilla; al editarla otra vez, la última quedaba en texto y la de debajo podía perder la suya. En el calendario, dos líneas salían juntas | Una casilla vacía, en todos los sitios | media | arreglado | 81dc2485 |
+| 155 | 7. Solo teclado | Escribir un comentario, llegar con el tabulador a «Comentar» y pulsar la barra espaciadora | El foco se quedaba en ningún sitio unos segundos y luego iba al título del apartado | En el campo, listo para otro comentario | baja | arreglado | ffc9fd1e |
+| 156 | 8. Persona torpe | Pegar una tabla con una dirección que lleva «~» (https://…/~nombre) | En la celda salía con una barra delante y el enlace no llevaba a ningún sitio | La dirección tal cual, y funciona | baja | arreglado | d0c5fa83 |
+| 157 | 8. Persona torpe | Pegar una tabla con dos formatos seguidos sin espacio (negrita y negrita cursiva), o poner en negrita un texto que acaba en emoji pegado a una letra | Se veían asteriscos, en la tarea o al copiarla | El formato, sin signos a la vista | baja | arreglado | d0c5fa83 |
+| 158 | 3. Usuario habitual | Descargar el PDF de la planificación semanal «Por día» con tareas de otras semanas | La sección «Otras fechas» no decía la fecha de cada tarea: no se distinguía una vencida de una de la semana que viene | Una columna con la fecha | baja | arreglado | 3e75e7e7 |
+| 159 | 3. Usuario habitual | Arrastrar una tarjeta al título de otra columna pasando por encima de sus tarjetas | Quedaba la primera de la columna en vez de la última, según el recorrido del ratón | Al soltar en el título de otra columna, siempre la última | baja | arreglado | 58456d51 |
+
+## Abierto: detalles vistos y sin arreglar
+
+Ninguno pierde datos ni impide trabajar; se dejan apuntados para otra ronda.
+
+**Sospechas (sin reproducir):**
+
+- Borrar un tipo con la página sin actualizar: podría pasar las tareas a otro tipo distinto del que se veía.
+- En los formularios de dentro de la app, lo escrito antes de que cargue el JavaScript (red muy lenta) podría perderse.
+- Con la copia externa sin respuesta un momento, el aviso de «copia mucho más pequeña» podría salir sin motivo.
+
+**Fallos pequeños:**
+
+- Lector de pantalla: no se anuncia que se ha borrado un entregable o una etiqueta, ni el resultado al comentar en la web pública de una
+  tarea; allí los campos «Comentario» y «Fecha» se llaman poco claro.
+- Contraste: en el modo de alto contraste del sistema, los botones principales; y algún texto pequeño en gris.
+- A 320 px, la X del detalle queda debajo del título. En Documentación, tras «Fijar en Notas generales» se pierde el foco.
+- Al recargar se pierden el texto retocado de «Generar release», los pasos del asistente de instalación y lo escrito en el buscador.
+- `/setup` en una instalación ya hecha dice que no existe, sin enlace para entrar; y no propone la zona horaria del navegador.
+- `npm run doctor` sin `DATABASE_URL` enseña el error técnico; y tapa los nombres de las copias.
+- Si otra persona ha puesto una tarea recién creada como «Bloqueada por» de la suya, deshacer la creación le quita ese bloqueo.
+- Con dos administradores a la vez, en el icono de la app y en el espacio de un proyecto gana el último que guarda, sin decirlo.
+- Si la base de datos está caída, los apuntes de Logs de ese rato se pierden; y un aviso de asignación a varias personas puede salir a medias.
+- Tras reiniciar el servidor, *Integraciones* olvida que Meta había rechazado el token de WhatsApp hasta el siguiente envío.
+- En «Buscar», las letras å, ø, š y ł no se encuentran escribiéndolas sin su signo.
+- El calendario enseña como mucho 1000 tareas de un mes.
+- Al borrar la cuenta, otro dispositivo con el tablero abierto lo sigue enseñando hasta que se toca; y las copias importadas conservan el nombre.
+
+**Mejoras posibles:**
+
+- Importar: hojas de cálculo caseras con «Nombre» y «Tarea», el «Completed» de Planner, las casillas de Google Docs y los importes «99,90 €».
+- Quien deja un proyecto no puede volver a importar su copia; y al borrar la cuenta se podría ofrecer antes exportar.
+- El botón «Importar» apagado no dice por qué. Soltar un archivo fuera del tablero no hace nada ni lo dice.
+- «Esperando» manda un email por tarea en vez de uno con todas.
+- Pedir dos veces a la misma persona que cambie la contraseña anula el primer enlace sin decirlo.
+- Renombrar un documento rompe los enlaces que lo citan por su nombre.
+- El progreso y los costes del informe no cuentan las tareas archivadas, y no lo dicen.
+- Al deshacer un comentario se sigue «siguiendo» la tarea.
 
 ## Textos que conviene revisar (no se tocan: los decide el propietario)
 

@@ -91,10 +91,12 @@ dos puestos o no hacía nada); el foco sigue en la tarjeta. Tres rondas (`ROUNDS
 con el foco de teclado en la parte que abre la tarea, el anillo rodea la fila entera (chips incluidos) y no solo el
 título; el Tab siguiente va al interruptor de cadencia («Cada tres»), y Enter sigue abriendo la tarea. Con un
 filtro puesto, Alt+↑ salta de una vez las tarjetas ocultas (ronda 86). Al archivar desde el detalle, el foco va a la
-tarjeta de al lado (ronda 93). Misma base y servidor:
+tarjeta de al lado (ronda 93). Ronda 94 (`PART=perdido`): una letra sobre «Mover a…» no mueve la tarea, y el foco no se
+pierde al generar una release, con la sesión caducada, en el calendario, en dos pasos ni al apagarse un botón al guardar.
+Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas · QA_CPU_THROTTLE=4
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs   # PART=atajos,foco,fijas,perdido · QA_CPU_THROTTLE=4
 ```
 
 ### Arrastrar una selección
@@ -191,9 +193,11 @@ otra al momento (y al volver de tener la pestaña oculta), sin tocar la que est�
 Y `acceso`: a quien le quitan el acceso con el tablero abierto (o le borran el proyecto) se le dice, deja de ver el tablero,
 puede copiar lo escrito y no se sondea más; un 502, un 404 ajeno, un corte o un «no» sin confirmar no lo provocan. Lo mismo en
 Releases, Ajustes, Documentación y Calendario, y sin aviso para quien sale por su cuenta.
+Desde la ronda 94, `avisos`: el contador de «Avisos» sube con cualquier aviso en el escritorio y en el móvil, y baja en uno
+al leerlo en el otro.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,subtareas,acceso
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-vivo-e2e.mjs   # PART=ping,presencia,tope,filtros,vacio,lupa,parche,movil,capas,cls,altp,rueda,axe,juntos,corte,avisado,avisos,subtareas,acceso
 ```
 
 ### Compartir con Pizarro (ronda 57)
@@ -321,10 +325,14 @@ reintenta sin duplicarse (`PART=captura`).
 Ronda 92: Ctrl+Intro no toca lo seleccionado ni las tablas (`PART=ctrlintro`), el foco en las subtareas y al descartar
 (`PART=teclado`), y recargar con «Nueva tarea» al lado (`PART=allado`).
 Ronda 91: la lista de «@» en los dos editores, que sigue al texto y se cierra al salir (`PART=arroba`), y el buscador de
-«Bloqueada por», con las terminadas detrás (`PART=bloqueo`). Misma base y servidor:
+«Bloqueada por», con las terminadas detrás (`PART=bloqueo`).
+Ronda 94: la fecha tecleada con el año en dos cifras o a medias (`PART=fecha`); un doble clic que abre un diálogo no lo cierra
+ni acepta su pregunta (`PART=doble`); lo escrito con los botones de la barra se ve con ese formato en la tarea guardada, sin
+marcas a la vista (`PART=formato`); y, con el teclado, la flecha abre los desplegables sin elegir y el foco no se pierde en la
+barra de selección ni en los comentarios (`PART=focos`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs   # PART=tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado,fecha,doble,focos,formato
 ```
 
 
@@ -421,10 +429,11 @@ en la vista previa) y una tarjeta de Trello pegada en «Nueva tarea». Con la re
 reintentar «Importar» crea la tarea una sola vez (clave de reintento; una sola fila y una sola tarjeta, también tras
 recargar).
 Ronda 91: «Varias tareas» en otro proyecto, con fallo de carga y con la columna borrada (`PART=varias`), y el progreso
-de exportar sin conexión y con la sesión caducada (`PART=progreso`). Misma base y servidor:
+de exportar sin conexión y con la sesión caducada (`PART=progreso`). Ronda 94: lo que no entra al importar se queda en el
+diálogo para leerlo con calma (`PART=avisos`). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node importar-exportar-e2e.mjs   # PART=importar,exportar,nueva,pegar,extras,movil,ingles,oscuro,otros,retry,varias,progreso,avisos
 ```
 
 ## Calendario
@@ -871,13 +880,13 @@ el «atrás» del navegador. **teclado**: con la zona visible encogida, los avis
 (Android); los campos miden 16 px también en horizontal. **letra**: al 150 % el título no se aplasta y el detalle no se sale. **girar**:
 un menú abierto se cierra si su botón deja de verse. **estrecho**: los textos de la barra de selección (844 y 1280 px, en español y en
 inglés), de Novedades, de «Proyectos existentes» y, con nombres de 60 letras sin espacios, de *Ajustes → Tablero* (320 px) caben.
-**visor** (ronda 94): en la imagen ampliada, deslizar el dedo pasa de una a otra; un roce, un gesto vertical o dos dedos, no. **lector**: el tablero tiene un solo título de página, también en el
+**cabecera** (ronda 94): el margen del sistema (muesca) no corta la cabecera ni el menú. **visor** (ronda 94): en la imagen ampliada, deslizar el dedo pasa de una a otra; un roce, un gesto vertical o dos dedos, no. **lector**: el tablero tiene un solo título de página, también en el
 móvil, y cada casilla de una descripción se llama como su línea. **version**: el aviso de versión nueva se puede quitar. **acceso**: tras un
 fallo el foco va a la contraseña, y «Recuperar contraseña» anuncia el resultado. **contraste**: con `forced-colors`, lo elegido y los
 colores se distinguen.
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,visor,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs   # PART=lista,flotantes,visor,toque,atras,teclado,cabecera,letra,girar,estrecho,lector,version,acceso,contraste
 ```
 
 ## Accesibilidad
@@ -931,10 +940,11 @@ al repetir no se crea dos veces) y `ajustes` (guardar una etiqueta no pisa el co
 editar y borrar con el teclado, y la pregunta «Cambios sin guardar» en entregables, en *General* y en *Mi perfil*). Desde la
 ronda 93: `descartar` («Nuevo usuario» con datos escritos pregunta al cerrar con Escape, fuera, la X o Cancelar; vacío, no) y
 `choque` (dos administradores cambian la misma descripción del proyecto: el aviso, «Quedarme con la mía» y «Usar la otra»).
-Misma base y servidor:
+Desde la ronda 94: `recargar` (lo guardado con la respuesta perdida no se duplica tampoco tras recargar) y `temprano` (enviar un
+formulario antes de que cargue el JavaScript no lo recarga ni borra lo escrito). Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,ajustes,choque
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs   # PART=admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,temprano
 ```
 
 ### Sin conexión, pestañas y tareas que desaparecen (caza de bugs 48b)
@@ -953,6 +963,8 @@ guardar (antes se perdía). Partes sueltas con `PART=lazy,detail,borrador,…` (
 servidor recién arrancado.
 Desde la ronda 90 (`PART=subidas`): lo que se adjunta sin red sube solo al volver, un documento que falló se reintenta y
 recargar con archivos en cola pregunta.
+Desde la ronda 94: `envuelo` (la red cae con la página ya pedida: se espera y se repite), `atras` («Atrás» del navegador trae
+la lista al día) y `version` (al actualizarse el servidor con algo a medio escribir, no se recarga hasta terminar).
 
 ```sh
 cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-sin-conexion-e2e.mjs

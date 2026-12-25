@@ -85,3 +85,15 @@ Y se añaden:
 
 Todo en un contenedor aislado, con bases de datos propias (`pz_*`), datos inventados de `example.com` y sin claves de ningún servicio: el
 correo, Google, Telegram, WhatsApp, S3 y push se prueban contra servidores falsos levantados en la propia máquina.
+
+## Sin probar
+
+Lo que no se puede comprobar en el entorno de la nube y queda para la sesión local o para el propietario:
+
+- Un teléfono de verdad (Android e iPhone): teclado en pantalla, compartir con Pizarro, avisos y la app instalada.
+- Safari y Firefox: solo hay Chromium.
+- Un lector de pantalla de verdad: se han comprobado los nombres, el orden y los avisos, no cómo suenan.
+- Los servicios externos reales (correo, Google, Telegram, WhatsApp, avisos del navegador, copias en S3): se han probado con sustitutos.
+- La instalación completa con Docker, `install.sh` y Caddy con su certificado, y su actualización en un servidor de verdad.
+- Las exportaciones reales de cada herramienta (Asana, ClickUp, Jira, Linear, Planner, Trello): se han usado archivos con su formato
+  publicado.

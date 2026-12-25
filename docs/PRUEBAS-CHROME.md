@@ -128,6 +128,7 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
 Estado tras la ronda 94 (sin publicar; sesión en la nube, sin Claude in Chrome, 24 de diciembre):
 
 - **Para la próxima sesión local**: cuando se publique, pasar en la instalación de prueba `docs/PRUEBAS.md` §43, antes que lo de abajo.
+  Después, lo que la caza por papeles no pudo comprobar en la nube: la lista «Sin probar» de `docs/bugs/mapa.md`.
 - **A mano, el propietario:** §43, paso 1, con un teléfono de verdad.
 
 Estado tras la ronda 93 (v1.87.0; sesión en la nube, sin Claude in Chrome, 24 de diciembre):

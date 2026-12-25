@@ -1346,3 +1346,9 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 14. **Tablero:** suelta la última tarjeta de una columna sobre el nombre de esa misma columna: queda la primera.
 15. **Descripción con barra:** pega un error con varias líneas sangradas (de una consola): entra en un recuadro de código, sin líneas en
     blanco de más.
+16. **Subrayado:** en una descripción con barra, subraya una palabra con Ctrl+U y guarda: se ve subrayada, no entre «++».
+17. **Casillas vacías:** deja en una descripción tres casillas y rellena solo la primera: al guardar se ven las tres casillas, y al volver a
+    editar siguen siéndolo.
+18. **Pegar de Word o de una web:** pega una tabla y un párrafo con palabras en negrita pegadas a otras («**Precio:**20 €»): ni en la tarea
+    ni en «Compartir fuera» se ven asteriscos.
+19. **Teclado:** escribe un comentario, llega con el tabulador a *Comentar* y pulsa la barra espaciadora: el cursor vuelve al campo.

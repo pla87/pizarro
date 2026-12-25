@@ -296,8 +296,11 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 - **Ronda 94 (en `main` cuando el propietario lo apruebe; sin versión publicada):** las 11 mejoras que quedaban del registro (26, 27, 29,
   43 a 47 y 58 a 60), pedidas por el propietario: descargas que se reanudan, aviso de que el reloj del servidor ha dado un salto,
   deslizar entre imágenes en el móvil, Ctrl+Z varias veces en el calendario, enlaces internos que siguen valiendo en un proyecto
-  importado, plantillas más completas y tablas legibles en el PDF de una persona. Sin migraciones. 4569 e2e. Prueba en real:
-  `docs/PRUEBAS.md` §43.
+  importado, plantillas más completas y tablas legibles en el PDF de una persona. Y las 21 menores que quedaban abiertas (67 a 87):
+  deshacer y rehacer cuentan y preguntan mejor, editor con barra (imagen con enlace, «&copy;», pegar un registro), copias y correo con
+  avisos más claros, y móvil. Después, una caza de fallos de seis horas por papeles (visitante, persona nueva, administrador, solo teclado,
+  hacker…): mapa en `docs/bugs/mapa.md` y los fallos, con sus pasos y su commit, en `docs/bugs/registro.md`. Tres migraciones que no borran
+  nada: el disparador de «Rutinas», las bajas del informe por email y de qué archivo salió cada copia de una release. 4764 e2e. Prueba en real: `docs/PRUEBAS.md` §43.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -310,8 +313,8 @@ build de producción** (el #119 rompía el worker de los PDF y las comprobacione
 `npx knip@5` (clasificador de permisos): pasarlo en local.
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
-qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md` («Notas menores que siguen abiertas») y en `docs/FUTURO.md`; ninguna se empieza sin que el propietario la elija.
+qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. En `docs/BUGS-300.md` no queda
+ninguna mejora abierta; las ideas pospuestas están en `docs/FUTURO.md`, y ninguna se empieza sin que el propietario la elija.
 Al darle a elegir, se le explican en claro, no por su número: en la ronda 94 se quejó, con razón, de que no las conocía.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
