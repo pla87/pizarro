@@ -48,6 +48,7 @@ export const proyectos: Record<string, string> = {
   "Se creará como proyecto de equipo.": "It will be created as a team project.",
   "Procesando el archivo…": "Processing the file…",
   "Importar": "Import",
+  "Para importar, elige antes un archivo.": "To import, choose a file first.",
   "Error de red al subir el archivo.": "Network error while uploading the file.",
   "Proyecto importado": "Project imported",
   "1 usuario se ha añadido como miembro del proyecto por figurar en el archivo.": "1 user was added as a project member because they appear in the file.",

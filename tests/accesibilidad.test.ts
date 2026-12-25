@@ -30,3 +30,12 @@ test("Documentación: al fijar un documento el foco va con su fila, y vuelve a e
   // El botón del visor no se apaga mientras guarda: apagado pierde el foco.
   assert.doesNotMatch(src, /onClick=\{[^}]*onPin\} disabled=/);
 });
+
+test("«Importar» apagado dice por qué, a la vista y unido al botón (nuevo proyecto e «Importar tareas»)", () => {
+  const panel = read("components/ImportProjectPanel.tsx");
+  assert.match(panel, /\{!file && <p id="import-missing"[^>]*>\{t\("Para importar, elige antes un archivo\."\)\}/);
+  assert.match(panel, /disabled=\{!file \|\| busy\} aria-describedby=\{!file \? "import-missing" : undefined\}/);
+  const dialog = read("components/board/ImportTasksDialog.tsx");
+  assert.match(dialog, /aria-describedby=\{missing \? `\$\{uid\}-missing` : undefined\} data-import-submit/);
+  assert.match(dialog, /<p id=\{`\$\{uid\}-missing`\}[^>]*role="status"[^>]*>\{missing\}<\/p>/);
+});

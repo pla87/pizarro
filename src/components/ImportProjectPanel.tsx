@@ -154,11 +154,13 @@ export function ImportProjectPanel({ isPrivate, privateToggle, onBack, onClose, 
       )}
       {processing && <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><Loader2 size={15} className="animate-spin" /> {t("Procesando el archivo…")}</p>}
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {/* Por qué «Importar» está apagado. */}
+      {!file && <p id="import-missing" className="text-xs text-slate-500">{t("Para importar, elige antes un archivo.")}</p>}
       <div className="flex items-center justify-between gap-3">
         <p className="min-w-0 text-xs text-slate-500">{isPrivate ? t("Se creará como proyecto privado (solo tú lo verás).") : t("Se creará como proyecto de equipo.")}</p>
         <div className="flex shrink-0 gap-2">
           <button type="button" className="btn-secondary" disabled={processing} onClick={() => (progress !== null ? xhr.current?.abort() : onBack())}>{progress !== null ? t("Cancelar") : t("Volver")}</button>
-          <button type="submit" className="btn-primary" disabled={!file || busy}>{t("Importar")}</button>
+          <button type="submit" className="btn-primary" disabled={!file || busy} aria-describedby={!file ? "import-missing" : undefined}>{t("Importar")}</button>
         </div>
       </div>
       <TransferJobs kind="IMPORT" title={t("Importaciones recientes (24 h)")} />

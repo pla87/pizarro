@@ -64,6 +64,11 @@ if (only.includes("importar")) {
   await btn.click();
   const dlg = importDialog(page);
   await dlg.waitFor();
+  // Apagado, el botón dice qué falta: sin nada escrito y con un texto en el que no hay tareas.
+  const why = () => dlg.locator("[data-import-submit]").evaluate((b) => [b.disabled, document.getElementById(b.getAttribute("aria-describedby") ?? "")?.innerText ?? ""]);
+  L.eq("BOTÓN: sin texto, apagado y dice qué falta", await why(), [true, "Para importar, pega antes las tareas o elige un fichero."]);
+  await dlg.locator("textarea").fill("Comprar pan");
+  await L.eqEventually("BOTÓN: con un texto sin tareas, también", why, [true, "Aquí no se ve ninguna tarea: tiene que ser un JSON de tareas o un CSV con cabecera."]);
   const text = [
     "Aquí tienes las tareas:",
     "```json",
@@ -85,6 +90,7 @@ if (only.includes("importar")) {
   await L.checkEventually("COLUMNA: forzada, todas van a la elegida", async () => (await dlg.locator("[data-import-preview] li").allInnerTexts()).slice(0, 3).every((x) => x.includes(`→ ${COL.prod}`)));
   await select.selectOption({ index: 0 });
   L.eq("BOTÓN: «Importar 3 tareas»", (await dlg.locator("[data-import-submit]").innerText()).trim(), "Importar 3 tareas");
+  L.eq("BOTÓN: encendido, ya no dice que falte nada", await why(), [false, ""]);
   await dlg.locator("[data-import-submit]").click();
   await L.checkEventually("IMPORTAR: se cierra, avisa «3 tareas importadas» y de lo que no se pudo (la columna) y las que no se leyeron", async () => { const a = await alerts(page); return [(await importDialog(page).count()) === 0 && a.includes("3 tareas importadas") && a.includes("Importadas, salvo:") && a.includes("«Revisar»: columna «No existe» (no existe)") && a.includes("tarea 4: no es un JSON válido"), a]; });
   await L.eqEventually("IMPORTAR: las tareas están en el tablero", boardTitles, ["Diseño", "Maquetar", "Revisar", "Ya existía"]);
