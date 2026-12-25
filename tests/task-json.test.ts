@@ -65,6 +65,13 @@ test("ida y vuelta: lo copiado se lee con los mismos valores; adjuntos no se lee
   });
 });
 
+test("subtareas con casillas dibujadas («☐», «☑») o viñetas de Notas de Apple: sin ellas y con su estado", () => {
+  const parsed = parseTaskJson(JSON.stringify({ title: "Lista", subtasks: "☐ Uno\n☑ Dos\n⁃ Tres\n● ☒ Cuatro" }));
+  assert.deepEqual(parsed.kind === "task" && parsed.task.subtasks, [
+    { text: "Uno", done: false }, { text: "Dos", done: true }, { text: "Tres", done: false }, { text: "Cuatro", done: true },
+  ]);
+});
+
 test("JSON de una IA: claves en español o con mayúsculas, bloque ```json, fechas ISO, prioridad y subtareas variadas", () => {
   const ai = "```json\n" + JSON.stringify({
     Título: "  Llamar al proveedor  ",
@@ -210,6 +217,27 @@ test("textos patológicos: se leen en poco tiempo y sin lanzar (responsable, imp
   assert.deepEqual((parseTaskJson(of({ dependsOn: [] })) as { task: object }).task, { title: "x", dependsOn: null });
 });
 
+test("al importar, un texto de 5 MB no para el servidor: dos millones de listas anidadas, objetos vacíos o llaves sin cerrar", () => {
+  const N = TASKS_TEXT_MAX_CHARS;
+  const quick = (name: string, raw: string) => {
+    const t0 = performance.now();
+    const out = parseTasksText(raw);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 700, `${name}: ${Math.round(ms)} ms`);
+    return out;
+  };
+  const memory = process.memoryUsage().heapUsed;
+  assert.equal(quick("listas anidadas", "[".repeat(N / 2) + "]".repeat(N / 2)).tasks.length, 0);
+  assert.equal(quick("objetos vacíos", `[${"{},".repeat(N / 3 - 10)}{}]`).tasks.length, 0);
+  assert.equal(quick("tablero de Trello con 380.000 tarjetas", `{"lists":[],"cards":[${'{"name":"a"},'.repeat(N / 13 - 10)}{"name":"a"}]}`).tasks.length, 0);
+  assert.equal(quick("llaves sin cerrar", '{"'.repeat(N / 2)).tasks.length, 0);
+  assert.ok(process.memoryUsage().heapUsed - memory < 150e6, "sin cientos de MB por lectura");
+  // Lo más cargado que tiene sentido se lee entero: 500 tareas con 100 subtareas y 20 etiquetas cada una, con comillas y barras en los textos.
+  const big = Array.from({ length: 500 }, (_, i) => ({ title: `T${i} "a" \\`, labels: Array.from({ length: 20 }, (_, j) => `e${j}`), subtasks: Array.from({ length: 100 }, (_, j) => ({ text: `s${j} {[`, done: false })) }));
+  const read = parseTasksText(JSON.stringify(big));
+  assert.deepEqual([read.tasks.length, read.tasks[499]!.task.subtasks!.length], [500, 100]);
+});
+
 test("JSON de una IA con texto alrededor del bloque de código", () => {
   const r = parseTaskJson('Aquí tienes la tarea:\n\n```json\n{"format":"pizarro.task","version":1,"title":"Desde la IA"}\n```\n\nEspero que te sirva.');
   assert.equal(r.kind, "task");
@@ -345,10 +373,11 @@ test("actionTextFits: lo que cabe en una acción de servidor (1 MB) medido en JS
 
 test("los nombres de los avisos de la vista previa se recortan sin partir emojis", () => {
   const name = `${"a".repeat(39)}👨‍👩‍👧 y más`;
-  const { notices } = importPreview({ column: name }, { columns: [], kinds: [] }, null, esT);
+  const none = { columns: [], kinds: [], users: [], deliverables: [], enabledFields: [] };
+  const { notices } = importPreview({ column: name }, none, null, esT);
   // Con slice(0, 40) quedaba medio emoji (un sustituto suelto); ahora el emoji entero o nada.
   assert.equal(notices[0], `columna «${"a".repeat(39)}…» (no existe)`);
-  const short = importPreview({ column: `${"a".repeat(30)}👨‍👩‍👧${"b".repeat(20)}` }, { columns: [], kinds: [] }, null, esT).notices[0]!;
+  const short = importPreview({ column: `${"a".repeat(30)}👨‍👩‍👧${"b".repeat(20)}` }, none, null, esT).notices[0]!;
   assert.equal(short, `columna «${"a".repeat(30)}👨‍👩‍👧b…» (no existe)`);
 });
 

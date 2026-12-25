@@ -120,13 +120,24 @@ describe("CSV", () => {
   });
 
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
-    const r = read("title,dueDate,type,cost,estimatedHours,cliente,vacía\nMaquetar,2027-01-15,Mejora,120,3,Acme,\n");
+    const r = read("title,dueDate,type,cost,estimatedHours,sprint,vacía\nMaquetar,2027-01-15,Mejora,120,3,Uno,\n");
     assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);
-    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «cliente»."]);
+    assert.deepEqual(r.warnings, ["2 columnas del CSV no se han leído (Pizarro no tiene esos campos o no reconoce su nombre): «type», «sprint»."]);
     // Con muchas, ocho nombres y cuántas más. La cabecera tal cual manda sobre la pegada.
     const many = Array.from({ length: 11 }, (_, i) => `raro${i}`);
     assert.match(read(`title,${many.join(",")}\nA,${many.join(",")}\n`).warnings[0]!, /^11 columnas .*«raro7»… \+3\.$/);
     assert.equal(read("title,dueDate,due date\nA,2027-01-15,2027-02-16\n").tasks[0]!.task.dueDate, "2027-02-16");
+  });
+
+  test("cliente y fecha de inicio: se leen, y un inicio ilegible o posterior a la fecha límite se avisa y no entra", () => {
+    const r = read("Título;Cliente;Fecha de inicio;Fecha límite\nUno; ACME  S.L. ;13/01/2027;20/01/2027\nDos;;02/02/2027;01/02/2027\nTres;Beta;pronto;\nCuatro;;;05/03/2027\n");
+    assert.deepEqual(r.tasks.map((x) => [x.task.client ?? null, x.task.startDate ?? null, x.task.dueDate ?? null]), [
+      ["ACME S.L.", "2027-01-13", "2027-01-20"], [null, null, "2027-02-01"], ["Beta", null, null], [null, null, "2027-03-05"],
+    ]);
+    assert.deepEqual(r.warnings, ["2 fechas de inicio no se pudieron interpretar (o iban después de la fecha límite) y se han ignorado."]);
+    // ClickUp, en milisegundos y con el mismo día en texto al lado.
+    const c = read("Task ID,Task Name,Task Content,Start Date,Start Date Text\na,Uno,texto,1798675200000,\"12/31/2026\"\n");
+    assert.deepEqual([c.tasks[0]!.task.startDate, c.warnings], ["2026-12-31", []]);
   });
 
   test("horas de Jira (en segundos), ClickUp (en texto, con los milisegundos al lado) y Kanboard", () => {
@@ -252,6 +263,11 @@ describe("CSV", () => {
     assertFast(1500, () => parseTasksText(many, { t, isDoneColumn }));
   });
 
+  test("ClickUp: la prioridad en cifra va de 1 (urgente) a 4 (baja), no como la de Kanboard", () => {
+    const rows = ["1", "2", "3", "4", "null", "High"].map((p, i) => `t${i},Tarea ${i},texto,${p}`).join("\n");
+    const r = read(`Task ID,Task Name,Task Content,Priority\n${rows}\n`);
+    assert.deepEqual(r.tasks.map((x) => x.task.priority ?? null), ["URGENTE", "ALTA", "MEDIA", "BAJA", null, "ALTA"]);
+  });
   test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {
     const r = read(
       "Task ID,Task Name,Date Created,Due Date,Due Date Text\n" +

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { visibleProjectsWhere } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
-import { MAX_RELEASE_TEMPLATES_PER_KIND, PALETTE } from "@/lib/constants";
+import { MAX_RELEASE_TEMPLATES_PER_KIND, PALETTE, TEMPLATE_KINDS } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { EDIT_CONFLICT_CODE, EDIT_CONFLICT_MESSAGE } from "@/lib/edit-conflict-core";
 import { AppError, notFound } from "@/lib/errors";
@@ -120,7 +120,7 @@ export async function templateFromProject(projectId: string) {
       select: {
         name: true,
         description: true,
-        columns: { orderBy: COLUMN_ORDER, select: { name: true, role: true, isDone: true, wipLimit: true, assignDueDays: true, defaultKind: { select: { name: true } } } },
+        columns: { orderBy: COLUMN_ORDER, select: { name: true, role: true, isDone: true, wipLimit: true, assignDueDays: true, waitingDays: true, routineTarget: { select: { name: true } }, defaultKind: { select: { name: true } } } },
         kinds: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { name: true, color: true, titleTemplate: true, descriptionTemplate: true, subtaskTemplate: true } },
         hiddenKinds: { select: { kind: { select: { name: true } } } },
         labels: { orderBy: { name: "asc" }, select: { name: true, color: true } },
@@ -136,10 +136,12 @@ export async function templateFromProject(projectId: string) {
       name: cutText(t("Plantilla de {name}", { name: project.name }), 80),
       description: "",
       // «Asignación a persona»: el plazo sí, la persona no (las columnas de plantilla no tienen persona).
-      // El tipo por defecto, por su nombre (el guardado, también el de un general).
-      columns: project.columns.slice(0, MAX_TEMPLATE_COLUMNS).map(({ assignDueDays, defaultKind, ...c }) => ({
+      // El tipo por defecto, por su nombre (el guardado, también el de un general), y el destino de las rutinas, por el suyo.
+      columns: project.columns.slice(0, MAX_TEMPLATE_COLUMNS).map(({ assignDueDays, waitingDays, routineTarget, defaultKind, ...c }) => ({
         ...c,
         ...(c.role === "NONE" && assignDueDays != null ? { assignDueDays } : {}),
+        ...(c.role === "WAITING" && waitingDays != null ? { waitingDays } : {}),
+        ...(c.role === "ROUTINES" && routineTarget ? { routineTarget: routineTarget.name } : {}),
         ...(defaultKind ? { defaultKind: defaultKind.name } : {}),
       })),
       kinds: project.kinds.map((k) => ({ ...k, color: k.color.toLowerCase() })),
@@ -147,7 +149,7 @@ export async function templateFromProject(projectId: string) {
       labels: uniqueLabels(project.labels).map((l) => ({ name: l.name, color: (palette.includes(l.color) ? l.color : PALETTE[0]) as (typeof PALETTE)[number] })),
       taskFields: normalizeTaskFields(project.taskFields),
       // Máximo 20 de cada tipo (el tope de la plantilla, igual que el del proyecto).
-      releaseTemplates: (["HEADER", "FOOTER"] as const).flatMap((kind) => project.releaseTemplates.filter((r) => r.kind === kind).slice(0, MAX_RELEASE_TEMPLATES_PER_KIND).map((r) => ({ ...r, kind }))),
+      releaseTemplates: TEMPLATE_KINDS.flatMap((kind) => project.releaseTemplates.filter((r) => r.kind === kind).slice(0, MAX_RELEASE_TEMPLATES_PER_KIND).map((r) => ({ ...r, kind }))),
     };
   });
 }

@@ -12,6 +12,8 @@ export interface PersonDuties {
   hidden: boolean;
   /** Proyectos privados en los que es la última persona activa: sin ella no puede entrar nadie. */
   alone?: number;
+  /** Su email es el contacto público de esta instalación (Textos legales): se queda publicado. */
+  contact?: boolean;
 }
 
 /** El aviso, o null si no hay nada que avisar. `self`: es quien pregunta (sale de un proyecto). */
@@ -22,6 +24,9 @@ export function dutiesWarning(t: T, duties: PersonDuties, self = false): string 
     alone === 1 ? t("Es la única persona activa de 1 proyecto privado: nadie podrá abrirlo mientras su cuenta y las de sus demás miembros sigan desactivadas.")
       : alone > 1 ? t("Es la única persona activa de {n} proyectos privados: nadie podrá abrirlos mientras su cuenta y las de sus demás miembros sigan desactivadas.", { n: alone })
       : null,
+    !duties.contact ? null
+      : self ? t("Tu email es el contacto público de la política de privacidad y seguirá publicado: cámbialo antes en Administración → Textos legales, o pídeselo a un administrador.")
+        : t("Su email es el contacto público de la política de privacidad: si se va, cámbialo en Administración → Textos legales."),
   ].filter((x) => x !== null);
   return parts.length ? parts.join(" ") : null;
 }

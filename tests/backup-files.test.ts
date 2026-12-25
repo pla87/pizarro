@@ -9,7 +9,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { promisify } from "node:util";
 import { backupStem, decryptChunks, encryptChunks, writeBackupFile, type TableBatch } from "../src/lib/backup-core";
-import { backupShrink, checkShrink, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
+import { backupShrink, checkShrink, copySummary, coreRows, DirDestination, lastGoodCopy, listObjectKeys, listStems, pruneDestination, readManifest, S3Destination, syncBackup, type BackupDestination } from "../src/lib/backup-dest";
 import {
   buildManifest,
   decodeManifest,
@@ -296,10 +296,19 @@ test("copia mucho menor que la del destino: se detecta con mínimos (filas y fic
   const bad = await makeBackup(empty, path.join(empty, "backups"), new Date("2026-11-02T11:01:00Z"));
   assert.equal(bad.manifest.fileCount, 0);
   assert.deepEqual((await checkShrink(dest, bad.manifest, key)).problem, { what: "files", local: 0, remote: 24, stem: good.manifest.stem });
-  // Manifiesto del destino ilegible (otra clave): no bloquea, pero lo dice.
-  const other = await checkShrink(dest, bad.manifest, randomBytes(32));
+  // Manifiesto del destino ilegible (se ha cambiado BACKUP_KEY): vale lo que se sabía de esa copia.
+  const newKey = randomBytes(32);
+  const { stem, ...known } = copySummary(good.manifest);
+  assert.deepEqual(await checkShrink(dest, bad.manifest, newKey, { [stem]: known }), { problem: { what: "files", local: 0, remote: 24, stem } });
+  // Si no se sabía nada (otra máquina), un volcado pequeño no se compara y se dice…
+  const other = await checkShrink(dest, bad.manifest, newKey);
   assert.equal(other.problem, null);
   assert.match(other.unreadable ?? "", new RegExp(good.manifest.stem));
+  // …y uno que ocupaba más del doble bloquea.
+  await writeFile(path.join(dest.root, `${stem}.pzbak`), randomBytes(300_000));
+  const smaller = await checkShrink(dest, bad.manifest, newKey);
+  assert.deepEqual(smaller.problem, { what: "size", local: bad.manifest.db.bytes, remote: 300_000, stem });
+  assert.equal((await checkShrink(dest, { ...bad.manifest, db: { ...bad.manifest.db, bytes: 150_000 } }, newKey)).problem, null, "la mitad justa no bloquea");
 });
 
 test("última copia buena: una copia mucho menor que la última buena no la sustituye; aceptar la reducción vuelve a empezar", () => {
@@ -491,6 +500,11 @@ test("última copia buena con una de fecha futura: la pérdida de datos se sigue
   const r = lastGoodCopy([future, good, lost], null, now);
   assert.deepEqual([r.good, r.shrink?.stem, r.shrink?.goodStem], [good.stem, lost.stem, good.stem]);
   assert.deepEqual(lastGoodCopy([future, good, lost, next], lost.stem, now), { good: next.stem, shrink: null });
+  // Reducción confirmada en una copia hecha con el reloj adelantado: al corregirlo, la buena de antes no vuelve a contar.
+  const [big, ahead, today] = [c("20261220", 1000), c("20270320", 10), c("20261223", 11)];
+  assert.equal(lastGoodCopy([big, ahead, today], ahead.stem, now).shrink?.goodStem, big.stem, "sin saber con cuál se comparó");
+  assert.deepEqual(lastGoodCopy([big, ahead, today], ahead.stem, now, big.stem), { good: today.stem, shrink: null });
+  assert.equal(lastGoodCopy([big, c("20270320", 1000), today], c("20270320", 0).stem, now, big.stem).shrink?.local, 11, "y una pérdida de después se sigue avisando");
   // Confirmada sobre la futura: las normales, que son posteriores, se comparan con ella.
   assert.deepEqual(lastGoodCopy([future, good], future.stem, now), { good: good.stem, shrink: null });
 });
@@ -592,6 +606,46 @@ test("destino externo lleno (disco o almacenamiento S3): se dice en claro, con e
   // Otro fallo cualquiera conserva su texto.
   assert.equal(destinationFullText(new Error("sin conexión"), "/mnt/nas"), null);
   assert.equal(destinationFullText(Object.assign(new Error("x"), { code: "EACCES" }), "/mnt/nas"), null);
+});
+
+test("almacenamiento en la nube que no deja pasar (claves, permiso, bucket, región, reloj): dice qué revisar, sin el código del proveedor", async () => {
+  const { destinationAccessText } = await import("../src/lib/backup-dest");
+  const { storedText } = await import("../src/lib/log-legacy");
+  const { makeT } = await import("../src/i18n/core");
+  const s3 = await startFakeS3({ accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba" });
+  const failing = async (over: { accessKeyId?: string; secretAccessKey?: string }) => {
+    const c = new S3Client({ endpoint: s3.endpoint, bucket: s3.bucket, region: "auto", accessKeyId: "AKIDTEST", secretAccessKey: "secreto-de-prueba", prefix: "", ...over });
+    return (async () => { for await (const _ of c.list()); return null; })().catch((e: unknown) => e);
+  };
+  try {
+    for (const over of [{ secretAccessKey: "otra" }, { accessKeyId: "AKIDOTRA" }]) {
+      const text = destinationAccessText(await failing(over), "nube/copias")!;
+      assert.equal(text, "El almacenamiento en la nube no acepta las claves (nube/copias). Vuelve a copiar las dos de tu proveedor: BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY.");
+      assert.match(storedText(text, makeT("en")), /^The cloud storage does not accept the keys \(nube\/copias\)\. /);
+    }
+    assert.equal(await failing({}), null, "con las buenas, pasa");
+  } finally {
+    await s3.close();
+  }
+  // Los demás motivos, con la respuesta de un proveedor de verdad.
+  const answers: [number, string, RegExp | null, string?][] = [
+    [403, "AccessDenied", /no tienen permiso/], [404, "NoSuchBucket", /El bucket no existe/], [400, "AuthorizationHeaderMalformed", /otra región/],
+    [403, "RequestTimeTooSkewed", /no está en hora/], [403, "ObjectLockedByBucketPolicy", null], [400, "EntityTooLarge", null],
+    // Un bucket en otra dirección, y palabras que se parecen a un bloqueo de retención sin serlo.
+    [301, "PermanentRedirect", /otra región/], [403, "RequestTimeTooSkewed", /no está en hora/, "The server's clock is ahead."],
+    [403, "InvalidAccessKeyId", /no acepta las claves/, "The access key is blocked."], [403, "AccessDenied", /no tienen permiso/, "No access to blocks-copias/x"],
+    [403, "AccessDenied", null, "The object is locked until 2027."],
+  ];
+  for (const [status, code, expected, message = "x"] of answers) {
+    const server = createServer((_req, res) => { res.writeHead(status); res.end(`<Error><Code>${code}</Code><Message>${message}</Message></Error>`); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const c = new S3Client({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bucket: "blocks-copias", region: "auto", accessKeyId: "a", secretAccessKey: "s", prefix: "" });
+    const text = destinationAccessText(await c.put("x", Buffer.from("x")).catch((e: unknown) => e), "nube/copias");
+    if (expected) assert.match(text ?? "", expected, code);
+    else assert.equal(text, null, code);
+    server.close();
+  }
+  assert.equal(destinationAccessText(new Error("sin conexión"), "nube/copias"), null);
 });
 
 test("bloqueo de retención en el bucket (Bucket Lock de R2): la poda salta lo retenido, lo cuenta y la copia vale", async () => {

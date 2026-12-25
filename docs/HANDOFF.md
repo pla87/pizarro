@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.87.0 (`stable` y la etiqueta `v1.87.0`, publicada desde la sesión en la nube de la ronda 93).
+**Versión publicada:** la v1.88.0 (`stable` y la etiqueta `v1.88.0`, publicada desde la sesión en la nube de la ronda 94).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -293,21 +293,29 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   asignación sale a los 20 s y se retira al deshacerla, subtareas al momento entre dos personas, borradores de subtareas y comentarios,
   quien pierde el acceso lo sabe al momento en cualquier página, conflictos en *Ajustes → General*, importar CSV de Asana, Linear y
   Excel (con coste y horas), pegar listas de Word, avisos de copias más claros, botón «atrás» del móvil y zonas de toque. Dos migraciones que solo añaden. 4528 e2e. Prueba en real: `docs/PRUEBAS.md` §42.
+- **Ronda 94 (v1.88.0):** las 11 mejoras que quedaban del registro (26, 27, 29,
+  43 a 47 y 58 a 60), pedidas por el propietario: descargas que se reanudan, aviso de que el reloj del servidor ha dado un salto,
+  deslizar entre imágenes en el móvil, Ctrl+Z varias veces en el calendario, enlaces internos que siguen valiendo en un proyecto
+  importado, plantillas más completas y tablas legibles en el PDF de una persona. Y las 21 menores que quedaban abiertas (67 a 87):
+  deshacer y rehacer cuentan y preguntan mejor, editor con barra (imagen con enlace, «&copy;», pegar un registro), copias y correo con
+  avisos más claros, y móvil. Después, una caza de fallos de seis horas por papeles (visitante, persona nueva, administrador, solo teclado,
+  hacker…): mapa en `docs/bugs/mapa.md` y los fallos, con sus pasos y su commit, en `docs/bugs/registro.md`. Tres migraciones que no borran
+  nada: el disparador de «Rutinas», las bajas del informe por email y de qué archivo salió cada copia de una release. 4764 e2e. Prueba en real: `docs/PRUEBAS.md` §43.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
 `docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
 comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
 
-**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 93» y los de las 92, 88 a 91 y 85 a 87: qué pasar, dónde y
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 94» y los de las 93, 92, 88 a 91 y 85 a 87: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
 build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
 `npx knip@5` (clasificador de permisos): pasarlo en local.
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
-qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. Las mejoras siguientes están en
-`docs/BUGS-300.md`, «Mejoras pendientes» (26, 27, 29, 43 a 47 y 58 a 60) y en `docs/FUTURO.md`; ninguna se empieza sin que el
-propietario la elija.
+qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. En `docs/BUGS-300.md` no queda
+ninguna mejora abierta; los detalles pequeños que dejó abiertos la caza por papeles están en `docs/bugs/registro.md` («Abierto»); las ideas pospuestas están en `docs/FUTURO.md`, y ninguna se empieza sin que el propietario la elija.
+Al darle a elegir, se le explican en claro, no por su número: en la ronda 94 se quejó, con razón, de que no las conocía.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
 `HISTORIA.md`). Respuestas del propietario a la ronda 80 (aplicadas en la v1.82.1): 1 no (no hay nombres invisibles guardados); 2 al
@@ -315,7 +323,7 @@ propietario la elija.
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §42 (v1.87.0), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §43 (v1.88.0), §42 (v1.87.0), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

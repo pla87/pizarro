@@ -5,6 +5,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { actionContext } from "./action-context";
 import { columnsLockName } from "./advisory-locks";
 import { forgetAttachments } from "./attachment-cache";
+import { AppError } from "./errors";
+import { isConnectionError } from "./log-clean";
 import { isUniqueColumnRole, liveColumnRole, MAX_LABELS_PER_PROJECT, type ColumnRoleValue } from "./constants";
 import { externalUndoWhere, revokeUnsharedLinks } from "./share-out-core";
 import { excerpt } from "./mentions";
@@ -30,7 +32,9 @@ import { removeAttachmentFiles, removeReleaseAttachmentFiles } from "./uploads";
 // de lo hecho desde fuera con «Compartir fuera», que no cuenta: ver externalUndoWhere).
 
 const UNDO_LIMIT = 10;
-export const UNDO_MAX_AGE_DAYS = 7;
+const UNDO_MAX_AGE_DAYS = 7;
+/** Desde cuándo vale una entrada: la limpieza que borra las caducadas es diaria, así que se mira también al usarlas. */
+export const undoSince = (now = Date.now()): Date => new Date(now - UNDO_MAX_AGE_DAYS * 86_400_000);
 
 /** Campos de una tarea que se pueden restaurar (fechas en ISO). */
 interface TaskData {
@@ -352,6 +356,8 @@ interface TouchedTask {
   subtaskFields: Map<string, Set<SubtaskKey>>;
   subtaskBefore: Map<string, Partial<Record<SubtaskKey, unknown>>>;
   subtasksCreated: Set<string>;
+  /** De las creadas, las que seguro que no estaban antes: su primera entrada del rato es de haberla creado (no de devolverla). */
+  subtasksMade: Set<string>;
   subtasksDeleted: Map<string, Deleted<SubtaskRow>>;
   attachmentsCreated: Set<string>;
   attachmentsDeleted: Map<string, Deleted<AttachmentRow>>;
@@ -375,7 +381,7 @@ function noteDeleted<R extends { id: string }>(map: Map<string, Deleted<R>>, row
  */
 export function touchedTask(entries: { kind: UndoKind; ops: unknown }[], taskId: string): TouchedTask {
   const out: TouchedTask = {
-    fields: new Set(), labels: false, subtaskFields: new Map(), subtaskBefore: new Map(), subtasksCreated: new Set(), subtasksDeleted: new Map(),
+    fields: new Set(), labels: false, subtaskFields: new Map(), subtaskBefore: new Map(), subtasksCreated: new Set(), subtasksMade: new Set(), subtasksDeleted: new Map(),
     attachmentsCreated: new Set(), attachmentsDeleted: new Map(), linksCreated: new Set(), linksDeleted: new Map(), spawned: new Set(), labelsCreated: new Set(),
   };
   for (const e of entries) {
@@ -404,7 +410,10 @@ export function touchedTask(entries: { kind: UndoKind; ops: unknown }[], taskId:
           out.subtaskBefore.set(op.id, before);
           break;
         }
-        case "subtask.remove": out.subtasksCreated.add(op.id); break;
+        case "subtask.remove":
+          out.subtasksCreated.add(op.id);
+          if (e.kind === "UNDO" && !out.subtasksDeleted.has(op.id)) out.subtasksMade.add(op.id);
+          break;
         case "subtask.restore": if (op.row.taskId === taskId) noteDeleted(out.subtasksDeleted, op.row, e.kind); break;
         case "attachment.remove": out.attachmentsCreated.add(op.id); break;
         case "attachment.restore": if (op.row.taskId === taskId) noteDeleted(out.attachmentsDeleted, op.row, e.kind); break;
@@ -864,6 +873,25 @@ async function clearStrayEvergreen(projectId: string): Promise<void> {
   });
 }
 
+/**
+ * Una tarea que otra persona archivó y a la que se le deshace (o rehace) un movimiento: al restaurarla va a la columna de la
+ * que se archivó (archivedFromColumnId), así que esa pasa a ser la que dice el aviso.
+ */
+async function rehomeArchived(projectId: string, ops: UndoOp[]): Promise<void> {
+  const sets = ops.flatMap((op) => (op.t === "task.set" ? [op] : []));
+  const archiving = new Set(sets.flatMap((op) => (op.data.archivedAt !== undefined || op.data.archivedFromColumnId !== undefined ? [op.id] : [])));
+  const moved = [...new Set(sets.flatMap((op) => (op.data.columnId !== undefined && !archiving.has(op.id) ? [op.id] : [])))];
+  if (!moved.length) return;
+  const archived = await db.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Task" WHERE "id" = ANY(${moved}::text[]) AND "projectId" = ${projectId} AND "archivedAt" IS NOT NULL AND "archivedFromColumnId" IS DISTINCT FROM "columnId"`;
+  if (!archived.length) return;
+  const ids = archived.map((t) => t.id);
+  await db.$transaction(async (tx) => {
+    await lockTaskRows(tx, ids);
+    await tx.$executeRaw`UPDATE "Task" SET "archivedFromColumnId" = "columnId" WHERE "id" = ANY(${ids}::text[]) AND "archivedAt" IS NOT NULL`;
+  });
+}
+
 /** Campos que taskUpdateData acepta: las entradas antiguas pueden traer otros (p. ej. externalUrl) y se ignoran. */
 const TASK_DATA_KEYS: ReadonlySet<string> = new Set<keyof TaskData>([
   "title", "description", "kindId", "color", "linkUrl", "position", "columnId", "assigneeId", "dueDate", "deliverableId",
@@ -982,10 +1010,22 @@ function batchesOf<T extends UndoOp>(run: T[], idOf: (op: T) => string, alone: (
   return out;
 }
 
+/**
+ * ¿El fallo es de la base en ese momento (corte, interbloqueo, transacción caducada) y no de lo que guardó la entrada? Entonces
+ * se puede repetir: contarlo como «ya no existe» tiraba la entrada y con ella, por ejemplo, la tarea borrada.
+ */
+function passing(err: unknown): boolean {
+  if (err instanceof AppError || err instanceof TypeError) return false;
+  return isConnectionError(err) || ["P2024", "P2028", "P2034"].includes(String((err as { code?: unknown }).code));
+}
+
 /** Por qué algo no ha vuelto, para decirlo en el aviso (undoneText); sin motivo propio, «parte ya no existía». */
 export type UndoMiss = "columnInUse" | "columnLimit" | "labelLimit" | "noAccess" | "block";
-/** `partial`: de lo no aplicado, cuánto era solo una parte de una operación que sí se aplicó (su columna, su tipo…). */
-export interface UndoReport { why: Set<UndoMiss>; partial: number }
+/**
+ * `partial`: de lo no aplicado, cuánto era solo una parte de una operación que sí se aplicó (su columna, su tipo…).
+ * `gone`: las tareas que había que devolver a como estaban y ya no existen.
+ */
+export interface UndoReport { why: Set<UndoMiss>; partial: number; gone: Set<string> }
 
 /**
  * Aplica las operaciones inversas (de la última a la primera). Lo que ya no existe se salta;
@@ -1002,7 +1042,7 @@ export interface UndoReport { why: Set<UndoMiss>; partial: number }
  */
 export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFiles?: boolean; batch?: boolean; report?: UndoReport } = {}): Promise<number> {
   let skipped = 0;
-  const report = opts.report ?? { why: new Set<UndoMiss>(), partial: 0 };
+  const report = opts.report ?? { why: new Set<UndoMiss>(), partial: 0, gone: new Set<string>() };
   /** Una parte de una operación que se aplica no vuelve: se cuenta (el aviso lo dice), con su motivo si lo tiene. */
   const lost = (why?: UndoMiss): number => {
     report.partial++;
@@ -1045,7 +1085,9 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   );
   const known = (id: string | null | undefined) => (id && existingIds.has(id) ? id : null);
   const assignable = (id: string | null | undefined) => (id && assignableIds.has(id) ? id : null);
-  const existingKind = async (id: string | null | undefined) => (id && (await db.taskKind.count({ where: { id } })) ? id : null);
+  /** Los tipos que tiene el proyecto: un general desactivado en él entretanto cuenta como borrado (la tarea quedaba sin tipo a la vista). */
+  const ownKinds = { OR: [{ projectId: null, hiddenIn: { none: { projectId } } }, { projectId }] } satisfies Prisma.TaskKindWhereInput;
+  const existingKind = async (id: string | null | undefined) => (id && (await db.taskKind.count({ where: { id, ...ownKinds } })) ? id : null);
 
   // Bloqueos entre tareas que vuelven en esta misma entrada: si la bloqueada se recrea antes que la que la bloquea
   // (el orden de las operaciones no lo garantiza: la entrada de un rehacer deshecho solo trae las tareas), su bloqueo
@@ -1094,7 +1136,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   const labelTwins = new Map<string, string>();
   const currentLabels = (ids: string[]) => (labelTwins.size ? [...new Set(ids.map((id) => labelTwins.get(id) ?? id))] : ids);
 
-  /** Una operación suelta; devuelve 1 si no se pudo aplicar. */
+  /** Una operación suelta; devuelve 1 si no se pudo aplicar. Si la base falla (corte, interbloqueo…), lanza: no es que ya no exista. */
   const applyOne = async (op: UndoOp): Promise<number> => {
     let miss = 0;
     try {
@@ -1102,7 +1144,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         case "task.set": {
           const exists = await db.task.count({ where: { id: op.id, projectId } });
           // Un enlace que devolver a una tarea que ya no está no es una parte perdida: no había nada que deshacer en ella.
-          if (!exists) { if (!op.relink) miss++; break; }
+          if (!exists) { if (!op.relink) { miss++; report.gone.add(op.id); } break; }
           if (op.relink) {
             // La siguiente aparición vuelve a colgar de la tarea que vuelve: solo si sigue sin origen y ninguna otra es ya
             // la siguiente de esa tarea (recurrenceFromId es único).
@@ -1129,7 +1171,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
             if (!columnIds.has(data.columnId)) miss += lost();
             data.columnId = await safeColumn(data.columnId);
           }
-          if (data.kindId && !(await db.taskKind.count({ where: { id: data.kindId } }))) {
+          if (data.kindId && !(await existingKind(data.kindId))) {
             delete data.kindId;
             if (!Object.keys(data).length && !op.labelIds) { miss++; break; } // solo devolvía el tipo: no hay nada que hacer
             miss += lost();
@@ -1188,8 +1230,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           // Rehacer «terminar» una repetida que entretanto terminó otra persona: su siguiente aparición ya está; otra más
           // duplicaba la serie.
           if (op.next && t.recurrenceFromId && (await db.task.count({ where: { recurrenceFromId: t.recurrenceFromId } }))) break;
-          const kindOk = await db.taskKind.count({ where: { id: t.kindId } });
-          const kindId = kindOk ? t.kindId : (await db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }))?.id;
+          const kindId = (await existingKind(t.kindId)) ?? (await db.taskKind.findFirst({ where: ownKinds, orderBy: { position: "asc" }, select: { id: true } }))?.id;
           const columnId = await safeColumn(t.columnId);
           if (!kindId || !columnId) { miss++; break; }
           // La tarea de la que salió puede haberse borrado (clave foránea): entonces se queda sin origen. Tampoco lo
@@ -1437,6 +1478,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         }
       }
     } catch (err) {
+      if (passing(err)) throw err;
       console.error("[undo]", op.t, err);
       return 1;
     }
@@ -1456,7 +1498,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const labelIds = [...new Set(run.flatMap((op) => currentLabels(op.labelIds ?? [])))];
     const [present, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: run.map((op) => op.id) }, projectId }, select: { id: true } }),
-      kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds } }, select: { id: true } }) : [],
+      kindIds.length ? db.taskKind.findMany({ where: { id: { in: kindIds }, ...ownKinds }, select: { id: true } }) : [],
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
       labelIds.length ? db.label.findMany({ where: { id: { in: labelIds }, projectId }, select: { id: true } }) : [],
     ]);
@@ -1468,7 +1510,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     // Por juego de campos (los que quedan tras las comprobaciones) y si lleva etiquetas: cada grupo, una sentencia.
     const groups = new Map<string, { keys: TaskField[]; withLabels: boolean; rows: { op: TaskSetOp; data: TaskData; labelIds: string[]; person: string | null; gone: number }[] }>();
     for (const op of run) {
-      if (!presentIds.has(op.id)) { s++; continue; }
+      if (!presentIds.has(op.id)) { s++; report.gone.add(op.id); continue; }
       const data = { ...op.data };
       if ("blockedById" in data && awaitingBlocker.size) blockSettled(op.id);
       let gone = 0; // las partes que no vuelven cuentan como no deshechas, como en applyOne
@@ -1556,7 +1598,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
     const deliverableIds = [...new Set(snaps.flatMap((x) => (x.task.deliverableId ? [x.task.deliverableId] : [])))];
     const [existing, kinds, deliverables, labels] = await Promise.all([
       db.task.findMany({ where: { id: { in: snaps.map((x) => x.task.id) } }, select: { id: true } }),
-      db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] } }, select: { id: true } }),
+      db.taskKind.findMany({ where: { id: { in: [...new Set(snaps.map((x) => x.task.kindId))] }, ...ownKinds }, select: { id: true } }),
       deliverableIds.length ? db.deliverable.findMany({ where: { id: { in: deliverableIds } }, select: { id: true } }) : [],
       db.label.findMany({ where: { id: { in: [...new Set(snaps.flatMap((x) => currentLabels(x.labelIds)))] }, projectId }, select: { id: true } }),
     ]);
@@ -1572,7 +1614,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       if (exists.has(t.id)) { s++; continue; }
       const kindId = kindOk.has(t.kindId)
         ? t.kindId
-        : await (fallbackKind ??= db.taskKind.findFirst({ where: { OR: [{ projectId: null }, { projectId }] }, orderBy: { position: "asc" }, select: { id: true } }).then((k) => k?.id));
+        : await (fallbackKind ??= db.taskKind.findFirst({ where: ownKinds, orderBy: { position: "asc" }, select: { id: true } }).then((k) => k?.id));
       const columnId = t.columnId && columnIds.has(t.columnId) ? t.columnId : await (first ??= firstColumn());
       if (!kindId || !columnId) { s++; continue; }
       const deliverableId = t.deliverableId && deliverableOk.has(t.deliverableId) ? t.deliverableId : null;
@@ -1634,6 +1676,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
       }
     }
   }
+  await rehomeArchived(projectId, ops);
   await clearStrayEvergreen(projectId);
   await resolvePositionTies(placed);
   await resolveColumnPositionTies(projectId, placedColumns);
@@ -1645,11 +1688,12 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
 }
 
 /**
- * Huella del estado actual de todo lo que `ops` va a tocar (tareas con sus etiquetas, subtareas,
- * comentarios, adjuntos y enlaces; columnas; releases; lo que no existe cuenta como «ausente»).
+ * Huella del estado actual de lo que `ops` va a tocar (lo que no existe cuenta como «ausente»): de una tarea que se va a
+ * quitar o a crear, todo (campos, etiquetas, subtareas, comentarios, adjuntos y enlaces, que se irían con ella); si solo se
+ * le devuelven campos, sus campos y etiquetas; si son subtareas, las subtareas; de un comentario, un adjunto o un enlace, ese.
+ * Así un comentario ajeno, que no se pierde, no cuenta como cambio (ver findUndoConflicts, que mira lo mismo la primera vez).
  * Se calcula al crear la entrada contraria y se compara antes de aplicarla: si difiere, otra persona
- * ha cambiado esas filas entretanto (las acciones propias vacían la pila de rehacer). Task.updatedAt
- * no cambia con subtareas, comentarios o etiquetas, por eso se incluyen sus filas en la huella.
+ * ha cambiado esas filas entretanto (las acciones propias vacían la pila de rehacer).
  *
  * Todas llevan el prefijo de su formato (FP_CURRENT). Una huella guardada con otro formato no se puede comparar con el
  * estado actual: la entrada se rechaza sin aplicar nada (isObsoleteFingerprint).
@@ -1658,16 +1702,12 @@ export async function fingerprintOps(projectId: string, ops: UndoOp[]): Promise<
   return (await fingerprintsOf(projectId, [{ ops }]))[0]!;
 }
 
-/**
- * Prefijo de las huellas actuales: formato 2 (la descripción cuenta por su hash, sha256 en SQL, no por su texto) que
- * también cubre el bloqueo de cada tarea (`blockedById`, la «b:»).
- */
-const FP_CURRENT = "v2:b:";
+/** Prefijo de las huellas actuales: formato 3 (de cada tarea, solo lo que la entrada puede pisar). */
+const FP_CURRENT = "v3:";
 
 /**
- * ¿Es una huella de un formato que ya no se calcula? Las de antes de la versión 2 no llevaban prefijo (y cubrían la
- * descripción entera) y las v2 sin «b:» no cubrían el bloqueo; su compatibilidad se quitó cuando ya habían caducado (las
- * entradas duran 7 días). Si aún aparece alguna (una copia de seguridad antigua restaurada, una instalación que salta
+ * ¿Es una huella de un formato que ya no se calcula? Las de antes de la versión 2 no llevaban prefijo y las v2
+ * cubrían siempre la tarea entera; no se guarda compatibilidad (las entradas duran 7 días). Si aún aparece alguna (una copia de seguridad antigua restaurada, una instalación que salta
  * varias versiones), no hay forma de saber si lo que toca ha cambiado: la entrada se descarta con un «ya no se puede
  * deshacer», nunca se aplica (ni confirmando).
  */
@@ -1677,9 +1717,13 @@ const FP_CHUNK = 1000;
 
 type FpModel = "subtask" | "taskComment" | "taskAttachment" | "taskLink";
 
+/** Lo que cubre la huella de una tarea: todo, sus campos y etiquetas, sus subtareas o solo que siga existiendo. */
+type FpFacet = "all" | "fields" | "subtasks" | "exists";
+
 /** Lo que cubre la huella de una lista de operaciones (las filas hijas, por su id: su tarea se busca después). */
 function fingerprintSubjects(ops: UndoOp[]) {
-  const taskIds = new Set<string>();
+  const tasks = new Map<string, Set<FpFacet>>();
+  const cover = (id: string, facet: FpFacet) => void (tasks.get(id) ?? tasks.set(id, new Set()).get(id)!).add(facet);
   const columnIds = new Set<string>();
   const releaseIds = new Set<string>();
   const labelIds = new Set<string>();
@@ -1688,11 +1732,13 @@ function fingerprintSubjects(ops: UndoOp[]) {
     switch (op.t) {
       // El origen que vuelve a una siguiente aparición no pisa nada (solo escribe si sigue vacío): esa tarea no entra en la
       // huella (es la viva de la serie y se toca a menudo). El bloqueo que vuelve sí, para avisar si ya no vuelve.
-      case "task.set": if (!(op.relink && op.data.recurrenceFromId)) taskIds.add(op.id); break;
-      case "task.remove": taskIds.add(op.id); break;
-      case "task.restore": taskIds.add(op.snap.task.id); break;
-      case "subtask.restore": taskIds.add(op.row.taskId); break;
-      case "comment.restore": case "attachment.restore": case "link.restore": taskIds.add(op.row.taskId); break;
+      case "task.set": if (!(op.relink && op.data.recurrenceFromId)) cover(op.id, "fields"); break;
+      case "task.remove": cover(op.id, "all"); break;
+      case "task.restore": cover(op.snap.task.id, "all"); break;
+      case "subtask.restore": cover(op.row.taskId, "subtasks"); break;
+      case "comment.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskComment", id: op.row.id }); break;
+      case "attachment.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskAttachment", id: op.row.id }); break;
+      case "link.restore": cover(op.row.taskId, "exists"); lookups.push({ model: "taskLink", id: op.row.id }); break;
       case "subtask.set": case "subtask.remove": lookups.push({ model: "subtask", id: op.id }); break;
       case "comment.remove": case "comment.undelete": case "comment.softdelete": case "comment.set": lookups.push({ model: "taskComment", id: op.id }); break;
       case "attachment.remove": lookups.push({ model: "taskAttachment", id: op.id }); break;
@@ -1705,7 +1751,7 @@ function fingerprintSubjects(ops: UndoOp[]) {
       case "label.restore": labelIds.add(op.row.id); break;
     }
   }
-  return { taskIds, columnIds, releaseIds, labelIds, lookups };
+  return { tasks, cover, columnIds, releaseIds, labelIds, lookups };
 }
 
 /** Lo que se lee de cada tarea, menos la descripción (va aparte, por su hash). Contenido, no la hora de escritura. */
@@ -1719,6 +1765,14 @@ const FP_TASK_SELECT = {
   attachments: { select: { id: true }, orderBy: { id: "asc" } },
   links: { select: { id: true, title: true, url: true }, orderBy: { id: "asc" } },
 } as const satisfies Prisma.TaskSelect;
+
+/** De cada fila hija suelta, lo que su operación pisa: el texto de un comentario por cuándo se editó o se borró. */
+const FP_ROW_SELECT = {
+  subtask: { id: true, taskId: true },
+  taskComment: { id: true, taskId: true, editedAt: true, deletedAt: true },
+  taskAttachment: { id: true, taskId: true },
+  taskLink: { id: true, taskId: true, title: true, url: true },
+} as const satisfies Record<FpModel, Record<string, true>>;
 
 function chunks<T>(items: T[]): T[][] {
   const out: T[][] = [];
@@ -1734,38 +1788,44 @@ function chunks<T>(items: T[]): T[][] {
  */
 export async function fingerprintsOf(projectId: string, items: { ops: UndoOp[] }[]): Promise<string[]> {
   const subjects = items.map((it) => fingerprintSubjects(it.ops));
-  // Filas hijas: su tarea entra en la huella; las que ya no existen se anotan como ausentes.
+  // Filas hijas: entran ellas y que su tarea siga ahí (de una subtarea, todas las de su tarea); las que ya no existen, como ausentes.
   const byModel = new Map<FpModel, Set<string>>();
   for (const s of subjects) for (const l of s.lookups) (byModel.get(l.model) ?? byModel.set(l.model, new Set()).get(l.model)!).add(l.id);
-  const owner = new Map<string, string>();
+  const children = new Map<string, { taskId: string; state: string }>();
   for (const [model, ids] of byModel) {
     for (const part of chunks([...ids])) {
       const rows = await (db[model] as unknown as { findMany: (a: unknown) => Promise<{ id: string; taskId: string }[]> }).findMany({
-        where: { id: { in: part } }, select: { id: true, taskId: true },
+        where: { id: { in: part } }, select: FP_ROW_SELECT[model],
       });
-      for (const r of rows) owner.set(`${model}:${r.id}`, r.taskId);
+      for (const r of rows) children.set(`${model}:${r.id}`, { taskId: r.taskId, state: JSON.stringify(r) });
     }
   }
   const lines = subjects.map((s) => {
     const out: string[] = [];
     for (const l of s.lookups) {
-      const taskId = owner.get(`${l.model}:${l.id}`);
-      if (taskId) s.taskIds.add(taskId); else out.push(`${l.model}:${l.id}:absent`);
+      const key = `${l.model}:${l.id}`;
+      const child = children.get(key);
+      out.push(`${key}:${child?.state ?? "absent"}`);
+      if (child) s.cover(child.taskId, l.model === "subtask" ? "subtasks" : "exists");
     }
     return out;
   });
 
   const current = new Set<string>();
-  for (const s of subjects) for (const id of s.taskIds) current.add(id);
-  const tasks = new Map<string, string>();
+  for (const s of subjects) for (const id of s.tasks.keys()) current.add(id);
+  const tasks = new Map<string, Record<FpFacet, string>>();
   for (const part of chunks([...current])) {
     const rows = await db.task.findMany({ where: { id: { in: part }, projectId }, select: FP_TASK_SELECT });
     const hashes = await db.$queryRaw<{ id: string; d: string }[]>`
       SELECT "id", encode(sha256(convert_to("description", 'UTF8')), 'hex') AS "d" FROM "Task" WHERE "id" = ANY(${part}::text[]) AND "projectId" = ${projectId}`;
     const hashById = new Map(hashes.map((h) => [h.id, h.d]));
     for (const r of rows) {
-      const description = hashById.get(r.id) ?? null;
-      tasks.set(r.id, JSON.stringify({ ...r, description }));
+      const { subtasks, comments, attachments, links, ...row } = r;
+      const fields = { ...row, description: hashById.get(r.id) ?? null };
+      tasks.set(r.id, {
+        all: JSON.stringify({ ...fields, subtasks, comments, attachments, links }), fields: JSON.stringify(fields),
+        subtasks: JSON.stringify(subtasks), exists: "present",
+      });
     }
   }
   const columnIds = [...new Set(subjects.flatMap((s) => [...s.columnIds]))];
@@ -1780,7 +1840,7 @@ export async function fingerprintsOf(projectId: string, items: { ops: UndoOp[] }
 
   return subjects.map((s, i) => {
     const out = lines[i]!;
-    for (const id of s.taskIds) out.push(`task:${id}:${tasks.get(id) ?? '"absent"'}`);
+    for (const [id, facets] of s.tasks) for (const f of facets) out.push(`task:${id}:${f}:${tasks.get(id)?.[f] ?? "absent"}`);
     for (const id of s.columnIds) out.push(`column:${id}:${cols.get(id) ?? '"absent"'}`);
     for (const id of s.releaseIds) out.push(`release:${id}:${rels.has(id) ? "present" : "absent"}`);
     for (const id of s.labelIds) out.push(`label:${id}:${labels.get(id) ?? '"absent"'}`);

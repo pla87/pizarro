@@ -32,6 +32,10 @@ test("highlightRanges: sin distinguir mayúsculas ni tildes, con las posiciones 
   assert.deepEqual(highlightRanges("", "a"), []);
   // Sin solaparse: «aa» en «aaa» es una.
   assert.deepEqual(highlightRanges("aaa", "aa"), [[0, 2]]);
+  // La frase si está seguida; si no, cada palabra (como la búsqueda), sin solaparse.
+  const phrase = "Revisar el presupuesto, revisar presupuesto";
+  assert.deepEqual(highlightRanges(phrase, "revisar presupuesto").map(([a, b]) => phrase.slice(a, b)), ["revisar presupuesto"]);
+  assert.deepEqual(highlightRanges("Revisar el presupuesto", "presupuesto  revi revisar"), [[0, 7], [11, 22]]);
 });
 
 test("foldQuery pliega como normalizeSearch (la regla de los buscadores del navegador)", () => {

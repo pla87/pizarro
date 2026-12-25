@@ -107,6 +107,7 @@ function mailer(c: MailConfig): Transport {
     port: c.port,
     secure: c.secure,
     requireTLS: c.requireTLS,
+    ...(c.anyCert ? { tls: { rejectUnauthorized: false } } : {}),
     auth: c.user ? { user: c.user, pass: c.pass } : undefined,
     connectionTimeout: 10_000,
     socketTimeout: 15_000,
@@ -205,6 +206,15 @@ function transientMailError(err: unknown, contentStarted: boolean): boolean {
   return !contentStarted && CONNECTION_ERRORS.has(code);
 }
 
+// Los que se cortaron con el contenido ya mandado y sin respuesta: el servidor puede habérselo quedado y entregarlo.
+const unconfirmed = new WeakSet<object>();
+
+/**
+ * ¿Falló `sendMail` sin que se sepa si el email llegará? El servidor recibió el mensaje entero y cortó, o tardó de más en
+ * contestar (un antivirus). Quien manda de forma periódica lo da por enviado: repetirlo mandaría el mismo una y otra vez.
+ */
+export const mailUnconfirmed = (err: unknown): boolean => typeof err === "object" && err !== null && unconfirmed.has(err);
+
 /** Espera antes del único reintento (las pruebas la acortan). */
 export const mailRetry = { delayMs: 60_000 };
 /** Reintentos esperando a la vez, como mucho: con el correo caído no se acumulan sin fin. */
@@ -291,7 +301,7 @@ export function sendMail(m: MailMessage): Promise<void> {
   });
 }
 
-async function deliverMail(m: MailMessage, content?: ContentState): Promise<void> {
+async function deliverMail(m: MailMessage, content: ContentState = { started: false }): Promise<void> {
   const dir = outboxDir();
   // Con el buzón de pruebas no se toca la BD: solo se anota el remitente conocido.
   const config = dir ? peekMailConfig() : await loadMailConfig();
@@ -318,21 +328,28 @@ async function deliverMail(m: MailMessage, content?: ContentState): Promise<void
   try {
     const data = { from, ...message, headers: { ...AUTO_MAIL_HEADERS, ...m.headers }, pzContent: content };
     await tr.t.sendMail(data);
+  } catch (err) {
+    const e = err as { code?: unknown; responseCode?: unknown } | null;
+    if (e && content.started && !e.responseCode && CONNECTION_ERRORS.has(String(e.code))) unconfirmed.add(e);
+    throw err;
   } finally {
     tr.sending--;
     closeIfDone(tr);
   }
 }
 
+/** `send`, repitiendo una vez al cabo de un minuto los envíos con un fallo pasajero. Solo donde nadie espera la respuesta. */
+export const withMailRetry = <R>(send: () => Promise<R>): Promise<R> => waitsForRetry.run(true, send);
+
 /**
  * Envía un email tras responder a la persona (los avisos no deben alargar la petición ni delatar
- * si existe una cuenta). Los fallos solo se registran.
+ * si existe una cuenta). Los fallos solo se registran. `send` devuelve false si al final no había nada que enviar.
  */
-export function sendMailInBackground(label: string, send: () => Promise<void>): void {
+export function sendMailInBackground(label: string, send: () => Promise<void | false>): void {
   const run = () => trackInFlight(runSend);
   const runSend = async () => {
     try {
-      await waitsForRetry.run(true, send);
+      if ((await withMailRetry(send)) === false) return;
       logEvent({ category: "auth", action: "auth.emailSent", label: { k: "Email enviado: {what}", p: { what: logText(label) } } });
     } catch (err) {
       logMailError(`[mail] ${label}`, err);

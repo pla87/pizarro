@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { Modal } from "./Modal";
 
@@ -74,9 +74,11 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
 /** El diálogo en sí (lo usa el proveedor; también sirve suelto si se necesita controlarlo a mano). */
 function ConfirmDialog({ title, message, confirmLabel, cancelLabel, danger = false, onResult }: ConfirmOptions & { onResult: (ok: boolean) => void }) {
   const t = useT();
+  const messageId = useId();
   return (
     <Modal
       open
+      describedBy={messageId}
       onClose={() => onResult(false)}
       title={title ?? t("Confirmar")}
       size="sm"
@@ -92,7 +94,7 @@ function ConfirmDialog({ title, message, confirmLabel, cancelLabel, danger = fal
         </>
       }
     >
-      <div className="text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">{message}</div>
+      <div id={messageId} className="text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">{message}</div>
     </Modal>
   );
 }

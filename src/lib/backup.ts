@@ -8,20 +8,21 @@ import { LOCK_BACKUP, LOCK_BACKUP_UPLOAD } from "./advisory-locks";
 import { backupFileName, fileSha256, diagnoseBackupKey, parseBackupKey, encryptedWithOtherKey, verifyBackupFile, type BackupManifest } from "./backup-core";
 import { listForeignKeys, lastMigration } from "./backup-db";
 import {
-  checkShrink, copySummary, destinationFullText, DirDestination, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
+  checkShrink, copySummary, destinationAccessText, destinationFullText, DirDestination, type DestShrink, dumpKey, externalDestinations, folderErrorText, lastGoodCopy, localFilesEnabled, isFutureCopy, listObjectKeys, listStems, manifestKey, pruneDestination, readManifest, stemDate,
   syncBackup, type BackupDestination, type CopyShrink, type CopySummary, type DestinationId, type ExternalConfig, type StemInfo,
 } from "./backup-dest";
 import { buildManifest, decodeManifest, encodeManifest, fileNameKey, hashFiles, loadHashIndex, saveHashIndex, scanFiles, type FullManifest } from "./backup-files";
 import { dumpDatabaseOwnConnection, withDatabase } from "./backup-pg";
-import { checkObjects, findMigrationsDir, restoreDatabaseFromDump } from "./backup-restore";
+import { checkDump, checkObjects, findMigrationsDir, restoreDatabaseFromDump } from "./backup-restore";
 import { db } from "./db";
 import { assertDiskRoom, backupMarginBytes, isNoSpaceError, NO_SPACE_MESSAGE, type DiskRoom } from "./disk-space";
 import { AppError } from "./errors";
 import { withAdvisoryLock, type JobSkip } from "./jobs";
 import { logEvent, logText } from "./log";
+import { filesN } from "./undo-label";
 import { invalidateMemo, memo } from "./memo";
 import { backupsDir, uploadDir } from "./upload-dir";
-import { logSize } from "./format-size";
+import { formatSize, logSize } from "./format-size";
 import { esText } from "./es-text";
 
 // Copias de seguridad automáticas: cada día, la base de datos (volcado cifrado) y los ficheros de UPLOAD_DIR
@@ -89,12 +90,16 @@ export interface ExternalRun {
   durationMs?: number;
   error?: string;
   warning?: string;
+  /** Falló porque la carpeta está vacía y antes tenía copias (ver emptiedFolder). */
+  emptied?: true;
 }
 
 interface ExternalState {
   last?: ExternalRun;
   lastOkAt?: string;
   lastOkFile?: string;
+  /** Dónde se subió (`label`): si la carpeta o el bucket han cambiado, lo de antes ya no dice nada de este. */
+  lastOkLabel?: string;
 }
 
 export interface BackupStatus {
@@ -107,6 +112,8 @@ export interface BackupStatus {
   shrink?: CopyShrink & { at: string };
   /** Copia desde la que el administrador confirmó que la reducción era intencionada (las anteriores ya no cuentan). */
   shrinkAccepted?: string;
+  /** La copia buena que había entonces: ni ella ni las anteriores vuelven a compararse (ver lastGoodCopy). */
+  shrinkAcceptedOver?: string;
 }
 
 export interface BackupFileInfo {
@@ -270,7 +277,7 @@ const message = (err: unknown, root?: string | null) => (root && folderErrorText
 const technical = (err: unknown, shown: string | undefined) => (rawMessage(err) === shown ? {} : { error: rawMessage(err) });
 
 /** El motivo de un fallo al escribir en un destino externo. */
-const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
+const destMessage = (err: unknown, dest: BackupDestination) => destinationFullText(err, dest.label) ?? destinationAccessText(err, dest.label) ?? message(err, dest instanceof DirDestination ? dest.root : null);
 
 /** Ficheros de UPLOAD_DIR que entran en la copia (solo recorrido y tamaños, sin leerlos). */
 function scanBackupFiles() {
@@ -414,7 +421,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     logEvent({
       category: "system",
       action: "backup.created",
-      label: { k: "Copia de seguridad creada: {file} ({size}, {rows} filas, {files} ficheros)", p: { file: name, size: logSize(bytes), rows: dbManifest.totalRows, files: manifest.fileCount } },
+      label: { k: "Copia de seguridad creada: {file} ({size}, {rows} filas, {files})", p: { file: name, size: logSize(bytes), rows: dbManifest.totalRows, files: filesN(manifest.fileCount) } },
       durationMs: run.durationMs,
       details: { file: name, bytes, rows: dbManifest.totalRows, tables: dbManifest.tables.length, files: manifest.fileCount, filesBytes: manifest.fileBytes, filesNew: run.filesNew, pruned: pruned.removedBackups, objectsRemoved: pruned.removedObjects, tempRemoved: pruned.removedTemp ?? 0 },
     });
@@ -452,7 +459,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     // se calcula de nuevo desde la copia que aceptó (con el de antes, el aviso ya confirmado volvía una vez).
     const shrink = s.shrinkAccepted === prevStatus.shrinkAccepted
       ? health.shrink
-      : lastGoodCopy(Object.entries(known).map(([stem, c]) => ({ stem, ...c })), s.shrinkAccepted).shrink;
+      : lastGoodCopy(Object.entries(known).map(([stem, c]) => ({ stem, ...c })), s.shrinkAccepted, undefined, s.shrinkAcceptedOver).shrink;
     return { ...s, lastBackup: run, copies: known, shrink: shrink ? { ...shrink, at } : undefined };
   });
   return run;
@@ -495,7 +502,7 @@ async function localCopyHealth(local: DirDestination, key: Buffer, current: Copy
     copies[stem] = rest;
     summaries.push(sum);
   }
-  const { good, shrink } = lastGoodCopy(summaries, status.shrinkAccepted);
+  const { good, shrink } = lastGoodCopy(summaries, status.shrinkAccepted, undefined, status.shrinkAcceptedOver);
   return { good, shrink, copies };
 }
 
@@ -526,7 +533,7 @@ export async function acceptBackupShrink(by?: { id: string; name: string }, seen
       return s;
     }
     out.shrink = s.shrink;
-    return { ...s, shrink: undefined, shrinkAccepted: s.shrink.stem };
+    return { ...s, shrink: undefined, shrinkAccepted: s.shrink.stem, shrinkAcceptedOver: s.shrink.goodStem };
   });
   if (out.changed) {
     // Lo que se ve tras el error debe ser ya el aviso de la copia nueva (sin esperar a que caduque la memoria).
@@ -557,9 +564,18 @@ async function latestLocalManifest(key: Buffer): Promise<{ manifest: FullManifes
 }
 
 /** Mensaje del bloqueo por copia mucho menor que la del destino (ver checkShrink). */
-function shrinkMessage(p: { what: "core" | "rows" | "files"; local: number; remote: number; stem: string }, stem: string): string {
+function shrinkMessage(p: DestShrink, stem: string): string {
+  if (p.what === "size") {
+    return esText("No se sube la copia {stem}: su base de datos ocupa {local} y la de la última del destino ({good}), {remote}; esa se hizo con otra BACKUP_KEY y no se puede abrir para compararlas mejor. ¿Se ha perdido la base de datos? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena con su BACKUP_KEY (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».", { stem, local: formatSize(p.local), good: p.stem, remote: formatSize(p.remote) });
+  }
   const what = shrinkWhat(p.what);
   return esText("No se sube la copia {stem}: tiene {local} {what} y la última del destino ({good}) tiene {remote}. ¿Se ha perdido la base de datos o el volumen? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».", { stem, local: p.local, what, good: p.stem, remote: p.remote });
+}
+
+class EmptiedFolder extends Error {
+  constructor(path: string) {
+    super(esText("La carpeta del destino externo está vacía y antes tenía copias: {path}. ¿Está montado el disco? No se copia nada en ella para no dejar las copias en el disco del sistema. Si es un disco nuevo, pulsa «Copiar ahora a destino externo».", { path }));
+  }
 }
 
 const externalConfigMessage = (errors: string[]) => esText("Destino externo de copias mal configurado: {errors}", { errors: errors.join(" ") });
@@ -606,6 +622,26 @@ async function nothingToUpload(destinations: BackupDestination[]): Promise<boole
   });
 }
 
+/** ¿Se ha subido ya alguna copia a ese mismo sitio (la misma carpeta o el mismo bucket)? La raíz de la última, o null. */
+function lastUploadedTo(dest: BackupDestination, prev: ExternalState | undefined): string | null {
+  if (!prev?.lastOkFile) return null;
+  // Los estados de antes no guardan el sitio de la última correcta, solo el del último intento.
+  return (prev.lastOkLabel ?? prev.last?.label) === dest.label ? prev.lastOkFile : null;
+}
+
+/**
+ * Copias del destino que no ha hecho esta instalación: más recientes que la última que subió y que aquí no están. Dos
+ * instalaciones que comparten bucket y prefijo (o carpeta) se borrarían las copias con su retención.
+ */
+async function foreignCopies(stems: StemInfo[], last: string | null, current: string): Promise<string[]> {
+  const since = last && stemDate(last)?.getTime();
+  if (!since) return [];
+  const newer = stems.map((s) => s.stem).filter((s) => s !== current && !isFutureCopy(s) && stemDate(s)!.getTime() > since);
+  if (!newer.length) return [];
+  const own = new Set((await listStems(localDestination())).map((s) => s.stem));
+  return newer.filter((s) => !own.has(s));
+}
+
 async function syncExternalLocked(key: Buffer, destinations: BackupDestination[], opts: { force?: boolean }): Promise<ExternalRun[]> {
   const at = () => new Date().toISOString();
   const runs: ExternalRun[] = [];
@@ -628,9 +664,16 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
       try {
         // Todo lo que haya que contar: un aviso no tapa a otro.
         const warnings: string[] = [];
+        const stems = await listStems(dest);
+        const lastHere = lastUploadedTo(dest, prev);
+        // El punto de montaje existe aunque el disco no esté montado: escribir en él dejaría las copias en el disco del
+        // sistema y diría «Correcta». Con un disco nuevo, «Copiar ahora» después de leer el aviso.
+        if (dest instanceof DirDestination && lastHere && stems.length === 0 && !(opts.force && prev?.last?.emptied)) throw new EmptiedFolder(dest.label);
+        const foreign = await foreignCopies(stems, lastHere, manifest.stem);
+        if (foreign.length) warnings.push(esText("Hay copias de otra instalación de Pizarro en el mismo sitio (la última, {stem}): no se ha borrado ninguna copia antigua. Pon a cada una su BACKUP_S3_PREFIX o su carpeta", { stem: foreign[0]! }));
         // Antes de subir y podar: una copia casi vacía (base de datos o volumen perdidos) no sustituye a la buena.
-        if (!opts.force) {
-          const shrink = await checkShrink(dest, manifest, key);
+        if (!opts.force && !foreign.length) {
+          const shrink = await checkShrink(dest, manifest, key, status.copies);
           if (shrink.problem) throw new Error(shrinkMessage(shrink.problem, manifest.stem));
           if (shrink.unreadable) warnings.push(esText("No se pudo comparar con la última copia del destino: {error}", { error: shrink.unreadable }));
         }
@@ -638,8 +681,8 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
         if (sync.missing) warnings.push(esText("{n} ficheros ya borrados no se subieron (se borraron después de la copia)", { n: sync.missing }));
         let pruned = null;
         try {
-          pruned = await pruneDestination(dest, key);
-          if (pruned.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
+          if (!foreign.length) pruned = await pruneDestination(dest, key);
+          if (pruned?.gcSkipped) warnings.push(esText("No se limpió el almacén: {error}", { error: pruned.gcSkipped }));
         } catch (err) {
           warnings.push(esText("Retención: {error}", { error: destMessage(err, dest) }));
         }
@@ -660,14 +703,14 @@ async function syncExternalLocked(key: Buffer, destinations: BackupDestination[]
           durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, uploaded: sync.uploaded, skipped: sync.skipped, bytes: sync.bytes, removedBackups: pruned?.removedBackups ?? null, removedObjects: pruned?.removedObjects ?? null, removedTemp: pruned?.removedTemp ?? null, retained: pruned?.retained ?? 0 },
         });
       } catch (err) {
-        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: destMessage(err, dest) };
+        run = { at: at(), ok: false, label: dest.label, file: manifest.stem, durationMs: Date.now() - started, error: destMessage(err, dest), ...(err instanceof EmptiedFolder ? { emptied: true as const } : {}) };
         logEvent({ level: "error", category: "system", action: "backup.externalFailed", label: { k: "Falló la copia a {dest}: {error}", p: { dest: dest.label, error: logText(run.error ?? "") } }, durationMs: run.durationMs, details: { dest: dest.id, file: manifest.stem, ...technical(err, run.error) } });
       }
       runs.push(run);
       const r = run;
       await recordRun((s) => ({
         ...s,
-        external: { ...s.external, [dest.id]: { ...s.external?.[dest.id], last: r, ...(r.ok ? { lastOkAt: r.at, lastOkFile: r.file } : {}) } },
+        external: { ...s.external, [dest.id]: { ...s.external?.[dest.id], last: r, ...(r.ok ? { lastOkAt: r.at, lastOkFile: r.file, lastOkLabel: r.label } : {}) } },
       }));
     }
   } catch (err) {
@@ -746,8 +789,9 @@ async function restoreIntoTemporaryDatabase(dumpFile: string, key: Buffer, migra
 /**
  * Prueba de restauración de la copia local más reciente. Si el usuario de la base de datos puede crear bases de
  * datos, la restaura de verdad en una temporal (migraciones hasta la de la copia, datos, resto de migraciones) y la
- * borra; si no, la descifra y comprueba entera (integridad, sha256 y cuentas). Además comprueba que el almacén de
- * cada destino tiene todos los ficheros de su última copia y descifra unos pocos al azar.
+ * borra; si no, la descifra y comprueba entera (integridad, sha256 y cuentas). Además comprueba que cada destino
+ * externo sigue teniendo copias y que la base de datos de la última es la que se subió, y que el almacén de cada destino
+ * tiene todos los ficheros de su última copia (descifra unos pocos al azar).
  */
 export async function runRestoreTest(): Promise<RestoreTestRun> {
   const key = backupKey();
@@ -755,6 +799,8 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
   const at = new Date().toISOString();
   const latest = await latestBackupPath();
   let run: RestoreTestRun;
+  /** El destino que se está comprobando: si no deja leer, el motivo sale en claro, como al subir la copia. */
+  let checking: BackupDestination | null = null;
   if (!key) run = { at, ok: false, error: "BACKUP_KEY no está configurada." };
   else if (!latest) run = { at, ok: false, error: "No hay ninguna copia que probar." };
   else {
@@ -797,10 +843,16 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
       let objectsChecked = 0;
       let objectsSampled = 0;
       const dests: BackupDestination[] = [...(local.files ? [local] : []), ...externalDestinations().destinations];
+      const { external } = await readStatus();
       for (const dest of dests) {
+        checking = dest;
         const last = dest === local ? (manifest ? { stem } : null) : (await listStems(dest)).find((s) => s.hasManifest);
-        if (!last) continue;
+        if (!last) {
+          if (dest !== local && lastUploadedTo(dest, external?.[dest.id])) throw new Error(esText("Ya no hay ninguna copia en {dest}, y antes las había.", { dest: dest.label }));
+          continue;
+        }
         const m = dest === local && manifest ? manifest : await readManifest(dest, last.stem, key);
+        if (dest !== local) await checkDump(dest, m);
         const check = await checkObjects(dest, m, key, 3);
         if (check.missing > 0) throw new Error(esText("Faltan {missing} de {objects} ficheros en {dest} (copia {stem}).", { missing: check.missing, objects: check.objects, dest: dest.label, stem: last.stem }));
         if (check.cut > 0) throw new Error(esText("En {dest} hay ficheros incompletos: {n} de {objects} (copia {stem}). La próxima copia los repone.", { dest: dest.label, n: check.cut, objects: check.objects, stem: last.stem }));
@@ -809,7 +861,7 @@ export async function runRestoreTest(): Promise<RestoreTestRun> {
       }
       run = { at, ok: true, file: latest.name, bytes: latest.bytes, rows: dbManifest.totalRows, tables: dbManifest.tables.length, files: manifest?.fileCount, filesBytes: manifest?.fileBytes, mode, limit, objectsChecked, objectsSampled, referencesChecked, durationMs: Date.now() - started };
     } catch (err) {
-      run = { at, ok: false, file: latest.name, error: message(err), durationMs: Date.now() - started };
+      run = { at, ok: false, file: latest.name, error: checking ? destMessage(err, checking) : message(err), durationMs: Date.now() - started };
     }
   }
   logEvent({

@@ -2,7 +2,7 @@
 
 import { appTimeZone } from "@/lib/format";
 import { ArrowLeft, Check, ClipboardCopy, Download, FileArchive, FileText, Loader2, Rocket } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { countReleasesOn, deployRelease, getReleaseTaskDetails } from "@/actions/releases";
 import { attachmentFileMap, buildReleaseMarkdown, computeReleaseCodes, defaultReleaseTitle, evergreenDue, isoDate, RELEASE_CONTENT_MAX, RELEASE_MAX_ATTACHMENT_TASKS, RELEASE_MAX_TASKS, releaseFileName, releaseDownloadText, releasesUntilDue, releaseTooLong, releaseZipName, swapTemplateBlock } from "@/lib/release";
 import type { BoardTask, TemplateOption } from "@/lib/types";
@@ -89,7 +89,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
    * la que desaparece una tarea que otra persona archiva o borra) y el servidor rechaza el despliegue si alguna ha
    * cambiado de columna, de título o de tipo entretanto.
    */
-  const [generatedTasks, setGeneratedTasks] = useState<{ taskId: string; columnId: string; title: string; kindId: string }[]>([]);
+  const [generatedTasks, setGeneratedTasks] = useState<{ taskId: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>([]);
   const selectedTasks = useMemo(() => tasks.filter((t) => chosen.has(t.id)), [tasks, chosen]);
   // Topes de la release (los mismos que el servidor): con más, «Generar» o «Marcar como desplegado» se desactivan con su
   // motivo (antes llegaba el error de zod en inglés).
@@ -184,7 +184,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     }, t);
     // Antes de montar el editor: con cientos de tareas tarda varios segundos, y lo normal es volver a elegir menos.
     if (md.length > RELEASE_CONTENT_MAX && !(await confirm({ title: t("La release es demasiado larga"), message: releaseTooLong(t, md.length, intlLocale), confirmLabel: t("Abrir para recortarla"), cancelLabel: t("Elegir menos tareas") }))) return;
-    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId })));
+    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId, evergreen: x.evergreen })));
     const codes = computeReleaseCodes(board.kinds, releaseTasks, number);
     setCodesSent([...codes].map(([taskId, code]) => ({ taskId, code })));
     setZipItems(
@@ -231,11 +231,14 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     if (generatedNumber == null) return toast(t("Vuelve a generar el texto: falta el número de la release."), "error");
     const length = currentText().length;
     if (length > RELEASE_CONTENT_MAX) return toast(releaseTooLong(t, length, intlLocale), "error");
-    const n = generatedTasks.length;
+    // Las fijas se quedan en su columna (releases.ts): no cuentan entre las que pasan.
+    const fixed = generatedTasks.filter((x) => x.evergreen).length;
+    const n = generatedTasks.length - fixed;
     const name = inProduction?.name ?? "";
-    const message = destination === "IN_PRODUCTION"
+    const stays = !fixed ? "" : ` ${fixed === 1 ? t("La tarea fija se queda en su columna.") : t("Las {n} tareas fijas se quedan en su columna.", { n: fixed })}`;
+    const message = (n === 0 ? t("Se guardará la release.") : destination === "IN_PRODUCTION"
       ? n === 1 ? t("Se guardará la release y 1 tarjeta pasará a «{name}».", { name }) : t("Se guardará la release y {n} tarjetas pasarán a «{name}».", { n, name })
-      : n === 1 ? t("Se guardará la release y 1 tarjeta pasará al archivo.") : t("Se guardará la release y {n} tarjetas pasarán al archivo.", { n });
+      : n === 1 ? t("Se guardará la release y 1 tarjeta pasará al archivo.") : t("Se guardará la release y {n} tarjetas pasarán al archivo.", { n })) + stays;
     if (!(await confirm({ title: t("Desplegar la release"), message, confirmLabel: t("Marcar como desplegado") }))) return;
     setBusy(true);
     const res = await board.track(
@@ -281,7 +284,8 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       }
       footer={
         step === "select" ? (
-          <>
+          // Con `key`: el botón «Generar» no se queda en la página convertido en «.md», con el foco puesto.
+          <Fragment key="select">
             {tooMany ? (
               <span className="mr-auto text-xs text-red-600 dark:text-red-400" role="alert">{t("Una release admite como mucho 500 tareas: quita alguna de la selección.")}</span>
             ) : numberFailed ? (
@@ -296,9 +300,9 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
             <button className="btn-primary" onClick={generate} disabled={selectedTasks.length === 0 || tooMany || loadingDetails || releaseNumber == null} data-release-number={releaseNumber != null ? "ready" : numberFailed ? "failed" : "loading"}>
               {(loadingDetails || (releaseNumber == null && !numberFailed)) && <Loader2 size={15} className="animate-spin" />} {selectedTasks.length === 1 ? t("Generar con 1 tarea") : t("Generar con {n} tareas", { n: selectedTasks.length })}
             </button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="edit">
             <button className="btn-ghost mr-auto" onClick={back}><ArrowLeft size={15} /> {t("Cambiar tareas")}</button>
             <button className="btn-secondary" onClick={copy}>
               {copied ? <Check size={15} /> : <ClipboardCopy size={15} />} {t("Copiar todo")}
@@ -317,7 +321,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
             <button className="btn-primary" onClick={deploy} disabled={busy || draft.empty() || tooManyAttachments || !!tooLong || (destination === "IN_PRODUCTION" && !inProduction)} title={tooLong ?? undefined} aria-describedby={tooLong ? "release-too-long" : undefined}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Rocket size={15} />} {t("Marcar como desplegado")}
             </button>
-          </>
+          </Fragment>
         )
       }
     >

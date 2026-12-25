@@ -1,5 +1,6 @@
 // Importación desde otros Kanban (Trello JSON y CSV genérico). Los lectores convierten el archivo en un tablero
 // neutro (ForeignBoard) y un único creador (create.ts) lo guarda en la base de datos. Sin dependencias de Node.
+import { MAX_SUBTASKS } from "../constants";
 import type { TaskPriorityValue } from "../task-fields";
 
 export type ForeignFormat = "trello" | "csv";
@@ -24,6 +25,9 @@ export interface ForeignTask {
   archived: boolean;
   /** Fecha límite (día, YYYY-MM-DD). */
   due: string | null;
+  /** Fecha de inicio (nunca después de la límite) y cliente: solo los trae un CSV que tenga esas columnas. */
+  start?: string | null;
+  client?: string | null;
   labels: ForeignLabel[];
   subtasks: { title: string; done: boolean }[];
   /** Comentarios con el autor original ya citado en el texto; la fecha original se conserva si se conoce. */
@@ -61,7 +65,8 @@ export const FOREIGN_LIMITS = {
   labelsPerTask: 20,
   labelName: 40,
   columnName: 80,
-  subtasksPerTask: 50,
+  /** Igual que en la aplicación (MAX_SUBTASKS). */
+  subtasksPerTask: MAX_SUBTASKS,
   commentsPerTask: 200,
   commentBody: 10_000,
   /** Filas de un CSV (activas + archivadas), para no procesar un archivo absurdo. */

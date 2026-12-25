@@ -410,6 +410,7 @@
       "src/app/api/projects/[projectId]/documents/**"
     ],
     "documentacion-notas-e2e": [
+      "src/components/FocusRefresh.tsx",
       "src/components/docs/**",
       "src/components/ui/DescriptionField.tsx",
       "src/components/ui/LazyMarkdown.tsx",
@@ -629,6 +630,8 @@
       "src/components/board/drafts.ts"
     ],
     "install-e2e": [
+      "src/lib/clock-watch*.ts",
+      "src/app/(app)/admin/ClockNotice.tsx",
       "src/app/setup/**",
       "src/app/reset/**",
       "src/app/login/**",
@@ -697,6 +700,8 @@
       "src/app/(app)/p/[projectId]/docs/DocsManager.tsx"
     ],
     "interfaz-movil-e2e": [
+      "src/components/ui/Lightbox.tsx",
+      "src/app/(app)/p/[projectId]/settings/ProjectSettings.tsx",
       "src/components/AppShell.tsx",
       "src/components/ConnectionNotice.tsx",
       "src/components/VersionWatcher.tsx",

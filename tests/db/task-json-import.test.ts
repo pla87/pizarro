@@ -436,6 +436,15 @@ describe("importar más de 1 MB por la ruta, avisos de etiquetas y rehacer con e
     assert.equal(await db.task.count({ where: { projectId: f.project.id } }), 3);
   });
 
+  test("un tablero con más de 30 etiquetas nuevas: se crean todas las que caben en el proyecto, no solo 30", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const res = expectOk(await importTasks(f.project.id, lines(...Array.from({ length: 45 }, (_, i) => ({ title: `T${i}`, labels: [`Cliente ${i}`] })))));
+    assert.deepEqual(res.notices, []);
+    assert.equal(await db.label.count({ where: { projectId: f.project.id } }), 45);
+  });
+
   test("500 tareas con 20 etiquetas que no se pueden crear: rápido (sin coste cuadrático) y unos pocos avisos por tarea", async () => {
     const user = await makeUser();
     await loginAs(user);

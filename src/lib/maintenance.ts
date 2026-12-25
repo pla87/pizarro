@@ -43,9 +43,9 @@ async function purgeNonImageCopies(now: Date = new Date()): Promise<number> {
  * cambios de plantilla que ya no se pueden deshacer.
  */
 async function purgeOldUndo(now: Date = new Date()): Promise<number> {
-  const [{ discardUndo, UNDO_MAX_AGE_DAYS }, { db }, { TEMPLATE_UNDO_HOURS }] = await Promise.all([import("@/lib/undo"), import("@/lib/db"), import("@/lib/template-apply-core")]);
+  const [{ discardUndo, undoSince }, { db }, { TEMPLATE_UNDO_HOURS }] = await Promise.all([import("@/lib/undo"), import("@/lib/db"), import("@/lib/template-apply-core")]);
   const changes = await db.projectTemplateChange.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - TEMPLATE_UNDO_HOURS * 3_600_000) } } });
-  return changes.count + (await discardUndo({ createdAt: { lt: new Date(now.getTime() - UNDO_MAX_AGE_DAYS * DAY_MS) } }));
+  return changes.count + (await discardUndo({ createdAt: { lt: undoSince(now.getTime()) } }));
 }
 
 /** Borra de la papelera los documentos con más de DOCUMENT_TRASH_DAYS días (filas y ficheros). */
@@ -166,10 +166,13 @@ async function sendPeriodicMail(now: Date = new Date()): Promise<number> {
   return (await sendDueDigests(now)) + (await sendDueReports(now));
 }
 
-/** Borra los archivos de exportación de proyectos con más de 24 h (y marca esos trabajos como caducados). */
+/**
+ * Borra los archivos de exportación de proyectos con más de 24 h (y marca esos trabajos como caducados), y los proyectos
+ * privados que se pidió borrar con una cuenta y no se pudo en su momento.
+ */
 async function purgeTransfers(now: Date = new Date()): Promise<number> {
-  const { purgeTransferJobs } = await import("@/lib/transfer-jobs");
-  return purgeTransferJobs(now);
+  const [{ purgeTransferJobs }, { purgePendingProjects }] = await Promise.all([import("@/lib/transfer-jobs"), import("@/lib/project-delete")]);
+  return (await purgeTransferJobs(now)) + (await purgePendingProjects());
 }
 
 /** Borra lo compartido con «Compartir → Pizarro» que nadie ha usado (caduca a los 30 minutos; ver share-inbox.ts). */
@@ -324,6 +327,8 @@ export function startMaintenance(): void {
   const g = globalThis as unknown as { __pzMaintenance?: boolean };
   if (g.__pzMaintenance) return;
   g.__pzMaintenance = true;
+  // Saltos del reloj del servidor: antes de que el mantenimiento anote su primera pasada (clock-watch.ts).
+  void import("@/lib/clock-watch").then((m) => m.startClockWatch()).catch((err) => console.error("[maintenance] reloj", err));
   // Avisos a la espera (fecha límite, asignaciones): se revisan cada minuto (notice-scheduler.ts).
   void import("@/lib/notice-scheduler").then((m) => m.startNoticeScheduler()).catch((err) => console.error("[maintenance] avisos a la espera", err));
   // Exportaciones e importaciones de proyectos en segundo plano: cola propia y recuperación de las interrumpidas.

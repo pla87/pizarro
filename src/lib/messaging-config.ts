@@ -1,6 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { db } from "./db";
+import { assertVersion } from "./edit-conflict";
+import { editVersion } from "./edit-conflict-core";
 import { decryptSecret, encryptSecret } from "./keyring";
 import {
   last4, NO_TELEGRAM, parseTelegramSettings, parseWhatsappSettings, resolveTelegramConfig, resolveWhatsappConfig,
@@ -153,8 +155,16 @@ export async function clearTelegram(): Promise<void> {
   await reloadMessagingConfig();
 }
 
-/** Guarda los ajustes de WhatsApp. `token`: "" = conservar el guardado; `clearToken` lo borra (vuelve a usarse WHATSAPP_TOKEN si existe). */
-export async function saveWhatsappSettings(input: Required<WhatsappSettingsInput>, opts: { token?: string; clearToken?: boolean; enabled?: boolean }): Promise<"set" | "cleared" | "unchanged"> {
+/** Versión de los campos del formulario de WhatsApp (assertVersion): sin el token, que solo se cambia al escribir otro. */
+export const whatsappSettingsVersion = (s: WhatsappSettings): string =>
+  editVersion([s.phoneNumberId, s.templateName, s.templateLang, s.templateLangEn, s.codeTemplateName, s.codeTemplateLang, s.codeTemplateLangEn, s.dailyLimit]);
+
+/**
+ * Guarda los ajustes de WhatsApp. `token`: "" = conservar el guardado; `clearToken` lo borra (vuelve a usarse WHATSAPP_TOKEN
+ * si existe). `since`: la versión que se abrió; si otro administrador los cambió después, no se pisa nada.
+ */
+export async function saveWhatsappSettings(input: Required<WhatsappSettingsInput>, opts: { token?: string; clearToken?: boolean; enabled?: boolean; since?: unknown }): Promise<"set" | "cleared" | "unchanged"> {
+  assertVersion(opts.since, whatsappSettingsVersion((await loadMessagingConfig({ fresh: true })).whatsappSettings));
   const entries: [string, string][] = [
     [WHATSAPP_PHONE_ID_KEY, input.phoneNumberId],
     [WHATSAPP_TEMPLATE_KEY, input.templateName],

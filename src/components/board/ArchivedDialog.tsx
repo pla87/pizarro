@@ -1,6 +1,6 @@
 "use client";
 
-import { keepFocusNear } from "@/components/ui/keep-focus";
+import { focusIsLost, keepFocusNear } from "@/components/ui/keep-focus";
 import { ArchiveRestore, Loader2, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getArchivedTasks, restoreTask } from "@/actions/tasks";
@@ -110,7 +110,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
     if (id === undefined) return;
     focusNext.current = undefined;
     const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected && active.getAttribute("role") !== "dialog") return;
+    if (!focusIsLost() && active!.isConnected && active!.getAttribute("role") !== "dialog") return;
     const box = listRef.current;
     ((id && box?.querySelector<HTMLElement>(`[data-restore="${CSS.escape(id)}"]`)) || box?.querySelector<HTMLElement>("input"))?.focus();
   }, [items]);

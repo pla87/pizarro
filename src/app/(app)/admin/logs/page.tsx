@@ -6,7 +6,7 @@ import { logDetailsShown, logMessageText } from "@/lib/log-message";
 import { legacyLogLabel } from "@/lib/log-legacy";
 import { db } from "@/lib/db";
 import { flushLogs, logRetentionDays } from "@/lib/log";
-import { CUSTOM_RANGE, isMaskedLog, LOG_RANGES, logQuery, logsAfter, logWhere, memberPrivateProjectIds, parseLogFilters } from "@/lib/log-query";
+import { CUSTOM_RANGE, isMaskedLog, LOG_RANGES, logQuery, logsAfter, logSearchForms, logWhere, memberPrivateProjectIds, parseLogFilters } from "@/lib/log-query";
 import { addDays, dayInZone, logDayOptions, parseExportRange } from "@/lib/log-range";
 import { csvDateParam, parseLogCsvError } from "@/lib/log-csv";
 import { requireAdminPage } from "@/lib/session";
@@ -81,7 +81,8 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
   // «Cargar más» sigue desde la última fila de la página anterior (paginación por clave: fecha e id). Si esa fila ya no
   // existe (se purgó), la lista queda vacía, como con el cursor de Prisma.
   const after = cursor ? await db.appLog.findUnique({ where: { id: cursor }, select: { id: true, createdAt: true } }) : null;
-  const where = logWhere(filters, mine);
+  const search = { ...filters, forms: await logSearchForms(filters) };
+  const where = logWhere(search, mine);
   const [rows, levelCounts, users] = await Promise.all([
     cursor && !after
       ? []
@@ -90,7 +91,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: PAGE_SIZE + 1,
         }),
-    db.appLog.groupBy({ by: ["level"], where: logWhere(filters, mine, false), _count: { _all: true } }),
+    db.appLog.groupBy({ by: ["level"], where: logWhere(search, mine, false), _count: { _all: true } }),
     db.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
   const hasMore = rows.length > PAGE_SIZE;

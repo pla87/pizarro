@@ -199,10 +199,10 @@ export function useCardActions(deps: Deps) {
       duplicateTask: async (id: string) => {
         if (isPendingCopy(id)) return;
         const { upsertTask, track, toast, t } = ref.current;
-        // Un segundo clic mientras se crea la copia no hace otra; reintentar tras un corte, tampoco.
+        // Un segundo clic mientras se crea la copia (o justo después) no hace otra; reintentar tras un corte, tampoco.
         if (duplicating.has(id)) return;
         duplicating.add(id);
-        const res = await track(duplicateTask(id, undefined, copyRetry.keyFor(id))).finally(() => duplicating.delete(id));
+        const res = await track(duplicateTask(id, undefined, copyRetry.keyFor(id))).finally(() => setTimeout(() => duplicating.delete(id), 600));
         if (!res.ok) return toast(res.error, "error");
         copyRetry.done();
         const { copyNotice, repeatDropped, ...copy } = res.data;

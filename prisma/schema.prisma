@@ -638,11 +638,14 @@ model ReleaseAttachment {
   /// Las copias de imágenes se conservan; las de otros ficheros se borran a los 7 días.
   isImage   Boolean  @default(true)
   position  Int
+  /// Adjunto de la tarea del que es copia (sin relación: puede haberse borrado). Null en las anteriores a la v1.88.
+  sourceId  String?
   createdAt DateTime @default(now())
   release   Release  @relation(fields: [releaseId], references: [id], onDelete: Cascade)
 
   // El índice único (releaseId, fileName) ya sirve para buscar por releaseId (el índice suelto se quitó en la ronda 56).
   @@unique([releaseId, fileName])
+  @@index([sourceId])
 }
 
 /// Instantánea de cada tarea incluida en una release (se conserva aunque la tarea se borre).
@@ -869,6 +872,8 @@ model ReportSchedule {
   /// esa misma persona (con su sesión) puede volver a activarlo; al hacerlo se borra.
   unsubscribedEmail String?
   unsubscribedAt    DateTime?
+  /// Las que se dieron de baja antes que esa (el informe fue pasando de una persona a otra): tampoco se les vuelve a enviar.
+  earlierUnsubscribed String[] @default([])
   project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }
 

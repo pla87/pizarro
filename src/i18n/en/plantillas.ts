@@ -18,4 +18,16 @@ export const plantillas: Record<string, string> = {
   "Borró la plantilla de proyecto «{name}»": "Deleted the project template “{name}”",
   "Restableció la plantilla de proyecto «{name}»": "Reset the project template “{name}”",
   "Recuperó las plantillas de serie borradas: {n}": "Restored the deleted built-in templates: {n}",
+  // Editor: espera, rutinas y plantillas del plan para IA (ronda 94)
+  "Falta el nombre de la cabecera {n} del plan para IA.": "Header {n} of the AI plan needs a name.",
+  "Falta el nombre del pie {n} del plan para IA.": "Footer {n} of the AI plan needs a name.",
+  "Días de espera de la columna {n} antes de recordárselo a la persona asignada": "Waiting days for column {n} before reminding the assignee",
+  "Destino de la siguiente aparición de la columna {n}": "Next occurrence destination for column {n}",
+  "La siguiente, en esta columna": "Next one stays in this column",
+  "La siguiente, en «{name}»": "Next one goes to “{name}”",
+  "Plantillas del plan de trabajo para IA": "AI work plan templates",
+  "Nombre de la plantilla del plan {n}": "Name of plan template {n}",
+  "Subir la plantilla del plan {n}": "Move plan template {n} up",
+  "Bajar la plantilla del plan {n}": "Move plan template {n} down",
+  "Quitar la plantilla del plan {n}": "Remove plan template {n}",
 };

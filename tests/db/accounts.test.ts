@@ -1,6 +1,6 @@
 // Miembros de proyectos privados, contraseñas y cambio forzado, contra PostgreSQL real.
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -135,6 +135,40 @@ describe("contraseñas y cambio forzado", () => {
     const row = await db.user.findUniqueOrThrow({ where: { id: target.id } });
     assert.equal(row.passwordHash, hash);
     assert.equal(row.name, "Otro nombre");
+  });
+
+  test("corregir el email de quien aún no ha entrado: a la dirección mal escrita no le llega la buena y se dice que hay que reenviar la invitación", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const [invited, entered] = [await makeUser({ mustChangePassword: true }), await makeUser({ mustChangePassword: true })];
+    await db.knownDevice.create({ data: { userId: entered.id, deviceHash: hashDeviceId(newToken()) } });
+    const outbox = await mkdtemp(path.join(tmpdir(), "pz-errata-"));
+    const prev = process.env.MAIL_OUTBOX_DIR;
+    process.env.MAIL_OUTBOX_DIR = outbox;
+    try {
+      await loginAs(admin);
+      const save = async (u: { id: string; name: string }, next: { email?: string; active?: boolean }) => {
+        const now = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { name: true, email: true, role: true, active: true } });
+        return expectOk(await updateUser(u.id, { ...now, ...next, expected: now })).needsInvite;
+      };
+      await issueAuthToken(invited.id, "INVITE");
+      assert.equal(await save(invited, { email: `buena-${invited.email}` }), true);
+      assert.equal(await db.authToken.count({ where: { userId: invited.id } }), 0, "el enlace de la dirección anterior ya no vale");
+      await afterDone();
+      assert.deepEqual(await readdir(outbox), [], "ningún email a la dirección mal escrita");
+      assert.equal(await save(invited, {}), false);
+      assert.equal(await save(invited, { active: false }), false);
+      assert.equal(await save(invited, { active: true }), true, "al reactivarla, tampoco tiene invitación que valga");
+      // Quien ya ha entrado sí recibe el aviso en su dirección de siempre.
+      assert.equal(await save(entered, { email: `nueva-${entered.email}` }), false);
+      await afterDone();
+      const mails = await readdir(outbox);
+      assert.equal(mails.length, 1);
+      assert.ok((await readFile(path.join(outbox, mails[0]!), "utf8")).includes(entered.email));
+    } finally {
+      if (prev === undefined) delete process.env.MAIL_OUTBOX_DIR;
+      else process.env.MAIL_OUTBOX_DIR = prev;
+      await rm(outbox, { recursive: true, force: true });
+    }
   });
 
   test("updateUser deja en Logs lo que cambió (sin el email), no «OK»", async () => {
@@ -495,6 +529,18 @@ describe("accesos a medio completar (segundo paso pendiente) al cambiar la contr
     logout();
     expectOk(await resetPassword(token, "clave-restablecida-segura-1"));
     await cannotFinish(target.id, c);
+  });
+
+  test("invitación abierta con la sesión de otra persona: se cierra (y lo dice), para no entrar en la cuenta ajena; la propia no cuenta", async () => {
+    const [owner, invited] = [await makeUser({ name: "Nuria de Antes" }), await makeUser()];
+    await loginAs(owner);
+    assert.deepEqual(expectOk(await resetPassword(await issueAuthToken(invited.id, "INVITE"), "clave-de-la-invitada-1")), { closed: "Nuria de Antes" });
+    assert.equal(await getCurrentUser(), null);
+    assert.equal(await db.session.count({ where: { userId: owner.id } }), 0);
+    logout();
+    await loginAs(invited);
+    assert.deepEqual(expectOk(await resetPassword(await issueAuthToken(invited.id, "INVITE"), "clave-de-la-invitada-2")), { closed: null });
+    logout();
   });
 
   test("restablecer la contraseña levanta el bloqueo de la cuenta por intentos fallidos", async () => {

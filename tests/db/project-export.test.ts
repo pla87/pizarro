@@ -21,6 +21,7 @@ import { attachmentPath, documentPath, safeDownloadMime, saveAttachmentFiles, sa
 import { streamZip, type StreamZipEntry } from "../../src/lib/zip-stream";
 import { GET as exportRoute, POST as exportPost } from "../../src/app/api/projects/[projectId]/export/route";
 import { makeT } from "../../src/i18n/core";
+import { appUrl } from "../../src/lib/mail";
 import { exportFileOf, runNextTransferJob, toView } from "../../src/lib/transfer-jobs";
 import { openProjectArchive } from "../../src/lib/project-export/read";
 import { nextReleaseNumber, releaseFloorFromImport } from "../../src/lib/release-number";
@@ -142,9 +143,9 @@ async function richProject() {
     ],
   });
   // Release con tarea, snapshot y adjuntos de histórico.
-  const rel = await db.release.create({ data: { projectId, number: 1, title: "Release 1", content: "# Notas\n- cosa", createdById: admin.id, deployedAt: new Date("2026-10-15T12:00:00Z") } });
+  const rel = await db.release.create({ data: { projectId, number: 1, title: "Release 1", content: "# Notas\n- cosa\n\n![captura](/api/attachments/adjuntoborrado)", createdById: admin.id, deployedAt: new Date("2026-10-15T12:00:00Z") } });
   await db.releaseTask.createMany({ data: [{ releaseId: rel.id, taskId: t1.id, title: "Tarea completa", kindName: "Tipo" }, { releaseId: rel.id, taskId: null, title: "Borrada", kindName: "Tipo" }] });
-  const ra = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_captura.webp", size: 1, isImage: true, position: 0, createdAt: new Date("2026-10-15T12:00:00Z") } });
+  const ra = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_captura.webp", size: 1, isImage: true, position: 0, sourceId: "adjuntoborrado", createdAt: new Date("2026-10-15T12:00:00Z") } });
   await saveReleaseAttachmentFile(ra.id, await webp(60, 40, "#36c"), "webp");
   const rb = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_notas.txt", size: 1, isImage: false, position: 1 } });
   await saveReleaseAttachmentFile(rb.id, Buffer.from("copia de notas"), "bin");
@@ -219,6 +220,11 @@ describe("exportar e importar un proyecto", () => {
     const { admin, projectId, member } = await richProject();
     const file = await writeExport(await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT));
     const s = await importProjectFile(file, asImporter(admin), { isPrivate: false });
+    // Tres veces a la vez: tres nombres distintos (antes, dos con el mismo).
+    const several = await Promise.all([1, 2, 3].map(() => importProjectFile(file, asImporter(admin), { isPrivate: false })));
+    const names = (await db.project.findMany({ where: { id: { in: several.map((x) => x.projectId) } }, select: { name: true } })).map((p) => p.name);
+    assert.equal(new Set([...names, s.name]).size, 4, names.join(" · "));
+    assert.deepEqual(several.map((x) => x.name).sort(), names.sort());
     const p = await db.project.findUniqueOrThrow({
       where: { id: s.projectId },
       include: { columns: { orderBy: { position: "asc" } }, kinds: true, hiddenKinds: true, labels: true, reportSchedule: true, releaseTemplates: true },
@@ -263,6 +269,10 @@ describe("exportar e importar un proyecto", () => {
     assert.ok(archived.archivedAt && archived.archivedFromColumnId === p.columns[1]!.id);
     assert.equal(archived.routineColumnId, routines.id); // lo fija el disparador al insertar en una columna de rutinas
     const rel = await db.release.findFirstOrThrow({ where: { projectId: s.projectId }, include: { tasks: true, attachments: true } });
+    // La imagen de una tarea borrada: el texto importado la cita con el id que apunta a su copia.
+    const cited = /\/api\/attachments\/([a-z0-9]+)\)/.exec(rel.content)?.[1];
+    assert.ok(cited && cited !== "adjuntoborrado");
+    assert.deepEqual(rel.attachments.filter((x) => x.sourceId).map((x) => [x.fileName, x.sourceId]), [["F1_captura.webp", cited]]);
     assert.equal(rel.tasks.length, 2);
     assert.equal(rel.tasks.filter((x) => x.taskId === t1.id).length, 1);
     assert.equal(rel.attachments.length, 2);
@@ -304,6 +314,42 @@ describe("exportar e importar un proyecto", () => {
     const rel3 = await db.release.findFirstOrThrow({ where: { projectId: s3.projectId } });
     const copy = await db.projectDocument.findFirstOrThrow({ where: { projectId: s3.projectId, name: doc.name } });
     assert.equal(rel3.content, `Mira ![x](/api/documents/${copy.id})`);
+
+    // Los enlaces a sus documentos y a sus tareas (con la dirección de la instalación delante o sin ella) van a los de la
+    // copia; los de otro proyecto y los de algo que no viaja se quedan como estaban.
+    const source = await db.task.findFirstOrThrow({ where: { projectId, title: "Tarea completa" } });
+    const links = (pid: string, docId: string, taskId: string, base: string) =>
+      `[doc](${base}/p/${pid}/docs?doc=${docId}#final) [tarea](/p/${pid}?task=${taskId}) ${base}/p/${pid}#task=${taskId}`;
+    const foreign = `/p/cotroproyecto/docs?doc=${doc.id} /p/${projectId}?task=cnoexiste`;
+    await db.task.update({ where: { id: source.id }, data: { description: `${links(projectId, doc.id, source.id, "https://otra.example.com")} ${foreign}` } });
+    await db.release.updateMany({ where: { projectId }, data: { content: links(projectId, doc.id, source.id, "https://otra.example.com") } });
+    const linked = await buildProjectExport(projectId, { attachments: true, scope: "all" }, ADMIN_EXPORT);
+    assert.equal(JSON.stringify(projectJsonOf(linked).releases).includes(doc.id), false);
+    const s4 = await importProjectFile(await writeExport(linked), asImporter(admin), { isPrivate: false });
+    const doc4 = await db.projectDocument.findFirstOrThrow({ where: { projectId: s4.projectId, name: doc.name } });
+    const task4 = await db.task.findFirstOrThrow({ where: { projectId: s4.projectId, title: "Tarea completa" } });
+    const moved = links(s4.projectId, doc4.id, task4.id, appUrl());
+    assert.equal(task4.description, `${moved} ${foreign}`);
+    assert.equal((await db.release.findFirstOrThrow({ where: { projectId: s4.projectId } })).content, moved);
+    await db.task.update({ where: { id: source.id }, data: { description: source.description } });
+
+    // También en los campos cortos: enlace externo, subtareas, entregables, plantillas de un tipo y descripción del proyecto.
+    const own = (pid: string, taskId: string, base: string) => `${base}/p/${pid}?task=${taskId}`;
+    const before = own(projectId, source.id, "https://otra.example.com");
+    const g = await makeProject({ members: [admin] });
+    const one = await makeTask(g, { title: "Con enlaces" });
+    const mine = own(g.project.id, one.id, "https://otra.example.com");
+    await db.task.update({ where: { id: one.id }, data: { linkUrl: mine, subtasks: { create: [{ title: `Ver ${mine}`, position: 1 }, { title: `Ajena ${before}`, position: 2 }] } } });
+    await db.deliverable.create({ data: { projectId: g.project.id, name: "E", description: mine, position: 1 } });
+    await db.taskKind.create({ data: { projectId: g.project.id, name: "Propio", color: "#ef4444", position: 1, descriptionTemplate: mine, subtaskTemplate: [mine] } });
+    await db.project.update({ where: { id: g.project.id }, data: { description: mine } });
+    const s5 = await importProjectFile(await writeExport(await buildProjectExport(g.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT)), asImporter(admin), { isPrivate: false });
+    const p5 = await db.project.findFirstOrThrow({ where: { id: s5.projectId }, include: { tasks: { include: { subtasks: { orderBy: { position: "asc" } } } }, deliverables: true, kinds: true } });
+    const here = own(s5.projectId, p5.tasks[0]!.id, appUrl());
+    assert.deepEqual(
+      [p5.tasks[0]!.linkUrl, p5.tasks[0]!.subtasks.map((x) => x.title), p5.deliverables[0]!.description, p5.kinds.filter((k) => k.name === "Propio").map((k) => [k.descriptionTemplate, k.subtaskTemplate]), p5.description],
+      [here, [`Ver ${here}`, `Ajena ${before}`], here, [[here, [here]]], here],
+    );
 
     // Sin adjuntos en el archivo, el texto queda como estaba.
     const bare = projectJsonOf(await buildProjectExport(projectId, { attachments: false, scope: "board" }, ADMIN_EXPORT));

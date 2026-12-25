@@ -67,8 +67,10 @@ export const planIa: Record<string, string> = {
   // Límite de tareas de un plan
   "Un plan de trabajo admite como mucho 500 tareas: quita alguna de la selección.": "A work plan holds at most 500 tasks: remove some from the selection.",
   // Adjuntos del plan (ZIP «adjuntos/…», rutas en el texto)
-  "{n} archivo(s) en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): cada tarea cita la ruta de los suyos, también la de las imágenes de su descripción. Las imágenes van en WebP.":
-    "{n} file(s) in the “attachments/…” ZIP that goes with this plan (unzip it next to this file): each task cites the path of its own, including that of the images in its description. Images are in WebP.",
+  "1 archivo en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): la tarea cita su ruta, también si es una imagen de su descripción. Las imágenes van en WebP.":
+    "1 file in the “attachments/…” ZIP that goes with this plan (unzip it next to this file): the task cites its path, also when it is an image in its description. Images are in WebP.",
+  "{n} archivos en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): cada tarea cita la ruta de los suyos, también la de las imágenes de su descripción. Las imágenes van en WebP.":
+    "{n} files in the “attachments/…” ZIP that goes with this plan (unzip it next to this file): each task cites the path of its own, including that of the images in its description. Images are in WebP.",
   "ZIP «adjuntos/…» con los adjuntos de las tareas del plan: el texto cita sus rutas": "“attachments/…” ZIP with the attachments of the plan's tasks: the text cites their paths",
   // Botones de columnas especiales sin tarjetas con lo que necesitan
   "Ninguna tarjeta tiene subtareas": "No card has subtasks",

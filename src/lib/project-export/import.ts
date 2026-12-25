@@ -7,7 +7,7 @@ import type { T } from "@/i18n/core";
 import { visibleProjectsWhere } from "../access";
 import { knownTemplateKey } from "../builtin-templates";
 import { FILE_MAX_MAX_MB, FILE_MAX_MIN_MB, effectiveFileMaxMb } from "../upload-size";
-import { MAX_RELEASE_TEMPLATES_PER_KIND, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
+import { MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, RELEASE_ZIP_MAX_MB, RELEASE_ZIP_MIN_MB } from "../constants";
 import { isoToDate, todayIso } from "../dates";
 import { db } from "../db";
 import { confirmDocumentKind, documentMime, looksLikeText, NOTE_MAX_CHARS, noteBytes, sanitizeDocumentName } from "../document-kind";
@@ -36,7 +36,8 @@ import { uploadDir } from "../upload-dir";
 import { isShuttingDown } from "../shutdown";
 import { INTERRUPTED_MESSAGE } from "./errors";
 import { openImportJournal } from "./import-journal";
-import { remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { appUrl } from "../mail";
 import { releaseFloorFromImport, retireReleaseNumber } from "../release-number";
 import { mapMentions } from "./mentions";
 import { openProjectArchive, type ProjectArchive } from "./read";
@@ -144,9 +145,9 @@ export async function insertChunks<T>(rows: T[], insert: (chunk: T[]) => Promise
 }
 
 /** Nombre libre entre los proyectos visibles para quien importa: el del archivo y, si ya existe, con «(importado)». */
-export async function freeProjectName(user: ImportUser, wanted: string, suffix: string): Promise<string> {
+export async function freeProjectName(user: ImportUser, wanted: string, suffix: string, client: Prisma.TransactionClient = db, ownId?: string): Promise<string> {
   const base = cutText(cleanName(wanted) || "Proyecto", 80);
-  const taken = async (name: string) => (await db.project.count({ where: { name, ...visibleProjectsWhere(user as never) } })) > 0;
+  const taken = async (name: string) => (await client.project.count({ where: { name, ...(ownId ? { id: { not: ownId } } : {}), ...visibleProjectsWhere(user as never) } })) > 0;
   if (!(await taken(base))) return base;
   for (let n = 1; n < 100; n++) {
     const tail = ` ${suffix}${n > 1 ? ` ${n}` : ""}`;
@@ -154,6 +155,18 @@ export async function freeProjectName(user: ImportUser, wanted: string, suffix: 
     if (!(await taken(name))) return name;
   }
   return `${cutText(base, 60)} ${randomBytes(3).toString("hex")}`;
+}
+
+/**
+ * Último paso de la transacción que crea un proyecto importado: si otra importación a la vez ya se ha quedado con su nombre
+ * (se eligió antes de empezar, y ninguna veía la otra), toma el siguiente libre. El bloqueo dura lo que queda de
+ * transacción, que es nada: las importaciones no se esperan unas a otras.
+ */
+export async function settleProjectName(tx: Prisma.TransactionClient, user: ImportUser, project: { id: string; name: string }, wanted: string, suffix: string): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:import-names'))::text`;
+  const name = await freeProjectName(user, wanted, suffix, tx, project.id);
+  if (name !== project.name) await tx.project.update({ where: { id: project.id }, data: { name } });
+  return name;
 }
 
 /**
@@ -234,10 +247,14 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
   const attachmentIds = new Map<string, string>();
   // Igual con los documentos de Documentación (`/api/documents/<ref>` en notas, descripciones y comentarios).
   const documentIds = new Map<string, string>();
-  const text = (s: string) =>
-    remapDocumentRefs(remapAttachmentRefs(mapMentions(s, (name, ref) => { const id = uid(ref); return id ? mentionToken(name, id) : `@${name}`; }), attachmentIds), documentIds);
-
   const projectId = newId();
+  const taskIds = new Map(data.tasks.map((x) => [x.ref, newId()]));
+  // Y con los enlaces a sus documentos y tareas («…/p/<proyecto>/docs?doc=<ref>», «…/p/<proyecto>?task=<ref>»).
+  const withRefs = (s: string) => remapAppLinks(remapDocumentRefs(remapAttachmentRefs(s, attachmentIds), documentIds), { documents: documentIds, tasks: taskIds }, { to: { projectId, base: appUrl() } });
+  /** Un texto corto con sus enlaces ya cambiados, salvo que así no quepa donde va. */
+  const shortRefs = (s: string, max: number) => { const next = withRefs(s); return next.length <= max ? next : s; };
+  const text = (s: string) => withRefs(mapMentions(s, (name, ref) => { const id = uid(ref); return id ? mentionToken(name, id) : `@${name}`; }));
+
   const fileMaxMb = clamp(data.project.fileMaxMb, FILE_MAX_MIN_MB, FILE_MAX_MAX_MB);
   const taskMaxMb = clamp(data.project.taskAttachMaxMb, Math.max(fileMaxMb, RELEASE_ZIP_MIN_MB), RELEASE_ZIP_MAX_MB);
   const zipMaxMb = clamp(data.project.releaseZipMaxMb, Math.max(fileMaxMb, RELEASE_ZIP_MIN_MB), RELEASE_ZIP_MAX_MB);
@@ -288,7 +305,6 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
 
   type AttRow = Prisma.TaskAttachmentCreateManyInput;
   const attachmentRows: AttRow[] = [];
-  const taskIds = new Map(data.tasks.map((x) => [x.ref, newId()]));
   // Progreso de la fase de ficheros: uno por cada referencia (adjuntos de tarjetas, de releases y documentos).
   const totalFiles = refShas.length;
   let doneFiles = 0;
@@ -370,7 +386,9 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           fileName = `${cutText(safeFileName(a.fileName, "adjunto"), MAX_FILE_NAME - tail.length)}${tail}`;
         }
         usedNames.add(fileName);
-        releaseAttachmentRows.push({ id, releaseId: releaseIds.get(r.ref)!, fileName, size: buf.length, isImage: a.isImage, position: a.position, createdAt: date(a.createdAt) });
+        // Copia de un adjunto que ya no estaba al exportar: un id nuevo, el mismo con el que queda citado en el texto.
+        if (a.source && !attachmentIds.has(a.source)) attachmentIds.set(a.source, newId());
+        releaseAttachmentRows.push({ id, sourceId: a.source ? attachmentIds.get(a.source) : null, releaseId: releaseIds.get(r.ref)!, fileName, size: buf.length, isImage: a.isImage, position: a.position, createdAt: date(a.createdAt) });
       }
     }
 
@@ -425,7 +443,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     opts.onProgress?.({ phase: "base de datos" });
     // Nombres del archivo: sin controles bidi ni espacios raros; si no queda nada visible, «Sin nombre» (como Trello al importar).
     const nameOrDefault = (raw: string) => cleanName(raw) || t("Sin nombre");
-    const projectName = await freeProjectName(user, data.project.name, t("(importado)"));
+    let projectName = await freeProjectName(user, data.project.name, t("(importado)"));
     const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
     const general = await db.taskKind.findMany({ where: { projectId: null }, select: { id: true, name: true } });
     const generalByName = new Map(general.map((k) => [k.name.toLowerCase(), k.id]));
@@ -461,7 +479,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       kindIds.set(k.ref, id);
       ownKindByName.set(lower, id);
       ownKindByFileName.set(fileLower, id);
-      kindRows.push({ id, projectId, name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate, subtaskTemplate: k.subtaskTemplate,
+      kindRows.push({ id, projectId, name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: shortRefs(k.descriptionTemplate, MAX_TEMPLATE), subtaskTemplate: k.subtaskTemplate.map((s) => shortRefs(s, 300)),
         // Sin fecha en el archivo, orden creciente según el del archivo (desempata tipos con la misma posición).
         createdAt: k.createdAt ? date(k.createdAt) : new Date(importedAt + kindIndex.get(k.ref)!),
       });
@@ -524,7 +542,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       description: text(x.description),
       kindId: kindIds.get(x.kindRef)!,
       color: x.color,
-      linkUrl: x.linkUrl && /^https?:\/\/\S+$/i.test(x.linkUrl) ? x.linkUrl : null,
+      linkUrl: x.linkUrl && /^https?:\/\/\S+$/i.test(x.linkUrl) ? shortRefs(x.linkUrl, 2000) : null,
       position: taskPos.get(x.ref)!,
       assigneeId: uid(x.assignee),
       createdById: uid(x.createdBy),
@@ -602,7 +620,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
     }
 
     const releaseRows: Prisma.ReleaseCreateManyInput[] = data.releases.map((r) => ({
-      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: remapDocumentRefs(remapAttachmentRefs(r.content, attachmentIds), documentIds), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
+      id: releaseIds.get(r.ref)!, projectId, number: r.number, title: r.title, content: withRefs(r.content), createdById: uid(r.createdBy), deployedAt: date(r.deployedAt),
     }));
     const releaseTaskRows: Prisma.ReleaseTaskCreateManyInput[] = data.releases.flatMap((r) =>
       r.tasks.map((x) => ({ releaseId: releaseIds.get(r.ref)!, taskId: x.taskRef ? taskIds.get(x.taskRef)! : null, title: x.title, kindName: x.kindName })),
@@ -614,7 +632,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           data: {
             id: projectId,
             name: projectName,
-            description: data.project.description,
+            description: withRefs(data.project.description),
             position: (last?.position ?? 0) + POSITION_STEP,
             isPrivate: opts.isPrivate,
             privateOwnerId: opts.isPrivate ? user.id : null,
@@ -666,7 +684,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         if (data.deliverables.length) {
           await tx.deliverable.createMany({
             data: data.deliverables.map((d) => ({
-              id: deliverableIds.get(d.ref)!, projectId, name: nameOrDefault(d.name), description: d.description, dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
+              id: deliverableIds.get(d.ref)!, projectId, name: nameOrDefault(d.name), description: withRefs(d.description), dueDate: d.dueDate ? isoToDate(d.dueDate) : null, position: d.position, createdAt: date(d.createdAt),
             })),
           });
         }
@@ -689,7 +707,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           (rows) => tx.taskLabel.createMany({ data: rows, skipDuplicates: true }),
         );
         await insertChunks(
-          data.tasks.flatMap((x) => x.subtasks.map((s) => ({ taskId: taskIds.get(x.ref)!, title: s.title, done: s.done, position: s.position }))),
+          data.tasks.flatMap((x) => x.subtasks.map((s) => ({ taskId: taskIds.get(x.ref)!, title: shortRefs(s.title, 500), done: s.done, position: s.position }))),
           (rows) => tx.subtask.createMany({ data: rows }),
         );
         await insertChunks(
@@ -735,6 +753,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pz:attachment-quota'))::text`;
         const quota = await quotaExceededFor(projectId, 0, tx);
         if (quota) throw quotaError(t, quota);
+        projectName = await settleProjectName(tx, user, { id: projectId, name: projectName }, data.project.name, t("(importado)"));
       },
       { timeout: 10 * 60_000, maxWait: 60_000 },
     );

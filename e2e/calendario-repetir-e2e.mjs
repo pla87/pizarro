@@ -3,6 +3,7 @@
 // una tarea repetida sin fecha límite) y en el .ics (una serie con RRULE en la suscripción y en el de la columna Agenda).
 // «Deshacer» del calendario quita su cambio de fecha y nunca otro posterior de la misma tarea, y en el móvil la cabecera sigue
 // a la vista con previsiones de tareas repetidas.
+// Ronda 94: Ctrl+Z deshace los cambios del calendario uno a uno.
 // Ronda 93: soltar una barra de varios días fuera de la cuadrícula no la mueve (ratón y dedo).
 // Mover algo que otra persona ha borrado lo quita de la vista sin perder el foco.
 // Releases, Mis tareas y Calendario se ponen al día al volver a la pestaña.
@@ -261,6 +262,68 @@ if (only.includes("undo")) {
   await L.eqEventually("UNDO: otro cambio de fecha", state, ["Título corregido r89", "2027-01-14"]);
   await s.page.getByRole("button", { name: "Deshacer", exact: true }).click();
   await L.eqEventually("UNDO: siendo el último, «Deshacer» lo quita", state, ["Título corregido r89", "2027-01-13"]);
+
+  // Ronda 94: Ctrl+Z quita los cambios del calendario uno a uno, del último al primero.
+  await s.page.reload();
+  await chip.waitFor(); await sleep(500);
+  for (const day of ["14", "15", "16"]) {
+    await chip.focus();
+    await s.page.keyboard.press("Alt+ArrowRight");
+    await L.eqEventually(`UNDO: tres cambios seguidos, al ${day}`, async () => (await state())[1], `2027-01-${day}`);
+    await sleep(400);
+  }
+  for (const day of ["15", "14", "13"]) {
+    await s.page.keyboard.press("Control+z");
+    await L.eqEventually(`UNDO: Ctrl+Z vuelve al ${day}`, async () => (await state())[1], `2027-01-${day}`);
+    await sleep(600);
+  }
+  await s.page.keyboard.press("Control+z");
+  L.check("UNDO: sin más cambios, lo dice", await s.page.getByText("No hay nada que deshacer.").first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  L.eq("UNDO: y no toca nada de antes", (await state())[1], "2027-01-13");
+  // Con las teclas pulsadas, una sola cosa: antes lo deshacía todo de golpe.
+  for (const day of ["14", "15"]) {
+    await chip.focus();
+    await s.page.keyboard.press("Alt+ArrowRight");
+    await L.eqEventually(`UNDO: otros dos cambios, al ${day}`, async () => (await state())[1], `2027-01-${day}`);
+    await sleep(400);
+  }
+  await s.page.keyboard.down("Control");
+  for (let i = 0; i < 12; i++) { await s.page.keyboard.down("z"); await sleep(100); }
+  await s.page.keyboard.up("z"); await s.page.keyboard.up("Control");
+  await sleep(600);
+  L.eq("UNDO: mantener Ctrl+Z pulsado deshace solo uno", (await state())[1], "2027-01-14");
+  await s.page.keyboard.press("Control+z");
+  await L.eqEventually("UNDO: y otra pulsación, el otro", async () => (await state())[1], "2027-01-13");
+  await sleep(400);
+  // Otra persona la movió y esta pantalla sigue enseñando la fecha de antes: se guarda, se dice y «Deshacer» vuelve a la suya.
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-01-26' WHERE id=$1`, [id]);
+  await chip.focus();
+  await s.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("UNDO: con la pantalla atrasada, se mueve desde lo que se ve", async () => (await state())[1], "2027-01-14");
+  L.check("UNDO: y avisa de que la habían cambiado", await s.page.getByText(/desde que abriste el calendario se había cambiado al 26 ene/).first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await sleep(400);
+  await s.page.keyboard.press("Control+z");
+  await L.eqEventually("UNDO: Ctrl+Z la devuelve a donde la puso la otra persona", async () => (await state())[1], "2027-01-26");
+  await L.eqEventually("UNDO: y así se ve en el calendario", () => chip.evaluate((el) => el.closest("[data-day]")?.getAttribute("data-day") ?? null), "2027-01-26");
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-01-13' WHERE id=$1`, [id]);
+  // Lo que ya no se puede deshacer (la tarea la han borrado) no tapa al anterior, que es de otra tarea.
+  const [other] = await L.seedTasks(L.COL.backlog, ["Segunda r94"]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-01-20' WHERE id=$1`, [other]);
+  await s.page.reload();
+  const second = s.page.locator(`[data-chip="${other}"]`).first();
+  await second.waitFor(); await sleep(500);
+  await chip.focus(); await s.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("UNDO: se mueve la primera", async () => (await state())[1], "2027-01-14");
+  await sleep(400);
+  await second.focus(); await s.page.keyboard.press("Alt+ArrowRight");
+  await L.eqEventually("UNDO: y la segunda", async () => (await L.q(`SELECT "dueDate"::date::text AS due FROM "Task" WHERE id=$1`, [other]))[0].due, "2027-01-21");
+  await sleep(400);
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [other]);
+  await s.page.keyboard.press("Control+z");
+  L.check("UNDO: de la borrada dice que no se ha podido", await s.page.getByText("No se ha podido deshacer").first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await sleep(600);
+  await s.page.keyboard.press("Control+z");
+  await L.eqEventually("UNDO: y el siguiente Ctrl+Z sigue con la anterior", async () => (await state())[1], "2027-01-13");
   L.assertNoErrors("UNDO", [s]);
   await s.ctx.close();
 

@@ -109,6 +109,26 @@ describe("Telegram: configuración", () => {
     expectFail(await testWhatsapp({ to: "+34600111222" }), FORBIDDEN);
   });
 
+  test("con el token revocado en Telegram, Integraciones lo dice; una caída o un corte no culpan al token", async () => {
+    const { infoCache } = { infoCache: (globalThis as unknown as { __pizarroTelegramInfo: { at: number } }).__pizarroTelegramInfo };
+    const state = async (reply: () => Response) => {
+      replies.getWebhookInfo = reply;
+      infoCache.at = 0;
+      const { active, tokenRefused, deliveryError, botId } = (await getMessagingAdminView()).telegram;
+      return { active, tokenRefused, deliveryError, botId };
+    };
+    await cleanConfig();
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    expectOk(await saveTelegramBot({ token: TOKEN }));
+    const fine = { active: true, tokenRefused: false, deliveryError: null, botId: "42" };
+    assert.deepEqual(await state(ok({ url: "https://pizarro.example.com/api/telegram/webhook", pending_update_count: 0 }) as () => Response), fine);
+    assert.deepEqual(await state(() => new Response("{}", { status: 502 })), fine);
+    assert.deepEqual(await state(() => { throw new TypeError("fetch failed"); }), fine);
+    const refused = await state(() => new Response(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }), { status: 401 }));
+    assert.equal(refused.tokenRefused, true);
+    assert.match(refused.deliveryError ?? "", /401/);
+  });
+
   test("guarda el token cifrado, nunca lo devuelve y registra el webhook con secreto sobre APP_URL", async () => {
     await cleanConfig();
     const admin = await makeUser({ role: "ADMIN" });

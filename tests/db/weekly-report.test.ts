@@ -412,3 +412,18 @@ test("coste y horas del informe: suma todas las tareas activas (con las fijas), 
   });
   assert.deepEqual((await reportCounts(f.project.id, "2026-11-20", "es")).totals, { cost: "31.90", paid: "11.00", estimatedHours: "7.25", actualHours: "0" });
 });
+
+test("informe: una tarea terminada y archivada esta semana sale en «Terminadas en los últimos 14 días»", async () => {
+  const f = await makeProject();
+  const archived = async (title: string, daysAgo: number | null) => {
+    const t = await makeTask(f, { title });
+    await db.task.update({ where: { id: t.id }, data: { archivedAt: new Date() } });
+    if (daysAgo !== null) await db.taskEvent.create({ data: { taskId: t.id, projectId: f.project.id, userName: "Ana", code: "done", label: "x", createdAt: new Date(Date.now() - daysAgo * 86_400_000) } });
+  };
+  await archived("Terminadayarchivada", 2);
+  await archived("Terminadahaceunmes", 30);
+  await archived("Descartadasinterminar", null);
+  const pdf = await generateProjectReportPdf(f.project.id, { generatedBy: "Ana", locale: "es" } as Parameters<typeof generateProjectReportPdf>[1]);
+  const text = JSON.stringify(pdfRuns(pdf!.pdf));
+  assert.deepEqual(["Terminadayarchivada", "Terminadahaceunmes", "Descartadasinterminar", "Archivada"].map((x) => text.includes(x)), [true, false, false, true]);
+});

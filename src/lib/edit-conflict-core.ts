@@ -15,6 +15,14 @@ export function editVersion(values: unknown): string {
   return textHash(JSON.stringify(values) ?? "");
 }
 
+/**
+ * De un guardado campo a campo (`changedFields`): la huella de cada campo que se manda, tal como estaba al abrir el
+ * formulario. Dos personas que tocan campos distintos no se estorban; si han tocado el mismo, el servidor avisa.
+ */
+export function seenFields(sent: object, before: object): Record<string, string> {
+  return Object.fromEntries(Object.keys(sent).map((k) => [k, editVersion((before as Record<string, unknown>)[k])]));
+}
+
 /** El guardado falló porque otra persona cambió lo mismo antes. */
 export function isEditConflict(res: { ok: boolean; code?: string }): boolean {
   return !res.ok && res.code === EDIT_CONFLICT_CODE;

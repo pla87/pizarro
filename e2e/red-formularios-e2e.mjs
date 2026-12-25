@@ -3,13 +3,14 @@
 // documento sin red, IP del cliente que no se falsea con X-Real-IP / X-Forwarded-For sin proxy delante (TRUST_PROXY) y
 // páginas legales pintadas en el servidor. Misma base y servidor que tablero-e2e.mjs (arrancado con `next start`, sin
 // TRUST_PROXY). «Nuevo usuario» con datos escritos pregunta al cerrar y dos administradores que cambian la misma
-// descripción del proyecto (ronda 93):
+// descripción del proyecto (ronda 93). Ronda 94: lo que se guardó con la respuesta perdida no se duplica tampoco tras recargar (una
+// tarea, «Varias tareas», un comentario y una subtarea), y la lista de «Varias tareas» vuelve si se recarga a medias:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,ajustes,choque").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,temprano").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -287,6 +288,119 @@ if (only.includes("reintento")) {
   await ctx.close();
 }
 
+// --- Lo mismo, pero recargando antes de volver a pulsar: el borrador lleva su clave de reintento (ronda 94) -----------
+if (only.includes("recargar")) {
+  L.scenario("recargar: con la respuesta perdida, recargar y enviar otra vez no duplica");
+  await L.cleanBoard();
+  const [id] = await L.seedTasks(L.COL.backlog, ["r94 base"]);
+  const s = await L.session();
+  const { page, ctx } = s;
+  page.on("dialog", (d) => d.accept().catch(() => {}));
+  const dialog = page.getByRole("dialog");
+  const titles = () => L.q(`SELECT title FROM "Task" WHERE "projectId"=$1 AND title LIKE 'r94-%' ORDER BY title`, [p.id]).then((x) => x.map((t) => t.title));
+  /** Envía con `send` perdiendo la respuesta, espera a `saved`, recarga y comprueba con `again` que sigue habiendo uno. */
+  const loseAndReload = async (send, saved, want) => {
+    let lost = false;
+    await page.route("**/*", async (route) => {
+      if (lost || route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.fallback();
+      lost = true;
+      await route.fetch().catch(() => {});
+      await route.abort("connectionreset");
+    });
+    await send();
+    await L.eqEventually("RECARGAR: el servidor lo guarda aunque se pierda la respuesta", saved, want, { timeout: 10000 });
+    await L.checkEventually("RECARGAR: … y se avisa", async () => (await bodyText(page)).includes(OFFLINE), { timeout: 10000 });
+    await page.unroute("**/*");
+    await page.reload();
+    await L.liveOpen(page);
+  };
+  await L.liveOpen(page);
+
+  // Una tarea.
+  const newTask = page.getByRole("button", { name: "Nueva tarea", exact: true }).first();
+  await newTask.click();
+  await dialog.getByRole("textbox", { name: "Título" }).fill("r94-una");
+  await loseAndReload(() => page.keyboard.press("Control+Enter"), titles, ["r94-una"]);
+  await L.eqEventually("RECARGAR: el borrador de la tarea vuelve", () => dialog.getByRole("textbox", { name: "Título" }).inputValue().catch(() => ""), "r94-una");
+  await page.keyboard.press("Control+Enter");
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("RECARGAR: y crearla otra vez no la duplica", await titles(), ["r94-una"]);
+
+  // «Varias tareas»: la lista vuelve entera al recargar a medias, y tampoco se duplica.
+  await page.getByRole("button", { name: "Varias tareas" }).first().click();
+  await dialog.locator("#bt-text").fill("r94-dos\nr94-tres");
+  for (const line of ["r94-dos", "r94-tres"]) await dialog.getByLabel(`Tipo de «${line}»`).selectOption({ index: 1 });
+  await page.reload();
+  await L.liveOpen(page);
+  await L.eqEventually("RECARGAR: «Varias tareas» vuelve con la lista", () => dialog.locator("#bt-text").inputValue().catch(() => ""), "r94-dos\nr94-tres");
+  await L.checkEventually("RECARGAR: … y con el tipo de cada una", () => dialog.getByRole("button", { name: "Crear 2 tareas" }).isEnabled());
+  await loseAndReload(() => dialog.getByRole("button", { name: "Crear 2 tareas" }).click(), titles, ["r94-dos", "r94-tres", "r94-una"]);
+  await dialog.getByRole("button", { name: "Crear 2 tareas" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  L.eq("RECARGAR: crearlas otra vez no las duplica", await titles(), ["r94-dos", "r94-tres", "r94-una"]);
+  await page.reload();
+  await L.liveOpen(page);
+  await sleep(500);
+  L.eq("RECARGAR: creadas, la lista ya no vuelve", await dialog.count(), 0);
+
+  // Un comentario y una subtarea.
+  const comments = () => L.q(`SELECT body FROM "TaskComment" WHERE "taskId"=$1`, [id]).then((x) => x.map((c) => c.body));
+  const steps = () => L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1`, [id]).then((x) => x.map((c) => c.title));
+  const open = async () => {
+    // Tras recargar, el tablero reabre la tarea él solo: la tarjeta puede quedar detrás justo al ir a pulsarla.
+    await L.waitFor(async () => (await dialog.count()) || (await L.cardLoc(page, "r94 base").click({ timeout: 1000 }).then(() => true, () => false)), { timeout: 15000 });
+    await L.waitFor(() => dialog.getByPlaceholder("Añadir subtarea…").isEnabled(), { timeout: 10000 });
+  };
+  const box = dialog.getByLabel("Nuevo comentario");
+  await open();
+  await box.fill("dicho una vez");
+  await loseAndReload(() => dialog.getByRole("button", { name: "Comentar", exact: true }).click(), comments, ["dicho una vez"]);
+  await open();
+  L.eq("RECARGAR: la caja propone el comentario", await box.inputValue(), "dicho una vez");
+  await dialog.getByRole("button", { name: "Comentar", exact: true }).click();
+  await L.eqEventually("RECARGAR: al enviarlo otra vez se vacía", () => box.inputValue(), "", { timeout: 10000 });
+  L.eq("RECARGAR: … y sigue habiendo uno", await comments(), ["dicho una vez"]);
+  await L.eqEventually("RECARGAR: … también en el contador", () => dialog.getByRole("heading", { name: /^Comentarios/ }).innerText().then((x) => x.match(/\d+/)?.[0]), "1");
+  const newSub = dialog.getByPlaceholder("Añadir subtarea…");
+  await newSub.fill("paso único");
+  await loseAndReload(() => newSub.press("Enter"), steps, ["paso único"]);
+  await open();
+  L.eq("RECARGAR: la caja propone la subtarea", await newSub.inputValue(), "paso único");
+  await newSub.press("Enter");
+  await L.eqEventually("RECARGAR: al añadirla otra vez se vacía", () => newSub.inputValue(), "");
+  await sleep(600);
+  L.eq("RECARGAR: … y sigue habiendo una", await steps(), ["paso único"]);
+  // Enviada y con la caja vacía, escribir lo mismo sí es otra.
+  await newSub.fill("paso único");
+  await newSub.press("Enter");
+  await L.eqEventually("RECARGAR: la misma, escrita de nuevo, sí se añade", steps, ["paso único", "paso único"]);
+
+  // Red lenta: cerrar la tarea nada más comentar y volver a abrirla; la caja nueva se vacía al llegar la respuesta.
+  await box.fill("con prisa");
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let first = true;
+  await page.route("**/*", async (route) => {
+    if (!first || route.request().method() !== "POST" || !route.request().headers()["next-action"]) return route.fallback();
+    first = false;
+    await held;
+    await route.continue();
+  });
+  await dialog.getByRole("button", { name: "Comentar", exact: true }).click();
+  await L.waitFor(() => !first, { timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  await open();
+  L.eq("RECARGAR: reabierta antes de la respuesta, la caja aún lo propone", await box.inputValue(), "con prisa");
+  release();
+  await L.eqEventually("RECARGAR: … y se vacía al llegar", () => box.inputValue(), "", { timeout: 10000 });
+  await L.checkEventually("RECARGAR: … con el comentario ya en la lista", async () => (await dialog.locator("[data-comment-id]").allInnerTexts()).some((x) => x.includes("con prisa")));
+  L.eq("RECARGAR: … una vez", (await comments()).sort(), ["con prisa", "dicho una vez"]);
+  await page.unroute("**/*");
+  await L.q(`DELETE FROM "Task" WHERE "projectId"=$1 AND title LIKE 'r94%'`, [p.id]);
+  await ctx.close();
+}
+
 // --- Ajustes del proyecto: lo escrito no se pierde sin preguntar y el teclado no se queda sin sitio (ronda 90) ------
 if (only.includes("ajustes")) {
   L.scenario("ajustes: cambios sin guardar, etiquetas con teclado y foco al borrar");
@@ -304,6 +418,7 @@ if (only.includes("ajustes")) {
   await L.eqEventually("AJUSTES: Intro guarda la etiqueta sin tocar el color que puso otra persona", async () => (await L.q(`SELECT name, color FROM "Label" WHERE id='r90-a'`)).map((r) => `${r.name} ${r.color}`)[0], "r90-c #ef4444", { timeout: 10000 });
   await L.eqEventually("AJUSTES: el foco vuelve al lápiz", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Editar r90-c", { timeout: 5000 });
   await page.getByRole("button", { name: "Borrar r90-c", exact: true }).press("Enter");
+  await sleep(600); // dos Intro en menos de medio segundo pasan por uno solo
   await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
   await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
 
@@ -464,6 +579,33 @@ if (only.includes("choque")) {
     await L.q(`UPDATE "Project" SET name=$2, description=$3 WHERE id=$1`, [p.id, name, description]);
     await L.q(`UPDATE "User" SET role='MEMBER' WHERE email = ANY($1)`, [[L.ADMIN, L.USER2]]);
     for (const s of people) await s.ctx.close();
+  }
+}
+
+// --- (Ronda 94) Enviar antes de que cargue el JavaScript (móvil con mala red) ------------------------------------------------
+if (only.includes("temprano")) {
+  L.scenario("temprano: un formulario de cuenta enviado antes de que cargue la página del todo se envía igual");
+  const [old] = await L.q(`SELECT id, "passwordHash" FROM "User" WHERE email=$1`, [L.USER2]);
+  const s = await L.session({ email: L.USER2, viewport: { width: 375, height: 740 } });
+  await L.q(`UPDATE "User" SET "mustChangePassword"=true WHERE id=$1`, [old.id]);
+  try {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    await s.page.route("**/_next/static/**/*.js*", async (route) => { await gate; await route.continue().catch(() => {}); });
+    await s.page.goto(`${L.BASE}/change-password`, { waitUntil: "commit" });
+    for (const [id, value] of [["cp-new", "Una-clave-larga-1"], ["cp-repeat", "Una-clave-larga-2"]]) await s.page.locator(`#${id}`).fill(value);
+    await s.page.getByRole("button", { name: "Guardar contraseña" }).click({ noWaitAfter: true });
+    await sleep(500);
+    L.eq("TEMPRANO: no se recarga ni pone nada en la dirección", new URL(s.page.url()).pathname + new URL(s.page.url()).search, "/change-password");
+    open();
+    await L.checkEventually("TEMPRANO: al cargar se envía: las dos no coinciden, y se dice", async () => { const x = await s.page.getByRole("alert").allInnerTexts(); return [x.join().includes("Las contraseñas nuevas no coinciden"), x.join()]; });
+    L.eq("TEMPRANO: … y lo escrito sigue ahí", await s.page.locator("#cp-new, #cp-repeat").evaluateAll((all) => all.map((e) => e.value)), ["Una-clave-larga-1", "Una-clave-larga-2"]);
+    await s.page.locator("#cp-repeat").fill("Una-clave-larga-1");
+    await s.page.getByRole("button", { name: "Guardar contraseña" }).click();
+    await L.eqEventually("TEMPRANO: corregida, se guarda", async () => (await L.q(`SELECT "mustChangePassword" m FROM "User" WHERE id=$1`, [old.id]))[0].m, false);
+  } finally {
+    await L.q(`UPDATE "User" SET "passwordHash"=$2, "mustChangePassword"=false WHERE id=$1`, [old.id, old.passwordHash]);
+    await s.ctx.close();
   }
 }
 

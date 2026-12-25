@@ -105,10 +105,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
       // Estado completo de la presencia al conectar; después, solo cuando cambia.
       sendPresence(presenceJson(project.id));
       const unsubscribePresence = subscribePresence(project.id, sendPresence);
-      // Avisos creados o retirados fuera de una acción: el número de sin leer, para el contador de la cabecera.
-      const unsubscribeUnread = subscribeUnread(user.id, () => {
+      // Avisos creados, leídos o retirados: el número de sin leer, para el contador de la cabecera.
+      const sendUnread = () => {
         countUnread(user.id, user.role).then((count) => send(`event: unread\ndata: ${JSON.stringify({ count })}\n\n`), () => {});
-      });
+      };
+      const unsubscribeUnread = subscribeUnread(user.id, sendUnread);
+      // También al conectar: los que llegaron (o se leyeron en otro sitio) con la pestaña oculta o sin red.
+      sendUnread();
       // Evento periódico con nombre (no un comentario: el navegador no los ve): mantiene viva la conexión a través de
       // proxies y le dice a la pestaña que el canal está sano (con él, el respaldo del tablero se espacia: Board.tsx).
       // Lleva también la posición del proyecto (`boot` y `seq`, como el saludo): la pestaña ve así si se perdió algún aviso

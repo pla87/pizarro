@@ -275,12 +275,53 @@ describe("copias completas", () => {
     assert.equal(run.mode, "database");
     assert.ok((run.objectsChecked ?? 0) >= 6);
     assert.equal(await ownTempDatabases(), 0);
+    // La base de datos guardada fuera: cortada, con otro contenido del mismo tamaño o borrada, y el sitio vacío. Restaurar
+    // desde allí fallaría: antes la prueba salía «Correcta».
+    const dumpAt = [...s3.objects.keys()].filter((k) => k.endsWith(".pzbak")).sort().at(-1)!;
+    const whole = s3.objects.get(dumpAt)!;
+    const flipped = Buffer.from(whole);
+    flipped[flipped.length - 9]! ^= 1;
+    for (const bad of [whole.subarray(0, whole.length - 40), flipped]) {
+      s3.objects.set(dumpAt, bad);
+      const r = await runRestoreTest();
+      assert.deepEqual([r.ok, /está dañada en .*no se podría restaurar desde allí/.test(r.error ?? "")], [false, true], r.error);
+    }
+    const all = new Map(s3.objects);
+    s3.objects.clear();
+    assert.match((await runRestoreTest()).error ?? "", /Ya no hay ninguna copia en .*, y antes las había\./);
+    for (const [k, v] of all) s3.objects.set(k, v);
+    s3.objects.set(dumpAt, whole);
+    assert.equal((await runRestoreTest()).ok, true);
     // Si falta un objeto en el destino externo, la prueba falla.
     const victim = [...s3.objects.keys()].find((k) => k.includes("/files/"))!;
     s3.objects.delete(victim);
     const bad = await runRestoreTest();
     assert.equal(bad.ok, false);
     assert.match(bad.error ?? "", /Faltan 1 de/);
+    // Los administradores se enteran: aviso en la app y email con el motivo.
+    const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+    const outbox = process.env.MAIL_OUTBOX_DIR = await mkdtemp(path.join(tmpdir(), "pz-restore-mail-"));
+    process.env.MAIL_OUTBOX_IN_PRODUCTION = "1";
+    try {
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+      await makeUser({ role: "ADMIN" });
+      const alert = await computeBackupAlert();
+      assert.deepEqual([alert.active, alert.reason, alert.test?.error], [true, "testFailed", bad.error]);
+      assert.ok((await notifyBackupAlertIfDue()) > 0);
+      const mails = await Promise.all((await readdir(outbox)).map((f) => readFile(path.join(outbox, f), "utf8")));
+      assert.ok(mails.some((m) => m.includes("la prueba de restauración de la copia ha fallado") && m.includes("Faltan 1 de")), mails[0]?.slice(0, 600));
+    } finally {
+      delete process.env.MAIL_OUTBOX_DIR;
+      delete process.env.MAIL_OUTBOX_IN_PRODUCTION;
+      await rm(outbox, { recursive: true, force: true });
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+    }
+    // La nube no acepta las claves: el motivo sale en claro, no «HTTP 403 InvalidAccessKeyId».
+    const keyId = process.env.BACKUP_S3_ACCESS_KEY_ID;
+    process.env.BACKUP_S3_ACCESS_KEY_ID = "AKIDOTRA";
+    const denied = await runRestoreTest();
+    process.env.BACKUP_S3_ACCESS_KEY_ID = keyId;
+    assert.match(denied.error ?? "", /no acepta las claves/);
     // La tarea programada también falla (antes terminaba bien y Tareas de mantenimiento la daba por correcta).
     await assert.rejects(monthlyRestoreTestJob(Date.now() + 2 * 24 * 3600 * 1000), /Faltan 1 de/);
     // Tras un fallo, la pasada de una hora después no la repite (lo hará al día siguiente) y lo dice.
@@ -308,6 +349,33 @@ describe("copias completas", () => {
       assert.deepEqual(left.map((x) => x.n).sort(), [other, oldInUse].sort());
     } finally {
       for (const c of open) await c.end();
+    }
+  });
+
+  test("aviso: se pierde BACKUP_KEY (o queda cortada) y ya había copias: menú y email, con lo que hay que hacer", async () => {
+    const saved = process.env.BACKUP_KEY!;
+    const outbox = process.env.MAIL_OUTBOX_DIR = await mkdtemp(path.join(tmpdir(), "pz-key-mail-"));
+    process.env.MAIL_OUTBOX_IN_PRODUCTION = "1";
+    const { notifyBackupAlertIfDue } = await import("../../src/lib/backup-alert");
+    const later = Date.now() + 5 * 24 * 3600 * 1000;
+    try {
+      await makeUser({ role: "ADMIN" });
+      for (const [value, key, text] of [["", "missing", "falta la variable BACKUP_KEY"], [saved.slice(0, 20), "invalid", "BACKUP_KEY no es una clave v"]] as const) {
+        process.env.BACKUP_KEY = value;
+        await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
+        assert.equal((await computeBackupAlert()).active, false, "la última es de hoy");
+        const alert = await computeBackupAlert(later);
+        assert.deepEqual([alert.active, alert.reason, alert.key], [true, "stale", key]);
+        assert.ok((await notifyBackupAlertIfDue(later)) > 0);
+        const mails = await Promise.all((await readdir(outbox)).map((f) => readFile(path.join(outbox, f), "utf8")));
+        assert.ok(mails.some((m) => m.includes(text)), mails.at(-1)?.slice(0, 900));
+      }
+    } finally {
+      process.env.BACKUP_KEY = saved;
+      delete process.env.MAIL_OUTBOX_DIR;
+      delete process.env.MAIL_OUTBOX_IN_PRODUCTION;
+      await rm(outbox, { recursive: true, force: true });
+      await db.appState.deleteMany({ where: { key: "backupAlertMailAt" } });
     }
   });
 

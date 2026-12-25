@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { flushLogs, logEvent, logRetentionDays } from "@/lib/log";
-import { isMaskedLog, LOG_RANGES, logQuery, logsAfter, logWhere, memberPrivateProjectIds, parseLogFilters } from "@/lib/log-query";
+import { isMaskedLog, LOG_RANGES, logQuery, logsAfter, logSearchForms, logWhere, memberPrivateProjectIds, parseLogFilters } from "@/lib/log-query";
 import { CSV_BOM, csvDateParam, csvRow, csvSeparator, type LogCsvError } from "@/lib/log-csv";
 import { logDetailsShown, logMessageText } from "@/lib/log-message";
 import { legacyLogLabel } from "@/lib/log-legacy";
@@ -91,17 +91,20 @@ export async function GET(req: Request) {
   const release = () => {
     if (busy.get(user.id) === startedAt) busy.delete(user.id);
   };
+  let locale: Awaited<ReturnType<typeof getLocale>>;
   let mine: string[];
+  let where: ReturnType<typeof logWhere>;
   try {
+    locale = await getLocale();
     await flushLogs();
     mine = await memberPrivateProjectIds(user.id);
+    // Periodo fijo: las últimas horas, como la lista (logWhere con `range`); si no, los días enteros pedidos.
+    const asked = { ...filters, period: preset ? undefined : { gte: range.gte, lt: range.lt }, locale };
+    where = logWhere({ ...asked, forms: await logSearchForms(asked) }, mine);
   } catch (err) {
     release();
     throw err;
   }
-  const locale = await getLocale();
-  // Periodo fijo: las últimas horas, como la lista (logWhere con `range`); si no, los días enteros pedidos.
-  const where = logWhere({ ...filters, period: preset ? undefined : { gte: range.gte, lt: range.lt }, locale }, mine);
   const sep = csvSeparator(locale);
   const truncatedLine = t("Recortado a {n} filas: acorta el intervalo.", { n: MAX_ROWS.toLocaleString(intlLocale(locale)) });
   const maskedLine = t("Actividad en un proyecto privado");

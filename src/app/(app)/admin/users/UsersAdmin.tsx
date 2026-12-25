@@ -3,8 +3,9 @@
 import { retryKeys } from "@/lib/retry-key";
 import { KeyRound, Link as LinkIcon, Link2, Link2Off, MailPlus, MoreHorizontal, Pencil, ShieldOff, Trash2, TriangleAlert, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { generateInviteLink, createUser, deleteUser, forcePasswordChange, resendInvite, resetUserTwoFactor, unlinkGoogle, updateUser, allowGoogleRelink } from "@/actions/users";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { Avatar } from "@/components/ui/Avatar";
 import { cn } from "@/components/ui/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -17,6 +18,7 @@ import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { useDeletionWarning } from "@/components/useDeletionWarning";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { MaxUsersSource } from "@/lib/limits";
 import { EmailSafe } from "@/components/ui/EmailSafe";
@@ -234,7 +236,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
       {editing && <UserForm user={editing} emailAvailable={emailAvailable} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
       {resetting && <ForcePasswordChange user={resetting} emailAvailable={emailAvailable} onClose={() => setResetting(null)} />}
       {resetting2fa && <ResetTwoFactor user={resetting2fa} onClose={() => setResetting2fa(null)} />}
-      {deleting && <DeleteUser user={deleting} onClose={() => setDeleting(null)} />}
+      {deleting && <DeleteUser user={users.find((u) => u.id === deleting.id) ?? deleting} onClose={() => setDeleting(null)} />}
       {inviteLink && <InviteLinkDialog name={inviteLink.name} link={inviteLink.link} fresh={inviteLink.fresh} emailAvailable={emailAvailable} onClose={() => setInviteLink(null)} />}
     </div>
   );
@@ -275,7 +277,9 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
         if (warning && !(await confirm({ title: t("Desactivar a {name}", { name: user.name }), message: warning, confirmLabel: t("Desactivar usuario"), danger: true }))) return;
         const res = await updateUser(user.id, { name, email, role, active, expected: { name: user.name, email: user.email, role: user.role, active: user.active } });
         if (!res.ok) return toast(res.error, "error");
-        toast(t("Usuario actualizado"));
+        // Si la invitación ha dejado de valer, el aviso dice qué hacer.
+        if (res.data.needsInvite) toast(emailAvailable ? t("Usuario actualizado. Su invitación anterior ya no vale: pulsa «Reenviar invitación» en su fila.") : t("Usuario actualizado. Su invitación anterior ya no vale: genera un enlace nuevo en su fila y pásaselo."), "info");
+        else toast(t("Usuario actualizado"));
       } else {
         // La cuenta se crea siempre como invitación; sin email, o si el email no sale, se muestra el enlace.
         const res = await createUser({ name, email, role, locale }, retry.keyFor([name, email, role, locale]));
@@ -312,8 +316,8 @@ function UserForm({ user, isMe, emailAvailable, defaultLocale = "ES", onClose, o
             {t("Sin email configurado: al crearla verás un enlace (válido 72 horas) para pasárselo y que elija su contraseña.")}
           </p>
         )}
-        {user && user.email !== email && emailAvailable && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">{t("Se avisará por email a la dirección antigua del cambio.")}</p>
+        {user && user.email !== email && (user.invitePending || emailAvailable) && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">{user.invitePending ? t("Aún no ha entrado: la invitación que tenía dejará de valer y habrá que enviarle otra.") : t("Se avisará por email a la dirección antigua del cambio.")}</p>
         )}
         <div>
           <label className="label" htmlFor="u-role">{t("Rol")}</label>
@@ -370,7 +374,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
     return (
       <Modal open onClose={onClose} title={t("Enlace para {name}", { name: user.name })} size="sm">
         <div className="space-y-3 text-sm">
-          <p>{t("Con este enlace elegirá una contraseña nueva.")}</p>
+          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}</p>
           <input className="input font-mono text-xs" value={link} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
           <p className="text-amber-700 dark:text-amber-300">{t("Envíaselo por un canal de confianza; caduca en 30 minutos y sirve una sola vez. No volverá a mostrarse.")}</p>
           <div className="flex justify-end gap-2">
@@ -477,14 +481,7 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [deleteProjects, setDeleteProjects] = useState(false);
   const count = user.privateProjects.length;
   // undefined: aún se está mirando (el botón de borrar espera, para que dé tiempo a leerlo).
-  const [warning, setWarning] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    void personDutiesWarning(t, user.id, undefined, false, count).then((w) => alive && setWarning(w));
-    return () => {
-      alive = false;
-    };
-  }, [t, user.id, count]);
+  const warning = useDeletionWarning(t, user.id, count);
   return (
     <Modal open onClose={onClose} title={t("Borrar a {name}", { name: user.name })} size="sm">
       <form

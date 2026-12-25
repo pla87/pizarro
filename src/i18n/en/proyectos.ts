@@ -106,6 +106,9 @@ export const proyectos: Record<string, string> = {
   "Importaciones recientes (24 h)": "Recent imports (24 h)",
   "Exportación lista: ya puedes descargarla.": "Export ready: you can download it now.",
   "Proyecto «{name}» importado.": "Project “{name}” imported.",
+  "Proyecto «{name}» importado, pero algo no ha entrado. Está en Nuevo proyecto → Importar desde un archivo → Importaciones recientes.": "Project “{name}” imported, but some things were left out. See New project → Import from a file → Recent imports.",
+  "1 aviso: qué no se ha importado": "1 notice: what was not imported",
+  "{n} avisos: qué no se ha importado": "{n} notices: what was not imported",
   "Exportación": "Export",
   "Importación": "Import",
   "Disponible hasta {date}.": "Available until {date}.",
@@ -275,6 +278,7 @@ export const proyectos: Record<string, string> = {
   "Creó el entregable «{name}»": "Created the deliverable “{name}”",
   "Modificó el entregable «{name}»": "Edited the deliverable “{name}”",
   "Movió el entregable «{name}» al {day}": "Moved the deliverable “{name}” to {day}",
+  "Dejó sin fecha el entregable «{name}»": "Removed the date from the deliverable “{name}”",
   "Borró el entregable «{name}»": "Deleted the deliverable “{name}”",
   // v1.76: quién mantiene el acceso al pasar un proyecto a privado
   "tú": "you",

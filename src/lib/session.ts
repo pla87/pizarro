@@ -84,16 +84,22 @@ export async function createSession(userId: string, opts: { mustChangePassword?:
   return true;
 }
 
+/**
+ * Cierra la sesión de este navegador en la base, sin tocar la cookie (que ya no vale). Dentro de una acción de una página
+ * que sigue a la vista: con un cambio de cookies, Next vuelve a pintar la página en la misma respuesta.
+ */
+export async function endCurrentSession(): Promise<void> {
+  const id = await currentSessionId();
+  if (!id) return;
+  const gone = await db.session.findUnique({ where: { id }, select: { userId: true } });
+  await db.session.deleteMany({ where: { id } });
+  // Sus canales se cortan y deja de salir en «Quién está» (no 5 minutos más).
+  revokeSession(id, gone ?? undefined);
+}
+
 export async function destroySession(): Promise<void> {
+  await endCurrentSession();
   const store = await cookies();
-  const token = store.get(sessionCookieName())?.value;
-  if (token && token.length <= 100) {
-    const id = sessionIdFromToken(token);
-    const gone = await db.session.findUnique({ where: { id }, select: { userId: true } });
-    await db.session.deleteMany({ where: { id } });
-    // Sus canales se cortan y deja de salir en «Quién está» (no 5 minutos más).
-    revokeSession(id, gone ?? undefined);
-  }
   // Borrado con los mismos atributos (Secure incluido): un __Host- sin Secure lo rechazaría el navegador.
   store.set(sessionCookieName(), "", { ...sessionCookieOptions(), maxAge: 0 });
   store.set(PASSWORD_CHANGE_COOKIE, "", { ...sessionCookieOptions(), maxAge: 0 });

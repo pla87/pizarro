@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { findManageableProject } from "@/lib/access";
 import { actionContext } from "@/lib/action-context";
 import { AppError } from "@/lib/errors";
-import { ifRangeMatches, parseRange, strongEtag } from "@/lib/http-range";
+import { rangedDownload, strongEtag } from "@/lib/http-range";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
@@ -47,22 +47,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         "Content-Disposition": `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
-        "Accept-Ranges": "bytes",
-        ETag: etag,
       };
       // Descarga reanudable: un solo rango; con If-Range que ya no coincide se sirve el archivo entero.
-      const range = ifRangeMatches(req.headers.get("if-range"), etag) ? parseRange(req.headers.get("range"), size) : ({ kind: "full" } as const);
-      if (range.kind === "invalid") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}`, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" } });
-      const partial = range.kind === "partial";
+      const { status, length, headers: ranged, read } = rangedDownload(req.headers, size, etag);
+      if (status === 416) return new Response(null, { status, headers: { ...ranged, "Cache-Control": "private, no-store" } });
       // Solo se anota la descarga al empezar (no cada reanudación a mitad).
-      if (!partial || range.start === 0) logEvent({ category: "api", action: "projects.exportDownload", label: { k: "Descarga de la exportación «{name}»", p: { name: f.name } }, userId: user.id, userName: user.name, projectId: job.projectId ?? undefined, path: `/api/transfer-jobs/${job.id}/download`, ip: clientIp(req.headers), details: { jobId: job.id, bytes: size } });
-      const stream = createReadStream(f.file, partial ? { start: range.start, end: range.end } : undefined);
+      if (!read?.start) logEvent({ category: "api", action: "projects.exportDownload", label: { k: "Descarga de la exportación «{name}»", p: { name: f.name } }, userId: user.id, userName: user.name, projectId: job.projectId ?? undefined, path: `/api/transfer-jobs/${job.id}/download`, ip: clientIp(req.headers), details: { jobId: job.id, bytes: size } });
+      const stream = createReadStream(f.file, read);
       // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone (en la 206, la
       // longitud del rango).
-      const length = String(partial ? range.end - range.start + 1 : size);
-      headers["Content-Length"] = headers[DECLARED_LENGTH_HEADER] = length;
-      if (partial) headers["Content-Range"] = `bytes ${range.start}-${range.end}/${size}`;
-      return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: partial ? 206 : 200, headers });
+      headers["Content-Length"] = headers[DECLARED_LENGTH_HEADER] = String(length);
+      return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status, headers: { ...headers, ...ranged } });
     } catch (err) {
       if (err instanceof AppError) return Response.json({ error: t(err.message) }, { status: err.status });
       throw err;

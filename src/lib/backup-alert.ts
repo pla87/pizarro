@@ -7,7 +7,7 @@ import { stemDate } from "./backup-dest";
 import { db } from "./db";
 import { logEvent } from "./log";
 import { memo } from "./memo";
-import { emailEnabled } from "./mail";
+import { emailEnabled, mailUnconfirmed, withMailRetry } from "./mail";
 import { logMailError } from "./mask-email";
 
 const MAIL_STATE_KEY = "backupAlertMailAt";
@@ -18,8 +18,7 @@ const MAIL_STATE_KEY = "backupAlertMailAt";
 export async function computeBackupAlert(now: number = Date.now()): Promise<BackupAlert> {
   const up = now - (Date.now() - process.uptime() * 1000);
   const justStarted = up >= 0 && up < BACKUP_FIRST_COPY_MS;
-  const keyOk = backupKeyState() === "ok";
-  if (!keyOk) return backupAlertFor({ keyOk, lastOkAt: null, now });
+  const key = backupKeyState();
   const [status, latest] = await Promise.all([readStatus(), latestBackupTime(now)]);
   const times = [status.lastBackup?.ok ? Date.parse(status.lastBackup.at) : NaN, latest ?? NaN].filter((t) => isPastTime(t, now));
   // Destino externo: cuenta el que lleve más tiempo sin una subida correcta (una configuración incompleta cuenta como «nunca»).
@@ -31,7 +30,8 @@ export async function computeBackupAlert(now: number = Date.now()): Promise<Back
   const day = (stem: string) => stemDate(stem)?.toISOString() ?? null;
   const shrink = sh ? { what: sh.what, local: sh.local, remote: sh.remote, stem: sh.stem, goodStem: sh.goodStem, at: day(sh.stem), goodAt: day(sh.goodStem) } : null;
   return backupAlertFor({
-    keyOk, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, shrink,
+    key, lastOkAt: times.length > 0 ? Math.max(...times) : null, now, shrink,
+    failedTest: status.lastRestoreTest?.ok === false && status.lastRestoreTest.file ? { at: status.lastRestoreTest.at, error: status.lastRestoreTest.error ?? "" } : null,
     waiting: justStarted && status.lastBackup?.ok !== false,
     external: { configured, lastOkAt: extLast, waiting: justStarted && ext.errors.length === 0 && ext.external.every((d) => status.external?.[d.id]?.last?.ok !== false) },
   });
@@ -74,24 +74,28 @@ export async function notifyBackupAlertIfDue(now: number = Date.now()): Promise<
     }
   }
   const admins = await db.user.findMany({ where: { role: "ADMIN", active: true }, select: { name: true, email: true, locale: true } });
-  let sent = 0;
-  for (const a of admins) {
-    try {
-      await sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink });
-      sent++;
-    } catch (err) {
-      logMailError("[backup-alert] email", err);
-    }
-  }
+  // A la vez, y con un reintento al minuto para quien tenga un fallo pasajero (su buzón ocupado): si a otra persona ya le ha
+  // salido, el turno no se devuelve y no le llegaría hasta mañana.
+  const results = await Promise.all(admins.map((a) =>
+    withMailRetry(() => sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink, test: alert.test, key: alert.key })).then(
+      () => true,
+      (err) => {
+        logMailError("[backup-alert] email", err);
+        // Recibido y sin confirmar: lo normal es que llegue, y devolver el turno lo mandaría cada hora.
+        return mailUnconfirmed(err);
+      },
+    ),
+  ));
+  const sent = results.filter(Boolean).length;
   if (!sent && admins.length) {
     // No ha salido ninguno (el servidor de correo caído): el turno se devuelve y lo intenta la pasada siguiente.
     await db.appState.updateMany({ where: { key: MAIL_STATE_KEY, value: stamp }, data: { value: row?.value ?? new Date(0).toISOString() } });
-    logEvent({ level: "error", category: "system", action: "backup.alertMailFailed", label: { k: "El aviso de copia de seguridad atrasada no se pudo enviar a ningún administrador: se reintenta en la próxima pasada" }, details: { admins: admins.length, lastAt: alert.lastAt, reason: alert.reason } });
+    logEvent({ level: "error", category: "system", action: "backup.alertMailFailed", label: { k: "El aviso de copia de seguridad no se pudo enviar a ningún administrador: se reintenta en la próxima pasada" }, details: { admins: admins.length, lastAt: alert.lastAt, reason: alert.reason } });
     return 0;
   }
   logEvent({
     level: "warn", category: "system", action: "backup.alertMailed",
-    label: { k: alert.reason === "shrunk" ? "Aviso de copia de seguridad mucho menor que la anterior enviado a {n} administrador(es)" : "Aviso de copia de seguridad atrasada enviado a {n} administrador(es)", p: { n: sent } }, details: { sent, admins: admins.length, lastAt: alert.lastAt, reason: alert.reason },
+    label: { k: alert.reason === "shrunk" ? "Aviso de copia de seguridad mucho menor que la anterior enviado a {n} administrador(es)" : alert.reason === "testFailed" ? "Aviso de prueba de restauración fallida enviado a {n} administrador(es)" : "Aviso de copia de seguridad atrasada enviado a {n} administrador(es)", p: { n: sent } }, details: { sent, admins: admins.length, lastAt: alert.lastAt, reason: alert.reason },
   });
   return sent;
 }

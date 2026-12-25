@@ -2,7 +2,7 @@
 // así que el texto que se guarda sigue siendo el de siempre, @[Ana](user:ID). Funciones puras: las usa MentionTextarea
 // y se prueban sin navegador.
 import { cutText } from "./graphemes";
-import { mentionToken, splitMentions } from "./mentions";
+import { MENTION_SOURCE, mentionToken, splitMentions } from "./mentions";
 
 /** Mención dentro del texto visible: `text.slice(start, end)` es exactamente `@${name}`. */
 export interface MentionSpan {
@@ -141,7 +141,7 @@ export function mentionSuffix(after: string): string {
   return /^[  ]/.test(after) ? "" : " ";
 }
 
-const RAW_MENTION_END = /@\[[^\]\n]{1,80}\]\(user:[a-z0-9]{1,40}\)$/i;
+const RAW_MENTION_END = new RegExp(`${MENTION_SOURCE}$`, "i");
 
 /**
  * ¿Sobra el espacio que se va a escribir en `caret`? Sí cuando justo detrás de una mención ya hay uno (el que se puso al

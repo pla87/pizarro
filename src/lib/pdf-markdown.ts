@@ -6,6 +6,8 @@
 import { Marked, type Token, type Tokens } from "marked";
 import { decodeEntities } from "./markdown-entities";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
+import { BOX_FILLER, emptyBoxes } from "./list-marker";
+import { tooHeavyMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 
 /** Trozo de texto con su formato. `href` solo para enlaces http(s) o mailto. */
@@ -40,7 +42,7 @@ function safeLink(href: string): string | undefined {
 
 function inline(tokens: Token[] | undefined, style: Style, out: PdfRun[] = []): PdfRun[] {
   const push = (text: string, st: Style) => {
-    if (!text) return;
+    if (!text || text === BOX_FILLER) return;
     const last = out[out.length - 1];
     // Trozos seguidos con el mismo formato van juntos (menos nodos que pintar).
     if (last && styleKey(last) === styleKey(st)) last.text += text;
@@ -130,10 +132,11 @@ function blocks(tokens: Token[], depth: number): PdfBlock[] {
 
 /** Bloques de un Markdown de descripción, listos para el PDF. Vacío si no hay nada que pintar. */
 export function markdownToPdfBlocks(markdown: string): PdfBlock[] {
-  const source = underlineToLink(mentionsToPlain(markdown ?? "")).replace(/(?:\s|&nbsp;)+$/, "");
+  const source = underlineToLink(emptyBoxes(mentionsToPlain(markdown ?? ""), BOX_FILLER)).replace(/(?:\s|&nbsp;)+$/, "");
   if (!source.trim()) return [];
   const lexer = new Marked({ gfm: true, breaks: false });
   try {
+    if (tooHeavyMarkdown(source)) throw new RangeError("Demasiado anidado o cargado");
     return blocks(lexer.lexer(source), 0);
   } catch {
     // Entrada patológica (miles de citas anidadas, «> > > …») que agota la pila de marked: esta descripción va como

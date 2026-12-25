@@ -1,10 +1,13 @@
-import { Extension, Node, mergeAttributes, type Mark } from "@tiptap/core";
+import { Extension, Node, markInputRule, markPasteRule, mergeAttributes, type JSONContent, type Mark, type MarkdownParseHelpers, type MarkdownToken } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import { ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import StarterKit from "@tiptap/starter-kit";
 import { isAttachmentSrc } from "./attachment-refs";
+import { namedEntityAt } from "./markdown-entities";
+import { readableMarks } from "./editor-marks";
+import { underlineAt } from "./markdown-underline";
 import { isMarkdownTable, tableRows } from "./paste-table";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -143,17 +146,20 @@ const MarkdownTable = Node.create({
   renderMarkdown: (node) => String(node.attrs?.raw ?? ""),
 });
 
+/** Una imagen que lleva a una dirección: `[![texto](dirección)](https://…)`. Grupo 1: a dónde lleva. */
+const LINKED_IMAGE = /^\[!\[(?:\\.|[^\\[\]\n])*\]\([^\s()<>]*\)\]\((https?:\/\/[^\s()<>"]*)(?: "[^"\n]*")?\)$/;
+
 /** Una sola imagen de Markdown, sin título ni nada más: `![texto](dirección)` (los `[` y `]` del texto, escapados). */
 const ONE_IMAGE = /^!\[(?:\\.|[^\\[\]\n])*\]\([^\s()<>]*\)$/;
 
 /**
  * Markdown original de una imagen pegada como HTML (`data-md-image`, el que escribe el propio editor al copiar): solo si es
- * exactamente una imagen. Un HTML de fuera podía traer ahí cualquier texto («@[Ana](user:…) [clic](https://…)»): el editor
+ * exactamente una imagen (o una con su enlace, que se ve al poner el ratón encima). Un HTML de fuera podía traer ahí cualquier texto («@[Ana](user:…) [clic](https://…)»): el editor
  * enseñaba «[imagen: ]» y al guardar quedaba en la descripción una mención o un enlace que nadie había visto. Si no lo es,
  * vacío, y la imagen se vuelve a escribir con su texto y su dirección (imageMarkdownOf).
  */
 function pastedImageRaw(raw: string | null): string {
-  return raw && ONE_IMAGE.test(raw) ? raw : "";
+  return raw && (ONE_IMAGE.test(raw) || LINKED_IMAGE.test(raw)) ? raw : "";
 }
 
 const percent = (c: string) => encodeURIComponent(c).replace(/[()]/g, (p) => `%${p.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -192,7 +198,8 @@ const MarkdownImage = Node.create({
   },
   renderHTML({ node, HTMLAttributes }) {
     const { raw, src, alt } = node.attrs as { raw: string; src: string; alt: string };
-    const data = { "data-md-image": raw, "data-src": src, "data-alt": alt };
+    const link = LINKED_IMAGE.exec(raw)?.[1];
+    const data = { "data-md-image": raw, "data-src": src, "data-alt": alt, ...(link ? { title: link } : {}) };
     if (isAttachmentSrc(src)) return ["img", mergeAttributes(HTMLAttributes, data, { src, alt, class: "max-w-full rounded" })];
     return ["span", mergeAttributes(HTMLAttributes, data, { class: "text-slate-400" }), `[${pageIsEnglish() ? "image" : "imagen"}: ${alt}]`];
   },
@@ -238,7 +245,9 @@ const SafeParagraph = Paragraph.extend({
     return this.parent!(token, helpers);
   },
   renderMarkdown(node, h, ctx) {
-    const text = escapeBlockStarts(this.parent!(node, h, ctx));
+    const own = this.parent!({ ...node, content: node.content && readableMarks(node.content) }, h, ctx);
+    // Los espacios y saltos de delante no se ven y, en una lista, sacaban de ella lo que sigue.
+    const text = escapeBlockStarts(own.trim() ? own.replace(/^[ \t\n]+/, "") : own);
     const level = Number(node.attrs?.itemHeading) || 0;
     return level && text.trim() ? `${"#".repeat(level)} ${text}` : text;
   },
@@ -311,11 +320,80 @@ function linkMarkdown(text: string, href: string, title: string): string {
   return label ? `[${text}](${url} "${label}")` : `[${text}](${url})`;
 }
 
-/** StarterKit con sus enlaces escritos por linkMarkdown. */
+/**
+ * Enlace con una imagen dentro (`[![captura](adjunto)](https://…)`): una imagen no puede llevar la marca de enlace en el
+ * editor, y al guardar quedaba sin él. La imagen se lo queda en su texto original (`raw`); el resto del enlace, como siempre.
+ */
+function imageLink(token: MarkdownToken, helpers: MarkdownParseHelpers): JSONContent[] {
+  const [href, title] = [String(token.href ?? ""), token.title ? String(token.title) : null];
+  return helpers.parseInline(token.tokens ?? []).map((node) =>
+    node.type === "markdownImage"
+      ? { ...node, attrs: { ...node.attrs, raw: linkMarkdown(String(node.attrs?.raw ?? ""), href, title ?? "") } }
+      : { ...node, marks: [...(node.marks ?? []), { type: "link", attrs: { href, title } }] },
+  );
+}
+
+/**
+ * Lo que da formato al escribirlo («*así*», «**así**», «~~así~~»): pegado a lo que marca, como en Markdown. Las reglas de
+ * TipTap admitían un espacio por dentro, y «una mesa de 120 * 60 * 75» se quedaba sin asteriscos y con el 60 en cursiva.
+ */
+const MARKS: Record<string, string[]> = { bold: ["\\*\\*", "__"], italic: ["\\*", "_"], strike: ["~~"] };
+export const typedMark = (mark: string) => {
+  const char = mark.slice(-1);
+  return `(?:^|\\s)(${mark}(?![\\s${char}])((?:[^${char}]*[^${char}\\s]))${mark})`;
+};
+
+/** Terminaciones de archivo que también son dominios: «presupuesto.zip», «video.mov», «main.py», «README.md»… */
+const FILE_TLD = /\.(?:zip|mov|md|py|sh|rs|pl|ps|so|cc)$/;
+
+/**
+ * ¿Se convierte sola en enlace esta dirección al escribirla o pegarla? Con «https://» o «www.», y los emails, siempre. Un
+ * dominio a secas («example.com»), salvo que sea otra cosa: un archivo («presupuesto.zip»), un número («3.es») o dos frases sin
+ * espacio («a las 9.Me avisas»), que acababan en un enlace a la web de un desconocido.
+ */
+export function autoLinkable(url: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:(?:\/\/|[^@]*$)|^www\./i.test(url)) return true;
+  const host = (url.includes("@") ? url.split("@").pop()! : url).split(/[/?#:]/)[0]!;
+  if (!host.includes(".") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  if (url.includes("@")) return true;
+  if ((!/\.[^.\p{Lu}]+$/u.test(host) && host !== host.toUpperCase()) || /^\d+\.[^.]+$/.test(host)) return false;
+  return /\/./.test(url) || !FILE_TLD.test(host);
+}
+
+/** StarterKit con sus enlaces escritos por linkMarkdown y su formato al escribir más estricto (MARKS). */
 const FormatKit = StarterKit.extend({
   addExtensions() {
     return this.parent!().map((e) =>
-      e.name === "link" ? (e as Mark).extend({ renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")) }) : e,
+      MARKS[e.name] ? (e as Mark).extend({
+        addInputRules() { return MARKS[this.name]!.map((m) => markInputRule({ find: new RegExp(`${typedMark(m)}$`), type: this.type })); },
+        addPasteRules() { return MARKS[this.name]!.map((m) => markPasteRule({ find: new RegExp(typedMark(m), "g"), type: this.type })); },
+      }) :
+      e.name === "link" ? (e as Mark).extend({
+        parseMarkdown(token, helpers) {
+          return token.tokens?.some((x) => x.type === "image") ? imageLink(token, helpers) : this.parent!(token, helpers);
+        },
+        renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")),
+      }) :
+      // El de TipTap solo lee <u>…</u>; Pizarro guarda ++…++ (lib/markdown-underline.ts). Al escribir sale <u> y
+      // normalizeEditorMarkdown lo pasa a ++, que aquí no se sabe qué tiene a los lados.
+      // Bajo un párrafo de una lista, «---» lo convertía en un título.
+      e.name === "horizontalRule" ? (e as Node).extend({
+        renderMarkdown: (_node, _h, ctx) => (/^(?:listItem|taskItem)$/.test(ctx?.parentType ?? "") ? "***" : "---"),
+      }) :
+      e.name === "heading" ? (e as Node).extend({
+        renderMarkdown(node, h, ctx) { return this.parent!({ ...node, content: node.content && readableMarks(node.content) }, h, ctx); },
+      }) :
+      e.name === "underline" ? (e as Mark).extend({
+        markdownTokenizer: {
+          name: "underline",
+          level: "inline",
+          start: (src: string) => src.search(/\+\+|<u>/i),
+          tokenize: (src: string, tokens, lexer) => {
+            const hit = underlineAt(src, tokens);
+            return hit ? { type: "underline", ...hit, tokens: lexer.inlineTokens(hit.text) } : undefined;
+          },
+        },
+      }) : e,
     );
   },
 });
@@ -339,10 +417,35 @@ const LiteralHtml = Extension.create({
     name: "literalHtml",
     level: "inline",
     start: (src: string) => src.indexOf("<"),
-    tokenize: (src: string) => {
+    tokenize: (src: string, tokens, lexer) => {
+      // <em>x</em> y <strong>x</strong>, que quedaron en textos guardados (emphasisTags): cursiva y negrita.
+      const tag = /^<(em|strong)>/i.exec(src)?.[1];
+      const close = tag ? src.toLowerCase().indexOf(`</${tag.toLowerCase()}>`) : -1;
+      if (tag && close > tag.length + 2 && !src.slice(0, close).includes("\n")) {
+        const text = src.slice(tag.length + 2, close);
+        return { type: tag.toLowerCase(), raw: src.slice(0, close + tag.length + 3), text, tokens: lexer.inlineTokens(text) };
+      }
       const raw = INLINE_HTML.exec(src)?.[0];
       // «escape»: lo que TipTap deja tal cual, sin leer entidades ni formato.
-      return raw && !/^<\/?em>/.test(raw) ? { type: "escape", raw, text: raw } : undefined;
+      return raw && !/^<\/?em>/.test(raw) && !underlineAt(src, tokens) ? { type: "escape", raw, text: raw } : undefined;
+    },
+  },
+});
+
+/**
+ * Entidades con nombre escritas a mano («&copy;», «&eacute;»): el editor enseña su carácter, como la descripción guardada.
+ * TipTap solo conoce las del Markdown: las demás se veían tal cual y al guardar quedaban en «&amp;copy;».
+ */
+const NamedEntities = Extension.create({
+  name: "namedEntities",
+  markdownTokenizer: {
+    name: "namedEntity",
+    level: "inline",
+    start: (src: string) => src.indexOf("&"),
+    tokenize: (src: string) => {
+      const hit = namedEntityAt(src);
+      // Como texto normal: así un «&nbsp;» solo en su línea sigue siendo un párrafo vacío (los guarda así TipTap).
+      return hit ? { type: "text", raw: hit.raw, text: hit.char } : undefined;
     },
   },
 });
@@ -356,10 +459,11 @@ const LiteralHtml = Extension.create({
  */
 export function formatExtensions() {
   return [
-    // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
+    // La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
-    FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
+    FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, shouldAutoLink: autoLinkable }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
+    NamedEntities,
     HeadingListItem,
     TrimmedCodeBlock,
     CommonMarkOrderedList,

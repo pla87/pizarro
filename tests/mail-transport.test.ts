@@ -1,7 +1,13 @@
 // Conexión SMTP reutilizable (src/lib/mail.ts): una sola conexión para varios emails, otra si el servidor la cierra y
 // cierre al cambiar la configuración o al apagar. Contra un servidor SMTP mínimo en un puerto local.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
+import nodemailer from "nodemailer";
 import { fakeSmtp, type FakeSmtp } from "./fake-smtp";
 
 // mail.ts carga el registro (y este, el cliente de la base, que no llega a conectar).
@@ -84,6 +90,45 @@ describe("transporte SMTP", () => {
     await waitFor(() => other.sockets.size === 0);
     await sendMail({ to: "a@example.com", subject: "después", text: "z" });
     assert.equal(other.connections, 2);
+  });
+});
+
+describe("servidor en la propia máquina que ofrece cifrado con un certificado suyo", () => {
+  let own: FakeSmtp;
+  let dir: string;
+  before(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "pz-smtp-"));
+    const [key, cert] = [path.join(dir, "k.pem"), path.join(dir, "c.pem")];
+    await promisify(execFile)("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=servidor.example.com", "-keyout", key, "-out", cert]);
+    own = await fakeSmtp({ key: await readFile(key, "utf8"), cert: await readFile(cert, "utf8") });
+  });
+  after(async () => {
+    (await import("../src/lib/mail")).closeMailTransport();
+    for (const socket of own.sockets) socket.destroy();
+    await new Promise<void>((r) => own.server.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
+    pointAt(smtp);
+  });
+
+  test("el email sale, y cifrado (antes: «unable to verify the first certificate» y no salía ninguno)", async () => {
+    const { sendMail } = await import("../src/lib/mail");
+    pointAt(own);
+    await sendMail({ to: "a@example.com", subject: "cifrado local", text: "x" });
+    assert.deepEqual([own.subjects, own.encrypted], [["cifrado local"], 1]);
+  });
+
+  test("en cualquier otra máquina el certificado se sigue comprobando", async () => {
+    const { envMailConfig, resolveMailConfig } = await import("../src/lib/mail-settings-core");
+    const base = { SMTP_FROM: "a@example.com" };
+    for (const env of [{ SMTP_PORT: "587" }, { SMTP_PORT: "465" }, { SMTP_PORT: "25", SMTP_ALLOW_PLAINTEXT: "1" }]) {
+      for (const host of ["smtp.example.com", "192.168.1.5", "localhost.example.com"]) assert.equal(envMailConfig({ ...base, ...env, SMTP_HOST: host })!.anyCert, undefined, host);
+      assert.equal(envMailConfig({ ...base, ...env, SMTP_HOST: "127.0.0.1" })!.anyCert, true);
+    }
+    // Lo guardado en Administración nunca lo salta. Y, de verdad, un certificado que no vale para el envío.
+    const db = resolveMailConfig({}, { host: "127.0.0.1", port: 25, secure: false, user: "", fromName: "", fromAddress: "a@example.com" } as never, "");
+    assert.equal(db.anyCert, undefined);
+    const strict = nodemailer.createTransport({ host: "127.0.0.1", port: own.port, requireTLS: true });
+    await assert.rejects(strict.sendMail({ from: "a@example.com", to: "b@example.com", text: "x" }), /certificate|self.signed/i);
   });
 });
 

@@ -1,7 +1,7 @@
 // Plantillas de proyecto: esquemas de validación y ayudas puras (sin acceso a base de datos).
 import "./zod-config";
 import { z } from "zod";
-import { MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, UNIQUE_COLUMN_ROLES, defaultColumns, PALETTE, type ColumnRoleValue } from "./constants";
+import { MAX_DESCRIPTION, MAX_RELEASE_TEMPLATES_PER_KIND, MAX_TEMPLATE, MAX_WAITING_DAYS, TEMPLATE_KINDS, UNIQUE_COLUMN_ROLES, defaultColumns, PALETTE, type ColumnRoleValue, type TemplateKindValue } from "./constants";
 import { POSITION_STEP } from "./positions";
 import * as v from "./validation";
 import { MAX_KIND_SUBTASKS } from "./kinds-special";
@@ -38,6 +38,13 @@ const templateColumnSchema = z.object({
    * Uno que no valga se ignora sin invalidar la columna.
    */
   defaultKind: v.name.nullable().optional().catch(null),
+  /** Rol «Esperando»: días hasta el recordatorio (sin él, los de por defecto). Opcional, como los demás. */
+  waitingDays: z.number().int().min(1).max(MAX_WAITING_DAYS).nullable().optional().catch(null),
+  /**
+   * Rol «Rutinas»: nombre de la columna de la plantilla a la que va la siguiente aparición (sin él, la misma columna).
+   * Como el tipo por defecto: se busca por nombre y, si no hay ninguna que valga, se queda en la misma.
+   */
+  routineTarget: v.name.nullable().optional().catch(null),
 });
 
 const templateKindSchema = z.object({
@@ -50,7 +57,8 @@ const templateKindSchema = z.object({
 });
 
 const templateReleaseSchema = z.object({
-  kind: z.enum(["HEADER", "FOOTER"]),
+  /** Cabecera o pie de las releases o, con PLAN_, del plan de trabajo para IA. */
+  kind: z.enum(TEMPLATE_KINDS),
   name: v.name.max(60, "Máximo 60 caracteres."),
   content: z.string().max(MAX_TEMPLATE, "La plantilla es demasiado larga.").default(""),
 });
@@ -73,14 +81,14 @@ export const templateInputSchema = z
     labels: z.array(templateLabelSchema).max(MAX_TEMPLATE_LABELS, `Máximo ${MAX_TEMPLATE_LABELS} etiquetas.`),
     // Campos opcionales de tarea que activa el proyecto nuevo (con una columna «Presupuesto» siempre va el coste).
     taskFields: z.array(z.enum(TASK_FIELDS)).max(TASK_FIELDS.length).default([]),
-    // Cabeceras y pies de release del proyecto (hasta 20 de cada tipo).
-    releaseTemplates: z.array(templateReleaseSchema).max(MAX_RELEASE_TEMPLATES_PER_KIND * 2).default([]),
+    // Cabeceras y pies del proyecto, de release y del plan para IA (hasta 20 de cada tipo).
+    releaseTemplates: z.array(templateReleaseSchema).max(MAX_RELEASE_TEMPLATES_PER_KIND * TEMPLATE_KINDS.length).default([]),
   })
   .superRefine((t, ctx) => {
     if (!uniqueNames(t.columns)) ctx.addIssue({ code: "custom", message: "Hay columnas con el mismo nombre.", path: ["columns"] });
     if (!uniqueNames(t.kinds)) ctx.addIssue({ code: "custom", message: "Hay tipos propios con el mismo nombre.", path: ["kinds"] });
     if (uniqueLabels(t.labels).length !== t.labels.length) ctx.addIssue({ code: "custom", message: "Hay etiquetas con el mismo nombre.", path: ["labels"] });
-    for (const kind of ["HEADER", "FOOTER"] as const) {
+    for (const kind of TEMPLATE_KINDS) {
       if (t.releaseTemplates.filter((r) => r.kind === kind).length > MAX_RELEASE_TEMPLATES_PER_KIND) {
         ctx.addIssue({ code: "custom", message: `Máximo ${MAX_RELEASE_TEMPLATES_PER_KIND} plantillas de release de cada tipo.`, path: ["releaseTemplates"] });
       }
@@ -126,16 +134,16 @@ interface GeneralKind {
 }
 
 interface TemplateApplication {
-  /** `defaultKind`: nombre del «Tipo por defecto» (no es una columna de la tabla: se resuelve después de crear los tipos). */
-  columns: { name: string; role: ColumnRoleValue; isDone: boolean; position: number; wipLimit: number | null; assignDueDays: number | null; defaultKind: string | null }[];
+  /** `defaultKind` y `routineTarget`: nombres del «Tipo por defecto» y del destino de las rutinas (se resuelven después de crear los tipos y las columnas). */
+  columns: { name: string; role: ColumnRoleValue; isDone: boolean; position: number; wipLimit: number | null; assignDueDays: number | null; waitingDays: number | null; defaultKind: string | null; routineTarget: string | null }[];
   kinds: { name: string; color: string; titleTemplate: string; descriptionTemplate: string; subtaskTemplate: string[]; position: number }[];
   labels: { name: string; color: string }[];
   /** Ids de tipos generales que el proyecto no usará. */
   hiddenKindIds: string[];
   /** Campos opcionales de tarea que se activan en el proyecto. */
   taskFields: TaskFieldKey[];
-  /** Cabeceras y pies de release, con su posición dentro de cada tipo. */
-  releaseTemplates: { kind: "HEADER" | "FOOTER"; name: string; content: string; position: number }[];
+  /** Cabeceras y pies (de release y del plan para IA), con su posición dentro de cada tipo. */
+  releaseTemplates: { kind: TemplateKindValue; name: string; content: string; position: number }[];
 }
 
 /**
@@ -151,15 +159,17 @@ export function buildTemplateApplication(template: TemplateData, generalKinds: G
     hidden = hidden.slice(1);
   }
   // Sin columnas (plantilla dañada): las de por defecto, para que el proyecto sea usable.
-  const columns = template.columns.length ? template.columns : defaultColumns(locale);
+  const columns: TemplateData["columns"] = template.columns.length ? template.columns : defaultColumns(locale);
   // Un tipo propio no puede llamarse como uno general (secciones repetidas en la release): se omite.
   const generalNames = new Set(generalKinds.map((k) => nameKey(k.name)));
   return {
     columns: columns.map((c, i) => ({
-      name: c.name, role: c.role, isDone: c.isDone, position: (i + 1) * POSITION_STEP, wipLimit: (c as { wipLimit?: number | null }).wipLimit ?? null,
+      name: c.name, role: c.role, isDone: c.isDone, position: (i + 1) * POSITION_STEP, wipLimit: c.wipLimit ?? null,
       // El plazo de una columna «Asignación a persona» (solo con rol NONE: es exclusivo con los demás roles).
-      assignDueDays: c.role === "NONE" ? ((c as { assignDueDays?: number | null }).assignDueDays ?? null) : null,
-      defaultKind: (c as { defaultKind?: string | null }).defaultKind ?? null,
+      assignDueDays: c.role === "NONE" ? (c.assignDueDays ?? null) : null,
+      waitingDays: c.role === "WAITING" ? (c.waitingDays ?? null) : null,
+      defaultKind: c.defaultKind ?? null,
+      routineTarget: c.role === "ROUTINES" ? (c.routineTarget ?? null) : null,
     })),
     kinds: template.kinds.filter((k) => !generalNames.has(nameKey(k.name))).map((k, i) => ({
       name: k.name,
@@ -172,7 +182,7 @@ export function buildTemplateApplication(template: TemplateData, generalKinds: G
     labels: uniqueLabels(template.labels).map((l) => ({ name: l.name, color: l.color })),
     hiddenKindIds: hidden.map((k) => k.id),
     taskFields: templateTaskFields({ taskFields: template.taskFields, columns }),
-    releaseTemplates: (["HEADER", "FOOTER"] as const).flatMap((kind) =>
+    releaseTemplates: TEMPLATE_KINDS.flatMap((kind) =>
       (template.releaseTemplates ?? []).filter((r) => r.kind === kind).slice(0, MAX_RELEASE_TEMPLATES_PER_KIND).map((r, i) => ({ ...r, position: (i + 1) * POSITION_STEP })),
     ),
   };

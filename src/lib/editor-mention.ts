@@ -1,7 +1,7 @@
 import Mention from "@tiptap/extension-mention";
-import { mentionToken } from "./mentions";
+import { MENTION_SOURCE, mentionToken } from "./mentions";
 
-const MENTION_MD_RE = /^@\[([^\]\n]{1,80})\]\(user:([a-z0-9]{1,40})\)/i;
+const MENTION_MD_RE = new RegExp(`^${MENTION_SOURCE}`, "i");
 
 /**
  * Mención como chip no editable. En Markdown se guarda exactamente como @[Nombre](user:ID)

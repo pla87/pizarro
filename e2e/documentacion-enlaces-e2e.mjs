@@ -19,6 +19,16 @@ import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
 const only = (process.env.PART || "enlaces,codificacion,propio,binario,indice,tareas").split(",");
+/**
+ * Primer clic dentro de un marco recién pintado: con la máquina cargada, Chromium a veces aún no reparte los clics al marco
+ * y ese se pierde (3 de 14 con la CPU al tope; con más tiempo, ninguno). Si no ha hecho nada, se pulsa otra vez, como haría cualquiera.
+ */
+async function clickInFrame(link, worked) {
+  for (let i = 0; i < 3; i++) {
+    await link.click();
+    if (await L.waitFor(worked, { timeout: 2000 }).then(() => worked(), () => false)) return;
+  }
+}
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "documentacion-enlaces-"));
 
 await L.prepareUsers();
@@ -301,7 +311,7 @@ ${filler}<h2 id="abajo">Abajo del todo</h2>${filler}</body></html>`));
   page.context().on("page", onPage);
   const url0 = page.url();
   const top = () => frame.locator("#abajo").evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  await frame.locator("#self").click();
+  await clickInFrame(frame.locator("#self"), async () => (await top()) < 400);
   await L.checkEventually("PROPIO: clic en «indice.html#abajo»: el marco baja al apartado", async () => { const y = await top(); return [y > -20 && y < 400, String(y)]; });
   await frame.locator("#selfmay").scrollIntoViewIfNeeded();
   await frame.locator("#selfmay").click();
@@ -386,7 +396,7 @@ if (only.includes("indice")) {
   const state = () => child.evaluate(() => ({ url: location.href, y: Math.round(scrollY), top: Math.round(document.getElementById("tema-2").getBoundingClientRect().top) }));
   const atTop = await state();
   L.eq("ANCHOR: el documento empieza arriba", atTop.y, 0);
-  await frame.locator("#ir").click();
+  await clickInFrame(frame.locator("#ir"), async () => (await state().catch(() => ({ y: 0 }))).y > 0);
   await L.waitFor(async () => (await state().catch(() => ({ y: 0 }))).y > 0, { timeout: 5000 });
   const after = await state().catch((e) => ({ url: `error: ${e.message}`, y: 0, top: -1 }));
   L.check("ANCHOR: el enlace del índice se queda en el documento (no carga otra página en el marco)", after.url.startsWith("about:srcdoc"), after.url);

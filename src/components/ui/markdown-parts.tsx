@@ -2,7 +2,8 @@ import type { Components } from "react-markdown";
 import type { T } from "@/i18n/core";
 import { isAttachmentSrc } from "@/lib/attachment-refs";
 import { UNDERLINE_HREF, underlineToLink } from "@/lib/markdown-underline";
-import { mentionsToMarkdown } from "@/lib/mentions";
+import { BOX_FILLER, emptyBoxes } from "@/lib/list-marker";
+import { mentionsToMarkdown, mentionsToPlain } from "@/lib/mentions";
 import { MISSING_DOC_HREF } from "@/lib/safe-url";
 
 // Lo común del Markdown seguro que se pinta en el navegador (Markdown.tsx) y del que se pinta en el servidor
@@ -37,5 +38,8 @@ export function markdownComponents(t: T): Components {
   };
 }
 
+/** Un texto demasiado anidado o cargado de signos para pintarlo (tooDeepMarkdown, markdown-budget): tal cual, sin formato. */
+export const DeepText = ({ text }: { text: string }) => <div className="prose-md whitespace-pre-wrap">{mentionsToPlain(text)}</div>;
+
 /** Texto que recibe react-markdown: el subrayado y las menciones guardados, convertidos a enlaces especiales. */
-export const markdownSource = (text: string): string => mentionsToMarkdown(underlineToLink(text));
+export const markdownSource = (text: string): string => mentionsToMarkdown(underlineToLink(emptyBoxes(text, BOX_FILLER)));

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { actionContext, type ActionContext } from "./action-context";
 import { AppError, zodIssueMessage } from "./errors";
 import { logEvent } from "./log";
+import { isConcurrencyAbort } from "./deadlock";
 import { pgErrorCodes } from "./log-clean";
 import { READ_ACTIONS } from "./log-query";
 import { publishChange } from "./realtime";
@@ -11,6 +12,7 @@ import { saveTaskEvents } from "./task-events";
 import { discardUndo, saveUndo, type UndoOp } from "./undo";
 import { encodeLabel, type Label } from "./undo-label";
 import { once } from "./once";
+import { rateIp, rateLimit } from "./rate-limit";
 import { requestContext } from "./request-context";
 import { getCurrentUser, getPendingUser } from "./session";
 import { toLocale, translate } from "@/i18n/core";
@@ -63,12 +65,6 @@ const UNLOGGED_READS: ReadonlySet<string> = new Set([
   "columnViews.getColumnChecklist", "columnViews.getPendingSubtasks", "releases.getReleaseContent", "changelog.getOlderVersions",
   "documents.getNote", "documents.searchNotes", "documents.saveNote", "projects.getPersonDuties",
 ]);
-
-/** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
-function isConcurrencyAbort(err: unknown): boolean {
-  // P2034: el mismo caso con el código de Prisma (por si el adaptador deja de dar el de PostgreSQL).
-  return (err as { code?: unknown } | null)?.code === "P2034" || pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
-}
 
 /**
  * Dato que PostgreSQL no admite y que solo puede venir de lo que escribió la persona: NUL o codificación inválida en un
@@ -205,6 +201,13 @@ async function translateError(message: string): Promise<string> {
   }
 }
 
+const ANONYMOUS_PER_IP = 10;
+const ANONYMOUS_PER_MINUTE = 60;
+
+/** Una acción sin sesión que falla (una pestaña vieja, o alguien probando) se anota, pero sin llenar los Logs: con un tope por minuto. */
+const anonymousFailureLogged = (ip: string | null): boolean =>
+  rateLimit(`action-anonymous:ip:${rateIp(ip ?? "?")}`, ANONYMOUS_PER_IP, 60_000) && rateLimit("action-anonymous:all", ANONYMOUS_PER_MINUTE, 60_000);
+
 async function logAction(
   meta: ActionMeta,
   actx: { projectId?: string | null; details?: Record<string, unknown>; message?: string; label?: Label; noPresence?: boolean },
@@ -215,6 +218,7 @@ async function logAction(
 ) {
   try {
     const [user, ctx] = await Promise.all([getCurrentUser().catch(() => null), requestContext()]);
+    if (!user && level !== "info" && !anonymousFailureLogged(ctx.ip)) return;
     const rawArgs = meta.args ? Array.from(meta.args) : [];
     const first = rawArgs[0];
     const projectId =

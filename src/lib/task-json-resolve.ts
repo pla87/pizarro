@@ -263,7 +263,7 @@ export class TaskJsonResolver {
       for (const [key, schema] of optional) {
         if (json[key] === undefined) continue;
         if (!enabled.includes(fieldKeyOf(key))) {
-          skip(t("{field} (campo no activado)", { field: t(PASTE_FIELD_NAME[key]) }));
+          if (json[key] !== null && json[key] !== false) skip(t("{field} (campo no activado)", { field: t(PASTE_FIELD_NAME[key]) }));
           continue;
         }
         const r = schema.safeParse(json[key]);
@@ -309,7 +309,7 @@ export class TaskJsonResolver {
    * proyecto y ritmo), todas en una transacción. `skipOf(name)` da a quién avisar de la que no se puede crear (al importar,
    * a cada tarea que la pedía). Devuelve el id por nombre pedido y las creadas (para el deshacer).
    */
-  async ensureLabels(names: string[], skipOf: (name: string) => (what: string) => void): Promise<{ ids: Map<string, string>; created: string[] }> {
+  async ensureLabels(names: string[], skipOf: (name: string) => (what: string) => void, opts: { /** Sin el ritmo por minuto (importar ya tiene el suyo, y el proyecto, su tope de etiquetas). */ unmetered?: boolean } = {}): Promise<{ ids: Map<string, string>; created: string[] }> {
     const t = this.t;
     const existing = await this.labels();
     const ids = new Map<string, string>();
@@ -326,7 +326,7 @@ export class TaskJsonResolver {
       if (seen.has(key)) continue;
       seen.add(key);
       const clean = labelName.safeParse(withoutHash(name));
-      wanted.push({ key, name, clean: clean.success && rateLimit(`create-label:${this.user.id}`, LABEL_CREATE_PER_MINUTE, 60_000) ? clean.data : null });
+      wanted.push({ key, name, clean: clean.success && (opts.unmetered || rateLimit(`create-label:${this.user.id}`, LABEL_CREATE_PER_MINUTE, 60_000)) ? clean.data : null });
     }
     const created: string[] = [];
     const toCreate = wanted.filter((w) => w.clean !== null);

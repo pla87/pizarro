@@ -1318,3 +1318,37 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 16. **Copias:** en una instalación recién hecha no sale «Copia atrasada»; *Copias de seguridad* dice que la primera se hace sola.
 17. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
     descripción dice su texto.
+
+## 43. Novedades de la v1.88.0 (ronda 94)
+
+1. **Teléfono, imagen ampliada:** en una tarea con tres fotos, amplía la primera y desliza el dedo a la izquierda: pasa a la segunda. A la
+   derecha, vuelve, sin salir de la imagen ni de la página. Amplía con dos dedos: ahora un dedo la recorre y no la cambia.
+2. **Calendario, deshacer varias veces:** mueve una tarea tres días con Alt+→ y pulsa Ctrl+Z tres veces: vuelve día a día al de partida.
+   Con una cuarta, dice que no hay nada que deshacer.
+3. **Documentación, buscador:** busca una palabra que solo esté en el texto de una nota, ábrela, quítasela y ciérrala: ya no sale.
+4. **Documentación, dos personas:** deja abierta una nota, cámbiale el nombre desde la otra cuenta y, pasado un minuto, vuelve a la
+   pestaña: el título es el nuevo.
+5. **Descarga cortada:** adjunta un archivo de 15 MB o más, descárgalo, páusalo a la mitad en las descargas de Chrome y reanúdalo: sigue
+   donde estaba y el archivo se abre bien.
+6. **Importar un proyecto:** en una descripción pega el enlace de otra tarea («Copiar enlace») y desde un documento pulsa *Crear tarea*.
+   Exporta el proyecto e impórtalo: en la copia, los dos enlaces abren la tarea y el documento de la copia, no los de antes.
+7. **Plantilla desde un proyecto** con una columna *Esperando* con días puestos, otra *Rutinas* con destino y un pie del plan para IA:
+   *Administración → Plantillas → Crear desde un proyecto…* los enseña, y un proyecto creado con ella los trae.
+8. **PDF «Plan de persona»** de una tarea cuya descripción tiene una tabla: se lee «Talla: M · Cantidad: 4», sin barras ni guiones.
+9. **Reloj del servidor** (solo en un servidor de prueba propio, que lleve más de 10 minutos encendido): adelanta la hora un día. En un
+   minuto o dos, *Administración* lo dice, con un punto en el menú. Vuelve a ponerla bien y quita el aviso con la X.
+10. **Móvil estrecho, Ajustes → Tablero** con una etiqueta de 60 letras sin espacios: la página no se desplaza a lo ancho y «Borrar» se ve.
+11. **Teléfono con muesca, Pizarro instalado en la pantalla de inicio:** la cabecera no queda debajo de la hora ni de la cámara, y el menú
+    lateral tampoco.
+12. **Android con el teclado abierto:** en *Nueva tarea*, provoca un aviso (por ejemplo, sin conexión) con el cursor en el título: el aviso
+    sale debajo, sin taparlo.
+13. **Ctrl+Z pulsado** en el tablero tras mover tres tarjetas: vuelve solo la última. Suelta y pulsa otra vez: la anterior.
+14. **Tablero:** suelta la última tarjeta de una columna sobre el nombre de esa misma columna: queda la primera.
+15. **Descripción con barra:** pega un error con varias líneas sangradas (de una consola): entra en un recuadro de código, sin líneas en
+    blanco de más.
+16. **Subrayado:** en una descripción con barra, subraya una palabra con Ctrl+U y guarda: se ve subrayada, no entre «++».
+17. **Casillas vacías:** deja en una descripción tres casillas y rellena solo la primera: al guardar se ven las tres casillas, y al volver a
+    editar siguen siéndolo.
+18. **Pegar de Word o de una web:** pega una tabla y un párrafo con palabras en negrita pegadas a otras («**Precio:**20 €»): ni en la tarea
+    ni en «Compartir fuera» se ven asteriscos.
+19. **Teclado:** escribe un comentario, llega con el tabulador a *Comentar* y pulsa la barra espaciadora: el cursor vuelve al campo.

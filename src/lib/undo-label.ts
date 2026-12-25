@@ -17,6 +17,20 @@ export type Params = Record<string, Param>;
 
 export const LABEL_MAX = 300;
 
+/**
+ * «Asignó la tarea a {name}»: con la persona al lado del nombre (no se enseña), para poder quitar el nombre del historial
+ * cuando borre su cuenta aunque se lo hubiera cambiado o haya otra que se llame igual (eraseUser, user-delete.ts).
+ */
+export const assignedLabel = (name: string, personId: string): Label => ({ k: "Asignó la tarea a {name}", p: { person: personId, name } });
+
+/** La etiqueta para un archivo que sale de la instalación: sin el id interno de la persona (assignedLabel). */
+export function withoutPersonId(raw: string): string {
+  const label = decodeLabel(raw);
+  if (!label?.p || !("person" in label.p)) return raw;
+  const { person: _person, ...p } = label.p;
+  return encodeLabel({ k: label.k, p });
+}
+
 const PLACEHOLDER = /\{(\w+)\}/g;
 
 function isLabel(x: unknown): x is Label {
@@ -114,6 +128,14 @@ export function tasksN(n: number): Label {
   return n === 1 ? { k: "1 tarea" } : { k: "{n} tareas", p: { n } };
 }
 
+/** «1 fichero» / «N ficheros» y «1 entregable» / «N entregables», para las líneas de Logs. */
+export function filesN(n: number): Label {
+  return n === 1 ? { k: "1 fichero" } : { k: "{n} ficheros", p: { n } };
+}
+export function deliverablesN(n: number): Label {
+  return n === 1 ? { k: "1 entregable" } : { k: "{n} entregables", p: { n } };
+}
+
 /** «1 subtarea» / «N subtareas» como plantilla traducible. */
 export function subtasksN(n: number): Label {
   return n === 1 ? { k: "1 subtarea" } : { k: "{n} subtareas", p: { n } };
@@ -133,8 +155,9 @@ export function quotedList(items: readonly string[], max = 3): Param {
 /**
  * Texto del aviso tras deshacer o rehacer una acción, si su plantilla tiene uno más natural que «Deshecho: {etiqueta}»
  * («Deshecho el cambio de tipo de «X»» en vez de «Deshecho: Cambió el tipo de «X» a «Y»»). null si no lo tiene.
+ * `moved`: cuántas tarjetas se han movido de verdad (las que otra persona borró entretanto no cuentan).
  */
-export function undoneLabel(label: Label, redo: boolean): Label | null {
+export function undoneLabel(label: Label, redo: boolean, moved = Infinity): Label | null {
   const p = label.p ?? {};
   if (label.k === "Cambió el tipo de «{title}» a «{kind}»" && p.title !== undefined) {
     return { k: redo ? "Rehecho el cambio de tipo de «{title}»" : "Deshecho el cambio de tipo de «{title}»", p: { title: p.title } };
@@ -144,9 +167,12 @@ export function undoneLabel(label: Label, redo: boolean): Label | null {
   }
   // Mover tarjetas (ronda 68): «Deshecho: Movió 2 tareas a «Hecho»» sonaba a registro; ahora dice adónde vuelven.
   if (label.k === "Movió {count} a «{col}»" && isLabel(p.count) && p.col !== undefined) {
-    const one = p.count.k === "1 tarea";
-    if (redo) return one ? { k: "Rehecho: 1 tarea movida a «{col}»", p: { col: p.col } } : { k: "Rehecho: {count} movidas a «{col}»", p: { count: p.count, col: p.col } };
-    return one ? { k: "Deshecho: 1 tarea vuelve a su columna" } : { k: "Deshecho: {count} vuelven a su columna", p: { count: p.count } };
+    const left = Math.min(p.count.k === "1 tarea" ? 1 : Number(p.count.p?.n), moved);
+    if (left < 1) return null;
+    const count = tasksN(left);
+    const one = left === 1;
+    if (redo) return one ? { k: "Rehecho: 1 tarea movida a «{col}»", p: { col: p.col } } : { k: "Rehecho: {count} movidas a «{col}»", p: { count, col: p.col } };
+    return one ? { k: "Deshecho: 1 tarea vuelve a su columna" } : { k: "Deshecho: {count} vuelven a su columna", p: { count } };
   }
   if (label.k === "Movió «{title}» de «{from}» a «{to}»" && p.title !== undefined && p.from !== undefined && p.to !== undefined) {
     return redo ? { k: "Rehecho: «{title}» otra vez en «{to}»", p: { title: p.title, to: p.to } } : { k: "Deshecho: «{title}» vuelve a «{from}»", p: { title: p.title, from: p.from } };

@@ -47,3 +47,23 @@ export function remapDocumentRefs(text: string, map: ReadonlyMap<string, string>
     return next ? `/api/documents/${next}` : whole;
   });
 }
+
+/** Enlaces de la app a un documento o a una tarea de un proyecto, con su dirección delante o sin ella (los de «Copiar enlace» y «Crear tarea»). */
+const APP_LINK = /(https?:\/\/[^\s/()<>"'`]+)?\/p\/([A-Za-z0-9_-]+)(\/docs\?doc=|[?#]task=)([A-Za-z0-9_-]+)/g;
+
+/**
+ * Cambia en `text` los enlaces a documentos y tareas cuyo id está en `ids` por el id nuevo. Con `from`, solo los de ese
+ * proyecto (al exportarlo: los ids pasan a refs del archivo). Con `to`, van además a ese proyecto y, los que llevan la
+ * dirección de la app delante, con la de aquí (al importarlo: la copia puede estar en otra instalación).
+ */
+export function remapAppLinks(
+  text: string, ids: { documents: ReadonlyMap<string, string>; tasks: ReadonlyMap<string, string> }, opts: { from: string } | { to: { projectId: string; base: string } },
+): string {
+  if (!text.includes("/p/")) return text;
+  return text.replace(APP_LINK, (whole, origin: string | undefined, projectId: string, kind: string, id: string) => {
+    const next = (kind.startsWith("/docs") ? ids.documents : ids.tasks).get(id);
+    if (!next || ("from" in opts && projectId !== opts.from)) return whole;
+    if ("from" in opts) return `${origin ?? ""}/p/${projectId}${kind}${next}`;
+    return `${origin ? opts.to.base.replace(/\/$/, "") : ""}/p/${opts.to.projectId}${kind}${next}`;
+  });
+}

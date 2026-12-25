@@ -1,3 +1,4 @@
+import { BOX_FILLER } from "./list-marker";
 // Nombre de las casillas «- [ ]» de un Markdown pintado (Markdown.tsx y StaticMarkdown.tsx): el texto de su línea, para el
 // lector de pantalla (salían como «casilla, no marcada», sin decir de qué). El de «Compartir fuera», en share-out-page.ts.
 
@@ -20,7 +21,7 @@ export function rehypeTaskLabels() {
         const rest = children.slice(at + 1);
         const end = rest.findIndex((c) => BLOCK.test(c.tagName ?? ""));
         const label = rest.slice(0, end < 0 ? undefined : end).map(textOf).join("").replace(/\s+/g, " ").trim();
-        if (label) children[at]!.properties = { ...children[at]!.properties, ariaLabel: label };
+        if (label && label !== BOX_FILLER) children[at]!.properties = { ...children[at]!.properties, ariaLabel: label };
       }
       children.forEach(walk);
     };

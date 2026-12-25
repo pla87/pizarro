@@ -2,6 +2,8 @@
 // (sin distinguir mayúsculas ni tildes, search-accents.ts), con las posiciones del texto original para envolverlas en
 // <mark>. Funciones puras, sin dependencias: valen en el navegador y en las pruebas.
 
+import { searchWords } from "./search-accents";
+
 /** Clase de cada coincidencia resaltada (globals.css: se lee en claro y en oscuro). */
 export const SEARCH_HIT_CLASS = "search-hit";
 
@@ -51,8 +53,20 @@ export function foldQuery(query: string): string {
   return foldWithMap(query.trim()).folded;
 }
 
-/** Coincidencias (sin solaparse, de izquierda a derecha) de `needle` ya plegado en `folded`: [inicio, fin) del plegado. */
+/** Coincidencias de lo buscado: la frase seguida y, donde no está, sus palabras (en cualquier orden, como la búsqueda). */
 function foldedMatches(folded: string, needle: string): [number, number][] {
+  const phrase = occurrences(folded, needle);
+  const words = searchWords(needle);
+  if (phrase.length || words.length < 2) return phrase;
+  const out: [number, number][] = [];
+  for (const [a, b] of words.flatMap((w) => occurrences(folded, w)).sort((x, y) => x[0] - y[0] || y[1] - x[1])) {
+    if (a >= (out.at(-1)?.[1] ?? 0)) out.push([a, b]);
+  }
+  return out;
+}
+
+/** Apariciones (sin solaparse, de izquierda a derecha) de `needle` ya plegado en `folded`: [inicio, fin) del plegado. */
+function occurrences(folded: string, needle: string): [number, number][] {
   const out: [number, number][] = [];
   if (!needle) return out;
   for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) out.push([at, at + needle.length]);

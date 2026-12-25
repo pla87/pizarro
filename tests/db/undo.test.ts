@@ -574,16 +574,20 @@ describe("rehacer", () => {
     assert.equal(await redoStack(user.id, f.project.id, "REDO"), 1, "sin confirmar, la entrada sigue en la pila");
   });
 
-  test("un comentario ajeno tras deshacer también hace preguntar antes de rehacer (no toca Task.updatedAt)", async () => {
+  test("una descripción cambiada sin historial tras deshacer también hace preguntar antes de rehacer; un comentario ajeno, no", async () => {
     const { user, f } = await setup();
     const task = await makeTask(f, { title: "A" });
     expectOk(await updateTask(task.id, { title: "B" }));
     expectOk(await undoLast(f.project.id));
     await db.taskComment.create({ data: { taskId: task.id, authorId: null, body: "ajeno" } });
+    await db.task.update({ where: { id: task.id }, data: { description: "ajena" } });
     // Sin autor ni historial: lo delata la huella de la entrada.
     assert.match(expectOk(await redoChecked(f.project.id)).conflict?.message ?? "", ASKS_GENERIC);
     assert.equal(await title(task.id), "A");
     assert.equal(await redoStack(user.id, f.project.id, "REDO"), 1);
+    await db.task.update({ where: { id: task.id }, data: { description: "" } });
+    expectApplied(await redoChecked(f.project.id));
+    assert.equal(await title(task.id), "B");
   });
 
   test("sin interferencias rehacer funciona; cambios en otra tarea no molestan", async () => {
@@ -817,6 +821,78 @@ describe("dependencias que otra persona puso en una tarea que se quita al deshac
     assert.equal(await db.task.count({ where: { id: x.id } }), 1);
     assert.equal(await blockerOf(y.id), z.id);
     assert.equal(await blockerOf(v.id), x.id);
+  });
+});
+
+describe("la base falla un momento mientras se deshace", () => {
+  /** Mientras dura `fn`, las escrituras de `on` (con la condición `when`) fallan como en un interbloqueo o un corte. */
+  async function failing(on: { table: string; event: "INSERT" | "DELETE"; when?: string; code?: string }[], fn: () => Promise<void>) {
+    for (const [i, x] of on.entries()) {
+      await db.$executeRawUnsafe(`CREATE FUNCTION pz_un_corte_${i}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte' USING ERRCODE = '${x.code ?? "40P01"}'; END $$`);
+      await db.$executeRawUnsafe(`CREATE TRIGGER pz_un_corte_${i} BEFORE ${x.event} ON "${x.table}" FOR EACH ROW ${x.when ? `WHEN (${x.when})` : ""} EXECUTE FUNCTION pz_un_corte_${i}()`);
+    }
+    try {
+      await fn();
+    } finally {
+      for (const i of on.keys()) await db.$executeRawUnsafe(`DROP FUNCTION pz_un_corte_${i}() CASCADE`);
+    }
+  }
+  const exists = (id: string) => db.task.count({ where: { id } });
+
+  for (const code of ["40P01", "57P01", "53300"]) {
+    test(`la tarea borrada no se pierde (${code}): no dice «ya no existe» y la siguiente vez vuelve`, async () => {
+      const { f } = await setup();
+      const task = await makeTask(f, { title: "Importante" });
+      expectOk(await deleteTask(task.id));
+      await failing([{ table: "Task", event: "INSERT", code }], async () => {
+        const res = await undoChecked(f.project.id);
+        assert.equal(res.ok, false);
+        assert.doesNotMatch(res.ok ? "" : res.error, /ya no existe/);
+      });
+      assert.equal(expectApplied(await undoChecked(f.project.id)).skipped, 0);
+      assert.equal(await exists(task.id), 1);
+    });
+  }
+
+  test("si tampoco se puede guardar la entrada, vuelve a la pila en cuanto la base responde", async () => {
+    const { user, f } = await setup();
+    const task = await makeTask(f, { title: "Importante" });
+    expectOk(await deleteTask(task.id));
+    const entries = () => db.undoEntry.count({ where: { userId: user.id, projectId: f.project.id, kind: "UNDO" } });
+    await failing([{ table: "Task", event: "INSERT" }, { table: "UndoEntry", event: "INSERT" }], async () => {
+      assert.equal((await undoChecked(f.project.id)).ok, false);
+      assert.equal(await entries(), 0);
+    });
+    for (let i = 0; i < 80 && !(await entries()); i++) await new Promise((done) => setTimeout(done, 100));
+    expectApplied(await undoChecked(f.project.id));
+    assert.equal(await exists(task.id), 1);
+  });
+
+  test("rehacer a medias: la segunda vez termina, sin tomar lo ya aplicado por un cambio de otra persona", async () => {
+    let halfway = 0;
+    for (const stuck of [0, 1]) {
+      const { f } = await setup();
+      const ids = [(await makeTask(f, { title: "A" })).id, (await makeTask(f, { title: "B" })).id];
+      expectOk(await deleteTasks(ids));
+      expectApplied(await undoChecked(f.project.id));
+      await failing([{ table: "Task", event: "DELETE", when: `OLD."id" = '${ids[stuck]}'` }], async () => {
+        assert.equal((await redoChecked(f.project.id)).ok, false);
+      });
+      if (!(await exists(ids[1 - stuck]!))) halfway++;
+      expectApplied(await redoChecked(f.project.id));
+      assert.deepEqual([await exists(ids[0]!), await exists(ids[1]!)], [0, 0]);
+    }
+    assert.ok(halfway, "una de las dos quedó a medias");
+  });
+
+  test("ya deshecho, si solo falla guardar el «rehacer», se dice que se ha deshecho", async () => {
+    const { f } = await setup();
+    const task = await makeTask(f, { title: "Importante" });
+    expectOk(await deleteTask(task.id));
+    await failing([{ table: "UndoEntry", event: "INSERT" }], async () => {
+      expectApplied(await undoChecked(f.project.id));
+    });
+    assert.equal(await exists(task.id), 1);
   });
 });
 

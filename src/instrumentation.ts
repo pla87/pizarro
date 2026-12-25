@@ -1,12 +1,23 @@
 // Punto central de Next.js para registrar los errores no capturados del servidor (Administración → Logs).
 export async function onRequestError(
   err: unknown,
-  request: { path: string; method: string },
+  request: { path: string; method: string; headers?: NodeJS.Dict<string | string[]> },
   context: { routerKind: string; routePath: string; routeType: string },
 ) {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { logEvent, logText } = await import("@/lib/log");
   const { maskSecretsFor } = await import("@/lib/secret-path");
+  const { clientIpOrNull } = await import("@/lib/request");
+  const { requestErrorRow } = await import("@/lib/request-errors");
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(request.headers ?? {})) if (value !== undefined) headers.set(name, String(value));
+  const ip = clientIpOrNull(headers);
+  const row = requestErrorRow(err, ip ?? "unknown");
+  if (row === "no") return;
+  if (row === "last") {
+    logEvent({ level: "warn", category: "system", action: "system.uncaughtErrorLimit", label: { k: "Demasiados errores seguidos en las peticiones: durante un minuto, los siguientes solo salen en la consola del servidor." }, ip });
+    return;
+  }
   const e = err as { message?: string; digest?: string; stack?: string };
   // Rutas con credencial en la URL (token del calendario, enlaces de /reset/ y /confirm/): ni en la ruta ni en el mensaje.
   const mask = (text: string) => maskSecretsFor(text, request.path);
@@ -17,6 +28,7 @@ export async function onRequestError(
     action: "system.uncaughtError",
     label: { k: "Error no controlado en {method} {path}: {error}", p: { method: request.method, path, error: logText(mask(e?.message ?? String(err))) } },
     path,
+    ip,
     details: { digest: e?.digest, route: context.routePath, routeType: context.routeType, stack: mask(e?.stack?.split("\n").slice(0, 6).join("\n") ?? "") || undefined },
   });
 }

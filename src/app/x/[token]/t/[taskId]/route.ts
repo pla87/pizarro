@@ -41,9 +41,9 @@ function commentOf(form: FormData | URLSearchParams): string | null {
 }
 
 /** Un comentario que no se ha guardado: página que dice por qué y devuelve el texto, para no perderlo. */
-async function unsent(list: string, comment: string, notice: ShareNotice): Promise<Response> {
+async function unsent(list: string | null, comment: string, notice: ShareNotice | "revoked" | "expired"): Promise<Response> {
   const { locale, t } = await shareLocaleOrDefault();
-  return new Response(shareUnsentHtml(locale, t, list, comment, notice), { status: notice === "rate" ? 429 : 400, headers: { ...shareResponseHeaders(), "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SHARE_PAGE_CSP } });
+  return new Response(shareUnsentHtml(locale, t, list, comment, notice), { status: notice === "rate" ? 429 : notice === "revoked" || notice === "expired" ? 410 : 400, headers: { ...shareResponseHeaders(), "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SHARE_PAGE_CSP } });
 }
 
 /** El servidor no puede ahora (la base caída): página que lo dice, con el comentario escrito para no perderlo. */
@@ -70,8 +70,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
     logEvent({ level: "error", category: "api", action: "shareOut.failed", label: { k: "Fallo de una acción de «Compartir fuera»: {error}", p: { error: logError(err) } }, path: "/x/…", ip });
     return down(token, (await readComment(req)) ?? undefined);
   }
-  // Caducado, revocado o desconocido: la página lo dice.
-  if (resolved?.kind !== "active") return back(token);
+  // Caducado, revocado o desconocido: la página lo dice; con un comentario escrito, además se lo devuelve.
+  if (resolved?.kind !== "active") {
+    const comment = resolved ? await readComment(req) : null;
+    return comment === null ? back(token) : unsent(null, comment, resolved!.revoked ? "revoked" : "expired");
+  }
   if (!isRowId(taskId)) return back(token, "?m=gone");
   const start = performance.now();
   const hash = `#t-${encodeURIComponent(taskId)}`;
@@ -92,7 +95,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   const op = field("op") ?? "";
   let notice: ShareNotice;
   try {
-    notice = await applyShareChange(resolved.share, taskId, { op, due: field("due"), body: field("body") }, ip);
+    notice = await applyShareChange(resolved.share, taskId, { op, due: field("due"), was: field("was"), body: field("body") }, ip);
   } catch (err) {
     // Una sola fila por fallo (applyShareChange no registra los suyos); la acción, solo si es una de las conocidas.
     const action = op === "done" || op === "due" || op === "comment" ? `shareOut.${op}Failed` : "shareOut.failed";

@@ -2,6 +2,7 @@
 
 import { retryKeys } from "@/lib/retry-key";
 import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
 import { DescriptionField } from "@/components/ui/DescriptionField";
@@ -14,17 +15,20 @@ import type { EditorModeValue, TemplateOption } from "@/lib/types";
 import { MAX_TEMPLATE, type TemplateKindValue } from "@/lib/constants";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
+import { useServerState } from "@/components/useDraft";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { changedFields } from "@/lib/changed-fields";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { actionThrowResult } from "@/lib/stale-action";
 
 const NO_USERS: never[] = [];
 
-type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
+type Result<T = void> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
 /** Qué hace cada botón: las plantillas del usuario y las del proyecto usan la misma lista con acciones distintas. */
 interface ReleaseTemplateActions {
   create: (kind: TemplateKindValue, input: { name: string; content: string }, requestKey?: string) => Promise<Result<TemplateOption>>;
-  update: (id: string, input: { name?: string; content?: string }) => Promise<Result>;
+  update: (id: string, input: { name?: string; content?: string }, seen?: Record<string, string>) => Promise<Result>;
   move: (id: string, direction: -1 | 1) => Promise<Result>;
   remove: (id: string) => Promise<Result>;
 }
@@ -48,10 +52,14 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
   const t = useT();
   const toast = useToast();
   const confirm = useConfirm();
-  const [items, setItems] = useState(initial);
+  const router = useRouter();
+  // Al refrescarse la página entran las que ha añadido o cambiado otra persona.
+  const [items, setItems] = useServerState(initial);
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [form, setForm] = useState({ name: "", content: "" });
   const [preview, setPreview] = useState(false);
+  // Otra persona ha cambiado lo mismo entretanto: no se ha guardado.
+  const [conflict, setConflict] = useState(false);
   const [pending, start] = useActionTransition();
   const [owner] = useState(() => ({}));
   const rootRef = useRef<HTMLDivElement>(null);
@@ -126,6 +134,7 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
     setEditing(tpl ? tpl.id : "new");
     setForm(initialForm);
     setPreview(false);
+    setConflict(false);
   };
 
   const escape = async () => {
@@ -157,7 +166,8 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
         closeOwn(res.data.id);
       } else if (id) {
         const sent = changedFields(form, original.current);
-        const res = await actions.update(id, sent);
+        const res = await actions.update(id, sent, seenFields(sent, original.current));
+        if (isEditConflict(res)) return setConflict(true);
         if (!res.ok) return toast(res.error, "error");
         setItems((l) => l.map((x) => (x.id === id ? { ...x, ...(sent.name !== undefined ? { name: sent.name.trim() } : {}), ...(sent.content !== undefined ? { content: sent.content } : {}) } : x)));
         closeOwn(id);
@@ -181,6 +191,15 @@ export function ReleaseTemplateList({ kind, title, initial, placeholder, actions
       }}
     >
       <input className="input" placeholder={t("Nombre (p. ej. «Para el equipo de negocio»)")} aria-label={t("Nombre")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={60} autoFocus />
+      {conflict && (
+        <EditConflictNotice
+          draft={`${form.name}\n\n${form.content}`}
+          onReload={() => {
+            cancel();
+            router.refresh();
+          }}
+        />
+      )}
       {/* La vista previa solo hace falta al escribir Markdown: el editor con barra ya muestra el resultado. */}
       {editorMode === "MARKDOWN" && (
       <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs dark:bg-slate-800">

@@ -13,7 +13,8 @@ import { appTimeZone } from "../format";
 import { slugify } from "../search-accents";
 import { attachmentPath, documentPath, releaseAttachmentStream } from "../uploads";
 import { deflatedEntry, streamZipSize, type StreamZipEntry } from "../zip-stream";
-import { remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
+import { withoutPersonId } from "../undo-label";
+import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
 import { mapMentions } from "./mentions";
 import {
   EXPORT_EXTENSION, EXPORT_FORMAT, EXPORT_FORMAT_VERSION, LIMITS, projectDataSchema, TRASH_EXPORT_MAX,
@@ -276,7 +277,7 @@ async function readSnapshot(db: Prisma.TransactionClient, projectId: string, opt
   for (const e of eventRows) addUser(e.userId);
   const userRows = userIds.size ? await db.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true, email: true } }) : [];
 
-  return { project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows };
+  return { projectId, project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows };
 }
 
 type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -286,7 +287,7 @@ type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
  * desaparecido del disco entretanto se omite y se cuenta en `missingFiles`, igual que uno que ya faltaba.
  */
 async function assembleExport(snapshot: Snapshot, options: ExportOptions, exporter: ProjectExporter, now: Date, onFile?: () => void | Promise<void>): Promise<ProjectExport> {
-  const { project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows } = snapshot;
+  const { projectId, project, orderedIds, generalUsed, taskRows, releaseRows, documentRows, eventRows, userRows } = snapshot;
   const users = new UserRefs();
   // Antes de la lista de personas (userList): la persona de cada columna «Asignación a persona» también va en ella.
   const columnAssignee = new Map(project.columns.map((c) => [c.id, users.ref(c.assigneeId)]));
@@ -404,7 +405,10 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
           missingFiles++;
           continue;
         }
-        attachments.push({ fileName: a.fileName, size: info.size, isImage: a.isImage, position: a.position, createdAt: iso(a.createdAt), file: info.sha });
+        attachments.push({ fileName: a.fileName, size: info.size, isImage: a.isImage, position: a.position, createdAt: iso(a.createdAt), file: info.sha,
+          // El adjunto del que es copia, aunque ya no exista: el texto de la release lo sigue citando.
+          ...(a.sourceId ? { source: attachmentRefs.get(a.sourceId) ?? attachmentRef(a.sourceId) } : {}),
+        });
       }
     }
     releaseAttachmentCount += attachments.length;
@@ -421,7 +425,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
   }
 
   // Historial de cambios de las tareas (solo con el histórico completo).
-  const events: ProjectExportData["events"] = eventRows.map((e) => ({ taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: e.label, createdAt: iso(e.createdAt) }));
+  const events: ProjectExportData["events"] = eventRows.map((e) => ({ taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: withoutPersonId(e.label), createdAt: iso(e.createdAt) }));
 
   // Personas citadas (las que ya no existen se omiten: sus refs quedan sin resolver y al importar salen como texto).
   const userById = new Map(userRows.map((u) => [u.id, u]));
@@ -429,15 +433,18 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
   // Documentos exportados: id → ref (`x1`, `x2`…). Las imágenes de Documentación (`/api/documents/<id>`) de los textos
   // (notas, descripciones, comentarios) se escriben con la ref y al importar apuntan al documento importado.
   const documentRefs = new Map(documentRows.map((d, i) => [d.id, `x${i + 1}`]));
-  const fixMentions = (text: string) =>
-    remapDocumentRefs(remapAttachmentRefs(mapMentions(text, (name, id) => (userById.has(id) ? `@[${name}](user:${users.ref(id)})` : `@${name}`)), attachmentRefs), documentRefs);
+  // Igual con los enlaces a sus documentos y tareas (los de «Copiar enlace»).
+  const fixRefs = (text: string) => remapAppLinks(remapDocumentRefs(remapAttachmentRefs(text, attachmentRefs), documentRefs), { documents: documentRefs, tasks: taskRef }, { from: projectId });
+  const fixMentions = (text: string) => fixRefs(mapMentions(text, (name, id) => (userById.has(id) ? `@[${name}](user:${users.ref(id)})` : `@${name}`)));
   for (const t of tasks) {
     t.title = fixMentions(t.title);
     t.description = fixMentions(t.description);
     for (const c of t.comments) c.body = fixMentions(c.body);
+    if (t.linkUrl) t.linkUrl = fixRefs(t.linkUrl);
+    for (const s of t.subtasks) s.title = fixRefs(s.title);
   }
-  // Las imágenes del histórico de releases también apuntan a adjuntos de tareas.
-  for (const r of releases) r.content = remapDocumentRefs(remapAttachmentRefs(r.content, attachmentRefs), documentRefs);
+  // Las imágenes y los enlaces del histórico de releases, los tipos, los entregables y el proyecto también apuntan a adjuntos, documentos y tareas.
+  for (const r of releases) r.content = fixRefs(r.content);
 
   // Documentación y su papelera (con quién y cuándo borró cada documento): los ficheros solo con adjuntos, las notas siempre.
   // Una nota (texto en la base, sin fichero) viaja como un fichero .md más, marcada con `note`: una versión anterior que
@@ -477,7 +484,7 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     users: userList,
     project: {
       name: project.name,
-      description: project.description,
+      description: fixRefs(project.description),
       visibility: project.isPrivate ? "PRIVATE" : "TEAM",
       aiPlanCount: project.aiPlanCount,
       taskFields: project.taskFields as ProjectExportData["project"]["taskFields"],
@@ -504,13 +511,13 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
       ...(c.share && isShareColumn(c) ? { shareOut: { expiryDays: c.share.expiryDays } } : {}),
     })),
     kinds: kindList.map((k) => ({
-      ref: kindRef.get(k.id)!, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: k.descriptionTemplate,
-      subtaskTemplate: k.subtaskTemplate, scope: k.scope, createdAt: iso(k.createdAt),
+      ref: kindRef.get(k.id)!, name: k.name, color: k.color, position: k.position, titleTemplate: k.titleTemplate, descriptionTemplate: fixRefs(k.descriptionTemplate),
+      subtaskTemplate: k.subtaskTemplate.map(fixRefs), scope: k.scope, createdAt: iso(k.createdAt),
     })),
     hiddenGeneralKinds: project.hiddenKinds.map((h) => h.kind.name).sort(),
     labels: project.labels.map((l) => ({ ref: labelRef.get(l.id)!, name: l.name, color: l.color })),
     deliverables: project.deliverables.map((d) => ({
-      ref: deliverableRef.get(d.id)!, name: d.name, description: d.description, dueDate: dateToIso(d.dueDate), position: d.position, createdAt: iso(d.createdAt),
+      ref: deliverableRef.get(d.id)!, name: d.name, description: fixRefs(d.description), dueDate: dateToIso(d.dueDate), position: d.position, createdAt: iso(d.createdAt),
     })),
     tasks,
     releases,

@@ -98,6 +98,7 @@ async function main() {
   });
   if (res.db) log(`Base de datos restaurada: ${res.db.totalRows} filas en ${res.db.tables.length} tablas (copia del ${res.db.createdAt}).`);
   if (res.manifest && !res.files && !filesOnly) log(`La copia incluye ${res.manifest.fileCount} ficheros: añade --files-only para restaurarlos ahora.`);
+  if (res.db) log("Todo vuelve a como estaba ese día: las cuentas borradas después vuelven a existir (bórralas otra vez), y lo que cambiaste o revocaste después, también.");
   if (res.db && !(await keysFit(databaseUrl))) {
     log("AVISO: ENCRYPTION_KEY (o SESSION_SECRET) no es la de la copia: quien tenga la verificación en dos pasos no podrá entrar con su app y las conexiones con Google, el correo y los avisos no funcionarán.");
     log("Antes de arrancar, pon en .env las claves del kit de recuperación (SESSION_SECRET, TOKEN_SECRET, ENCRYPTION_KEY). No hace falta repetir la restauración.");

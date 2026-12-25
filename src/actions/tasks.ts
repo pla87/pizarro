@@ -16,7 +16,7 @@ import { describeAction, needOwnRefresh, noteProject, noteTask, noteTasks, recor
 import { assertCanBlock, blockProblem, lockBlocking } from "@/lib/blocking";
 import { addUndo, attachmentRow, captureTasks, commentRow, dependentLinkOps, ENTERED_SELECT, enteredOf, entriesMayBeTrimmed, linkRow, snapshotTasks, TASK_UNDO_SELECT, taskSetOp, touchEverything, touchedTask, type OthersActivity, type TaskField, type UndoOp } from "@/lib/undo";
 import { switchKindDescription, switchKindSubtaskRows, titleWithoutKindPrefix } from "@/lib/kinds-special";
-import { andList, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
+import { andList, assignedLabel, quotedList, subtasksN, tasksN, type Label } from "@/lib/undo-label";
 import { AppError, notFound } from "@/lib/errors";
 import { needsRebalance, positionBetween, POSITION_STEP } from "@/lib/positions";
 import { COLUMN_ORDER, lastPositionIn, lockColumns, lockTaskRows, lockTaskRowsForDelete, placeBlockInColumn, placeInColumn, resolvePositionTies, setTaskColumnPositions, TASK_ORDER } from "@/lib/task-positions";
@@ -37,7 +37,7 @@ import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
-import { ACCENTED, foldAccents, foldedContains, UNACCENTED } from "@/lib/search-accents";
+import { ACCENTED, foldAccents, foldedContains, searchWords, UNACCENTED } from "@/lib/search-accents";
 import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
@@ -153,16 +153,24 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const retryKey = data.clientRequestId;
     const earlier = async () => {
       if (!retryKey) return null;
-      const found = await db.task.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, projectId: true, createdById: true } });
+      const found = await db.task.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, projectId: true, createdById: true, assigneeId: true, createdAt: true } });
       if (!found) return null;
       if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
-      return withClip(await loadBoardTask(found.id), clipOf(input.title));
+      return found;
+    };
+    const announce = async (taskId: string, assigneeId: string | null) => {
+      const descMentions = extractMentionIds(data.description);
+      await notifyMentions({ actorId: user.id, taskId, projectId: data.projectId, recipientIds: descMentions, text: data.description });
+      await notifyMentions({ actorId: user.id, taskId, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
+      if (assigneeId) await queueAssignedNotices([{ taskId, from: null }], user.id);
     };
     // El primer envío ya dejó (o deja) su línea («Creó…»): esta solo dice que llegó repetido. También la que pierde la
     // carrera de la clave (si no, quedaría como «OK» en Logs).
-    const repeated = <T>(task: T) => {
+    const repeated = async (found: NonNullable<Awaited<ReturnType<typeof earlier>>>) => {
       describeAction("Envío repetido al crear «{title}»: la tarea ya estaba creada", { title: mentionsToPlain(data.title) });
-      return task;
+      // El primer envío la guardó y falló antes de avisar (la base de datos se cayó justo entonces): se avisa ahora.
+      if (cutShort(found.createdAt) && !(await db.notification.count({ where: { taskId: found.id, actorId: user.id } }))) await announce(found.id, found.assigneeId);
+      return withClip(await loadBoardTask(found.id), clipOf(input.title));
     };
     const already = await earlier();
     if (already) return repeated(already);
@@ -248,10 +256,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
       { title: mentionsToPlain(data.title), col: await columnName(data.columnId), subs: subtasksN(data.subtasks.length) },
       { taskId: task.id },
     );
-    const descMentions = extractMentionIds(data.description);
-    await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: descMentions, text: data.description });
-    await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
-    if (assigneeId) await queueAssignedNotices([{ taskId: task.id, from: null }], user.id);
+    await announce(task.id, assigneeId);
     return withClip(await loadBoardTask(task.id), clipOf(input.title));
   });
 }
@@ -573,7 +578,7 @@ async function recordUpdateEvents(
   }
   if (data.assigneeId !== undefined && data.assigneeId !== prev.assigneeId) {
     const who = data.assigneeId ? (await db.user.findUnique({ where: { id: data.assigneeId }, select: { name: true } }))?.name ?? "?" : null;
-    add(who ? { k: "Asignó la tarea a {name}", p: { name: who } } : { k: "Quitó el responsable" });
+    add(who ? assignedLabel(who, data.assigneeId!) : { k: "Quitó el responsable" });
   }
   if (dueDate !== undefined && dueDate !== dateToIso(prev.dueDate)) add(dueDate ? { k: "Puso la fecha límite el {date}", p: { date: dueDate } } : { k: "Quitó la fecha límite" });
   const others: Record<string, unknown> = {};
@@ -645,10 +650,11 @@ async function assertNoTextConflict(
 export async function updateTask(taskId: string, patch: z.input<typeof updateSchema> & z.input<typeof taskFieldSchema>, since?: string | null | TextSince) {
   return runAction({ name: "tasks.updateTask", args: [taskId, patch, since] }, async () => {
     const user = await requireUser();
-    await applyTaskUpdate(user, taskId, patch, since);
+    const was = await applyTaskUpdate(user, taskId, patch, since);
+    // `was`: las fechas que tenía hasta ahora, si se cambia la fecha límite (el calendario avisa si no eran las que enseñaba).
     // `undo`: la entrada de deshacer de este guardado, para que el «Deshacer» de un aviso («Descripción borrada») deshaga
     // eso y no lo último que se haya hecho en la tarea después.
-    return { ...withClip(await loadBoardTask(taskId), clipOf(patch.title)), undo: trackUndoEntry() };
+    return { ...withClip(await loadBoardTask(taskId), clipOf(patch.title)), undo: trackUndoEntry(), ...(patch.dueDate !== undefined ? { was } : {}) };
   });
 }
 
@@ -751,7 +757,7 @@ async function applyTaskUpdate(
   since?: string | null | TextSince,
   /** Algo más que hacer en la misma transacción, tras escribir la tarea (con `prev`, los valores de antes). */
   alsoInTx?: (tx: Prisma.TransactionClient, prev: { kindId: string }) => Promise<void>,
-): Promise<void> {
+): Promise<{ start: string | null; due: string | null }> {
   {
     since = sinceSchema.parse(since);
     const data = updateSchema.parse(patch);
@@ -767,6 +773,7 @@ async function applyTaskUpdate(
     const loaded = await loadTaskWithAccess(user, id, { id: true, ...TASK_UNDO_SELECT, description: editsDescription });
     const task = loaded as Omit<typeof loaded, "description"> & { description?: string };
     const { projectId } = task;
+    const was = { start: dateToIso(task.startDate), due: dateToIso(task.dueDate) };
     assertNotArchivedRow(task);
     const editsText = data.title !== undefined || data.description !== undefined;
     const checkConflict = editsText && since !== undefined;
@@ -824,7 +831,7 @@ async function applyTaskUpdate(
       describeAction("Modificó «{title}»: {changes}", { title: mentionsToPlain(task.title), changes: describeChanges({}) }, { taskId });
       skipTaskEvents();
       skipPublish();
-      return;
+      return was;
     }
     const prev = task;
     // Lo que devuelve el deshacer: los valores que había justo antes de escribir, leídos con la fila bloqueada. Los de la
@@ -924,6 +931,7 @@ async function applyTaskUpdate(
     if (dueDate !== undefined && dueDate !== oldDue && assigneeNow && !assigneeChanged) {
       await queueDueChange({ taskId, recipientId: assigneeNow, actorId: user.id, from: oldDue, to: dueDate });
     }
+    return was;
   }
 }
 
@@ -1239,14 +1247,16 @@ const ARCHIVED_SCAN_WINDOW = 500;
  *    las ordenaba, 2 → 394 ms); con el paso 1, unos 8 ms.
  */
 async function archivedMatchIds(projectId: string, q: string, releaseNumber: number | null, cursor: { archivedAt: Date; id: string } | null): Promise<string[]> {
-  const needle = foldedContains(q);
+  const words = searchWords(q);
   // ACCENTED y UNACCENTED son constantes del código sin comillas: van como literales para que la expresión sea la del índice.
   const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${Prisma.raw(`'${ACCENTED}'`)}, ${Prisma.raw(`'${UNACCENTED}'`)})`;
+  /** Con todas las palabras de lo buscado, en cualquier orden. */
+  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} LIKE ${foldedContains(w)}`), " AND ");
   const after = cursor ? Prisma.sql`AND (t."archivedAt" < ${cursor.archivedAt} OR (t."archivedAt" = ${cursor.archivedAt} AND t."id" < ${cursor.id}))` : Prisma.empty;
   const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
-    WHERE rt."taskId" = ${taskId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1}))`;
+    WHERE rt."taskId" = ${taskId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1}))`;
 
-  const plain = (column: Prisma.Sql) => Prisma.sql`(${fold(column)} LIKE ${needle} AND ${fold(column)} NOT LIKE '%](user:%')`;
+  const plain = (column: Prisma.Sql) => Prisma.sql`(${matches(column)} AND ${fold(column)} NOT LIKE '%](user:%')`;
 
   const recent = await db.$queryRaw<{ id: string; hit: boolean; title: string | null }[]>`
     SELECT w."id", CASE WHEN w."title" LIKE '%](user:%' THEN w."title" END AS "title", (${plain(Prisma.sql`w."title"`)} OR ${inRelease(Prisma.sql`w."id"`)}) AS "hit"
@@ -1270,7 +1280,7 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
       SELECT t."id", t."archivedAt" FROM "Release" r
       JOIN "ReleaseTask" rt ON rt."releaseId" = r."id"
       JOIN "Task" t ON t."id" = rt."taskId"
-      WHERE r."projectId" = ${projectId} AND (${fold(Prisma.sql`r."title"`)} LIKE ${needle} OR r."number" = ${releaseNumber ?? -1})
+      WHERE r."projectId" = ${projectId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1})
         AND t."projectId" = ${projectId} AND t."archivedAt" IS NOT NULL ${after}
     ) m
     ORDER BY m."archivedAt" DESC, m."id" DESC
@@ -1288,9 +1298,9 @@ async function mentionTitleMatches(q: string, rows: readonly { id: string; title
   if (!withTitle.length) return new Set();
   const people = await db.user.findMany({ where: { id: { in: [...new Set(withTitle.flatMap((r) => extractMentionIds(r.title)))] } }, select: { id: true, name: true } });
   const names = new Map(people.map((u) => [u.id, u.name]));
-  const needle = foldAccents(q);
+  const words = searchWords(foldAccents(q));
   const current = (title: string) => splitMentions(title).map((p) => (typeof p === "string" ? p : `@${names.get(p.id) ?? p.name}`)).join("");
-  return new Set(withTitle.filter((r) => [mentionsToPlain(r.title), current(r.title)].some((text) => foldAccents(text).includes(needle))).map((r) => r.id));
+  return new Set(withTitle.filter((r) => [mentionsToPlain(r.title), current(r.title)].some((text) => words.every((w) => foldAccents(text).includes(w)))).map((r) => r.id));
 }
 
 /**
@@ -1621,11 +1631,16 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
         // devuelta: la propia pestaña también se refresca (la acción va en ECHO_SAFE_ACTIONS).
         renumbered = true;
         // Se renumera la lista entera dejando esta justo detrás de su vecina anterior (o la primera).
-        const rest = (await tx.subtask.findMany({ where: { taskId: sub.taskId, id: { not: sub.id } }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } })).map((s) => s.id);
+        const all = await tx.subtask.findMany({ where: { taskId: sub.taskId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } });
+        const wasAt = all.findIndex((s) => s.id === sub.id);
+        const rest = all.filter((s) => s.id !== sub.id).map((s) => s.id);
         // Detrás de su vecina anterior o, sin ella, justo delante de la siguiente (sin ninguna, la primera).
         const at = prevId ? rest.indexOf(prevId) + 1 : nextId ? Math.max(0, rest.indexOf(nextId)) : 0;
         rest.splice(at, 0, sub.id);
         for (const [i, id] of rest.entries()) await tx.subtask.update({ where: { id }, data: { position: (i + 1) * POSITION_STEP } });
+        // Para deshacer, el sitio que tenía entre las demás con los números de ahora (el de antes ya es el de otra): justo
+        // delante de la que la seguía. Las de detrás de su sitio nuevo han corrido una.
+        before = (wasAt + (wasAt > at ? 1 : 0) + 0.5) * POSITION_STEP;
         return (at + 1) * POSITION_STEP;
       }
       await tx.subtask.update({ where: { id: sub.id }, data: { position: pos } });
@@ -1791,7 +1806,10 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     // Lo que otras personas hicieron en el rato no se pisa: se lee de sus entradas y de su historial.
     // Siempre se consulta lo que hicieron otras personas: lo que tocaron después no se revierte, ni con pilas completas.
     const others = await othersActivity(user.id, projectId, id, openedAt);
-    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, snap.subtasks, subs.map((s) => s.id), others);
+    // Una subtarea que creó ella en el rato no estaba al abrir, aunque la instantánea la traiga (el refresco en vivo del
+    // detalle pudo tomarla por la de otra persona): se quita como las demás suyas.
+    const opened = snap.subtasks?.filter((s) => !mine.subtasksMade.has(s.id));
+    if (entriesMayBeTrimmed(entries)) touchEverything(mine, id, opened, subs.map((s) => s.id), others);
     else {
       // Lo que se sabe que tocaron otras personas (todo, si `others.complete`; si no, al menos eso) queda como lo dejaron.
       // El texto (título y descripción) no: lo protege `since` más abajo, con su aviso.
@@ -1863,8 +1881,8 @@ export async function restoreTaskSnapshot(taskId: string, snapshot: TaskEditSnap
     const subCreate: { id: string; title: string; done: boolean; position: number }[] = [];
     const subUpdate: { id: string; data: { title?: string; done?: boolean; position?: number } }[] = [];
     const subDelete: string[] = [];
-    if (snap.subtasks) {
-      const want = new Map(snap.subtasks.map((s) => [s.id, s]));
+    if (opened) {
+      const want = new Map(opened.map((s) => [s.id, s]));
       for (const s of subs) {
         const w = want.get(s.id);
         if (!w) {
@@ -2107,6 +2125,12 @@ export async function getRecentComments(taskId: string) {
   });
 }
 
+/** ¿Se guardó hace entre 3 s y 10 min? El envío que lo guardó ya ha terminado, bien o mal (no es otro a la vez con la misma clave), y avisar aún viene a cuento. */
+const cutShort = (createdAt: Date) => {
+  const age = Date.now() - createdAt.getTime();
+  return age > 3000 && age < 10 * 60_000;
+};
+
 const commentBody = z.string().trim().refine(hasVisibleChar, "El comentario está vacío.").max(10_000, "El comentario es demasiado largo.");
 
 /** `parentId`: comentario al que responde (un solo nivel: si es una respuesta, se cuelga del comentario raíz). */
@@ -2123,12 +2147,29 @@ export async function addComment(taskId: string, body: string, parentId?: string
       const found = await db.taskComment.findUnique({ where: { clientRequestId: retryKey }, select: { ...commentSelect, taskId: true } });
       if (!found) return null;
       if (found.authorId !== user.id || found.taskId !== taskId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
-      return toCommentInfo(found);
+      return found;
     };
+    // Quien comenta sigue la tarea. Avisos: menciones, respuesta al autor del comentario y a quien la sigue (sin repetir a nadie).
+    const announce = async (comment: { id: string; body: string }, answered: string | null | undefined) => {
+      const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(comment.body), text: comment.body, commentId: comment.id });
+      await followTask(taskId, [user.id]);
+      const notified = [user.id, ...mentioned];
+      if (answered && !notified.includes(answered)) {
+        const { recipients } = await notifyTask({ type: "REPLY", actorId: user.id, taskId, projectId, recipientIds: [answered], excerpt: makeExcerpt(comment.body), commentId: comment.id });
+        notified.push(...recipients, answered);
+      }
+      const followers = await taskFollowerIds(taskId, notified);
+      if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(comment.body), commentId: comment.id });
+    };
+    const answeredId = (id: string) => db.taskComment.findFirst({ where: { id, taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } });
     // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
-    const repeated = <T>(comment: T) => {
+    const repeated = async (found: NonNullable<Awaited<ReturnType<typeof earlier>>>) => {
       describeAction("Envío repetido de un comentario: ya estaba publicado");
-      return comment;
+      // El primer envío lo guardó y falló antes de avisar (la base de datos se cayó justo entonces): se avisa ahora.
+      if (cutShort(found.createdAt) && !(await db.notification.count({ where: { commentId: found.id } }))) {
+        await announce(found, parentId ? (await answeredId(v.id.parse(parentId)))?.authorId : null);
+      }
+      return toCommentInfo(found);
     };
     const already = await earlier();
     if (already) return repeated(already);
@@ -2136,7 +2177,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
     // Los comentarios borrados que conservan respuestas no cuentan para el máximo (ajuste de administración).
     const maxComments = await getMaxCommentsPerTask();
     if (!rateLimit(`comment:${user.id}`, 30, 60_000)) throw new AppError("Demasiados comentarios seguidos. Espera un momento.");
-    const parent = parentId ? await db.taskComment.findFirst({ where: { id: v.id.parse(parentId), taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } }) : null;
+    const parent = parentId ? await answeredId(v.id.parse(parentId)) : null;
     if (parentId && !parent) throw new AppError("El comentario al que respondes ya no existe.");
     // Recuento y alta con la tarea bloqueada: dos comentarios a la vez no pueden pasarse del máximo.
     let comment;
@@ -2158,16 +2199,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
       throw err;
     }
     addUndo({ t: "comment.remove", id: comment.id });
-    const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(text), text, commentId: comment.id });
-    // Quien comenta sigue la tarea. Avisos: respuesta al autor del comentario; comentario a quien la sigue (sin repetir a nadie).
-    await followTask(taskId, [user.id]);
-    const notified = [user.id, ...mentioned];
-    if (parent?.authorId && !notified.includes(parent.authorId)) {
-      const { recipients } = await notifyTask({ type: "REPLY", actorId: user.id, taskId, projectId, recipientIds: [parent.authorId], excerpt: makeExcerpt(text), commentId: comment.id });
-      notified.push(...recipients, parent.authorId);
-    }
-    const followers = await taskFollowerIds(taskId, notified);
-    if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(text), commentId: comment.id });
+    await announce(comment, parent?.authorId);
     describeAction(parent ? "Respondió a un comentario en «{title}»" : "Comentó en «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
     return toCommentInfo(comment);
   });

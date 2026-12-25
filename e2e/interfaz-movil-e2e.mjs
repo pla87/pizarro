@@ -9,12 +9,15 @@
 // la navegación que lanza una opción; las casillas de las subtareas y los botones de un comentario responden en 40 px de alto
 // sin pisarse; las casillas de una descripción y la página del tablero tienen nombre para el lector de pantalla; y los textos
 // de la barra de selección, de Novedades y de «Proyectos existentes» caben en pantallas estrechas.
+// Ronda 94: en la imagen ampliada, deslizar el dedo pasa de una a otra; y Ajustes → Tablero cabe a 320 px con nombres largos
+// sin espacios; y con el teclado abierto en Android los avisos no tapan el título de «Nueva tarea», ni el margen del sistema
+// (muesca) corta la cabecera.
 // Misma base y servidor que tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node interfaz-movil-e2e.mjs      # PART=lista,flotantes,visor,toque,atras,teclado,cabecera,letra,girar,estrecho,lector,version,acceso,contraste
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL, sleep } = L;
-const only = (process.env.PART || "lista,flotantes,toque,atras,teclado,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
+const only = (process.env.PART || "lista,flotantes,visor,toque,atras,teclado,cabecera,letra,girar,estrecho,lector,version,acceso,contraste").split(",");
 const PHONE = { width: 390, height: 844 };
 
 await L.prepareUsers();
@@ -24,11 +27,11 @@ const focused = (p) => p.evaluate(() => document.activeElement?.getAttribute("ar
 /** Lo que se puede desplazar la página por fuera de la lista: el documento o su `main`, que es quien lleva el contenido. */
 const pageScroll = (p) => p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollHeight - e.clientHeight)));
 /** Toques reales (por CDP) a lo ancho de la pantalla, como un dedo. */
-async function swipe(p, x1, x2, y) {
+async function swipe(p, x1, x2, y, y2 = y) {
   const c = await p.context().newCDPSession(p);
-  const touch = (type, x) => c.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-  await touch("touchStart", x1);
-  for (let i = 1; i <= 12; i++) { await touch("touchMove", x1 + ((x2 - x1) * i) / 12); await sleep(12); }
+  const touch = (type, i = 0) => c.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x1 + ((x2 - x1) * i) / 12, y: y + ((y2 - y) * i) / 12 }] });
+  await touch("touchStart");
+  for (let i = 1; i <= 12; i++) { await touch("touchMove", i); await sleep(12); }
   await touch("touchEnd");
 }
 
@@ -145,7 +148,7 @@ if (only.includes("atras")) {
   await L.seedTasks(COL.doing, ["Vencida"]);
   await L.q(`UPDATE "Task" SET "dueDate" = CURRENT_DATE - 3 WHERE title='Vencida'`);
   const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
-  await L.q(`INSERT INTO "Project"(id,name,description,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ('mv_otro','Otro proyecto','',true,$1,999960,NOW())`, [me.id]);
+  await L.q(`INSERT INTO "Project"(id,name,description,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ('mv_otro','Otro proyecto','',true,$1,999960,NOW()) ON CONFLICT DO NOTHING`, [me.id]);
   await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ('mv_otro',$1) ON CONFLICT DO NOTHING`, [me.id]);
   try {
     const s = await L.session({ viewport: PHONE, mobile: true });
@@ -333,6 +336,54 @@ if (only.includes("flotantes")) {
   await s.ctx.close();
 }
 
+// --- Imagen ampliada: deslizar pasa de una a otra (ronda 94) -----------------------------------------------------------
+if (only.includes("visor")) {
+  L.scenario("visor: deslizar el dedo pasa de imagen");
+  await L.cleanBoard();
+  const [id] = await L.seedTasks(COL.backlog, ["Con fotos"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  await L.goto(p, `${L.BASE}/p/${project.id}?task=${id}`);
+  const dlg = U.dialog(p);
+  await dlg.waitFor(); await sleep(600);
+  // Tres imágenes que se distinguen por su ancho.
+  const images = await p.evaluate(() => [1, 2, 3].map((n) => { const c = document.createElement("canvas"); c.width = 100 * n; c.height = 80; c.getContext("2d").fillRect(0, 0, 100 * n, 80); return c.toDataURL("image/png").split(",")[1]; }));
+  await dlg.locator("input[type=file][multiple]").first().setInputFiles(images.map((data, i) => ({ name: `foto-${i + 1}.png`, mimeType: "image/png", buffer: Buffer.from(data, "base64") })));
+  await L.eqEventually("visor: las tres fotos quedan subidas", async () => Number((await L.q(`SELECT count(*) AS n FROM "TaskAttachment" WHERE "taskId"=$1`, [id]))[0].n), 3, { timeout: 15000 });
+  const big = p.getByRole("dialog", { name: "Imagen ampliada" });
+  const shown = () => big.locator("img").evaluate((e) => (e.complete ? e.naturalWidth / 100 : 0)).catch(() => null);
+  const thumb = dlg.locator("img[alt='foto-1.png']").first();
+  await thumb.scrollIntoViewIfNeeded(); await thumb.tap();
+  await big.waitFor();
+  await L.eqEventually("visor: se abre la primera", shown, 1);
+  await swipe(p, 300, 90, 420);
+  await L.eqEventually("visor: a la izquierda, la siguiente", shown, 2);
+  await swipe(p, 300, 90, 420);
+  await L.eqEventually("visor: y la siguiente", shown, 3);
+  // El «atrás» del navegador cerraba la imagen al deslizar a la derecha.
+  await swipe(p, 90, 300, 420);
+  await L.eqEventually("visor: a la derecha, la anterior", shown, 2);
+  await swipe(p, 200, 170, 420); await sleep(400);
+  L.eq("visor: un roce de lado no la cambia, y vuelve a su sitio", [await shown(), await big.locator("img").evaluate((e) => e.style.transform)], [2, ""]);
+  await swipe(p, 200, 200, 500, 200); await sleep(400);
+  L.eq("visor: deslizar arriba tampoco la cambia ni la cierra", await shown(), 2);
+  const c = await s.ctx.newCDPSession(p);
+  const touch = (type, points) => c.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], n) => ({ x, y, id: n })) });
+  await touch("touchStart", [[200, 420]]);
+  await touch("touchStart", [[200, 420], [240, 420]]);
+  for (let i = 1; i <= 8; i++) { await touch("touchMove", [[200 - i * 15, 420], [240 + i * 10, 420]]); await sleep(12); }
+  await touch("touchEnd", []);
+  await sleep(500);
+  L.eq("visor: ampliar con dos dedos no la cambia", [await shown(), await p.evaluate(() => visualViewport.scale > 1.2)], [2, true]);
+  await swipe(p, 300, 90, 420); await sleep(400);
+  L.eq("visor: ampliada, un dedo la recorre y no la cambia", await shown(), 2);
+  await p.keyboard.press("Escape");
+  await big.waitFor({ state: "detached" });
+  L.check("visor: al cerrarla, la tarea sigue abierta", await dlg.isVisible());
+  L.assertNoErrors("visor", [s]);
+  await s.ctx.close();
+}
+
 // --- Teclado en pantalla ----------------------------------------------------------------------------------------------
 if (only.includes("teclado")) {
   L.scenario("teclado en pantalla");
@@ -362,6 +413,22 @@ if (only.includes("teclado")) {
   L.eq("iOS: sin teclado, la medida se retira", await p.evaluate(() => document.documentElement.style.getPropertyValue("--keyboard-inset")), "");
   await s.ctx.close();
 
+  // Android: encoge la página. En «Nueva tarea», los avisos salen entre el título y los botones, sin tapar ninguno.
+  const f = await L.session({ viewport: PHONE, mobile: true });
+  await f.page.locator("[data-board-fab]").last().tap();
+  await U.dialog(f.page).waitFor();
+  await f.page.setViewportSize({ width: 390, height: 350 }); await sleep(300);
+  await f.page.keyboard.type("Sin red");
+  await f.ctx.setOffline(true);
+  const create = U.dialog(f.page).getByRole("button", { name: /^Crear/ }).filter({ visible: true }).last();
+  await create.tap();
+  await f.page.locator("[data-toasts] > div").last().waitFor(); await f.page.locator("[data-connection=offline]").waitFor(); await sleep(300);
+  const [titleBox, createBox, noticeBox, toastBox] = await Promise.all([U.dialog(f.page).getByLabel("Título").first(), create, f.page.locator("[data-connection]"), f.page.locator("[data-toasts] > div").last()].map((x) => x.boundingBox()));
+  const apart = (a, b) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+  L.check("Android: los avisos no tapan el título ni los botones de «Nueva tarea»", [noticeBox, toastBox].every((x) => apart(x, titleBox) && apart(x, createBox)) && apart(noticeBox, toastBox), JSON.stringify({ titleBox, createBox, noticeBox, toastBox }));
+  await f.ctx.setOffline(false);
+  await f.ctx.close();
+
   // Android: encoge la página. El pie de la nota se queda en los botones y se ve lo que se escribe.
   const a = await L.session({ viewport: { width: 320, height: 568 }, mobile: true });
   const n = a.page;
@@ -382,6 +449,29 @@ if (only.includes("teclado")) {
   const small = await U.dialog(h.page).evaluate((d) => [...d.querySelectorAll("input:not([type=checkbox],[type=radio],[type=color],[type=file]),select,textarea,[contenteditable=true]")].filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.outerHTML.slice(0, 60)));
   L.eq("en horizontal: ningún campo por debajo de 16 px", small, []);
   await h.ctx.close();
+}
+
+// --- Cabecera con margen del sistema arriba (muesca, barra de estado) ---------------------------------------------------
+if (only.includes("cabecera")) {
+  L.scenario("cabecera: con 47 px del sistema arriba, los botones se ven enteros");
+  await L.cleanBoard();
+  await L.seedTasks(COL.backlog, ["Una"]);
+  const s = await L.session({ viewport: PHONE, mobile: true });
+  const p = s.page;
+  const boxes = async () => {
+    const [header, menu] = [await p.locator("header").first().boundingBox(), await p.getByRole("button", { name: "Abrir menú" }).boundingBox()];
+    return { height: header.height, above: Math.round(menu.y), below: Math.round(header.y + header.height - menu.y - menu.height) };
+  };
+  const plain = await boxes();
+  L.eq("sin margen, la cabecera mide lo de siempre", plain.height, 56);
+  const cdp = await s.ctx.newCDPSession(p);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, topMax: 47 } }); await sleep(300);
+  const inset = await boxes();
+  L.check("con margen, crece lo mismo y los botones bajan enteros", inset.height === 103 && inset.above >= 47 && inset.below >= plain.below - 1, JSON.stringify(inset));
+  await p.getByRole("button", { name: "Abrir menú" }).tap();
+  const close = await p.getByRole("button", { name: "Cerrar menú" }).last().boundingBox();
+  L.check("el menú abierto también: «Cerrar menú» queda por debajo del margen", close.y >= 47, JSON.stringify(close));
+  await s.ctx.close();
 }
 
 // --- Letra grande -----------------------------------------------------------------------------------------------------
@@ -458,8 +548,19 @@ if (only.includes("estrecho")) {
     const name = p.locator("#existing-project-mv_largo");
     await name.waitFor();
     L.eq("«Existing projects» a 320 px: el nombre se lee entero", await name.evaluate((e) => [e.innerText, e.scrollWidth > e.clientWidth]), [long, false]);
+    // Ronda 94: Ajustes → Tablero con nombres largos sin un solo espacio.
+    const word = "X".repeat(60);
+    await L.q(`INSERT INTO "Label"(id,"projectId",name,color) VALUES ('mv_label',$1,$2,'#2563eb')`, [project.id, word]);
+    await L.q(`INSERT INTO "Deliverable"(id,"projectId",name,description,position) VALUES ('mv_del',$1,$2,$2,999)`, [project.id, word]);
+    await L.goto(p, `${L.BASE}/p/${project.id}/settings?tab=tablero`);
+    const remove = p.getByRole("button", { name: `Delete ${word}`, exact: true });
+    await remove.first().waitFor();
+    L.eq("Ajustes → Tablero a 320 px no se desplaza a lo ancho", await p.evaluate(() => Math.max(...[document.scrollingElement, document.querySelector("main")].map((e) => e.scrollWidth - e.clientWidth))), 0);
+    L.eq("Ajustes → Tablero a 320 px: «Delete» de la etiqueta y del entregable quedan dentro", await remove.evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 28; })), [true, true]);
     await n.ctx.close();
   } finally {
+    await L.q(`DELETE FROM "Label" WHERE id='mv_label'`);
+    await L.q(`DELETE FROM "Deliverable" WHERE id='mv_del'`);
     await L.q(`UPDATE "User" SET locale='ES', role='MEMBER' WHERE email=$1`, [L.ADMIN]);
     await L.q(`UPDATE "Column" SET name=$1 WHERE name='Next release' AND "projectId"=$2`, [COL.next, project.id]);
     await L.q(`DELETE FROM "Project" WHERE id='mv_largo'`);

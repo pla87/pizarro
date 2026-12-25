@@ -12,12 +12,15 @@
 // tablero-e2e.mjs. Además: el borrador se recupera al entrar por el enlace de la tarea y el de otra no se borra; el HTML escrito
 // como texto, los títulos de cualquier nivel, una tabla y un bloque de código pegados se guardan tal cual; «Cerrar sin guardar»
 // con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
-// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas:
+// Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas; una fecha tecleada con el año en dos
+// cifras o a medias; y un doble clic que abre un diálogo no lo cierra, ni acepta su pregunta, ni abre dos;
+// lo que se escribe con los botones de la barra (negrita, cursiva, subrayado, tachado) se ve con ese formato en la tarea guardada, sin marcas a la vista;
+// con el teclado, la flecha abre un desplegable en vez de elegir, y el foco no se pierde al usar la barra de selección o los comentarios:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado,fecha,doble,focos,formato").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -102,6 +105,17 @@ if (only.includes("foco")) {
   const s = await L.session({ viewport: { width: 1500, height: 700 } });
   await U.openTask(s.page, "Foco al guardar");
   const d = U.dialog(s.page);
+  // El título guardado con Intro: el foco queda detrás de él y el siguiente Tab sigue por ahí (antes, desde el principio).
+  await d.locator("textarea[aria-label='Título']").first().click();
+  await s.page.keyboard.press("End"); await s.page.keyboard.type(" editado"); await s.page.keyboard.press("Enter");
+  await L.eqEventually("FOCO: el título se guarda con Intro", async () => (await row(id)).title.endsWith(" editado"), true);
+  const fromTitle = () => s.page.evaluate(() => {
+    const [title, el] = [document.querySelector("[role=dialog] textarea[aria-label='Título']"), document.activeElement];
+    return el === document.body ? "página" : el === title ? "título" : title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING ? "detrás del título" : "antes del título";
+  });
+  L.eq("FOCO: tras Intro en el título, el foco queda detrás de él", await fromTitle(), "detrás del título");
+  await s.page.keyboard.press("Tab");
+  L.eq("FOCO: y Tab sigue desde ahí", await fromTitle(), "detrás del título");
   // Doble clic en un párrafo de en medio (la columna se desplaza hasta él) y se escribe al final de su línea.
   await d.getByRole("group", { name: "Descripción" }).getByText("Párrafo 20 de una descripción larga.", { exact: true }).dblclick();
   await saveDesc(d).waitFor();
@@ -780,6 +794,35 @@ if (only.includes("borrador")) {
   await saveDesc(d).click();
   await L.eqEventually("BORRADOR: y se puede guardar", async () => (await row(a)).description, "texto que no quiero perder");
 
+  // La misma tarea en dos pestañas del navegador: la que no se toca borraba el borrador de la otra cada 5 s.
+  const [two] = await L.seedTasks(COL.backlog, ["Borrador en dos pestañas"]);
+  const other = await s.ctx.newPage();
+  await other.goto(link(two));
+  await U.dialog(other).waitFor();
+  await s.page.goto(link(two));
+  await openDesc(U.dialog(s.page));
+  await editor(U.dialog(s.page)).click();
+  await s.page.keyboard.type("escrito en la primera");
+  await L.eqEventually("BORRADOR: dos pestañas: se guarda", async () => (await stored()).includes("escrito en la primera"), true, { timeout: 12000 });
+  // Otra se abre con el borrador (el tablero reabre la tarea) y se sigue escribiendo en la primera.
+  const third = await s.ctx.newPage();
+  await third.goto(link(two));
+  await editor(U.dialog(third)).waitFor({ timeout: 10000 }).catch(() => {});
+  await s.page.bringToFront();
+  await s.page.keyboard.type(" y algo más");
+  await L.eqEventually("BORRADOR: dos pestañas: se guarda lo último", async () => (await stored()).includes("y algo más"), true, { timeout: 12000 });
+  await s.page.goto("about:blank");
+  await other.bringToFront();
+  await other.waitForTimeout(6000);
+  const kept = await other.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("pz-draft-edit")).map(([, v]) => v).join(""));
+  L.check("BORRADOR: dos pestañas: las otras ni lo borran ni lo pisan", kept.includes("escrito en la primera y algo más"), kept.slice(0, 200));
+  await third.close();
+  await other.close();
+  await s.page.goto(link(two));
+  await editor(U.dialog(s.page)).waitFor({ timeout: 10000 }).catch(() => {});
+  await saveDesc(U.dialog(s.page)).click();
+  await L.eqEventually("BORRADOR: dos pestañas: se recupera entero", async () => (await row(two)).description, "escrito en la primera y algo más");
+
   // Otra persona escribe mientras hay un borrador, y una de las visitas es sin que cargue el detalle: el borrador no puede
   // olvidar de qué versión partía (al guardarlo se pisaba lo ajeno sin avisar).
   const [c] = await L.seedTasks(COL.backlog, ["Borrador C"]);
@@ -817,6 +860,7 @@ if (only.includes("literal")) {
     "details": "<details><summary>Ver</summary>\nERROR 500\n</details>",
     "títulos 1 y 4": "# Plan\n\n#### Detalle",
     "título en una lista": "- ## Alcance\n- normal",
+    "imagen con enlace": "[![captura](https://example.com/c.png)](https://example.com/x)",
   };
   for (const [name, md] of Object.entries(cases)) {
     const [id] = await L.seedTasks(COL.backlog, [`Literal ${name}`]);
@@ -832,15 +876,36 @@ if (only.includes("literal")) {
     await L.eqEventually(`LITERAL ${name}: se conserva`, async () => (await row(id)).description.replaceAll("&lt;", "<"), `baseX\n\n${md}`);
     await U.closeDialog(s.page);
   }
+  const [id] = await L.seedTasks(COL.backlog, ["Entidades"]);
+  await L.q(`UPDATE "Task" SET description=$2 WHERE id=$1`, [id, "base\n\n&copy; caf&eacute; y `&copy;`"]);
+  await L.reload(s.page);
+  await U.openTask(s.page, "Entidades");
+  const d = U.dialog(s.page);
+  await openDesc(d);
+  L.check("ENTIDADES: el editor enseña su carácter", (await editor(d).innerText()).includes("© café y &copy;"), await editor(d).innerText());
+  await editor(d).locator("p", { hasText: "base" }).first().click();
+  await s.page.keyboard.press("End");
+  await s.page.keyboard.type("X");
+  await saveDesc(d).click();
+  await L.eqEventually("ENTIDADES: y se guarda así (en código, tal cual)", async () => (await row(id)).description, "baseX\n\n© café y `&copy;`");
+  await U.closeDialog(s.page);
   L.assertNoErrors("LITERAL", [s]);
   await s.ctx.close();
 }
+
+/** Pega en lo que tiene el foco: un valor por tipo y, si se pide, la foto que Office añade a lo copiado. */
+const pasteInto = (page, data, picture = false) => page.evaluate(([data, picture]) => {
+  const dt = new DataTransfer();
+  for (const [type, value] of Object.entries(data)) dt.setData(type, value);
+  if (picture) dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" }));
+  document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+}, [data, picture]);
 
 // --- Tabla y bloque de código pegados como texto --------------------------------------------------------------------------
 if (only.includes("pegado")) {
   L.scenario("pegado: una tabla y un bloque de código en Markdown");
   const s = await L.session();
-  for (const [name, md, tag] of [["tabla", "| a | b |\n|---|---|\n| 1 | 2 |", "table"], ["código", "```\nif (a < b) {\n    return;\n}\n```", "pre"]]) {
+  for (const [name, md, tag] of [["tabla", "| a | b |\n|---|---|\n| 1 | 2 |", "table"], ["código", "```\nif (a < b) {\n    return;\n}\n```", "pre"], ["registro", "Error: sin conexión\n    at connect (db.js:10:5)\n    at main (app.js:3:1)", "pre"]]) {
     const [id] = await L.seedTasks(COL.backlog, [`Pegado ${name}`]);
     await L.reload(s.page);
     await U.openTask(s.page, `Pegado ${name}`);
@@ -853,8 +918,40 @@ if (only.includes("pegado")) {
       document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     }, md);
     await saveDesc(d).click();
-    await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), md);
+    // Un registro (líneas sangradas, sin nada de Markdown) entra en un bloque de código, sin líneas en blanco de más.
+    await L.eqEventually(`PEGADO ${name}: se guarda igual`, async () => (await row(id)).description.trim(), name === "registro" ? `\`\`\`\n${md}\n\`\`\`` : md);
     L.eq(`PEGADO ${name}: y se ve como ${tag}`, await d.locator(`.prose-md ${tag}`).count(), 1);
+    await U.closeDialog(s.page);
+  }
+
+  L.scenario("pegado: unos mensajes con «*negrita*» conservan sus líneas; al escribir, unas medidas y un archivo se quedan como están");
+  {
+    const [id] = await L.seedTasks(COL.backlog, ["Pegado mensajes"]);
+    await L.reload(s.page);
+    await U.openTask(s.page, "Pegado mensajes");
+    const d = U.dialog(s.page);
+    await openDesc(d);
+    await editor(d).click();
+    await pasteInto(s.page, { "text/plain": "Hola *Ana*\nComprar:\n- pan\n- leche\nGracias" });
+    await saveDesc(d).click();
+    await L.eqEventually("PEGADO mensajes: cada línea sigue siendo una línea y la lista acaba donde acababa", async () => (await row(id)).description.trim(), "Hola *Ana*  \nComprar:\n\n- pan\n- leche\n\nGracias");
+    await openDesc(d);
+    await editor(d).click();
+    await s.page.keyboard.press("Control+a");
+    await s.page.keyboard.type("Mesa de 120 * 60 * 75 cm, presupuesto.zip, 3.es y *esto sí* de example.com ya");
+    await saveDesc(d).click();
+    await L.eqEventually("ESCRITO: ni cursiva en unas medidas ni enlace en un archivo; lo demás, como siempre", async () => (await row(id)).description.replace(/\\/g, "").trim(), "Mesa de 120 * 60 * 75 cm, presupuesto.zip, 3.es y *esto sí* de [example.com](http://example.com) ya");
+
+    // Una columna de Excel: el texto, su HTML y la foto que añade Office. Cada celda, una subtarea.
+    const cells = ["Cajas", "Cinta", "Mantas"];
+    await d.getByPlaceholder("Añadir subtarea…").focus();
+    await pasteInto(s.page, { "text/plain": `${cells.join("\r\n")}\r\n`, "text/html": `<html><body><table>${cells.map((c) => `<tr><td>${c}</td></tr>`).join("")}</table></body></html>` }, true);
+    await L.eqEventually("PEGADO Excel: una subtarea por celda, aunque venga con su foto", async () => (await L.q(`SELECT title FROM "Subtask" WHERE "taskId"=$1 ORDER BY position`, [id])).map((r) => r.title), cells);
+    // Un comentario de varias líneas se ve con sus líneas.
+    const box = d.locator('textarea[aria-label="Nuevo comentario"]');
+    await box.fill("Horario:\n9:00 Ana\n11:30 Pepe");
+    await box.press("Control+Enter");
+    await L.eqEventually("COMENTARIO: se ve con sus saltos de línea", async () => (await d.locator("[data-comment-id] .prose-md").filter({ hasText: "Horario:" }).last().innerText()).trim().split(/\n+/), ["Horario:", "9:00 Ana", "11:30 Pepe"]);
     await U.closeDialog(s.page);
   }
 
@@ -987,7 +1084,7 @@ if (only.includes("bloqueo")) {
   const s = await L.session();
   await U.openTask(s.page, "La bloqueada");
   const picker = U.dialog(s.page).locator("[data-blocker-picker]");
-  await picker.getByRole("button", { name: "Marcar como bloqueada por otra tarea" }).click();
+  await picker.getByRole("button", { name: "Elegir tarea…" }).click();
   await picker.getByRole("textbox").fill("bloqueo");
   const options = () => picker.locator("ul li button").allInnerTexts();
   await L.eqEventually("BLOQUEO: ocho no terminadas (la terminada, detrás)", async () => (await options()).filter((x) => x.startsWith("Pendiente")).length, 8);
@@ -1134,6 +1231,245 @@ if (only.includes("allado")) {
   await L.board(p).catch(() => {});
   L.assertNoErrors("ALLADO", [s]);
   await s.ctx.close();
+}
+
+// --- (Ronda 94) La fecha límite tecleada: «31/12/27» es 2027 y una a medias no borra la que había --------------------------
+if (only.includes("fecha")) {
+  L.scenario("fecha: el año en dos cifras y una fecha a medias");
+  const [id] = await L.seedTasks(COL.backlog, ["Con fecha tecleada"]);
+  const due = async () => (await L.q(`SELECT "dueDate"::text AS d FROM "Task" WHERE id=$1`, [id]))[0].d;
+  const s = await L.session();
+  const p = s.page;
+  await U.openTask(p, "Con fecha tecleada");
+  const field = U.dialog(p).getByLabel("Fecha límite", { exact: true }).first();
+  const type = async (keys) => {
+    await field.click({ position: { x: 14, y: 10 } });
+    await p.keyboard.type(keys, { delay: 30 });
+    await p.keyboard.press("Enter");
+  };
+  await type("050527"); // igual con el día o con el mes delante
+  await L.eqEventually("FECHA: el año en dos cifras es de este siglo", due, "2027-05-05");
+  L.eq("FECHA: el campo la enseña", await field.inputValue(), "2027-05-05");
+  // Se borra el año y se sale: antes la tarea se quedaba sin fecha, sin decir nada.
+  await field.click({ position: { x: 14, y: 10 } });
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Backspace");
+  await p.keyboard.press("Tab");
+  await p.keyboard.press("Tab");
+  L.check("FECHA: a medias, lo dice", await toastWith(p, "Esa fecha no está completa").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+  L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-05-05", "2027-05-05"]);
+  // Una fecha no válida dentro de «Campos extra», plegado: se despliega y se ve (antes, el botón no hacía nada).
+  await U.dialog(p).getByRole("button", { name: "Cerrar", exact: true }).first().click();
+  await L.checkEventually("FECHA: la tarea se cierra", async () => (await p.getByRole("dialog").count()) === 0);
+  await L.liveOpen(p);
+  await p.getByRole("button", { name: "Varias tareas", exact: true }).first().click();
+  await L.sleep(600);
+  const bulk = p.getByRole("dialog");
+  await bulk.locator("textarea").first().fill("Una de varias");
+  await bulk.getByText("Corrección", { exact: true }).first().click();
+  const extra = bulk.locator("summary", { hasText: "Campos extra" });
+  await extra.click();
+  await bulk.locator("#bt-due").evaluate((el) => { el.min = "2027-01-01"; });
+  await bulk.locator("#bt-due").fill("2026-01-01");
+  await extra.click();
+  L.eq("FECHA: «Campos extra», plegado", await bulk.locator("#bt-due").isVisible(), false);
+  await bulk.getByRole("button", { name: "Crear 1 tarea", exact: true }).click();
+  await L.checkEventually("FECHA: el campo no válido se despliega y tiene el foco", () => p.evaluate(() => document.activeElement?.id === "bt-due" && !!document.activeElement.closest("details").open));
+  L.assertNoErrors("FECHA", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- (Ronda 94) Doble clic por costumbre en un botón que abre un diálogo ---------------------------------------------------
+if (only.includes("doble")) {
+  L.scenario("doble: el segundo clic no cae dentro del diálogo que abre el primero");
+  const s = await L.session({ viewport: { width: 1400, height: 900 } });
+  const p = s.page;
+  await L.liveOpen(p);
+  const dialogs = p.locator("[role=dialog]");
+  for (const name of ["Varias tareas", "Nueva tarea", "Archivadas"]) for (const delay of [90, 300]) {
+    const b = await p.getByRole("button", { name, exact: true }).first().boundingBox();
+    const at = [b.x + b.width / 2, b.y + b.height / 2];
+    await p.mouse.click(...at);
+    await L.sleep(delay);
+    await p.mouse.down({ clickCount: 2 });
+    await p.mouse.up({ clickCount: 2 });
+    await L.sleep(400);
+    L.eq(`DOBLE: «${name}» (${delay} ms) queda abierto, y uno`, await dialogs.count(), 1);
+    await p.keyboard.press("Escape");
+    await L.eqEventually(`DOBLE: «${name}» se cierra`, () => dialogs.count(), 0);
+  }
+  await s.ctx.close();
+  // Una pregunta que sale justo bajo el dedo (o con el foco puesto): el segundo golpe no la acepta; leída, sí.
+  await L.seedTasks(COL.backlog, ["Doble uno", "Doble dos"]);
+  const left = async () => Number((await L.q(`SELECT count(*)::int AS n FROM "Task" WHERE title LIKE 'Doble %'`))[0].n);
+  const m = await L.session({ viewport: { width: 375, height: 720 }, mobile: true });
+  await L.liveOpen(m.page);
+  for (const t of ["Doble uno", "Doble dos"]) await L.cardLoc(m.page, t).locator("[aria-label=Seleccionar]").tap();
+  const bar = m.page.locator("[data-selection-bar]");
+  const del = bar.getByRole("button", { name: "Borrar" });
+  const r = await del.boundingBox();
+  await del.click({ position: { x: r.width * 0.85, y: r.height / 2 } });
+  const yes = m.page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true });
+  await yes.waitFor();
+  await yes.evaluate((el, [x, y]) => {
+    // El botón que acepta, justo bajo el dedo, sea cual sea el alto del texto.
+    const b = el.getBoundingClientRect();
+    el.style.transform = `translate(${x - b.x - b.width / 2}px, ${y - b.y - b.height / 2}px)`;
+  }, [r.x + r.width * 0.85, r.y + r.height / 2]);
+  await m.page.mouse.click(r.x + r.width * 0.85, r.y + r.height / 2);
+  await L.sleep(500);
+  L.eq("DOBLE: el segundo toque no acepta «Borrar»", [await left(), await m.page.getByRole("dialog").count()], [2, 1]);
+  await L.sleep(300);
+  await yes.click();
+  await L.eqEventually("DOBLE: leída la pregunta, sí se borran", left, 0);
+  L.assertNoErrors("DOBLE", [m]);
+  await m.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- (Ronda 94) El formato de la barra, tal como se ve en la tarea guardada ---------------------------------------------
+if (only.includes("formato")) {
+  L.scenario("formato: negrita, cursiva, subrayado, tachado y una dirección, guardados y vueltos a abrir");
+  const [id, old] = await L.seedTasks(COL.backlog, ["Con formato", "De antes"]);
+  // Así quedó guardado un subrayado con la v1.83.1 a la v1.87.0.
+  await L.q(`UPDATE "Task" SET description='Hola <u>importante</u> fin' WHERE id=$1`, [old]);
+  const s = await L.session();
+  const p = s.page;
+  await U.openTask(p, "Con formato");
+  const d = U.dialog(p);
+  await openDesc(d);
+  await editor(d).click();
+  /** Cada trozo, con sus atajos puestos antes y quitados después. */
+  for (const [text, ...keys] of [["Aviso:", "b"], [" lunes, "], ["ojo", "u"], [", "], ["quizá", "i"], [" y "], ["no", "Shift+s"], [". Mira https://example.com/mi_pagina"]]) {
+    for (const k of keys) await p.keyboard.press(`Control+${k}`);
+    await p.keyboard.type(text);
+    for (const k of keys) await p.keyboard.press(`Control+${k}`);
+  }
+  await p.keyboard.press("Control+Enter");
+  const view = d.locator(".prose-md").first();
+  const marks = () => view.evaluate((el) => [...el.querySelectorAll("strong,u,em,del,a")].map((x) => `${x.tagName.toLowerCase()} ${x.tagName === "A" ? x.getAttribute("href") : x.textContent}`));
+  const ALL = ["strong Aviso:", "u ojo", "em quizá", "del no", "a https://example.com/mi_pagina"];
+  await L.eqEventually("FORMATO: cada trozo se ve con lo suyo", marks, ALL);
+  L.eq("FORMATO: sin marcas a la vista", (await view.innerText()).trim(), "Aviso: lunes, ojo, quizá y no. Mira https://example.com/mi_pagina");
+  L.eq("FORMATO: el subrayado se guarda como ++texto++", (await row(id)).description, "**Aviso:** lunes, ++ojo++, *quizá* y ~~no~~. Mira https://example.com/mi_pagina");
+  await openDesc(d);
+  L.eq("FORMATO: al volver a editar, también se ve subrayado", await editor(d).locator("u").allInnerTexts(), ["ojo"]);
+  await editor(d).click();
+  await p.keyboard.press("Control+End");
+  await p.keyboard.type(" hoy");
+  await p.keyboard.press("Control+Enter");
+  await L.eqEventually("FORMATO: y tras editarlo, igual", marks, ALL);
+  await U.closeDialog(p);
+  await U.openTask(p, "De antes");
+  const o = U.dialog(p);
+  await L.eqEventually("FORMATO: lo subrayado con una versión anterior ya no enseña «<u>»", async () => [(await o.locator(".prose-md").first().innerText()).trim(), await o.locator(".prose-md u").allInnerTexts()], ["Hola importante fin", ["importante"]]);
+  L.assertNoErrors("FORMATO", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- (Ronda 94) Solo con el teclado: la flecha no elige sola y el foco no se cae al cuerpo de la página -------------------
+if (only.includes("focos")) {
+  L.scenario("focos: desplegables, barra de selección, comentarios y bloqueo, con el teclado");
+  const [a, b, c, d] = await L.seedTasks(COL.backlog, ["Foco A", "Foco B", "Foco C", "Foco D"]);
+  const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
+  for (const [i, body] of ["primero", "segundo", "tercero"].entries()) {
+    await L.q(`INSERT INTO "TaskComment"(id,"taskId","authorId",body,"createdAt") VALUES ($1,$2,$3,$4,now() - ($5 || ' minutes')::interval)`, [`foco94_${i}`, a, me.id, body, String(10 - i)]);
+  }
+  const s = await L.session({ viewport: { width: 1400, height: 900 } });
+  const p = s.page;
+  /** Dónde está el foco: el nombre del control, o el de la tarjeta. */
+  const focus = () => p.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return "BODY";
+    return el.dataset.taskCard ?? (el.getAttribute("aria-label") || el.id || el.textContent.trim());
+  });
+  const columnOf = async (id) => (await L.q(`SELECT c.name FROM "Task" t JOIN "Column" c ON c.id=t."columnId" WHERE t.id=$1`, [id]))[0]?.name;
+  const picker = () => p.evaluate(() => { const el = document.activeElement; let open = 0; const real = HTMLSelectElement.prototype.showPicker; HTMLSelectElement.prototype.showPicker = function () { open++; }; const free = el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); HTMLSelectElement.prototype.showPicker = real; return [open, free]; });
+  await L.liveOpen(p);
+  const bar = p.locator("[data-selection-bar]");
+  /** La tarjeta, seleccionada con Espacio. */
+  const select = async (id) => { await p.locator(`[data-task-card="${id}"]`).focus(); await p.keyboard.press("Space"); await bar.waitFor(); };
+  // «Mover a…»: una flecha abre la lista; antes movía las tarjetas a la primera columna.
+  await select(b);
+  await bar.locator("select").focus();
+  L.eq("FOCOS: la flecha abre la lista de columnas y no elige", await picker(), [1, false]);
+  L.eq("FOCOS: y la tarjeta sigue donde estaba", await columnOf(b), COL.backlog);
+  await bar.getByRole("button", { name: "Limpiar selección" }).focus();
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: quitar la selección deja el foco en la tarjeta", focus, b);
+  await select(b);
+  await bar.getByRole("button", { name: "Archivar" }).focus();
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: archivar, en la de al lado", focus, c);
+  await select(c);
+  await bar.getByRole("button", { name: "Borrar" }).focus();
+  await p.keyboard.press("Enter");
+  await p.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).focus();
+  await L.sleep(600); // un Intro seguido no acepta la pregunta
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: borrar, en la de al lado", focus, d);
+  // Comentarios: cancelar la edición, guardarla y borrar.
+  await U.openTask(p, "Foco A");
+  const dlg = U.dialog(p);
+  const comment = (i) => dlg.locator(`[data-comment-id=foco94_${i}]`);
+  const edit = async (i) => { await comment(i).getByRole("button", { name: "Editar comentario" }).focus(); await p.keyboard.press("Enter"); await comment(i).locator("textarea").waitFor(); };
+  const inComment = () => p.evaluate(() => [document.activeElement?.closest("[data-comment-id]")?.dataset.commentId ?? "fuera", document.activeElement?.getAttribute("aria-label")]);
+  await edit(1);
+  await p.keyboard.press("Escape");
+  await L.eqEventually("FOCOS: Escape al editar un comentario vuelve a su «Editar»", inComment, ["foco94_1", "Editar comentario"]);
+  await edit(1);
+  await p.keyboard.type(" bis");
+  await p.keyboard.press("Control+Enter");
+  await L.eqEventually("FOCOS: y guardarlo, también", inComment, ["foco94_1", "Editar comentario"]);
+  await comment(1).getByRole("button", { name: "Borrar", exact: true }).focus();
+  await p.keyboard.press("Enter");
+  await p.getByRole("dialog").last().getByRole("button", { name: "Borrar", exact: true }).focus();
+  await L.sleep(600);
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: borrado, pasa al siguiente", inComment, ["foco94_2", "Editar comentario"]);
+  // Enviar uno nuevo con su botón: se apaga al vaciarse el campo.
+  await dlg.getByRole("textbox", { name: "Nuevo comentario" }).fill("cuarto");
+  await dlg.getByRole("button", { name: "Comentar", exact: true }).focus();
+  await p.keyboard.press("Space");
+  await L.eqEventually("FOCOS: comentar con el botón deja el foco en el campo, vacío", () => p.evaluate(() => [document.activeElement?.getAttribute("aria-label"), document.activeElement?.value]), ["Nuevo comentario", ""], 3000);
+  // «Bloqueada por»: Escape, elegir y quitar.
+  const blocker = dlg.locator("[data-blocker-picker]");
+  await blocker.getByRole("button", { name: "Elegir tarea…" }).focus();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Escape");
+  await L.eqEventually("FOCOS: Escape en el buscador de «Bloqueada por» vuelve al botón", focus, "Elegir tarea…");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("Foco D");
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: elegida, en «Cambiar…»", focus, "Cambiar…");
+  await blocker.getByRole("button", { name: "Quitar el bloqueo" }).focus();
+  await p.keyboard.press("Enter");
+  await L.eqEventually("FOCOS: quitada, en «Elegir tarea…»", focus, "Elegir tarea…");
+  // La paleta de «Color» de «Nueva tarea»: solo el color elegido está en el orden de Tab; al salir se cierra y se sigue desde su botón.
+  await L.goto(p, L.BASE + "/");
+  await L.board(p);
+  await p.getByRole("button", { name: "Nueva tarea", exact: true }).first().click();
+  await dlg.waitFor();
+  const color = dlg.getByRole("button", { name: /^Color: / });
+  const palette = p.getByRole("dialog", { name: "Color", exact: true });
+  await color.focus();
+  await p.keyboard.press("Enter");
+  await palette.waitFor();
+  await L.eqEventually("FOCOS: la paleta se abre en el color elegido", focus, "Sin color");
+  await p.keyboard.press("Tab");
+  await L.checkEventually("FOCOS: Tab cierra la paleta y sigue dentro de la tarea", async () => (await palette.count()) === 0 && (await dlg.evaluate((el) => el.contains(document.activeElement) && el !== document.activeElement)));
+  await color.focus();
+  await p.keyboard.press("Enter");
+  await palette.waitFor();
+  await p.keyboard.press("Shift+Tab");
+  await L.eqEventually("FOCOS: y Mayús+Tab vuelve a su botón", focus, "Color: Sin color");
+  L.eq("FOCOS: con la paleta cerrada", await palette.count(), 0);
+  L.assertNoErrors("FOCOS", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
 }
 
 await L.closeBrowser(); await L.closeDb();

@@ -548,7 +548,7 @@ if (only.includes("tipos")) {
       if (!asked) break;
       await ask.getByRole("button", { name: "Seguir editando" }).click();
       await ask.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
-      await sleep(300);
+      await sleep(600); // en menos de medio segundo y en el mismo sitio, el siguiente clic pasa por un doble clic
       L.eq(`TIPOS: editor de tipos: tras el Atrás n.º ${n} y «Seguir editando», lo escrito sigue`, await kd.locator("input").first().inputValue().catch((e) => e.message), "Tipo R83 a medias");
     }
     // «Subtareas predefinidas»: lo que no se va a guardar entero se dice mientras se escribe.

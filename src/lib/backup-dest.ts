@@ -11,7 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { isPastTime } from "./backup-alert-core";
 import { backupStem, parseBackupFileName, selectBackupsToKeep } from "./backup-core";
 import { decodeManifest, encodeManifest, encryptFileObject, mapLimit, objectKey, objectSize, selectGarbage, uniqueObjects, FILES_PREFIX, type FullManifest, type ManifestFile } from "./backup-files";
-import { isDeleteRefused, isStorageFull, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
+import { accessProblem, isDeleteRefused, isStorageFull, parseS3Env, S3Client, type UploadBody } from "./backup-s3";
 import { esText } from "./es-text";
 
 export type DestinationId = "local" | "dir" | "s3";
@@ -59,6 +59,18 @@ export function destinationFullText(err: unknown, label: string): string | null 
   const { code } = (err ?? {}) as NodeJS.ErrnoException;
   if (code !== "ENOSPC" && code !== "EDQUOT" && !isStorageFull(err)) return null;
   return esText("El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.", { path: label });
+}
+
+/** Lo mismo cuando el almacenamiento en la nube no deja pasar: qué revisar, en vez de «S3 GET (bucket): HTTP 403 SignatureDoesNotMatch». */
+export function destinationAccessText(err: unknown, label: string): string | null {
+  switch (accessProblem(err)) {
+    case "keys": return esText("El almacenamiento en la nube no acepta las claves ({path}). Vuelve a copiar las dos de tu proveedor: BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY.", { path: label });
+    case "permission": return esText("Las claves del almacenamiento en la nube no tienen permiso para eso en {path}. Dales permiso para leer y escribir en ese bucket, o revisa que las dos sean las de ese bucket.", { path: label });
+    case "bucket": return esText("El bucket no existe en ese almacenamiento: {path}. Revisa BACKUP_S3_BUCKET y BACKUP_S3_ENDPOINT.", { path: label });
+    case "region": return esText("El bucket está en otra región ({path}). Revisa BACKUP_S3_REGION y BACKUP_S3_ENDPOINT: tienen que ser los que dice tu proveedor.", { path: label });
+    case "clock": return esText("El almacenamiento en la nube rechaza las copias porque el reloj del servidor no está en hora ({path}). Ponlo en hora: la copia se vuelve a intentar sola cada hora.", { path: label });
+    default: return null;
+  }
 }
 
 /** Antigüedad a partir de la cual un temporal de una carpeta de copias se da por abandonado. */
@@ -430,23 +442,40 @@ export function backupShrink(local: ShrinkSide, remote: ShrinkSide): ShrinkProbl
   return null;
 }
 
+/** Volcados más pequeños que esto no se comparan por tamaño (una instalación recién hecha ocupa unas decenas de KB). */
+const SHRINK_MIN_DUMP_BYTES = 200_000;
+
+/** Como ShrinkProblem, contra un destino. "size": bytes del volcado, si de la otra copia no se sabe nada más. */
+export interface DestShrink {
+  what: ShrinkProblem["what"] | "size";
+  local: number;
+  remote: number;
+  stem: string;
+}
+
 /**
  * Compara `manifest` con la copia más reciente del destino (si es otra): el problema si es mucho menor, o null. Si el
- * manifiesto del destino no se puede leer, `unreadable` lo explica y no se bloquea (la retención ya protege sus objetos).
+ * manifiesto del destino no se puede leer (al cambiar BACKUP_KEY, el de la clave anterior), vale lo que se sabía de esa
+ * copia (`known`, de status.json) y, si no se sabía nada, lo que ocupa su volcado; `unreadable` lo explica.
  */
-export async function checkShrink(dest: BackupDestination, manifest: FullManifest, key: Buffer): Promise<{ problem: (ShrinkProblem & { stem: string }) | null; unreadable?: string }> {
+export async function checkShrink(
+  dest: BackupDestination, manifest: FullManifest, key: Buffer, known: Readonly<Record<string, Omit<CopySummary, "stem">>> = {},
+): Promise<{ problem: DestShrink | null; unreadable?: string }> {
   const latest = (await listStems(dest)).find((s) => s.hasManifest);
   if (!latest || latest.stem === manifest.stem) return { problem: null };
-  let remote: FullManifest;
+  let remote: Omit<CopySummary, "stem">;
   try {
-    remote = await readManifest(dest, latest.stem, key);
+    remote = copySummary(await readManifest(dest, latest.stem, key));
   } catch (err) {
-    return { problem: null, unreadable: `${latest.stem}: ${err instanceof Error ? err.message : err}` };
+    const before = known[latest.stem];
+    if (!before) {
+      const [local, bytes] = [manifest.db.bytes, latest.dumpBytes];
+      const smaller = bytes >= SHRINK_MIN_DUMP_BYTES && local < bytes / 2;
+      return { problem: smaller ? { what: "size", local, remote: bytes, stem: latest.stem } : null, unreadable: `${latest.stem}: ${err instanceof Error ? err.message : err}` };
+    }
+    remote = before;
   }
-  const problem = backupShrink(
-    { rows: manifest.db.rows, fileCount: manifest.fileCount, core: coreRows(manifest.db) },
-    { rows: remote.db.rows, fileCount: remote.fileCount, core: coreRows(remote.db) },
-  );
+  const problem = backupShrink(copySummary(manifest), remote);
   return { problem: problem && { ...problem, stem: latest.stem } };
 }
 
@@ -475,14 +504,15 @@ export interface CopyShrink extends ShrinkProblem {
  * es mucho menor que la última buena anterior (el mismo criterio que la subida al destino externo, backupShrink: menos de
  * la mitad de personas, proyectos y tareas, o de ficheros, con mínimos para las instalaciones pequeñas). Las copias
  * anteriores a `accepted` (una reducción que el administrador confirmó como intencionada) no cuentan: desde ella se
- * vuelve a empezar. Devuelve la última buena y, si la más reciente no lo es, en qué se redujo.
+ * vuelve a empezar. Tampoco `acceptedOver` (la buena con la que se comparó) ni las de antes: si la confirmada se hizo con el
+ * reloj adelantado, al corregirlo pasa a ser la más antigua (byAge) y se volvía a comparar con la que ya se dio por superada. Devuelve la última buena y, si la más reciente no lo es, en qué se redujo.
  *
  * Tras perder la base de datos o el volumen, las copias nuevas (casi vacías) nunca son buenas, así que la buena sigue
  * siendo la de antes de la pérdida aunque la retención de 14 días ya la hubiera borrado.
  */
-export function lastGoodCopy(copies: CopySummary[], accepted?: string | null, now: number = Date.now()): { good: string | null; shrink: CopyShrink | null } {
+export function lastGoodCopy(copies: CopySummary[], accepted?: string | null, now: number = Date.now(), acceptedOver?: string | null): { good: string | null; shrink: CopyShrink | null } {
   const older = byAge(now);
-  const ordered = [...copies].filter((c) => !accepted || older(c.stem, accepted) >= 0).sort((a, b) => older(a.stem, b.stem));
+  const ordered = [...copies].filter((c) => !accepted || c.stem === accepted || (older(c.stem, accepted) > 0 && !(acceptedOver && older(c.stem, acceptedOver) <= 0))).sort((a, b) => older(a.stem, b.stem));
   let good: CopySummary | null = null;
   let shrink: CopyShrink | null = null;
   for (const c of ordered) {

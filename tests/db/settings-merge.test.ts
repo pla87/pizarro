@@ -5,10 +5,15 @@ import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeUser } from "./helpers";
 import { saveGoogleSettings } from "../../src/actions/google-settings";
 import { saveMailSettings } from "../../src/actions/mail-settings";
-import { saveChannelPrefs } from "../../src/actions/messaging";
+import { saveChannelPrefs, saveWhatsappSettings } from "../../src/actions/messaging";
 import { createLabel, setAttachmentLimits, updateLabel, updateProject } from "../../src/actions/projects";
 import { savePushPrefs } from "../../src/actions/push";
 import { saveReportSchedule } from "../../src/actions/report-schedule";
+import { saveAppShortName } from "../../src/actions/settings";
+import { APP_SHORT_NAME_KEY } from "../../src/lib/app-icon";
+import { appStateVersion } from "../../src/lib/edit-conflict";
+import { getMessagingAdminView } from "../../src/lib/messaging";
+import { reloadMessagingConfig } from "../../src/lib/messaging-config";
 import { getGoogleSettingsView, refreshGoogleConfig } from "../../src/lib/google-config";
 import { googleSettingsVersion } from "../../src/lib/google-config-core";
 import { getMailSettingsView, refreshMailConfig } from "../../src/lib/mail-config";
@@ -23,6 +28,10 @@ describe("ajustes abiertos por dos personas a la vez", () => {
     const label = expectOk(await createLabel(f.project.id, { name: "Uno", color: "#64748b" }));
     expectOk(await updateLabel(label.id, { name: "Dos" }));
     assert.deepEqual(expectOk(await updateLabel(label.id, { color: "#ef4444" })), { id: label.id, name: "Dos", color: "#ef4444" });
+    // Quien la abrió cuando se llamaba de otra forma no pisa el nombre nuevo; el color sí, o el mismo nombre.
+    expectFail(await updateLabel(label.id, { name: "Tres" }, "Uno"), /ha llamado «Dos»/);
+    expectOk(await updateLabel(label.id, { name: "Dos" }, "Uno"));
+    expectOk(await updateLabel(label.id, { color: "#ef4444" }, "Uno"));
     const other = expectOk(await createLabel(f.project.id, { name: "Tres", color: "#64748b" }));
     expectFail(await updateLabel(other.id, { name: "Dos" }), /Ya existe/);
   });
@@ -88,6 +97,37 @@ describe("ajustes abiertos por dos personas a la vez", () => {
       for (const [k, v] of before) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       await db.appState.deleteMany({ where: { key: { startsWith: "mail." } } });
       await refreshMailConfig();
+    }
+  });
+
+  test("dos administradores guardan en el mismo instante con la misma versión: uno guarda y el otro recibe el aviso (email, Google, WhatsApp y nombre bajo el icono)", async () => {
+    const keys = ["SMTP_HOST", "SMTP_FROM", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_OUTBOX_DIR", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_WORKSPACE_DOMAIN"] as const;
+    const before = keys.map((k) => [k, process.env[k]] as const);
+    try {
+      for (const k of keys) process.env[k] = "";
+      await loginAs(await makeUser({ role: "ADMIN" }));
+      const mail = { port: 465, secure: true, user: "buzon@example.com", fromName: "Pizarro", fromAddress: "pizarro@example.com", password: "x" };
+      const wa = { phoneNumberId: "1234567890", templateName: "aviso_pizarro", templateLang: "es", templateLangEn: "" };
+      const clientId = (n: string) => `${n}-abcdef.apps.googleusercontent.com`;
+      const forms: [string, () => Promise<string>, (n: string, since: string) => Promise<{ ok: boolean; code?: string }>][] = [
+        ["email", async () => mailSettingsVersion((await getMailSettingsView(false)).settings), (n, since) => saveMailSettings({ ...mail, host: `smtp${n}.example.com`, since })],
+        ["Google", async () => googleSettingsVersion((await getGoogleSettingsView()).settings), (n, since) => saveGoogleSettings({ clientId: clientId(n), workspaceDomain: "", secret: "s", since })],
+        ["WhatsApp", async () => (await getMessagingAdminView()).whatsapp.version, (n, since) => saveWhatsappSettings({ ...wa, dailyLimit: n, since })],
+        ["icono", () => appStateVersion([APP_SHORT_NAME_KEY]), (n, since) => saveAppShortName(`App ${n}`, since)],
+      ];
+      for (const [name, version, save] of forms) {
+        for (let i = 1; i <= 4; i++) {
+          const since = await version();
+          const res = await Promise.all([save(`${i}1`, since), save(`${i}2`, since)]);
+          assert.deepEqual(res.map((x) => (x.ok ? "ok" : x.code)).sort(), ["edit_conflict", "ok"], `${name}, vuelta ${i}`);
+        }
+      }
+    } finally {
+      for (const [k, v] of before) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      await db.appState.deleteMany({ where: { OR: [{ key: { startsWith: "mail." } }, { key: { startsWith: "google." } }, { key: { startsWith: "whatsapp." } }, { key: APP_SHORT_NAME_KEY }] } });
+      await refreshMailConfig();
+      await refreshGoogleConfig();
+      await reloadMessagingConfig();
     }
   });
 

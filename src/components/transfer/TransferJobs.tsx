@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { formatDate } from "@/lib/format";
 import { TRANSFER_QUEUED_EVENT, isFinal, type TransferJobView } from "./client";
+import { ImportIssues, importIssueCount } from "./ImportIssues";
 import { TransferProgress } from "./TransferProgress";
 
 export const downloadUrl = (id: string) => `/api/transfer-jobs/${id}/download`;
@@ -44,6 +45,12 @@ function Row({ job }: { job: TransferJobView }) {
       {(job.status === "QUEUED" || job.status === "RUNNING") && <TransferProgress job={job} />}
       {job.status === "DONE" && exp && <p className="text-xs text-slate-500">{t("Disponible hasta {date}.", { date: job.expiresAt ? formatDate(job.expiresAt, "dateTime", locale) : "" })}</p>}
       {job.status === "DONE" && !exp && result && "name" in result && "counts" in result && <p className="text-xs text-slate-500">{result.counts.tasks === 1 ? t("«{name}» importado (1 tarjeta).", { name: result.name }) : t("«{name}» importado ({tasks} tarjetas).", { name: result.name, tasks: result.counts.tasks })}</p>}
+      {job.status === "DONE" && !exp && result && "warnings" in result && importIssueCount(result) > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer text-amber-700 dark:text-amber-300">{importIssueCount(result) === 1 ? t("1 aviso: qué no se ha importado") : t("{n} avisos: qué no se ha importado", { n: importIssueCount(result) })}</summary>
+          <div className="mt-1.5 space-y-2"><ImportIssues summary={result} /></div>
+        </details>
+      )}
       {job.status === "FAILED" && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{job.error ?? t("No se pudo completar.")}</p>}
       {job.status === "EXPIRED" && <p className="text-xs text-slate-500">{t("El archivo ha caducado (24 h). Vuelve a exportar el proyecto.")}</p>}
     </li>

@@ -25,6 +25,22 @@ function convert(html: string) {
 }
 const manager = new MarkdownManager({ extensions: formatExtensions() as never });
 
+test("una marca pegada a una letra deja fuera el signo del borde: «<b>Precio:</b>20 €» no enseña los asteriscos", () => {
+  const cell = (html: string) => tableRows(htmlTableToMarkdown(`<table><tr><td>a</td><td>b</td></tr><tr><td>${html}</td><td>x</td></tr></table>`)!)[1]![0];
+  assert.equal(cell("<b>Precio:</b>20 €"), "**Precio**:20 €");
+  assert.equal(cell("ver<i>(nota)</i>"), "ver(*nota)*");
+  assert.equal(cell("usa<b><code>npm i</code></b>"), "usa`npm i`");
+  assert.equal(cell("<b>Precio:</b> 20 €"), "**Precio:** 20 €");
+  assert.equal(cell("<b>ya <i>50 %</i></b>fin"), "**ya *50*** %fin");
+  assert.equal(cell("<i>hola 👩🏽‍💻</i>fin"), "*hola* 👩🏽‍💻fin");
+  assert.equal(cell("web: https://example.com/~ana/*b_c ~x~"), "web: https://example.com/~ana/*b_c \\~x\\~");
+  // Dos formatos pegados, sin un espacio en medio.
+  assert.equal(cell("<b>uno<i>dos</i></b>"), "**uno*dos***");
+  assert.equal(cell("<b>x &lt; 5<code>npm i</code> fin</b>"), "**x \\< 5`npm i` fin**");
+  assert.equal(cell('<b>ver <a href="https://example.com/a">la <i>web</i> </a>hoy</b>'), "**ver [la *web*](https://example.com/a) hoy**");
+  assert.equal(cell("<b>uno <i>dos </i></b><i>tres</i>"), "**uno dos** *tres*");
+});
+
 test("Word: mso-*, <o:p>, comentarios condicionales, viñetas de Word y fila oculta de columnas desalineadas", () => {
   const { tables, rest } = convert(fixture("word.html"));
   assert.equal(tables.length, 1);

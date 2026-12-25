@@ -12,8 +12,9 @@ import { columnsLockName } from "./advisory-locks";
 import { lockProject, touchProject } from "./caps";
 import { assertProgramColumnsFit } from "./column-capacity";
 import { markTemplateChangeSpent } from "./template-apply-rate";
-import { EVERGREEN_COLUMN_ROLES, liveColumnRole, releaseTemplateRows, UNIQUE_COLUMN_ROLES, type ColumnRoleValue } from "./constants";
+import { EVERGREEN_COLUMN_ROLES, liveColumnRole, TEMPLATE_KINDS, UNIQUE_COLUMN_ROLES, type ColumnRoleValue } from "./constants";
 import { db } from "./db";
+import { EDIT_CONFLICT_CODE } from "./edit-conflict-core";
 import { AppError } from "./errors";
 import { lockKindScope } from "./kind-lock";
 import { localizeGeneralKind } from "./kinds-localize";
@@ -22,7 +23,7 @@ import { normalizeTaskFields } from "./task-fields";
 import { lastPositionIn, lockColumns, lockTaskRows, setTaskColumnPositions } from "./task-positions";
 import {
   planAdd, planReplace, TEMPLATE_UNDO_HOURS,
-  type AddPlan, type ApplyChoices, type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan,
+  type AddPlan, type ApplyChoices, type ApplyMode, type ApplyTemplateShape, type ProjectShape, type ReplacePlan, shapeVersion,
 } from "./template-apply-core";
 import type { Locale } from "@/i18n/shared";
 import { getT } from "@/i18n/server";
@@ -77,12 +78,36 @@ function mergeLater(before: readonly string[], after: readonly string[] | undefi
   return [...new Set([...before.filter((x) => is.has(x) || !was.has(x)), ...now.filter((x) => !was.has(x))])];
 }
 
+/** Lo que una columna de plantilla dice por su nombre: su «Tipo por defecto» y, en «Rutinas», la columna de destino. */
+type ByName = { columnId: string; defaultKind?: string | null; routineTarget?: string | null };
+
+/**
+ * Pone en cada columna lo que su plantilla dice por el nombre, ya con los tipos y las columnas creados. Lo usan crear un
+ * proyecto con plantilla y «Aplicar plantilla».
+ */
+export async function setColumnsByName(tx: Tx, projectId: string, wanted: ByName[], locale: Locale): Promise<void> {
+  await setColumnDefaultKinds(tx, projectId, wanted.map((w) => ({ columnId: w.columnId, kind: w.defaultKind })), locale);
+  await setRoutineTargets(tx, projectId, wanted);
+}
+
+/** Destino de las rutinas, con las reglas de elegirlo a mano (setColumnRoutineTarget): ni terminada ni otra de rutinas. Si no hay ninguna que valga, se queda como estaba. */
+async function setRoutineTargets(tx: Tx, projectId: string, wanted: ByName[]): Promise<void> {
+  const list = wanted.filter((w) => w.routineTarget?.trim());
+  if (!list.length) return;
+  const columns = await tx.column.findMany({ where: { projectId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, name: true, role: true, isDone: true } });
+  const routines = new Set(columns.filter((c) => c.role === "ROUTINES").map((c) => c.id));
+  for (const w of list) {
+    const target = columns.find((c) => labelKey(c.name) === labelKey(w.routineTarget!) && !c.isDone && !routines.has(c.id));
+    if (target && routines.has(w.columnId)) await tx.column.update({ where: { id: w.columnId }, data: { routineTargetColumnId: target.id }, select: { id: true } });
+  }
+}
+
 /**
  * «Tipo por defecto» de las columnas de una plantilla (por el nombre del tipo, sin distinguir mayúsculas): un tipo propio
  * del proyecto o, si no hay, uno general que el proyecto usa (por su nombre guardado o el traducido). Si no hay ninguno, la
- * columna se queda como estaba. Lo usan crear un proyecto con plantilla y «Aplicar plantilla».
+ * columna se queda como estaba.
  */
-export async function setColumnDefaultKinds(tx: Tx, projectId: string, wanted: { columnId: string; kind: string | null | undefined }[], locale: Locale): Promise<void> {
+async function setColumnDefaultKinds(tx: Tx, projectId: string, wanted: { columnId: string; kind: string | null | undefined }[], locale: Locale): Promise<void> {
   const list = wanted.filter((w): w is { columnId: string; kind: string } => !!w.kind?.trim());
   if (!list.length) return;
   const kinds = await tx.taskKind.findMany({
@@ -125,7 +150,7 @@ export async function loadProjectShape(client: Client, projectId: string, locale
   const labels = await client.label.findMany({ where: { projectId }, orderBy: { name: "asc" }, select: { id: true, name: true } });
   const labelCounts = await client.$queryRaw<{ labelId: string; n: number }[]>`
     SELECT tl."labelId", count(*)::int AS n FROM "TaskLabel" tl JOIN "Label" l ON l."id" = tl."labelId" WHERE l."projectId" = ${projectId} GROUP BY tl."labelId"`;
-  const releaseTemplates = releaseTemplateRows(await client.projectReleaseTemplate.findMany({ where: { projectId }, select: { kind: true, name: true } }));
+  const releaseTemplates = await client.projectReleaseTemplate.findMany({ where: { projectId }, select: { kind: true, name: true } });
   // Tareas fijas (pocas: solo caben en las columnas de release y de plan), para que el resumen diga cuáles pasan a normales.
   const evergreen = await client.task.findMany({ where: { projectId, evergreen: true }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, title: true, columnId: true } });
   const byColumn = new Map(columnCounts.map((c) => [c.columnId, c]));
@@ -191,11 +216,16 @@ export async function applyTemplateToProject(opts: {
   projectId: string; userId: string; locale: Locale; templateName: string; template: ApplyTemplateShape; mode: ApplyMode; choices?: Partial<ApplyChoices>;
   /** La plantilla que queda apuntada en el proyecto (Project.templateKey): al cambiarla siempre; al añadir, solo si no tenía. */
   templateKey?: string;
+  /** Las columnas y los tipos sobre los que se vio el resumen (shapeVersion): si ya son otros, no se aplica. */
+  seen?: string;
 }): Promise<ApplyResult> {
   const { projectId, template, mode } = opts;
   return db.$transaction(async (tx) => {
     await lockStructure(tx, projectId);
     const shape = await loadProjectShape(tx, projectId, opts.locale);
+    if (opts.seen !== undefined && opts.seen !== shapeVersion(shape)) {
+      throw new AppError("Otra persona ha cambiado las columnas, los tipos o las etiquetas de este proyecto mientras tanto: revisa otra vez los cambios antes de aplicarlos.", 409, EDIT_CONFLICT_CODE);
+    }
     const plan = mode === "ADD" ? planAdd(shape, template) : planReplace(shape, template, opts.choices);
     if (plan.errors.length) {
       const e = plan.errors[0]!;
@@ -238,7 +268,7 @@ async function addCommon(tx: Tx, projectId: string, plan: AddPlan | ReplacePlan,
     const created = await tx.label.createManyAndReturn({ data: plan.addLabels.map((l) => ({ projectId, name: l.name, color: l.color })), skipDuplicates: true, select: { id: true } });
     snap.createdLabels = created.map((l) => l.id);
   }
-  for (const kind of ["HEADER", "FOOTER"] as const) {
+  for (const kind of TEMPLATE_KINDS) {
     const list = plan.addReleaseTemplates.filter((r) => r.kind === kind);
     if (!list.length) continue;
     const last = await tx.projectReleaseTemplate.findFirst({ where: { projectId, kind }, orderBy: { position: "desc" }, select: { position: true } });
@@ -252,22 +282,27 @@ async function addCommon(tx: Tx, projectId: string, plan: AddPlan | ReplacePlan,
   if (plan.addedFields.length) await tx.project.update({ where: { id: projectId }, data: { taskFields: plan.taskFields } });
 }
 
+/** Días de espera de una columna de la plantilla (solo con el rol «Esperando»). */
+function waitingDaysOf(template: ApplyTemplateShape, c: { index: number; role: string }): number | null {
+  return c.role === "WAITING" ? (template.columns[c.index]?.waitingDays ?? null) : null;
+}
+
 async function executeAdd(tx: Tx, projectId: string, plan: AddPlan, template: ApplyTemplateShape, snap: TemplateChangeSnapshot, locale: Locale): Promise<Omit<ApplyResult, "addedLabels">> {
-  const defaults: { columnId: string; kind: string | null | undefined }[] = [];
+  const byName: ByName[] = [];
   if (plan.addColumns.length) {
     const last = await tx.column.findFirst({ where: { projectId }, orderBy: { position: "desc" }, select: { position: true } });
     const base = last?.position ?? 0;
     const created = await tx.column.createManyAndReturn({
-      data: plan.addColumns.map((c, i) => ({ projectId, name: c.name, role: c.role as ColumnRole, isDone: c.isDone, wipLimit: c.wipLimit, assignDueDays: c.role === "NONE" ? c.assignDueDays : null, position: base + (i + 1) * POSITION_STEP })),
+      data: plan.addColumns.map((c, i) => ({ projectId, name: c.name, role: c.role as ColumnRole, isDone: c.isDone, wipLimit: c.wipLimit, assignDueDays: c.role === "NONE" ? c.assignDueDays : null, waitingDays: waitingDaysOf(template, c), position: base + (i + 1) * POSITION_STEP })),
       select: { id: true, position: true },
     });
     snap.createdColumns = created.map((c) => c.id);
-    // Su tipo por defecto, cuando ya existan los tipos de la plantilla (abajo). Por la posición: el orden de las filas
+    // Su tipo por defecto y su destino, cuando ya existan los tipos de la plantilla (abajo). Por la posición: el orden de las filas
     // devueltas no está garantizado.
     const byPosition = new Map(created.map((c) => [c.position, c.id]));
     plan.addColumns.forEach((c, i) => {
       const columnId = byPosition.get(base + (i + 1) * POSITION_STEP);
-      if (columnId) defaults.push({ columnId, kind: template.columns[c.index]?.defaultKind });
+      if (columnId) byName.push({ ...template.columns[c.index], columnId });
     });
   }
   if (plan.addKinds.length) {
@@ -284,7 +319,7 @@ async function executeAdd(tx: Tx, projectId: string, plan: AddPlan, template: Ap
   }
   // Los generales que usa la plantilla vuelven a verse (la instantánea guarda los ocultos: el deshacer los vuelve a ocultar).
   if (plan.showGenerals.length) await tx.projectHiddenKind.deleteMany({ where: { projectId, kindId: { in: plan.showGenerals } } });
-  await setColumnDefaultKinds(tx, projectId, defaults, locale);
+  await setColumnsByName(tx, projectId, byName, locale);
   return { mode: "ADD", movedTasks: 0, retypedTasks: 0, addedColumns: plan.addColumns.length, removedColumns: 0, addedKinds: plan.addKinds.length, shownGenerals: plan.showGenerals.length, unpinnedTasks: 0 };
 }
 
@@ -317,11 +352,12 @@ async function executeReplace(tx: Tx, projectId: string, plan: ReplacePlan, temp
   await touchProject(tx, projectId);
   // Nombre, rol, orden y límite de cada columna final (antes de mover tareas: así los disparadores de la base de datos ven
   // ya el rol de su columna nueva); las conservadas, después y en su orden.
-  const finals: { id: string; name?: string; isDone?: boolean; wipLimit?: number | null; assignDueDays?: number | null; role: string; position: number }[] = [
+  const finals: { id: string; name?: string; isDone?: boolean; wipLimit?: number | null; assignDueDays?: number | null; waitingDays?: number; role: string; position: number }[] = [
     ...plan.columns.map((c, i) => ({
       id: targetId[i]!, name: c.name, isDone: c.isDone, ...(c.wipLimit !== null || !c.reuse ? { wipLimit: c.wipLimit } : {}),
       // «Asignación a persona»: el plazo de la plantilla si trae uno; la persona de la columna reutilizada se queda.
       ...(c.role === "NONE" && c.assignDueDays !== null ? { assignDueDays: c.assignDueDays } : {}),
+      waitingDays: waitingDaysOf(template, c) ?? undefined,
       role: c.role, position: (i + 1) * POSITION_STEP,
     })),
     ...plan.kept.map((k, i) => ({ id: k.id, role: k.role, position: (plan.columns.length + i + 1) * POSITION_STEP })),
@@ -336,6 +372,7 @@ async function executeReplace(tx: Tx, projectId: string, plan: ReplacePlan, temp
         ...(f.isDone !== undefined ? { isDone: f.isDone } : {}),
         ...(f.wipLimit !== undefined ? { wipLimit: f.wipLimit } : {}),
         ...(f.assignDueDays !== undefined ? { assignDueDays: f.assignDueDays } : {}),
+        waitingDays: f.waitingDays,
         // Con otro rol deja de ser «Asignación a persona» (es exclusivo con los demás roles), como al cambiarlo a mano.
         ...(f.role !== "NONE" ? { assigneeId: null, assignDueDays: null } : {}),
         role: f.role as ColumnRole,
@@ -433,8 +470,8 @@ async function executeReplace(tx: Tx, projectId: string, plan: ReplacePlan, temp
     await tx.projectHiddenKind.upsert({ where: { projectId_kindId: { projectId, kindId } }, create: { projectId, kindId }, update: {} });
   }
   await ensureUsableKind(tx, projectId);
-  // Tipo por defecto de cada columna de la plantilla que lo trae (las que no, conservan el suyo, como el límite).
-  await setColumnDefaultKinds(tx, projectId, plan.columns.map((c, i) => ({ columnId: targetId[i]!, kind: template.columns[c.index]?.defaultKind })), locale);
+  // Tipo por defecto y destino de cada columna de la plantilla que lo trae (las que no, conservan el suyo, como el límite).
+  await setColumnsByName(tx, projectId, plan.columns.map((c, i) => ({ ...template.columns[c.index], columnId: targetId[i]! })), locale);
 
   snap.tasks = [...tasks.values()];
   return {
@@ -477,13 +514,15 @@ interface UndoResult {
  * movió vuelven a su columna, posición y tipo (solo si nadie las ha cambiado después), y se quita lo que creó, salvo lo
  * que entretanto haya recibido tareas. Los ajustes que alguien haya cambiado después (nombre, rol o límite de una columna,
  * orden, campos, tipos ocultos) y las columnas, tipos y etiquetas que haya borrado se quedan como están. Todo en una
- * transacción.
+ * transacción. `madeAt`: la fecha (ISO) del cambio que se veía; si el último ya es otro, no se deshace nada.
  */
-export async function undoTemplateChange(projectId: string, now = new Date()): Promise<UndoResult> {
+export async function undoTemplateChange(projectId: string, now = new Date(), madeAt?: string): Promise<UndoResult> {
   return db.$transaction(async (tx) => {
     await lockStructure(tx, projectId);
     const row = await tx.projectTemplateChange.findUnique({ where: { projectId } });
     if (!row) throw new AppError("No hay ningún cambio de plantilla que deshacer.");
+    // Otra persona ha aplicado otra plantilla con la página abierta: la pregunta hablaba de una y se deshacía la otra.
+    if (madeAt !== undefined && madeAt !== row.createdAt.toISOString()) throw new AppError("Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.", 409, EDIT_CONFLICT_CODE);
     if (row.createdAt.getTime() < now.getTime() - TEMPLATE_UNDO_HOURS * 3_600_000) {
       throw new AppError((await getT())("Ya no se puede deshacer: han pasado más de {h} horas.", { h: TEMPLATE_UNDO_HOURS }));
     }

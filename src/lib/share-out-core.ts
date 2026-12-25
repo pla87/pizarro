@@ -111,7 +111,7 @@ export function externalUndoWhere(): Prisma.UndoEntryWhereInput {
 }
 
 /** Códigos del aviso que enseña la página tras un formulario (`?m=`): solo estos se pintan. */
-const SHARE_NOTICES = ["done", "due", "comment", "rate", "invalid", "full", "gone", "early", "same"] as const;
+const SHARE_NOTICES = ["done", "due", "comment", "rate", "invalid", "full", "gone", "early", "same", "moved"] as const;
 export type ShareNotice = (typeof SHARE_NOTICES)[number];
 export const isShareNotice = (s: unknown): s is ShareNotice => SHARE_NOTICES.includes(s as ShareNotice);
 

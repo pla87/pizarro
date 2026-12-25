@@ -40,3 +40,16 @@ export function ifRangeMatches(ifRange: string | null | undefined, etag: string)
   if (!ifRange) return true;
   return ifRange.trim() === etag;
 }
+
+/**
+ * Qué se envía de un archivo que se descarga, con lo que hace falta para reanudarlo si se corta: entero (200), desde donde
+ * se quedó (206) o nada, si pide un trozo que no existe (416). `length`: bytes del cuerpo; `headers` se añaden a las suyas.
+ */
+export function rangedDownload(req: Headers, size: number, etag: string): { status: 200 | 206 | 416; length: number; headers: Record<string, string>; read?: { start: number; end: number } } {
+  const range = ifRangeMatches(req.get("if-range"), etag) ? parseRange(req.get("range"), size) : ({ kind: "full" } as const);
+  const headers = { "Accept-Ranges": "bytes", ETag: etag };
+  if (range.kind === "full") return { status: 200, length: size, headers };
+  if (range.kind === "invalid") return { status: 416, length: 0, headers: { ...headers, "Content-Range": `bytes */${size}` } };
+  const { start, end } = range;
+  return { status: 206, length: end - start + 1, headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}` }, read: { start, end } };
+}

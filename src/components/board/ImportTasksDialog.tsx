@@ -14,7 +14,8 @@ import { isOfflineMessage } from "@/lib/connection";
 import { isDoneColumnOf } from "@/lib/closest-name";
 import { retryKeys } from "@/lib/retry-key";
 import { parseTasksText, TASK_READ_FAILURE, TASKS_JSON_MAX, TASKS_TEXT_MAX_CHARS, tooManyTasksText } from "@/lib/task-json";
-import { importDiscardQuestion, importPreview } from "@/lib/task-json-form";
+import { mentionsToPlain } from "@/lib/mentions";
+import { importDiscardQuestion, importLeftovers, importPreview } from "@/lib/task-json-form";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
@@ -52,6 +53,8 @@ async function postImport(projectId: string, text: string, columnId: string | nu
   return { ok: false, error: t("Error inesperado. Inténtalo de nuevo.") };
 }
 
+/** Cosas sin aplicar que caben en un aviso; con más, se leen en el diálogo. */
+const TOAST_NOTES = 4;
 /** Tareas de la vista previa que se dibujan (el resto se cuenta). */
 const PREVIEW_ROWS = 200;
 
@@ -65,6 +68,8 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const [text, setText] = useState(initialText);
   const [picked, setForced] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Importadas, con más cosas sin aplicar de las que caben en un aviso. */
+  const [done, setDone] = useState<{ notes: string[]; reveal: () => void } | null>(null);
   const [retry] = useState(retryKeys);
   const fileRef = useRef<HTMLInputElement>(null);
   const columns = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position), [board.columns]);
@@ -74,7 +79,11 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const shown = useDeferredValue(text);
   const isDoneColumn = useMemo(() => isDoneColumnOf(columns), [columns]);
   const read = useMemo(() => parseTasksText(shown, { t, timeZone: appTimeZone(), locale, isDoneColumn }), [shown, t, locale, isDoneColumn]);
-  const rows = useMemo(() => read.tasks.map((x) => ({ n: x.n, title: x.task.title ?? null, ...importPreview(x.task, { columns, kinds: board.kinds }, forced || null, t) })), [read, columns, board.kinds, forced, t]);
+  const previewProject = useMemo(
+    () => ({ columns, kinds: board.kinds, users: board.users, deliverables: board.deliverables, enabledFields: board.project.taskFields }),
+    [columns, board.kinds, board.users, board.deliverables, board.project.taskFields],
+  );
+  const rows = useMemo(() => read.tasks.map((x) => ({ n: x.n, title: x.task.title ?? null, ...importPreview(x.task, previewProject, forced || null, t) })), [read, previewProject, forced, t]);
   const ready = rows.filter((r) => r.title);
   const unreadable = read.failed.length + rows.length - ready.length;
   const columnName = (id: string | null) => columns.find((c) => c.id === id)?.name ?? "";
@@ -106,13 +115,13 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
     res.data.tasks.forEach(board.upsertTask);
     const n = res.data.tasks.length;
     toast(n === 1 ? t("1 tarea importada") : t("{n} tareas importadas", { n }));
-    const notes = [...(res.data.warnings ?? []), ...res.data.failed.map((f) => (f.title ? `«${f.title}»: ${f.text}` : t("tarea {n}: {reason}", { n: f.n, reason: f.text }))), ...res.data.notices.map((x) => `«${x.title}»: ${x.text}`)];
-    if (notes.length) {
-      const list = notes.slice(0, 4).join("; ");
-      toast(t("Importadas, salvo: {list}", { list: notes.length > 4 ? t("{list} y {n} más", { list, n: notes.length - 4 }) : list }), "error");
-    }
+    const notes = importLeftovers(res.data, t);
+    const reveal = () => res.data.tasks[0] && board.revealTask(res.data.tasks[0].id);
+    // Lo que no cabe en un aviso de unos segundos se queda en el diálogo hasta que se cierre.
+    if (notes.length > TOAST_NOTES) return setDone({ notes, reveal });
+    if (notes.length) toast(t("Importadas, salvo: {list}", { list: notes.join("; ") }), "error");
     onClose();
-    if (res.data.tasks[0]) board.revealTask(res.data.tasks[0].id);
+    reveal();
   };
 
   // Con texto o fichero sin importar, cerrar (Escape, clic fuera, X o «Cancelar») pide confirmación («Hay tareas sin
@@ -120,7 +129,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
   const confirming = useRef(false);
   const requestClose = async (): Promise<boolean> => {
     if (busy) return false;
-    if (text.trim()) {
+    if (text.trim() && !done) {
       if (confirming.current) return false;
       confirming.current = true;
       // Si la vista previa va por detrás de lo escrito (useDeferredValue), se lee el texto de ahora para no preguntar mal.
@@ -130,8 +139,27 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
       if (!ok) return false;
     }
     onClose();
+    done?.reveal();
     return true;
   };
+
+  if (done) {
+    return (
+      <Modal
+        open
+        onClose={requestClose}
+        title={t("Importar tareas")}
+        size="md"
+        placement="top"
+        footer={<button type="button" className="btn-primary" onClick={() => void requestClose()} data-autofocus>{t("Cerrar")}</button>}
+      >
+        <p className="text-sm font-medium" role="status">{t("Las tareas ya están en el tablero. Esto no se ha podido aplicar:")}</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm" data-import-left>
+          {done.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}
+        </ul>
+      </Modal>
+    );
+  }
 
   const label = read.tooMany
     ? t("Máximo {n} tareas", { n: TASKS_JSON_MAX })
@@ -216,7 +244,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
               {rows.slice(0, PREVIEW_ROWS).map((r) => (
                 <li key={r.n} className="px-2 py-1">
                   <div className="flex items-center gap-2">
-                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-400 italic")}>{r.title ?? t("(sin título: no se importa)")}</span>
+                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-400 italic")}>{r.title ? mentionsToPlain(r.title) : t("(sin título: no se importa)")}</span>
                     {r.title && <span className="max-w-[40%] shrink-0 truncate text-xs text-slate-500">→ {columnName(r.columnId)}</span>}
                   </div>
                   {r.title && r.notices.length > 0 && (

@@ -207,7 +207,7 @@ const releaseSchema = z.object({
   createdBy: person,
   deployedAt: iso,
   tasks: z.array(z.object({ taskRef: ref.nullable(), title: taskTitle, kindName: text(80) })).max(LIMITS.tasks),
-  attachments: z.array(z.object({ fileName: text(300), size: int().min(0), isImage: z.boolean(), position: int().min(0), createdAt: iso, file: sha })).max(LIMITS.perTask * 10),
+  attachments: z.array(z.object({ fileName: text(300), size: int().min(0), isImage: z.boolean(), position: int().min(0), createdAt: iso, file: sha, source: ref.optional() })).max(LIMITS.perTask * 10),
 });
 
 const documentSchema = z.object({

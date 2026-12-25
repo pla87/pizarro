@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
-import { addComment, deleteComment, getOlderComments, getTaskDetail } from "../../src/actions/tasks";
+import { addComment, createTask, deleteComment, getOlderComments, getTaskDetail } from "../../src/actions/tasks";
 import { saveMaxCommentsPerTask } from "../../src/actions/settings";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { mentionToken } from "../../src/lib/mentions";
@@ -299,6 +299,32 @@ describe("addComment: clave de reintento", () => {
     assert.equal(again.id, first.id);
     assert.equal(await db.taskComment.count({ where: { taskId: task.id } }), 1);
     assert.equal(await db.undoEntry.count(), undoBefore);
+  });
+
+  test("el primer envío lo guardó y falló antes de avisar: el reintento avisa, una sola vez", async () => {
+    const [user, bea, ana] = [await makeUser(), await makeUser({ name: "Bea" }), await makeUser()];
+    const f = await makeProject({ members: [user, bea, ana] });
+    const task = await makeTask(f);
+    await loginAs(ana);
+    const root = expectOk(await addComment(task.id, "¿Quién puede?"));
+    await loginAs(user);
+    const KEY = randomUUID();
+    const body = `Que lo mire ${mentionToken("Bea", bea.id)}`;
+    const cut = await db.taskComment.create({ data: { taskId: task.id, authorId: user.id, body, parentId: root.id, clientRequestId: KEY, createdAt: new Date(Date.now() - 5000) } });
+    const notices = async () => (await db.notification.findMany({ where: { commentId: cut.id }, orderBy: { type: "asc" }, select: { type: true, userId: true } })).map((n) => [n.type, n.userId]);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(expectOk(await addComment(task.id, body, root.id, KEY)).id, cut.id);
+      assert.deepEqual((await notices()).sort(), [["MENTION", bea.id], ["REPLY", ana.id]]);
+    }
+    // Con la tarea recién creada, igual: la mención de la descripción y el aviso a su responsable.
+    const TASK_KEY = randomUUID();
+    const input = { projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: "Con corte", description: body, assigneeId: ana.id, clientRequestId: TASK_KEY };
+    const made = await db.task.create({ data: { ...input, position: 1, createdById: user.id, createdAt: new Date(Date.now() - 5000) } });
+    for (let i = 0; i < 2; i++) {
+      assert.equal(expectOk(await createTask(input)).id, made.id);
+      assert.deepEqual((await db.notification.findMany({ where: { taskId: made.id }, select: { type: true, userId: true } })).map((n) => [n.type, n.userId]), [["MENTION", bea.id]]);
+      assert.equal(await db.pendingAssignedNotice.count({ where: { taskId: made.id } }), 1);
+    }
   });
 
   test("dos peticiones a la vez con la misma clave crean un solo comentario", async () => {

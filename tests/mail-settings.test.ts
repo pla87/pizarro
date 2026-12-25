@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
 import { configWarnings } from "../src/lib/doctor-core";
 import { describe, test } from "node:test";
+import { makeT } from "../src/i18n/core";
 import {
-  envMailConfig, formatFrom, withSenderName, GMAIL_PRESET, isLocalSmtpHost, parseMailSettings, resolveMailConfig, sanitizeSmtpError, smtpErrorHint, smtpPlaintextAllowed, validateMailSettings, EMPTY_MAIL_SETTINGS,
+  emailCodeWarning, envMailConfig, formatFrom, withSenderName, GMAIL_PRESET, isLocalSmtpHost, parseMailSettings, resolveMailConfig, sanitizeSmtpError, smtpErrorHint, smtpPlaintextAllowed, validateMailSettings, EMPTY_MAIL_SETTINGS,
 } from "../src/lib/mail-settings-core";
 
 const saved = { ...EMPTY_MAIL_SETTINGS, host: "smtp.example.com", port: 587, secure: false, user: "u@example.com", fromName: "Pizarro", fromAddress: "p@example.com", hasPassword: true };
 
 describe("ajustes de email (parte pura)", () => {
+  test("desactivar el email: se dice quién entra con un código por email y se quedaría fuera", () => {
+    const es = makeT("es");
+    assert.equal(emailCodeWarning({ count: 0, me: false }, es), "");
+    assert.match(emailCodeWarning({ count: 1, me: true }, es), /^Tú entras con un código .* no podrás volver a entrar\. Antes hay que cambiar a la app de autenticación/);
+    assert.match(emailCodeWarning({ count: 1, me: false }, es), /^1 persona entra /);
+    assert.match(emailCodeWarning({ count: 3, me: true }, es), /^3 personas, y tú entre ellas, /);
+    assert.match(emailCodeWarning({ count: 3, me: false }, makeT("en")), /^3 people sign in with a code sent by email/);
+  });
+
   test("preajuste de Gmail", () => {
     assert.deepEqual({ ...GMAIL_PRESET }, { host: "smtp.gmail.com", port: 465, secure: true });
   });

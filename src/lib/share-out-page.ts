@@ -3,8 +3,10 @@ import { escapeHtml } from "./html-escape";
 import { formatDate } from "./format";
 import { formatSize } from "./format-size";
 import { withoutEmptyFormSections } from "./form-sections";
+import { tooHeavyMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
+import { BOX_FILLER, emptyBoxes } from "./list-marker";
 import { MAX_SHARE_COMMENT, type ShareNotice } from "./share-out-core";
 import type { T } from "../i18n/core";
 
@@ -63,6 +65,13 @@ export interface SharePageData {
 export const shareAttachmentPath = (token: string, attachmentId: string, inline: boolean | "thumb" | "open" = false): string =>
   `/x/${encodeURIComponent(token)}/a/${encodeURIComponent(attachmentId)}${inline === "thumb" ? "?inline=thumb" : inline === "open" ? "?inline=open" : inline ? "?inline=1" : ""}`;
 
+/** Lo que una página de «Compartir fuera» dedica a leer Markdown: mil tareas normales no llegan a la mitad. */
+const PAGE_MARKDOWN_MS = 1000;
+/** Y lo que pueden ocupar ya con formato (un enlace por referencia, «[a]», se repite entero cada vez que se usa). */
+const PAGE_MARKDOWN_CHARS = 10_000_000;
+/** Uno solo, por cada letra escrita (los cortos, hasta 200.000): con los enlaces, las tablas y las imágenes de verdad no llega a la mitad. */
+const MARKDOWN_GROWTH = 30;
+
 const ATTACHMENT_SRC = /^\/api\/attachments\/([A-Za-z0-9_-]{1,40})(?:\?[^#\s]*)?$/;
 
 /** ¿Lleva a algún sitio de la propia instalación (relativo, ancla o con su mismo origen)? */
@@ -81,7 +90,7 @@ function internalHref(href: string, appOrigin: string | null): boolean {
  * Markdown de una descripción o un comentario a HTML seguro para la página. `attachments`: ids de los adjuntos de ESA
  * tarea; una imagen o un enlace a otro adjunto (de otra tarea) se queda en su texto. Sin HTML en bruto.
  */
-export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null }): string {
+export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null; /** Lo que le queda a la página para el Markdown: milisegundos y letras. */ budget?: { ms: number; chars: number } }): string {
   const marked = new Marked({ gfm: true, breaks: true });
   const lines = new Map<Token, Token[]>();
   const own = (href: string): string | null => {
@@ -90,6 +99,9 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   };
   // Dentro de un enlace, la imagen va sin el suyo propio (un <a> dentro de otro no es válido y el navegador lo parte).
   let inLink = 0;
+  // Se deja de leer en cuanto pasa del tope, no al final: con el tiempo ya gastado no servía de nada.
+  const max = Math.max(200_000, markdown.length * MARKDOWN_GROWTH);
+  let written = 0;
   marked.use({
     // Lo que sigue a cada casilla en su línea, para su nombre (sin él, el lector de pantalla no decía de qué era).
     walkTokens: (token) => {
@@ -102,7 +114,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       html: ({ text }) => escapeHtml(text),
       checkbox(token) {
         // Ya escapado (también las comillas): se quitan las etiquetas y queda texto que vale dentro de un atributo.
-        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(/\s+/g, " ").trim();
+        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(BOX_FILLER, "").replace(/\s+/g, " ").trim();
         return `<input ${token.checked ? 'checked="" ' : ""}disabled="" type="checkbox"${label ? ` aria-label="${label}"` : ""}> `;
       },
       link({ href, tokens }) {
@@ -113,6 +125,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
         } finally {
           inLink--;
         }
+        if ((written += href.length + inner.length) > max) throw new RangeError();
         if (href === UNDERLINE_HREF) return `<u>${inner}</u>`;
         const id = own(href);
         if (id) return `<a href="${escapeHtml(shareAttachmentPath(opts.token, id))}">${inner}</a>`;
@@ -130,7 +143,21 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       },
     },
   });
-  return marked.parse(mentionsToPlain(underlineToLink(markdown)), { async: false });
+  const source = mentionsToPlain(underlineToLink(emptyBoxes(markdown, BOX_FILLER)));
+  // Demasiado anidado (o algo que marked no sabe leer): el texto tal cual. Uno solo no puede dejar sin página a los demás.
+  const plain = () => `<p class="plain">${escapeHtml(mentionsToPlain(markdown))}</p>`;
+  if ((opts.budget && (opts.budget.ms <= 0 || opts.budget.chars <= 0)) || tooHeavyMarkdown(source)) return plain();
+  const start = performance.now();
+  try {
+    const html = marked.parse(source, { async: false });
+    if (html.length > max) return plain();
+    if (opts.budget) opts.budget.chars -= html.length;
+    return html;
+  } catch {
+    return plain();
+  } finally {
+    if (opts.budget) opts.budget.ms -= performance.now() - start;
+  }
 }
 
 const CSS = `
@@ -141,7 +168,7 @@ main{max-width:760px;margin:0 auto;padding:16px}h1{font-size:1.35rem;margin:8px 
 .muted{color:var(--muted);font-size:.85rem}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
 .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}.badge{font-size:.75rem;font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid currentColor}
 .done{color:var(--ok)}.notice{border-left:4px solid var(--brand);padding:8px 12px;background:var(--card);border-radius:8px;margin:12px 0}.notice.err{border-color:var(--warn)}
-.desc img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:6px}.desc{overflow-wrap:anywhere}.card{overflow-wrap:anywhere}.desc pre{overflow-x:auto;white-space:pre}.desc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:10px 0}.desc th,.desc td{border:1px solid var(--cell);padding:4px 8px;vertical-align:top;overflow-wrap:break-word;min-width:6em}.desc th:not([align]),.desc td:not([align]){text-align:left}.desc th{background:var(--bg);font-weight:600}ul.sub{list-style:none;padding:0;margin:6px 0}ul.sub li{margin:2px 0}
+.desc img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:6px}.desc{overflow-wrap:anywhere}.plain{white-space:pre-wrap}.card{overflow-wrap:anywhere}.desc pre{overflow-x:auto;white-space:pre}.desc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:10px 0}.desc th,.desc td{border:1px solid var(--cell);padding:4px 8px;vertical-align:top;overflow-wrap:break-word;min-width:6em}.desc th:not([align]),.desc td:not([align]){text-align:left}.desc th{background:var(--bg);font-weight:600}ul.sub{list-style:none;padding:0;margin:6px 0}ul.sub li{margin:2px 0}
 ul.files{padding-left:18px;margin:6px 0}ul.files li.img{list-style:none;margin-left:-18px;margin-bottom:8px}ul.files li.img img{display:block;max-width:200px;max-height:140px;width:auto;height:auto;border:1px solid var(--line);border-radius:6px;margin-bottom:2px}.by{margin:0}a{color:var(--brand)}form{margin:8px 0 0}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input,textarea,button{font:inherit;color:inherit}input,textarea{font-size:16px}input[type=date],textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 textarea{width:100%;min-height:70px}button{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
@@ -160,6 +187,7 @@ function noticeText(n: ShareNotice, t: T, opts: { startDate: string | null; loca
       ? { text: t("La fecha no puede ser anterior al {date}.", { date: day(opts.startDate, opts.locale) }), error: true }
       : { text: t("No se ha podido guardar: revisa los datos."), error: true };
     case "same": return { text: t("La fecha no ha cambiado."), error: false };
+    case "moved": return { text: t("El equipo ha cambiado la fecha mientras tanto: es la que ves ahora. Si no te sirve, cámbiala otra vez."), error: true };
     case "done": return { text: t("Tarea marcada como hecha."), error: false };
     case "due": return { text: t("Fecha cambiada."), error: false };
     case "comment": return { text: t("Comentario publicado."), error: false };
@@ -183,11 +211,16 @@ export const shareExpiryDay = (iso: string, locale: string, timeZone: string): s
 
 /** La página con las tareas publicadas. */
 export function sharePageHtml(d: SharePageData, t: T): string {
-  const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin });
+  // Entre todas las descripciones y comentarios: cientos de textos retorcidos no paran el servidor (el resto sale sin formato).
+  const budget = { ms: PAGE_MARKDOWN_MS, chars: PAGE_MARKDOWN_CHARS };
+  const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin, budget });
   const when = (iso: string) => formatDate(iso, "dateTime", d.locale);
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;
-  const noticeStart = d.tasks.find((x) => x.id === d.noticeTaskId)?.startDate ?? null;
-  const notice = d.notice ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
+  const noticeTask = d.tasks.find((x) => x.id === d.noticeTaskId);
+  const noticeStart = noticeTask?.startDate ?? null;
+  // «Hecha» sigue en la dirección (`?m=done`): al recargar, si el equipo la ha devuelto a su columna, ya no es verdad.
+  const undone = d.notice === "done" && noticeTask && !noticeTask.done;
+  const notice = d.notice && !undone ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
   const tasks = d.tasks.map((task) => {
     const ids = new Set(task.attachments.map((a) => a.id));
     const title = escapeHtml(mentionsToPlain(task.title));
@@ -220,7 +253,7 @@ export function sharePageHtml(d: SharePageData, t: T): string {
     if (d.canMarkDone && !task.done) {
       forms.push(`<form method="post" action="${action(task.id)}"><input type="hidden" name="op" value="done"><button type="submit"${of}>${escapeHtml(t("Marcar como hecha"))}</button></form>`);
     }
-    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
+    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><input type="hidden" name="was" value="${escapeHtml(task.dueDate ?? "")}"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
     parts.push(forms.join(""));
     parts.push(`<h3>${escapeHtml(t("Comentarios"))}</h3>`);
     if (!task.comments.length) parts.push(`<p class="muted">${escapeHtml(t("Aún no hay comentarios."))}</p>`);
@@ -264,10 +297,13 @@ export function shareDownHtml(lang: "es" | "en", t: T, retry: string, comment?: 
 
 /**
  * Un comentario que no se ha guardado (un tope, demasiado largo, la tarea ya no está…): por qué, y el texto escrito para
- * copiarlo. La página no tiene JavaScript: al volver a la lista, la caja saldría vacía. `list`: la dirección de la lista.
+ * copiarlo. La página no tiene JavaScript: al volver a la lista, la caja saldría vacía. `list`: la dirección de la lista, o
+ * null si el enlace ya no sirve («revoked», «expired»).
  */
-export function shareUnsentHtml(lang: "es" | "en", t: T, list: string, comment: string, notice: ShareNotice): string {
+export function shareUnsentHtml(lang: "es" | "en", t: T, list: string | null, comment: string, notice: ShareNotice | "revoked" | "expired"): string {
   const title = escapeHtml(t("Tu comentario no se ha enviado"));
-  const why = noticeText(notice, t, { startDate: null, locale: lang }).text;
-  return documentHtml(lang, t("Tu comentario no se ha enviado"), `<div class="card"><h1>${title}</h1><p>${escapeHtml(why)}</p><p>${escapeHtml(t("Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea><p><a href="${escapeHtml(list)}">${escapeHtml(t("Volver a la lista"))}</a></p></div>`);
+  const why = notice === "revoked" ? t("Esta lista de tareas ya no está disponible. Contacta con la persona que te ha dado el enlace.")
+    : notice === "expired" ? t("Esta lista de tareas ha caducado. Contacta con la persona que te ha dado el enlace.")
+      : noticeText(notice, t, { startDate: null, locale: lang }).text;
+  return documentHtml(lang, t("Tu comentario no se ha enviado"), `<div class="card"><h1>${title}</h1><p>${escapeHtml(why)}</p><p>${escapeHtml(t("Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea>${list === null ? "" : `<p><a href="${escapeHtml(list)}">${escapeHtml(t("Volver a la lista"))}</a></p>`}</div>`);
 }

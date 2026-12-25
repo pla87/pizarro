@@ -59,10 +59,12 @@
 // Ctrl+V sobre una tarea abierta (o en el tablero) es más estricto (strictJsonFormat): solo si el portapapeles es
 // exactamente un objeto JSON con su marcador `format`, sin nada alrededor.
 
+import { parseJson } from "./json-guard";
 import { esT, type Locale, type T } from "@/i18n/shared";
 import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
+import { BOXES, BULLETS } from "./list-marker";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
 import { slugify } from "./search-accents";
 import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
@@ -391,6 +393,9 @@ function assignee(v: unknown): TaskJsonInput["assignee"] | undefined {
   return { ...(id ? { id } : {}), ...(name ? { name } : {}), ...(email ? { email } : {}) };
 }
 
+/** «- [x] Texto», «[ ] Texto», «☑ Texto», «* Texto»: [1] lo de dentro de la casilla, [2] la casilla dibujada, [3] el texto. */
+const SUBTASK_MARK = new RegExp(`^\\s*(?:[${BULLETS}]\\s+)?(?:(?:\\[([ xX✓✔]?)\\]|([${BOXES}]))\\s*)?(.*)$`, "s");
+
 function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
   if (v === null) return [];
   const list = typeof v === "string" ? v.split(/\r?\n/) : Array.isArray(v) ? v : undefined;
@@ -410,10 +415,10 @@ function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
       if (own) out.push({ text: own, done });
       continue;
     }
-    // «- [x] Texto», «[ ] Texto», «* Texto»: la casilla marca si está hecha y la viñeta se quita.
-    const m = /^\s*(?:[-*•]\s+)?(?:\[([ xX✓✔]?)\]\s*)?(.*)$/s.exec(raw)!;
-    if (m[1] !== undefined) done = m[1].trim() !== "";
-    const t = m[2]!.replace(/\s+/g, " ").trim();
+    // La casilla marca si está hecha y la viñeta se quita.
+    const m = SUBTASK_MARK.exec(raw)!;
+    if (m[1] !== undefined || m[2] !== undefined) done = m[1] !== undefined ? m[1].trim() !== "" : m[2] !== "☐";
+    const t = m[3]!.replace(/\s+/g, " ").trim();
     if (t) out.push({ text: t, done: done ?? false });
   }
   return out;
@@ -665,6 +670,8 @@ export const severalTasksText = (read: Pick<TasksTextParse, "total" | "uncounted
 
 /** Intentos de buscar el cierre de un `{` o `[` que no se cierra: cada uno recorre el resto del texto. */
 const UNBALANCED_RETRIES = 16;
+/** … y lo que recorren entre todos: con 5 MB, dieciséis vueltas eran casi un segundo. */
+const UNBALANCED_CHARS = 16_000_000;
 
 /**
  * Final (índice siguiente al cierre) del valor JSON que empieza en `start` (`{` o `[`), contando llaves y corchetes fuera
@@ -711,6 +718,7 @@ function jsonValuesIn(s: string, limit: number): unknown[] {
   // Los trozos que no se pueden leer van como UNREADABLE, en su sitio: así cada tarea conserva su número en el texto.
   const values: unknown[] = [];
   let retries = 0;
+  let scanned = 0;
   let unclosed = false;
   let i = 0;
   // Siguiente «{» y siguiente «[»: se vuelven a buscar solo cuando ya han quedado atrás (buscar siempre las dos desde `i`
@@ -733,13 +741,13 @@ function jsonValuesIn(s: string, limit: number): unknown[] {
       // Sin cierre: quizá la llave era del texto y la tarea viene después. Unos pocos intentos y se deja. Si al final no
       // sale nada y lo que no se cerraba parecía JSON (un objeto con claves, cortado), cuenta como uno que no se pudo leer.
       unclosed ||= s.indexOf('":', open) >= 0;
-      if (++retries > UNBALANCED_RETRIES) break;
+      if (++retries > UNBALANCED_RETRIES || (scanned += s.length - open) > UNBALANCED_CHARS) break;
       i = open + 1;
       continue;
     }
     const slice = s.slice(open, end);
     try {
-      values.push(JSON.parse(slice));
+      values.push(parseJson(slice));
     } catch {
       if (slice.includes('":') || slice.includes('" :')) values.push(UNREADABLE);
     }

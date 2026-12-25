@@ -1,9 +1,10 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
+import { cn } from "./cn";
 import { trapTab } from "./focusTrap";
 import { useBackToClose } from "./useBackToClose";
 
@@ -21,7 +22,15 @@ interface Props {
   onClose: () => void;
 }
 
-/** Imagen a pantalla completa. Se cierra con la X, tocando fuera de la imagen o con Escape (solo ella, no el modal de debajo). */
+/** Lo que hay que deslizar el dedo para pasar de imagen; menos, vuelve a su sitio. */
+const SWIPE_PX = 50;
+/** Lo que se mueve el dedo antes de saber si va de lado (pasar de imagen) o arriba y abajo (nada). */
+const SWIPE_AXIS_PX = 8;
+
+/**
+ * Imagen a pantalla completa. Se cierra con la X, tocando fuera de la imagen o con Escape (solo ella, no el modal de debajo).
+ * Con varias, las flechas o deslizar el dedo pasan de una a otra; ampliada con dos dedos, el dedo la recorre.
+ */
 export function Lightbox({ images, index, onIndexChange, onClose }: Props) {
   const t = useT();
   const stateRef = useRef({ images, index, onIndexChange, onClose });
@@ -68,6 +77,32 @@ export function Lightbox({ images, index, onIndexChange, onClose }: Props) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // Ampliada con dos dedos: el gesto de un dedo vuelve a ser del navegador (mover lo que se ve).
+  const [pinched, setPinched] = useState(false);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const onResize = () => setPinched(view.scale > 1.01);
+    onResize();
+    view.addEventListener("resize", onResize);
+    return () => view.removeEventListener("resize", onResize);
+  }, []);
+
+  const imgRef = useRef<HTMLImageElement>(null);
+  const swipe = useRef<{ id: number; x: number; y: number; dx: number; sideways: boolean } | null>(null);
+  const place = (dx: number) => {
+    const el = imgRef.current;
+    if (!el) return;
+    el.style.transition = dx ? "none" : "";
+    el.style.transform = dx ? `translateX(${dx}px)` : "";
+  };
+  const endSwipe = (pass: boolean) => {
+    const s = swipe.current;
+    swipe.current = null;
+    place(0);
+    if (pass && s?.sideways && Math.abs(s.dx) >= SWIPE_PX) go(s.dx < 0 ? 1 : -1);
+  };
+
   const image = images[index];
   if (!image || typeof document === "undefined") return null;
   const many = images.length > 1;
@@ -76,17 +111,40 @@ export function Lightbox({ images, index, onIndexChange, onClose }: Props) {
   return createPortal(
     <div
       ref={rootRef}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4 sm:p-8"
+      // Sin desplazamiento del navegador: deslizar a la derecha era su «atrás» y cerraba la imagen.
+      className={cn("fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black/85 p-4 sm:p-8", !pinched && "touch-pinch-zoom")}
       role="dialog"
       aria-modal="true"
       aria-label={t("Imagen ampliada")}
       onClick={onClose}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse") return;
+        // Un segundo dedo es ampliar, no pasar de imagen.
+        if (swipe.current || !e.isPrimary) return endSwipe(false);
+        if (many && !pinched) swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, sideways: false };
+      }}
+      onPointerMove={(e) => {
+        const s = swipe.current;
+        if (!s || e.pointerId !== s.id) return;
+        const dx = e.clientX - s.x, dy = e.clientY - s.y;
+        if (!s.sideways) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_AXIS_PX) return;
+          if (Math.abs(dy) >= Math.abs(dx)) return endSwipe(false);
+          s.sideways = true;
+        }
+        s.dx = dx;
+        place(dx);
+      }}
+      onPointerUp={(e) => { if (e.pointerId === swipe.current?.id) endSwipe(true); }}
+      onPointerCancel={() => endSwipe(false)}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={image.src}
         alt={image.alt ?? ""}
-        className="max-h-full max-w-full rounded-lg object-contain"
+        draggable={false}
+        className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-150 motion-reduce:transition-none"
         onClick={(e) => e.stopPropagation()}
       />
       <button

@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { absoluteDataPaths } from "./local-paths.mjs";
 import { databaseUrlProblem, pendingMigrationsReason } from "./migrate.mjs";
 import { shutdownAsIfSigterm, watchParent } from "./parent-watch.mjs";
+import { portProblem, portProblemText } from "./port-free.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 Object.assign(process.env, absoluteDataPaths(process.env, root));
@@ -93,6 +94,14 @@ const pending = await pendingMigrationsReason(fileURLToPath(new URL("..", import
 if (pending) {
   console.error(`[start] La base de datos no está al día con las migraciones (${pending}).`);
   console.error("[start] Aplícalas antes de arrancar: npx prisma migrate deploy");
+  process.exit(1);
+}
+
+// Los mismos valores que server.js (PORT, y HOSTNAME o todas las direcciones).
+const port = Number.parseInt(process.env.PORT ?? "", 10) || 3000;
+const busy = await portProblem(port, process.env.HOSTNAME || "0.0.0.0");
+if (busy) {
+  console.error(`[start] ${portProblemText(busy, port)}`);
   process.exit(1);
 }
 

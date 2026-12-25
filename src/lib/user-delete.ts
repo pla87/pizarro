@@ -1,14 +1,17 @@
 import "server-only";
-import { encodeLabel, type Label } from "./undo-label";
+import { assignedLabel, encodeLabel } from "./undo-label";
 import type { Prisma } from "@/generated/prisma/client";
 import { ADMINS_LOCK_NAME } from "./advisory-locks";
 import { db } from "./db";
+import { retryDeadlock } from "./deadlock";
 import { AppError, notFound } from "./errors";
 import { revokeGoogleToken } from "./google";
 import { logEvent } from "./log";
 import { notifyProjectsToTeam } from "./notify";
-import { purgeProject } from "./project-delete";
+import { pendingPurgeKey, purgeProject } from "./project-delete";
+import { publishChange } from "./realtime";
 import { revokeProject, revokeUser } from "./revoke";
+import { shareRevokedExcerpt } from "./notification-text";
 import { discardUserTransfers } from "./transfer-jobs";
 import { discardUndo } from "./undo";
 import { deletionBlockFor, deletionBlockMessage, type DeletionBlockInfo } from "./user-delete-core";
@@ -100,7 +103,8 @@ interface EraseResult {
  * miembros (los ven los administradores, como un proyecto de equipo cuyo único miembro se ha ido; los miembros
  * desactivados que tuviera salen de él y sus tarjetas quedan sin asignar, como en removeProjectMember); queda anotado en el
  * registro de actividad. Los que vengan en `deleteProjects` (los que se le enseñaron a quien confirma) se borran después,
- * con todo lo que tienen, si siguen privados y sin miembros; si el borrado falla, pasan también a ser de equipo. Los
+ * con todo lo que tienen, si siguen privados y sin miembros; si el borrado falla, quedan marcados y lo termina el
+ * mantenimiento (purgePendingProjects): se pidió que desaparecieran, así que no pasan a ser de equipo ni los ve nadie. Los
  * privados con más miembros siguen privados, sin la persona. Los que pasan a ser de equipo se avisan a los demás
  * administradores activos (notifyProjectsToTeam). `self`: lo pide la propia persona (el mensaje va en primera
  * persona). `actor`: quién lo hace, para el registro.
@@ -108,8 +112,11 @@ interface EraseResult {
 export async function eraseUser(userId: string, opts: { self: boolean; deleteProjects?: readonly string[]; actor?: { id: string; name: string } }): Promise<EraseResult> {
   const wanted = new Set(opts.deleteProjects ?? []);
   const google = await db.googleAccount.findUnique({ where: { userId }, select: { refreshTokenEnc: true } });
-  const { solo, userName, reportsOff } = await db.$transaction(async (tx) => {
+  const { solo, userName, reportsOff, scheduledOff, seenIn } = await retryDeadlock(() => db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMINS_LOCK_NAME}))::text`;
+    // Su fila, bloqueada desde ya: una importación o un «hacer privado» suyos a medias (la tienen cogida por la clave ajena)
+    // terminan antes de mirar sus proyectos, y lo que empiece después falla. Si no, quedaba un privado sin nadie, invisible.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
     const block = await deletionBlock(userId, tx);
     if (block) throw opts.self ? await deletionBlockError(block) : new AppError("Debe quedar al menos un administrador activo.");
     // Ya es seguro que se borra (nadie más puede borrar o degradar administradores mientras dure el candado): ahora
@@ -117,10 +124,19 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     await discardUndo({ userId });
     await discardUserTransfers(userId);
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
-    // Informes semanales que iban a su dirección: se desactivan. Sin la cuenta, esa dirección ya no es de nadie y
-    // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador).
+    // Informes semanales que iban a su dirección (activados o no): se quitan. Sin la cuenta, esa dirección ya no es de nadie,
+    // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador) y seguiría a la vista
+    // en los ajustes del proyecto. La baja que dio de otro informe tampoco conserva su dirección.
     const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: sameText(user.email) }, select: { projectId: true } });
-    if (reportsOff.length) await tx.reportSchedule.updateMany({ where: { projectId: { in: reportsOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    // Los que programó para otra dirección tampoco saldrían (sin quien los configuró no se mandan): se apagan ya, para que en
+    // Ajustes no figuren como activos hasta el día en que tocaba.
+    const scheduledOff = await tx.reportSchedule.findMany({ where: { enabled: true, createdById: userId, NOT: { recipient: sameText(user.email) } }, select: { projectId: true } });
+    await tx.reportSchedule.updateMany({ where: { projectId: { in: scheduledOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    // Dónde se le ve (miembro, responsable de tareas o de una columna): los tableros abiertos dejan de ofrecerle al terminar.
+    const seenIn = await tx.project.findMany({ where: { OR: [{ members: { some: { userId } } }, { adminPicks: { some: { userId } } }, { tasks: { some: { assigneeId: userId, archivedAt: null } } }, { columns: { some: { assigneeId: userId } } }] }, select: { id: true } });
+    await tx.reportSchedule.deleteMany({ where: { recipient: sameText(user.email) } });
+    await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(user.email) }, data: { unsubscribedEmail: null, unsubscribedAt: null } });
+    await tx.$executeRaw`UPDATE "ReportSchedule" SET "earlierUnsubscribed" = ARRAY(SELECT e FROM unnest("earlierUnsubscribed") e WHERE lower(e) <> lower(${user.email})) WHERE cardinality("earlierUnsubscribed") > 0`;
     // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
     // miembros): se decide con quien queda de verdad.
     await tx.$queryRaw`SELECT p."id" FROM "Project" p JOIN "ProjectMember" m ON m."projectId" = p."id" WHERE m."userId" = ${userId} AND p."isPrivate" ORDER BY p."id" FOR NO KEY UPDATE OF p`;
@@ -135,23 +151,48 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     }
     const toTeam = solo.filter((p) => !wanted.has(p.id)).map((p) => p.id);
     if (toTeam.length) await tx.project.updateMany({ where: { id: { in: toTeam } }, data: { isPrivate: false, privateOwnerId: null } });
+    // Los que se borran con la cuenta, marcados aquí mismo: aunque el borrado falle o el servidor se apague, se hará.
+    const marked = solo.filter((p) => wanted.has(p.id)).map((p) => ({ key: pendingPurgeKey(p.id), value: "" }));
+    if (marked.length) await tx.appState.createMany({ data: marked, skipDuplicates: true });
     await tx.taskEvent.updateMany({ where: { userId }, data: { userName: "" } });
-    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre. Si otra cuenta se llama igual, se
-    // dejan: no se sabe de cuál de las dos hablan.
+    // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre, se llamara como se llamara
+    // entonces: llevan su id (assignedLabel). Y lo mismo en lo guardado para deshacer un borrado (o rehacer), donde volvería
+    // con la tarea; ahí también va el nombre de sus propias líneas.
+    const gone = encodeLabel({ k: "Asignó la tarea a {name}", p: { name: { k: "Usuario eliminado" } } });
+    const person = encodeLabel(assignedLabel("", userId)).slice(0, -'"name":""}}'.length);
+    await tx.taskEvent.updateMany({ where: { label: { startsWith: person } }, data: { label: gone } });
+    // Dentro del JSON guardado, la etiqueta es a su vez un texto entre comillas: se cambia entera, hasta sus comillas de cierre.
+    const REST = String.raw`([^"\\]|\\.)*"`;
+    const swaps = [
+      { find: JSON.stringify(person).slice(0, -1), to: JSON.stringify(gone) },
+      { find: `"userId": ${JSON.stringify(userId)}, "userName": "`, to: `"userId": ${JSON.stringify(userId)}, "userName": ""` },
+    ];
+    for (const { find, to } of swaps) {
+      const [pattern, by] = [find.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&") + REST, to.replaceAll("\\", "\\\\")];
+      await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = regexp_replace("ops"::text, ${pattern}, ${by}, 'g')::jsonb, "events" = regexp_replace("events"::text, ${pattern}, ${by}, 'g')::jsonb WHERE strpos("ops"::text, ${find}) > 0 OR strpos("events"::text, ${find}) > 0`;
+    }
+    // Las líneas de antes de llevar el id solo se reconocen por el nombre. Si otra cuenta se llama igual, se dejan: no se
+    // sabe de cuál de las dos hablan.
     if (!(await tx.user.count({ where: { id: { not: userId }, name: user.name } }))) {
-      const assigned = (name: string | Label) => encodeLabel({ k: "Asignó la tarea a {name}", p: { name } });
-      await tx.taskEvent.updateMany({ where: { label: assigned(user.name) }, data: { label: assigned({ k: "Usuario eliminado" }) } });
-      // Las mismas líneas guardadas para deshacer un borrado (o rehacer): al volver la tarea volvía con ellas el nombre.
-      const [from, to] = [assigned(user.name), assigned({ k: "Usuario eliminado" })].map((l) => JSON.stringify(l));
+      const old = encodeLabel({ k: "Asignó la tarea a {name}", p: { name: user.name } });
+      await tx.taskEvent.updateMany({ where: { label: old }, data: { label: gone } });
+      const [from, to] = [JSON.stringify(old), JSON.stringify(gone)];
       await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = replace("ops"::text, ${from}, ${to})::jsonb, "events" = replace("events"::text, ${from}, ${to})::jsonb WHERE strpos("ops"::text, ${from}) > 0 OR strpos("events"::text, ${from}) > 0`;
+      // Y lo mismo en los avisos de otras personas que la nombran en su texto (quién revocó un enlace, quién dejó el informe
+      // semanal) y en los títulos de deshacer de una columna «Asignación a persona».
+      await tx.notification.updateMany({ where: { type: "REPORT_UNSUBSCRIBED", excerpt: user.name.slice(0, 200) }, data: { excerpt: "" } });
+      const revoker = shareRevokedExcerpt(user.name, "");
+      await tx.$executeRaw`UPDATE "Notification" SET "excerpt" = substr("excerpt", ${revoker.length}::int) WHERE "type" = 'SHARE_REVOKED' AND starts_with("excerpt", ${revoker})`;
+      const named = `"name":${JSON.stringify(user.name)}`;
+      await tx.$executeRaw`UPDATE "UndoEntry" SET "label" = replace("label", ${named}, '"name":{"k":"Usuario eliminado"}') WHERE strpos("label", ${named}) > 0 AND "label" LIKE '%persona%'`;
     }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).
     await tx.columnShare.updateMany({ where: { generatedById: userId }, data: { generatedById: null } });
     await tx.columnShare.updateMany({ where: { revokedById: userId }, data: { revokedById: null } });
     await tx.user.delete({ where: { id: userId } });
-    return { solo, userName: user.name, reportsOff };
+    return { solo, userName: user.name, reportsOff, scheduledOff, seenIn };
     // Con muchos ficheros que liberar, el descarte del deshacer puede tardar más que los 5 s por defecto.
-  }, { timeout: 120_000 });
+  }, { timeout: 120_000 }));
   revokeUser(userId);
   for (const r of reportsOff) {
     logEvent({
@@ -159,22 +200,30 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
       userId: opts.actor?.id ?? null, userName: opts.actor?.name ?? null, projectId: r.projectId, details: { deletedUserId: userId },
     });
   }
+  for (const r of scheduledOff) {
+    logEvent({
+      level: "warn", category: "notify", action: "report.scheduleDisabled", label: { k: "Informe semanal desactivado: se ha borrado la cuenta de quien lo programó, «{name}»", p: { name: userName } },
+      userId: opts.actor?.id ?? null, userName: opts.actor?.name ?? null, projectId: r.projectId, details: { deletedUserId: userId },
+    });
+  }
+  // Los tableros abiertos de otras personas: ya no sale como responsable ni se le puede asignar o mencionar.
+  for (const p of seenIn) publishChange({ projectId: p.id, userId: null, action: "users.eraseUser", full: true });
   // Ya sin la cuenta: que Google retire también el permiso de Drive que había dado.
   if (google) await revokeGoogleToken(google.refreshTokenEnc);
   const result: EraseResult = { toTeam: solo.filter((p) => !wanted.has(p.id)), deleted: [] };
   for (const p of solo.filter((x) => wanted.has(x.id))) {
-    // Solo si sigue privado y sin miembros (nadie se ha unido entretanto).
-    if (!(await db.project.count({ where: { id: p.id, isPrivate: true, members: { none: {} } } }))) continue;
     try {
-      await purgeProject(p.id);
-      result.deleted.push(p);
+      // Solo si sigue privado y sin miembros (nadie se ha unido entretanto).
+      if (await db.project.count({ where: { id: p.id, isPrivate: true, members: { none: {} } } })) {
+        await purgeProject(p.id);
+        result.deleted.push(p);
+      }
+      await db.appState.deleteMany({ where: { key: pendingPurgeKey(p.id) } });
     } catch (err) {
-      // La cuenta ya no existe: el fallo se registra en vez de devolver un error que diría que no se ha borrado, y el
-      // proyecto pasa a ser de equipo (privado y sin miembros nadie podría verlo).
+      // La cuenta ya no existe: el fallo se registra en vez de devolver un error que diría que no se ha borrado. El proyecto
+      // sigue privado y marcado: el mantenimiento lo vuelve a intentar cada hora.
       console.error("[users] no se pudo borrar un proyecto privado de la cuenta borrada", err);
       logEvent({ level: "error", category: "system", action: "users.privateProjectPurgeFailed", label: { k: "No se pudo borrar un proyecto privado de una cuenta borrada" }, projectId: p.id, details: { error: err instanceof Error ? err.message : String(err) } });
-      const { count } = await db.project.updateMany({ where: { id: p.id, isPrivate: true, members: { none: {} } }, data: { isPrivate: false, privateOwnerId: null } }).catch(() => ({ count: 0 }));
-      if (count) result.toTeam.push(p);
     }
   }
   for (const p of result.toTeam) {

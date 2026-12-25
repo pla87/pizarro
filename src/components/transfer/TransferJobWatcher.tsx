@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useT } from "@/i18n/client";
 import { useToast } from "@/components/ui/Toast";
 import { TRANSFER_QUEUED_EVENT, ackJob, claimNotice, isFinal, shownJobs, watchingJobs, type TransferJobView } from "./client";
+import { importIssueCount } from "./ImportIssues";
 import { downloadUrl } from "./TransferJobs";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 
@@ -62,7 +63,9 @@ export function TransferJobWatcher() {
         } else {
           const name = job.result && "counts" in job.result ? job.result.name : "";
           safeRefresh();
-          toast(t("Proyecto «{name}» importado.", { name }), "success", job.projectId ? { label: t("Abrir proyecto"), onClick: () => router.push(`/p/${job.projectId}`) } : undefined);
+          // Lo que no ha entrado se lee en la lista de importaciones: con el diálogo cerrado no se había dicho.
+          const issues = job.result && "warnings" in job.result ? importIssueCount(job.result) : 0;
+          toast(issues ? t("Proyecto «{name}» importado, pero algo no ha entrado. Está en Nuevo proyecto → Importar desde un archivo → Importaciones recientes.", { name }) : t("Proyecto «{name}» importado.", { name }), issues ? "info" : "success", job.projectId ? { label: t("Abrir proyecto"), onClick: () => router.push(`/p/${job.projectId}`) } : undefined);
         }
       }
       if (jobs.some((j) => !isFinal(j.status))) timer = setTimeout(check, POLL_MS);

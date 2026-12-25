@@ -10,6 +10,7 @@ import {
   hashShareToken, inShareGrace, isShareNotice, isShareTokenShape, MAX_SHARE_PAGE_COMMENTS, newShareToken, parseShareDate,
   SHARE_LIMITS, SHARE_PAGE_CSP, SHARE_TOKEN_LENGTH, shareFormAllowed, shareIpKey, shareKeyOf, shareNotifyBucket, shareResponseHeaders, shareUrl,
 } from "../src/lib/share-out-core";
+import { escapeHtml } from "../src/lib/html-escape";
 import { shareAttachmentPath, shareExpiryDay, shareMarkdownHtml, shareMessageHtml, sharePageHtml, shareUnsentHtml, type SharePageData } from "../src/lib/share-out-page";
 import { excerpt } from "../src/lib/mentions";
 import { rateLimit } from "../src/lib/rate-limit";
@@ -125,6 +126,36 @@ test("ronda 72: pulsar una imagen de la descripción la abre en otra pestaña (?
     assert.equal(out.match(/<a /g)?.length, 1, out);
     assert.ok(out.includes(img), out);
   }
+});
+
+test("un texto demasiado anidado no deja la página sin abrir: sale tal cual, escapado", () => {
+  const opts = { token: "tok", attachments: new Set<string>(), appOrigin: null };
+  for (const body of [">".repeat(2000), "- ".repeat(990) + "<b>fin</b>", "1. ".repeat(600) + "fin", ">- ".repeat(600), "*a ".repeat(330) + " a*".repeat(330)]) {
+    assert.equal(shareMarkdownHtml(body, opts), `<p class="plain">${escapeHtml(body)}</p>`);
+  }
+  // Lo que alguien escribe de verdad conserva su formato.
+  assert.match(shareMarkdownHtml("> > cita\n\n- a\n  - b\n    - **c**", opts), /<blockquote>[\s\S]*<ul>[\s\S]*<strong>c<\/strong>/);
+});
+
+test("cientos de textos retorcidos no paran el servidor: al gastar su tiempo, el resto de la página sale sin formato", () => {
+  const opts = { token: "tok", attachments: new Set<string>(), appOrigin: null };
+  const budget = { ms: 50, chars: 1e7 };
+  const heavy = "_a_".repeat(2_600);
+  const start = performance.now();
+  const out = Array.from({ length: 300 }, () => shareMarkdownHtml(heavy, { ...opts, budget }));
+  assert.ok(performance.now() - start < 1500);
+  assert.ok(out[0]!.includes("<em>") && budget.ms <= 0);
+  assert.equal(out[299], `<p class="plain">${heavy}</p>`);
+  assert.match(shareMarkdownHtml("**a**", { ...opts, budget: { ms: 50, chars: 1000 } }), /<strong>a<\/strong>/);
+  // Un enlace por referencia que se repite entero: se deja de leer en cuanto pasa del tope, sin escribirlos todos.
+  const repeated = `[a]: http://e.com/${"&".repeat(1500)}\n\n${"[a]\n".repeat(1200)}`;
+  assert.match(shareMarkdownHtml(repeated, opts), /^<p class="plain">/);
+  // Lo que ocuparía mucho más que lo escrito (un enlace largo usado miles de veces), tal cual; y la página entera tiene su tope.
+  const refs = `[a]: https://example.com/${"x".repeat(9_000)}\n\n${"[a]\n".repeat(2_700)}`;
+  assert.ok(shareMarkdownHtml(refs, opts).length < 2 * refs.length);
+  assert.match(shareMarkdownHtml(refs.replace(/x{9000}/, "x"), opts), /<a href="https:\/\/example\.com\/x"/);
+  const some = { ms: 1e9, chars: 1000 };
+  assert.deepEqual(Array.from({ length: 80 }, () => shareMarkdownHtml("**a**", { ...opts, budget: some }).includes("<strong>")).filter(Boolean).length, 39);
 });
 
 test("ronda 93: cada casilla «- [ ]» se llama como el texto de su línea, sin abrir la puerta a HTML de la persona", () => {
@@ -364,8 +395,13 @@ test("página: quién la comparte, imágenes como bloque, miniaturas de los adju
   assert.ok(sharePageHtml(pageData({ notice: "early", noticeTaskId: "t1", tasks: [dated] }), t).includes("La fecha no puede ser anterior al 1 de diciembre de 2026."));
   assert.ok(sharePageHtml(pageData({ notice: "same", noticeTaskId: "t1" }), t).includes("La fecha no ha cambiado."));
   assert.ok(sharePageHtml(pageData({ notice: "invalid", noticeTaskId: "t1" }), t).includes("No se ha podido guardar: revisa los datos."));
+  // Recargada con la tarea de vuelta en su columna: ya no dice que está hecha. Y la fecha que se veía va en el formulario.
+  assert.ok(!sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1" }), t).includes("Tarea marcada como hecha."));
+  assert.ok(sharePageHtml(pageData({ notice: "moved", noticeTaskId: "t1" }), t).includes("El equipo ha cambiado la fecha mientras tanto"));
+  assert.ok(sharePageHtml(pageData(), t).includes('<input type="hidden" name="was" value="2026-12-03">'));
   // El aviso, en la tarjeta de su tarea; sin tarea, arriba del todo.
-  const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1" }), t);
+  const doneTask = { ...pageData().tasks[0]!, done: true };
+  const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1", tasks: [doneTask] }), t);
   const card = here.slice(here.indexOf('<section class="card" id="t-t1">'));
   assert.ok(card.startsWith('<section class="card" id="t-t1"><p class="notice"') && card.includes("Tarea marcada como hecha."));
   assert.equal(here.split("Tarea marcada como hecha.").length - 1, 1, "una sola vez");

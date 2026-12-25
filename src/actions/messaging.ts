@@ -9,9 +9,10 @@ import { describeAction } from "@/lib/action-context";
 import { onlySent } from "@/lib/changed-fields";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { inTurn } from "@/lib/in-turn";
 import { appUrl } from "@/lib/mail";
 import { getMyChannels } from "@/lib/messaging";
-import { clearTelegram, loadMessagingConfig, saveTelegramToken, saveWhatsappSettings as persistWhatsapp, setTelegramEnabled, setWhatsappCodeTemplateError, setWhatsappEnabled } from "@/lib/messaging-config";
+import { clearTelegram, loadMessagingConfig, saveTelegramToken, saveWhatsappSettings as persistWhatsapp, setTelegramEnabled, setWhatsappCodeTemplateError, setWhatsappEnabled, whatsappSettingsVersion } from "@/lib/messaging-config";
 import {
   classifyFailure, isTelegramToken, isWhatsappToken, maskPhone, MessagingApiError, normalizeWhatsappCode, safeEqual, scrubSecrets, telegramStartUrl, telegramTestText, validateWhatsappSettings, whatsappCodeLang,
   WHATSAPP_CODE_ATTEMPTS, WHATSAPP_CODE_MINUTES, WHATSAPP_SAMPLE_CODE, WHATSAPP_TESTS_PER_DAY, whatsappTemplateProblem, type WhatsappSettingsInput,
@@ -142,10 +143,12 @@ interface WhatsappForm extends WhatsappSettingsInput {
   token?: string;
   /** Borrar el token guardado (vuelve a usarse WHATSAPP_TOKEN, si el servidor la define). */
   clearToken?: boolean;
+  /** Versión del formulario que se abrió (MessagingAdminView.whatsapp.version). */
+  since?: string;
 }
 
 export async function saveWhatsappSettings(form: WhatsappForm) {
-  return runAction({ name: "settings.saveWhatsapp" }, async () => {
+  return runAction({ name: "settings.saveWhatsapp" }, () => inTurn("whatsapp-settings", async () => {
     await requireAdmin();
     const checked = validateWhatsappSettings(form);
     if (!checked.ok) throw new AppError(checked.error);
@@ -158,18 +161,18 @@ export async function saveWhatsappSettings(form: WhatsappForm) {
     const enabled = before.whatsappSettings.enabled === null ? before.whatsapp.active : undefined;
     // Sin el campo (una llamada anterior a este ajuste), se conserva el tope diario guardado.
     const value = form.dailyLimit === undefined ? { ...checked.value, dailyLimit: before.whatsappSettings.dailyLimit === null ? "" : String(before.whatsappSettings.dailyLimit) } : checked.value;
-    const change = await persistWhatsapp(value, { token, clearToken: Boolean(form.clearToken), enabled });
+    const change = await persistWhatsapp(value, { token, clearToken: Boolean(form.clearToken), enabled, since: form.since });
     // Otro token: el rechazo del anterior ya no vale (si el nuevo tampoco sirve, lo dirá el próximo envío).
     if (token || form.clearToken) clearWhatsappAuthError();
-    const cfg = (await loadMessagingConfig({ fresh: true })).whatsapp;
+    const { whatsapp: cfg, whatsappSettings } = await loadMessagingConfig({ fresh: true });
     describeAction("Cambió la configuración de WhatsApp", {
       template: cfg.templateName, lang: cfg.templateLang, langEn: checked.value.templateLangEn || null, codeTemplate: cfg.codeTemplateName, codeLang: cfg.codeTemplateLang,
       codeLangEn: cfg.codeTemplateLangEn || null, dailyLimit: cfg.dailyLimit,
       complete: cfg.complete, active: cfg.active, authChange: change,
     });
     revalidatePath("/admin/integrations");
-    return { complete: cfg.complete, active: cfg.active };
-  });
+    return { complete: cfg.complete, active: cfg.active, version: whatsappSettingsVersion(whatsappSettings) };
+  }));
 }
 
 export async function setWhatsappActive(enabled: boolean) {

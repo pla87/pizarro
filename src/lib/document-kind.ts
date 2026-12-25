@@ -84,6 +84,27 @@ function validUtf8(b: Uint8Array, cut = false): boolean {
   }
 }
 
+/**
+ * ¿Es UTF-8 con algún byte dañado (un registro cortado, un carácter de otra codificación pegado en medio)? Sí, si trae más
+ * caracteres de varios bytes bien formados que bytes que no encajan: en un texto latino de una sola codificación de 8 bits es
+ * al revés (cada tilde es un byte suelto, y dos seguidos que formen UTF-8 casi no se dan). Un carácter a medias al final no
+ * cuenta como dañado.
+ */
+export function damagedUtf8(b: Uint8Array): boolean {
+  let good = 0, bad = 0;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i]!;
+    if (c < 0x80) continue;
+    const more = c >= 0xc2 && c <= 0xdf ? 1 : c >= 0xe0 && c <= 0xef ? 2 : c >= 0xf0 && c <= 0xf4 ? 3 : 0;
+    let n = 0;
+    while (n < more && i + n + 1 < b.length && (b[i + n + 1]! & 0xc0) === 0x80) n++;
+    if (more && n === more) good++;
+    else if (!more || i + n + 1 < b.length) bad++;
+    i += n;
+  }
+  return good > bad;
+}
+
 /** Texto sin caracteres de control raros (salvo tabulador, saltos de línea y de página). */
 function plainText(s: string): boolean {
   return !/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(s);
@@ -117,6 +138,8 @@ export function looksLikeText(buf: Uint8Array): boolean {
   }
   if (sample.includes(0)) return false;
   if (validUtf8(sample, buf.length > sample.length)) return true;
+  // UTF-8 con algún byte dañado: los controles, como abajo, sin contar los bytes que son parte de un carácter.
+  if (damagedUtf8(sample)) return (new TextDecoder("utf-8").decode(sample).match(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g)?.length ?? 0) * 100 <= sample.length;
   // Windows-1252: los controles (y los 5 bytes sin asignar: 81, 8D, 8F, 90, 9D) no pueden pasar del 1 %.
   let odd = 0;
   for (const b of sample) {
@@ -144,8 +167,8 @@ const LATIN_8BIT = new Set(["windows-1252", "iso-8859-15"]);
 /**
  * Texto de un documento de Documentación para mostrarlo (el fichero guardado no se toca; la descarga lo entrega tal cual).
  * Orden: BOM (UTF-8, UTF-16 LE/BE); en HTML, la codificación declarada en los primeros bytes (menos UTF-16, que sin BOM no
- * puede ser, y las que el navegador no conoce); UTF-8 si es válido; y si no, Windows-1252 (que incluye Latin-1). Nunca
- * lanza. El saneado del HTML se aplica después, sobre el texto ya decodificado.
+ * puede ser, y las que el navegador no conoce); UTF-8 si es válido o si solo tiene algún byte dañado (sale «�» en su sitio,
+ * en vez de todas las tildes rotas); y si no, Windows-1252 (que incluye Latin-1). Nunca lanza. El saneado del HTML se aplica después, sobre el texto ya decodificado.
  *
  * Excepción al orden: un HTML que declara Latin-1, Windows-1252 o Latin-9 pero cuyo contenido es UTF-8 válido con algún
  * byte fuera de ASCII se lee como UTF-8. Es casi siempre un `<meta>` mal puesto (una plantilla antigua guardada en UTF-8):
@@ -169,7 +192,7 @@ export function decodeDocumentText(buf: Uint8Array, kind: DocumentKindName = "TE
       } catch { /* etiqueta desconocida: se sigue */ }
     }
   }
-  if (validUtf8(buf)) return new TextDecoder("utf-8").decode(buf);
+  if (validUtf8(buf) || damagedUtf8(buf)) return new TextDecoder("utf-8").decode(buf);
   return new TextDecoder("windows-1252").decode(buf);
 }
 

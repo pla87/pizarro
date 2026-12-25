@@ -345,7 +345,7 @@ if (only.includes("html")) {
     await L.waitFor(async () => (await L.q(`SELECT 1 FROM "ProjectDocument" WHERE "projectId"=$1 AND name=$2`, [p.id, name])).length === 1, { timeout: 15000 });
   }
   const docs = Object.fromEntries((await L.q(`SELECT id,name,kind FROM "ProjectDocument" WHERE "projectId"=$1`, [p.id])).map((d) => [d.name, d]));
-  L.eq("HTML: tipos de los documentos subidos", Object.fromEntries(Object.entries(docs).map(([n, d]) => [n, d.kind])), { "tema.html": "HTML", "guia.md": "MARKDOWN", "tema.pdf": "PDF", "tema.docx": "OTHER", "clase.pptx": "OTHER" });
+  L.eq("HTML: tipos de los documentos subidos", Object.fromEntries(Object.keys(files).map((n) => [n, docs[n]?.kind])), { "tema.html": "HTML", "guia.md": "MARKDOWN", "tema.pdf": "PDF", "tema.docx": "OTHER", "clase.pptx": "OTHER" });
   await page.reload();
   const open = async (name) => {
     await page.locator(`[data-doc-open="${docs[name].id}"]`).first().click();

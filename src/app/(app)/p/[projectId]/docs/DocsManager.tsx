@@ -30,7 +30,7 @@ import { resolveMarkdownUrl } from "@/lib/html-doc-links";
 import { refreshWhenOnline, reportOffline } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
 import { newRetryKey } from "@/lib/retry-key";
-import { normalizeSearch } from "@/lib/search-accents";
+import { normalizeSearch, searchWords } from "@/lib/search-accents";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
 import { actionThrowResult } from "@/lib/stale-action";
 import { afterModalHistory } from "@/components/ui/useBackToClose";
@@ -317,6 +317,9 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
 
   const needle = normalizeSearch(query.trim());
   const hasNotes = documents.some((d) => d.note);
+  // Cambia cuando cambia el texto de alguna nota: lo buscado se vuelve a mirar (si no, la nota a la que se le quitaba la
+  // palabra seguía en los resultados al cerrarla).
+  const notesVersion = documents.filter((d) => d.note).map((d) => `${d.id}${d.changedAt}${d.size}`).join();
   // También en el texto de las notas: lo busca el servidor, con una pequeña espera mientras se escribe.
   useEffect(() => {
     const q = query.trim();
@@ -332,12 +335,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       current = false;
       clearTimeout(timer);
     };
-  }, [query, projectId, hasNotes]);
+  }, [query, projectId, hasNotes, notesVersion]);
   const textSearch = noteHits && noteHits.q === query.trim() ? noteHits : null;
   const textHits = textSearch?.ids ?? null;
   const searchingNotes = hasNotes && query.trim().length >= NOTE_SEARCH_MIN_CHARS && !textSearch;
   const notesNotSearched = hasNotes && textSearch !== null && textSearch.ids === null;
-  const shown = needle ? documents.filter((d) => normalizeSearch(d.name).includes(needle) || (d.note && !!textHits?.has(d.id))) : documents;
+  const words = searchWords(needle);
+  const shown = needle ? documents.filter((d) => words.every((w) => normalizeSearch(d.name).includes(w)) || (d.note && !!textHits?.has(d.id))) : documents;
   // Fijados arriba («Notas generales»), en el orden en que se fijaron; el resto, como siempre.
   const pinned = shown.filter((d) => d.pinnedAt).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!));
   const unpinned = shown.filter((d) => !d.pinnedAt);
@@ -507,7 +511,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           }}
         />
       </div>
-      <p className="mb-4 text-sm text-slate-500">
+      <p className="mb-4 text-sm break-words text-slate-500">
         {t("Archivos de «{name}»: {count} de {max} · máximo {mb} MB por archivo.", { name: projectName, count: documents.length, max: maxCount, mb: fileMaxMb })}
       </p>
 
@@ -693,12 +697,23 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
   const [name, setName] = useState(doc.name);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(doc.name);
+  /** El nombre al empezar a cambiarlo: guardar sin tocarlo no deshace el cambio que haya hecho otra persona mientras tanto. */
+  const [draftFrom, setDraftFrom] = useState(doc.name);
   const renameForm = useRef<HTMLFormElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   // El tamaño de una nota cambia al escribir (el de la lista llega con el refresco al cerrar).
   const [size, setSize] = useState(doc.size);
   const [changedAt, setChangedAt] = useState(doc.changedAt);
+  // La lista nueva trae otro nombre, tamaño o fecha (lo ha cambiado otra persona, u otra pestaña): el visor también. Campo a
+  // campo, porque una lista pedida antes de un cambio de aquí todavía trae lo de antes.
+  const [listed, setListed] = useState(doc);
+  if (listed !== doc) {
+    setListed(doc);
+    if (doc.name !== listed.name) setName(doc.name);
+    if (doc.size !== listed.size) setSize(doc.size);
+    if (doc.changedAt !== listed.changedAt) setChangedAt(doc.changedAt);
+  }
   // Cerrado el visor, el guardado de lo último escrito puede llegar después: entonces refresca la lista (tamaño).
   const closed = useRef(false);
   const src = `/api/documents/${doc.id}`;
@@ -736,7 +751,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
 
   async function rename() {
     const next = draft.trim();
-    if (!next || next === name) return stopRenaming();
+    if (!next || next === name || next === draftFrom) return stopRenaming();
     setBusy(true);
     const res = await renameDocument(doc.id, next).catch((e: unknown) => actionThrowResult(e, t));
     setBusy(false);
@@ -777,7 +792,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <span dir="auto" className="truncate">{name}</span>
-            <button ref={renameButton} type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setEditing(true); }}>
+            <button ref={renameButton} type="button" className="btn-icon shrink-0" aria-label={t("Renombrar")} title={t("Renombrar")} onClick={() => { setDraft(name); setDraftFrom(name); setEditing(true); }}>
               <Pencil size={14} />
             </button>
           </span>

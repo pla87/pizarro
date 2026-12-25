@@ -1,13 +1,12 @@
 // Pestañas abiertas antes de un despliegue: su código llama a acciones que el servidor nuevo ya no tiene.
 // Next lanza entonces «Failed to find Server Action …» (o «Server Action … was not found on the server»).
 
-import { isNetworkError, OFFLINE_MESSAGE, reportOffline } from "./connection";
+import { isNetworkError, NEW_VERSION_EVENT, OFFLINE_MESSAGE, reportOffline } from "./connection";
 
 /** Acción de una versión anterior: el servidor se ha actualizado y la página tiene el código viejo. */
 export const STALE_ACTION = /Server Action .* was not found on the server|Failed to find Server Action|older or newer deployment/i;
 
-/** Evento de window con el que cualquier código cliente pide mostrar el aviso de versión nueva. */
-export const NEW_VERSION_EVENT = "pz:new-version";
+export { NEW_VERSION_EVENT };
 
 export function isStaleActionError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";

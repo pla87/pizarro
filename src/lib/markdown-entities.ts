@@ -3,7 +3,26 @@
 // los caracteres tal cual los escribió la persona; solo se conserva la entidad donde el carácter
 // cambiaría el significado (un `>` al principio de línea sería una cita; `<letra` parecería HTML).
 
+import { tidyUnderline } from "./markdown-underline";
+
 const ENTITY: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'", apos: "'", nbsp: " " };
+
+// Entidades HTML con nombre que se escriben a mano en Markdown («&copy;», «&eacute;»): las del 161 al 255 en su orden y las
+// tipográficas de siempre. Sin las del Markdown (lt, gt, amp, quot), que tienen su propio trato.
+const LATIN1 =
+  "iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest " +
+  "Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig " +
+  "agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+const TYPOGRAPHIC = "euro € hellip … ndash – mdash — lsquo ‘ rsquo ’ sbquo ‚ ldquo “ rdquo ” bdquo „ lsaquo ‹ rsaquo › bull • dagger † Dagger ‡ permil ‰ trade ™ larr ← uarr ↑ rarr → darr ↓ harr ↔ infin ∞ ne ≠ le ≤ ge ≥ asymp ≈ minus − radic √ sum ∑ prod ∏ check ✓ hearts ♥";
+const NAMED = new Map<string, string>([["nbsp", "\u00a0"], ...LATIN1.split(" ").map((name, i): [string, string] => [name, String.fromCharCode(161 + i)])]);
+TYPOGRAPHIC.split(" ").forEach((name, i, all) => i % 2 === 0 && NAMED.set(name, all[i + 1]!));
+
+/** La entidad con nombre con la que empieza `text` y su carácter, o null («&copy; 2026» → «&copy;», «©»). */
+export function namedEntityAt(text: string): { raw: string; char: string } | null {
+  const m = /^&([A-Za-z][A-Za-z0-9]{1,9});/.exec(text);
+  const char = m && NAMED.get(m[1]!);
+  return char ? { raw: m[0], char } : null;
+}
 
 /** Todas las entidades a su carácter (para textos planos como la release). */
 export function decodeEntities(text: string): string {
@@ -14,13 +33,26 @@ export function decodeEntities(text: string): string {
 function decodeProse(text: string): string {
   return text
     .replace(/&lt;(?![A-Za-z/!?])/g, "<")
-    .replace(/(^|\n)([ \t]*(?:[-*+] |\d+[.)] )?)&gt;/g, "$1$2\\>")
+    .replace(/(^|\n)((?:[ \t]*(?:>|[-*+]|\d+[.)])(?=[ \t]))*[ \t]*)&gt;/g, "$1$2\\>")
     .replace(/&gt;/g, ">")
     .replace(/&amp;(?!#?\w+;)/g, "&");
 }
 
 /** Markdown que sale del editor con barra → Markdown con los caracteres reales. */
 export function normalizeEditorMarkdown(raw: string): string {
+  return tidyUnderline(plainUrls(decodeEditorEntities(raw)));
+}
+
+/**
+ * Una dirección escrita sin que el editor la haya hecho enlace (al final del texto, por ejemplo) sale con sus «_» escapados,
+ * y al verla se cortaba ahí («https://example.com/mi\_página»): el enlace que hace Pizarro toma la dirección tal cual.
+ */
+function plainUrls(md: string): string {
+  if (!/\\[_~*]/.test(md) || !/https?:\/\/|www\./.test(md)) return md;
+  return md.replace(/\\[\\`]|```[\s\S]*?```|`[^`\n]+`|\[(?:\\[^\n]|[^[\]\\\n])*\]\([^\n]*?\)|(?<![A-Za-z0-9/])((?:https?:\/\/|www\.)[^\s<>]+)/g, (m, url?: string) => (url ? url.replace(/\\([_~*])/g, "$1") : m));
+}
+
+function decodeEditorEntities(raw: string): string {
   // Lo que sobra al final: TipTap guarda cada párrafo vacío como «&nbsp;» y un salto de línea como dos espacios; tras pegar
   // queda un párrafo vacío detrás y la descripción se guardaba con «  \n\n\n» o «&nbsp;» al final.
   const md = raw.replace(/(?:\s|&nbsp;)+$/, "");

@@ -12,6 +12,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { logout } from "@/actions/auth";
 import { useT } from "@/i18n/client";
+import type { T } from "@/i18n/shared";
 import { createProject, listProjectStarts } from "@/actions/projects";
 import { projectOutsideList } from "@/actions/project-visit";
 import type { CurrentUser } from "@/lib/session";
@@ -26,7 +27,11 @@ import { clearDraftsOnLogout } from "./board/drafts";
 import { OPEN_PROJECT_MENU_EVENT } from "./board/shortcuts";
 import { filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
+import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
+import { installInvalidReveal } from "./ui/revealInvalid";
+import { installFocusKeeper } from "./ui/focusKeeper";
+import { installSelectKeys } from "./ui/selectKeys";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
 import { Presence } from "./board/Presence";
@@ -48,8 +53,9 @@ import { ToastProvider, useToast } from "./ui/Toast";
 import { useEscapeClose } from "./ui/useEscapeClose";
 import { useBackToClose } from "./ui/useBackToClose";
 import { useFocusTrap } from "./ui/focusTrap";
+import { useRefreshOnBack } from "@/components/useRefreshOnBack";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
-import { loadWhenOnline } from "@/lib/connection";
+import { installPageRetry, loadWhenOnline } from "@/lib/connection";
 import { holdPage } from "@/lib/leave-guard";
 import { newRetryKey } from "@/lib/retry-key";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -71,12 +77,14 @@ interface Props {
   outsideProject?: { id: string; name: string } | null;
   /** El proyecto de la página cargada usa releases (columna «Siguiente salto» o alguna hecha); sin dato, se enseña «Releases». */
   releaseNav?: { id: string; show: boolean } | null;
-  /** Copia de seguridad atrasada ("shrunk": mucho menor que la última buena): punto de aviso junto a «Administración» (solo admins). */
-  backupAlert?: boolean | "shrunk";
+  /** Copia de seguridad atrasada ("shrunk": mucho menor que la última buena; "testFailed": no pasó la prueba de restauración): punto de aviso junto a «Administración» (solo admins). */
+  backupAlert?: BackupDot;
   /** Versión nueva de Pizarro sin descartar: punto de aviso junto a «Administración» (solo admins). */
   updateAvailable?: boolean;
   /** Disco de las subidas casi lleno (por debajo de HEALTH_MIN_FREE_MB): punto de aviso junto a «Administración» (solo admins). */
   diskLow?: boolean;
+  /** El reloj del servidor ha dado un salto (solo administradores). */
+  clockJumped?: boolean;
   /** Recordatorio de licencia para este administrador: destino de «Comprar» (null: no se muestra). */
   licenseNudge?: string | null;
   /** «Informar de un error o enviar una sugerencia» (null: no es una build oficial sin modificar y no hay botón). */
@@ -99,7 +107,11 @@ export function AppShell(props: Props) {
   );
 }
 
-function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, licenseNudge = null, feedback = null, children }: Props) {
+type BackupDot = boolean | "shrunk" | "testFailed";
+const backupDotText = (dot: BackupDot, t: T) =>
+  dot === "shrunk" ? t("La última copia es mucho menor que la anterior") : dot === "testFailed" ? t("La última prueba de restauración ha fallado") : t("Copia de seguridad atrasada");
+
+function Shell({ user, projects: listed, version, unread: serverUnread, accessRequests = 0, lastProjectId = null, outsideProject = null, releaseNav = null, backupAlert = false, updateAvailable = false, diskLow = false, clockJumped = false, licenseNudge = null, feedback = null, children }: Props) {
   useFocusRingScroll();
   useServerReleaseNav(releaseNav);
   const t = useT();
@@ -146,7 +158,13 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   // Mover/copiar texto arrastrado entre campos (incluido el editor TipTap).
   useEffect(() => installDragMove(), []);
   useEffect(() => installKeyRepeatGuard(), []);
+  useEffect(() => installInvalidReveal(), []);
+  useEffect(() => installDoubleTapGuard(), []);
+  useEffect(() => installSelectKeys(), []);
+  useEffect(() => installFocusKeeper(), []);
   useEffect(() => installKeyboardInset(), []);
+  useEffect(() => installPageRetry(), []);
+  useRefreshOnBack(pathname);
 
   useEffect(() => {
     // Recuerda el último proyecto para abrirlo directamente en la próxima visita.
@@ -159,7 +177,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   if (licenseNudge && licenseNudge !== nudgeHref) setNudgeHref(licenseNudge);
 
   const sidebar = (
-    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} accessRequests={accessRequests} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} releaseNav={releaseNav} />
+    <Sidebar user={user} projects={projects} current={current} version={version} pathname={pathname} unread={unread} accessRequests={accessRequests} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} clockJumped={clockJumped} releaseNav={releaseNav} />
   );
 
   return (
@@ -184,8 +202,8 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
           {/* Borde derecho y velo más oscuro en modo oscuro: sin ellos el menú se fundía con la página de detrás (R72M1).
               Cualquier enlace del menú lo cierra: el cierre por cambio de ruta no basta para los que se quedan en la
               misma («Archivadas» es `/p/<id>?archivadas=1`, el tablero que ya se ve). */}
-          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-[calc(18rem+env(safe-area-inset-left))] max-w-[85vw] flex-col pl-[env(safe-area-inset-left)] border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) setDrawerOpen(false); }}>
-            <button ref={drawerCloseRef} className="btn-icon absolute top-3 right-3" onClick={() => setDrawerOpen(false)} aria-label={t("Cerrar menú")}>
+          <aside id="app-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("Menú")} className="absolute top-0 left-0 flex h-dvh max-h-full w-[calc(18rem+env(safe-area-inset-left))] max-w-[85vw] flex-col pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] border-r border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" onClick={(e) => { if ((e.target as Element).closest?.("a[href]")) setDrawerOpen(false); }}>
+            <button ref={drawerCloseRef} className="btn-icon absolute top-[calc(env(safe-area-inset-top)+0.75rem)] right-3" onClick={() => setDrawerOpen(false)} aria-label={t("Cerrar menú")}>
               <X size={18} />
             </button>
             {sidebar}
@@ -194,7 +212,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:hidden dark:border-slate-800 dark:bg-slate-900">
+        <header className="flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:hidden dark:border-slate-800 dark:bg-slate-900">
           <button ref={drawerOpenerRef} className="btn-icon" onClick={() => setDrawerOpen(true)} aria-label={t("Abrir menú")} aria-expanded={drawerOpen} aria-haspopup="dialog" aria-controls={drawerOpen ? "app-drawer" : undefined}>
             <Menu size={20} />
           </button>
@@ -364,13 +382,14 @@ function AccessRequestsBubble({ count, className }: { count: number; className?:
   );
 }
 
-function Sidebar({ user, projects, current, version, pathname, unread, accessRequests, backupAlert, updateAvailable, diskLow, releaseNav }: {
+function Sidebar({ user, projects, current, version, pathname, unread, accessRequests, backupAlert, updateAvailable, diskLow, clockJumped, releaseNav }: {
   releaseNav: Props["releaseNav"];
   unread: number;
   accessRequests: number;
-  backupAlert: boolean | "shrunk";
+  backupAlert: BackupDot;
   updateAvailable: boolean;
   diskLow: boolean;
+  clockJumped: boolean;
   user: CurrentUser;
   projects: ShellProject[];
   current: ShellProject | null;
@@ -424,11 +443,12 @@ function Sidebar({ user, projects, current, version, pathname, unread, accessReq
           {backupAlert && (
             <span
               className="h-2 w-2 rounded-full bg-amber-500" role="img"
-              aria-label={backupAlert === "shrunk" ? t("La última copia es mucho menor que la anterior") : t("Copia de seguridad atrasada")}
-              title={backupAlert === "shrunk" ? t("La última copia es mucho menor que la anterior") : t("Copia de seguridad atrasada")}
+              aria-label={backupDotText(backupAlert, t)}
+              title={backupDotText(backupAlert, t)}
             />
           )}
           {diskLow && <span className="h-2 w-2 rounded-full bg-red-500" role="img" aria-label={t("El disco del servidor está casi lleno")} title={t("El disco del servidor está casi lleno")} />}
+          {clockJumped && <span className="h-2 w-2 rounded-full bg-amber-500" role="img" aria-label={t("El reloj del servidor ha dado un salto")} title={t("El reloj del servidor ha dado un salto")} />}
           {updateAvailable && <span className="h-2 w-2 rounded-full bg-sky-500" role="img" aria-label={t("Hay una versión nueva de Pizarro")} title={t("Hay una versión nueva de Pizarro")} />}
         </NavLink>}
         <InstallApp />

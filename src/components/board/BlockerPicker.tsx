@@ -1,13 +1,14 @@
 "use client";
 
 import { Lock, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { blockerCandidates, blockerIsDone } from "@/lib/blocked";
 import { mentionsToPlain } from "@/lib/mentions";
 import type { BoardTask } from "@/lib/types";
 import { normalizeSearch } from "@/lib/search-accents";
 import { MentionText } from "../ui/MentionText";
+import { focusWhenGone } from "../ui/keep-focus";
 import { isPendingCopy } from "./groupDrag";
 import { useBoard, useTasks } from "./context";
 
@@ -47,9 +48,16 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
   };
   const { shown: candidates, more } = searching ? blockerCandidates(task.id, tasks, columns, matches, MAX_RESULTS) : { shown: [], more: 0 };
 
-  const pick = (x: BoardTask) => {
+  // Al cerrar el buscador o quitar el bloqueo, el foco queda en «Elegir tarea…» o «Cambiar…».
+  const change = useRef<HTMLButtonElement>(null);
+  const backToChange = () => focusWhenGone(document.activeElement, () => change.current);
+  const stopSearching = () => {
+    backToChange();
     setSearching(false);
     setQuery("");
+  };
+  const pick = (x: BoardTask) => {
+    stopSearching();
     onChange({ id: x.id, title: x.title });
   };
 
@@ -70,13 +78,13 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
             )}
             {done && <span className="ml-1 text-xs text-slate-500">{t("(terminada)")}</span>}
           </p>
-          <button type="button" className="btn-icon h-7 w-7 shrink-0" onClick={() => onChange(null)} aria-label={t("Quitar el bloqueo")} title={t("Quitar el bloqueo")}>
+          <button type="button" className="btn-icon h-7 w-7 shrink-0" onClick={() => { backToChange(); onChange(null); }} aria-label={t("Quitar el bloqueo")} title={t("Quitar el bloqueo")}>
             <X size={15} />
           </button>
         </div>
       )}
       {!searching ? (
-        <button type="button" className={`btn-secondary w-full justify-center py-1 text-xs${blocked ? " mt-1" : ""}`} onClick={() => setSearching(true)} aria-label={blocked ? t("Cambiar la tarea que bloquea") : t("Marcar como bloqueada por otra tarea")}>
+        <button ref={change} type="button" className={`btn-secondary w-full justify-center py-1 text-xs${blocked ? " mt-1" : ""}`} onClick={() => setSearching(true)} title={blocked ? t("Cambiar la tarea que bloquea") : t("Marcar como bloqueada por otra tarea")}>
           {blocked ? t("Cambiar…") : t("Elegir tarea…")}
         </button>
       ) : (
@@ -90,8 +98,7 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
               e.stopPropagation();
               if (e.key === "Escape") {
                 e.preventDefault();
-                setSearching(false);
-                setQuery("");
+                stopSearching();
               } else if (e.key === "Enter" && !e.nativeEvent.isComposing && candidates[0]) {
                 e.preventDefault();
                 pick(candidates[0]);
@@ -102,6 +109,10 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
             aria-controls={listId}
             maxLength={100}
           />
+          {/* Lo que ve quien mira la lista: cuántas hay y cuál elige Intro. */}
+          <p className="sr-only" role="status">
+            {candidates[0] && t("Intro elige «{title}». Coinciden: {n}", { title: mentionsToPlain(candidates[0].title), n: candidates.length + more })}
+          </p>
           <ul id={listId} className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white text-sm dark:border-slate-700 dark:bg-slate-900">
             {candidates.length === 0 && <li className="px-2.5 py-1.5 text-xs text-slate-500">{t("Ninguna tarea coincide.")}</li>}
             {candidates.map((x) => (
@@ -113,7 +124,7 @@ export function BlockerPicker({ task, onChange, onOpen }: { task: BoardTask; onC
             ))}
             {more > 0 && <li className="px-2.5 py-1.5 text-xs text-slate-500" data-blocker-more>{t("y {n} más: sigue escribiendo", { n: more })}</li>}
           </ul>
-          <button type="button" className="mt-1 text-xs text-slate-500 hover:underline" onClick={() => { setSearching(false); setQuery(""); }}>{t("Cancelar")}</button>
+          <button type="button" className="mt-1 text-xs text-slate-500 hover:underline" onClick={stopSearching}>{t("Cancelar")}</button>
         </div>
       )}
       {blocking.length > 0 && (

@@ -171,6 +171,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         accountEnd={
           tab === "cuenta" ? (
             <DeleteAccountSection
+              userId={user.id}
               block={block}
               privateProjects={privateProjects ?? []}
               twoFactor={row.twoFactorMethod}

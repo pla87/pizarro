@@ -1,11 +1,12 @@
 import "server-only";
 import { intlLocale, makeT, toLocale, type T } from "../i18n/core";
+import { storedText } from "./log-legacy";
 import { formatDateTimeZone } from "./format";
 import { getInstanceSettings } from "./instance";
 import { appUrl, escapeHtml, noReplyNote, sendMail, unsubscribeFooter, type MailMessage } from "./mail";
 import { unsubscribeLinks } from "./unsubscribe-links";
 import { TOKEN_TTL_MS } from "./auth-token-core";
-import { shrinkText, type BackupShrinkInfo } from "./backup-alert-core";
+import { shrinkText, type BackupShrinkInfo, type FailedRestoreTest } from "./backup-alert-core";
 import { EMAIL_CODE_TTL_MS } from "./two-factor-core";
 
 // Emails de cuentas (enlaces y avisos de seguridad). Cada uno sale en el idioma del destinatario;
@@ -247,7 +248,7 @@ export function sendAccountDeletedMail(user: Recipient): Promise<void> {
 }
 
 /** Aviso a los administradores: la última copia de seguridad correcta tiene más de 48 h (o no existe). */
-export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | null; external?: boolean; shrink?: BackupShrinkInfo }): Promise<void> {
+export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | null; external?: boolean; shrink?: BackupShrinkInfo; test?: FailedRestoreTest; key?: "missing" | "invalid" }): Promise<void> {
   const shrink = info.shrink;
   if (shrink) {
     return send(admin, admin.locale, (t) => ({
@@ -257,6 +258,20 @@ export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | n
         shrinkText(shrink, t, (iso) => formatDateTimeZone(iso, intlLocale(toLocale(admin.locale)), "dateTimeSeconds")),
         t("¿Se ha perdido la base de datos o el volumen? La retención conserva la última copia buena ({stem}) aunque ya le tocara borrarla.", { stem: shrink.goodStem }),
         t("Si has borrado datos a propósito, confírmalo en Administración → Copias de seguridad con «La reducción es correcta»."),
+      ],
+      button: { label: t("Abrir Copias de seguridad"), url: `${appUrl()}/admin/backups` },
+      note: t("Este aviso se repite como mucho una vez al día mientras el problema continúe."),
+    }));
+  }
+  const test = info.test;
+  if (test) {
+    return send(admin, admin.locale, (t) => ({
+      subject: t("Pizarro: la prueba de restauración de la copia ha fallado"),
+      paragraphs: [
+        t("Hola, {name}:", { name: admin.name }),
+        t("La prueba de restauración del {date} no ha salido bien: puede que la copia no sirva para recuperar los datos.", { date: formatDateTimeZone(test.at, intlLocale(toLocale(admin.locale))) }),
+        ...(test.error ? [t("Motivo: {error}", { error: storedText(test.error, t) })] : []),
+        t("Se repite sola cada día hasta que salga bien."),
       ],
       button: { label: t("Abrir Copias de seguridad"), url: `${appUrl()}/admin/backups` },
       note: t("Este aviso se repite como mucho una vez al día mientras el problema continúe."),
@@ -273,7 +288,9 @@ export function sendBackupAlertMail(admin: Recipient, info: { lastAt: string | n
         : info.lastAt
           ? t("La última copia de seguridad correcta es del {date}, hace más de 48 horas.", { date: formatDateTimeZone(info.lastAt, intlLocale(toLocale(admin.locale))) })
           : t("Todavía no hay ninguna copia de seguridad correcta y la clave BACKUP_KEY está configurada."),
-      t("Revisa los Logs de Administración y prueba «Crear copia ahora» en Administración → Copias de seguridad."),
+      info.key
+        ? `${info.key === "missing" ? t("No se hacen copias porque falta la variable BACKUP_KEY.") : t("No se hacen copias porque BACKUP_KEY no es una clave válida.")} ${t("Vuelve a poner la clave que guardaste fuera del servidor y reinicia Pizarro.")}`
+        : t("Revisa los Logs de Administración y prueba «Crear copia ahora» en Administración → Copias de seguridad."),
     ],
     button: { label: t("Abrir Copias de seguridad"), url: `${appUrl()}/admin/backups` },
     note: t("Este aviso se repite como mucho una vez al día mientras el problema continúe."),

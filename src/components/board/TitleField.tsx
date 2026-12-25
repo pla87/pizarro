@@ -42,6 +42,7 @@ export function TitleField({ value, onChange, onCommit, users }: {
   const hasMentions = splitMentions(value).some((p) => typeof p !== "string");
   const ref = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const after = useRef<HTMLSpanElement>(null);
   // Un salto de línea (dictado, arrastre) es un espacio: así no se pegan dos palabras.
   const setTitle = (v: string) => onChange(v.replace(/[ \t]*\n\s*/g, " "));
   /** Título listo para guardar: si pasa del máximo se recorta (sin partir emojis ni menciones) y se avisa. */
@@ -98,7 +99,9 @@ export function TitleField({ value, onChange, onCommit, users }: {
             // Con un método de entrada (IME) abierto, Enter confirma la composición: no guarda.
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              e.currentTarget.blur();
+              // El foco pasa a justo detrás del título, no a la página: el siguiente Tab sigue por ahí en vez de empezar
+              // por el principio. Al salir de la caja se guarda (onBlur).
+              after.current?.focus({ preventScroll: true });
             }
           }}
           rows={1}
@@ -114,6 +117,7 @@ export function TitleField({ value, onChange, onCommit, users }: {
       {/* El micrófono solo se ve al editar el título o mientras dicta (absoluto: no mueve nada; pulsarlo no quita el foco). */}
       {mic}
       <TitleLimitHint id={hintId} value={value} className="pl-1" />
+      <span ref={after} tabIndex={-1} className="sr-only" />
     </div>
   );
 }

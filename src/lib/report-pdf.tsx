@@ -432,7 +432,7 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
           <View style={{ marginBottom: 8 }} wrap={false}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
               <Text style={{ fontFamily: "Helvetica-Bold" }}>{t("Avance: {pct}%", { pct: k.progressPct })}</Text>
-              <Text style={s.small}>{t("{done} de {total} tarjetas terminadas", { done: num(k.done), total: num(k.total) })}</Text>
+              <Text style={s.small}>{k.total === 1 ? t("{done} de 1 tarjeta terminada", { done: num(k.done) }) : t("{done} de {total} tarjetas terminadas", { done: num(k.done), total: num(k.total) })}</Text>
             </View>
             <Bar value={k.progressPct} color={C.green} />
             <View style={[s.kpis, { marginTop: 8 }]}>
@@ -543,15 +543,21 @@ interface WeekPlanPdfInput {
 function weekPlanDoc(r: WeekPlanPdfInput, t: T, locale: string): PagedDoc {
   const byDay = r.groupBy === "day";
   const total = r.sections.reduce((n, sec) => n + sec.tasks.length, 0);
-  const titleWidth = byDay ? 52 : 50;
-  const cols: Col<WeekPlanTask>[] = [
-    { label: t("Tarea"), width: `${titleWidth}%`, render: (x) => x.title },
-    { label: t("Tipo"), width: "18%", render: (x) => x.kind },
-    byDay
-      ? { label: t("Responsable"), width: "30%", render: (x) => x.assigneeName ?? "—" }
-      // Sin fecha límite, dicho con palabras (como la sección «Sin fecha» del PDF por día): una raya sola pasaba por celda vacía.
-      : { label: t("Fecha"), width: "32%", render: (x) => (x.dueDate ? formatDay(x.dueDate, r.today, locale) : t("Sin fecha")) },
-  ];
+  // Sin fecha límite, dicho con palabras (como la sección «Sin fecha» del PDF por día): una raya sola pasaba por celda vacía.
+  const due = (width: string): Col<WeekPlanTask> => ({ label: t("Fecha"), width, render: (x) => (x.dueDate ? formatDay(x.dueDate, r.today, locale) : t("Sin fecha")) });
+  const who = (width: string): Col<WeekPlanTask> => ({ label: t("Responsable"), width, render: (x) => x.assigneeName ?? "—" });
+  /** «Otras fechas» no es un día: cada tarea dice el suyo (si no, no se distingue la vencida de la de la semana que viene). */
+  const layout = (key: string): { titleWidth: number; cols: Col<WeekPlanTask>[] } => {
+    const titleWidth = !byDay ? 50 : key === "other" ? 40 : 52;
+    return {
+      titleWidth,
+      cols: [
+        { label: t("Tarea"), width: `${titleWidth}%`, render: (x) => x.title },
+        { label: t("Tipo"), width: "18%", render: (x) => x.kind },
+        ...(!byDay ? [due("32%")] : key === "other" ? [who("24%"), due("18%")] : [who("30%")]),
+      ],
+    };
+  };
   const build = (big: boolean): Block[] => [
     {
       units: 8,
@@ -568,12 +574,15 @@ function weekPlanDoc(r: WeekPlanPdfInput, t: T, locale: string): PagedDoc {
         </>
       ),
     },
-    ...r.sections.flatMap((sec) => tableBlocks(sec.tasks, cols, (x) => rowUnits(x.title, titleWidth), big, (table, first) => (first ? (
-      <View>
-        <Text style={s.h3} minPresenceAhead={50}>{sec.label} <Text style={s.small}>({sec.tasks.length.toLocaleString(locale)})</Text></Text>
-        {table}
-      </View>
-    ) : table), 2)),
+    ...r.sections.flatMap((sec) => {
+      const { cols, titleWidth } = layout(sec.key);
+      return tableBlocks(sec.tasks, cols, (x) => rowUnits(x.title, titleWidth), big, (table, first) => (first ? (
+        <View>
+          <Text style={s.h3} minPresenceAhead={50}>{sec.label} <Text style={s.small}>({sec.tasks.length.toLocaleString(locale)})</Text></Text>
+          {table}
+        </View>
+      ) : table), 2);
+    }),
   ];
   return { title: `${t("Planificación semanal")} · ${r.project}`, build, footer: <Footer left={<>{r.project} · {r.column}</>} /> };
 }

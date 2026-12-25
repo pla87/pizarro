@@ -106,6 +106,14 @@ export function dueStatus(due: string | null, done: boolean, today: string): Due
   return "ok";
 }
 
+/**
+ * Fecha tecleada con el año en dos cifras: en un `<input type="date">`, «31/12/27» es «0027-12-31» (el año 27). Se entiende
+ * 2027; las demás se devuelven igual.
+ */
+export function fullYear(day: string): string {
+  return /^00\d\d-/.test(day) ? `20${day.slice(2)}` : day;
+}
+
 /** 2026-10-18 → "18 oct 2026" (o sin año si es el actual). */
 export function formatDay(iso: string, today?: string, locale = "es-ES"): string {
   const d = isoToDate(iso);

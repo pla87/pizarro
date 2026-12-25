@@ -368,6 +368,7 @@ if (only.includes("dlg")) {
   d = await promptDialog(mp, "Renombrar columna");
   await mp.screenshot({ path: `${SHOTS}/board-dlg-mobile-dark.png` });
   L.check("DLG móvil: en modo oscuro el cuadro no es blanco", (await d.evaluate((el) => getComputedStyle(el).backgroundColor)) !== "rgb(255, 255, 255)");
+  await L.sleep(600); // «Cancelar» puede caer donde se tocó «Renombrar»: tan seguido sería un doble toque y no cuenta
   await d.getByRole("button", { name: "Cancelar" }).tap();
   await d.waitFor({ state: "detached" });
   L.eq("DLG: ningún window.prompt/confirm/alert nativo", natives, []);

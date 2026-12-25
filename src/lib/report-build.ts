@@ -180,7 +180,8 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
   if (!project) return null;
 
   const today = todayIso(appTimeZone());
-  const [columns, tasks, deliverables, releases, kinds, [doneEvents, released], counts, subtaskGroups] = await Promise.all([
+  const recent = { gte: new Date(Date.now() - (RECENT_DONE_DAYS + 1) * 86_400_000) };
+  const [columns, tasks, deliverables, releases, kinds, [doneEvents, released], counts, subtaskGroups, archivedDone] = await Promise.all([
     // «Compartir fuera»: solo el estado del enlace (SHARE_BOARD_SELECT no lleva el token ni nada que lo revele).
     db.column.findMany({ where: { projectId }, orderBy: COLUMN_ORDER, select: { id: true, name: true, isDone: true, role: true, assigneeId: true, assignDueDays: true, ...(project.shareOutEnabled ? { share: { select: SHARE_BOARD_SELECT } } : {}) } }),
     db.task.findMany({
@@ -209,13 +210,25 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
     Promise.all([
       db.taskEvent.groupBy({ by: ["taskId"], where: { projectId, code: "done", task: { archivedAt: null } }, _max: { createdAt: true } }),
       db.releaseTask.findMany({
-        where: { taskId: { not: null }, release: { projectId, deployedAt: { gte: new Date(Date.now() - (RECENT_DONE_DAYS + 1) * 86_400_000) } } },
+        where: { taskId: { not: null }, release: { projectId, deployedAt: recent } },
         select: { taskId: true, release: { select: { deployedAt: true } } },
       }),
     ]),
     reportCounts(projectId, today, opts.locale),
     // Solo los recuentos de subtareas (hechas/total), agrupados en la BD: leer cada fila eran hasta 100 por tarea.
     db.subtask.groupBy({ by: ["taskId", "done"], where: { task: { projectId, archivedAt: null } }, _count: { _all: true } }),
+    // Terminadas hace poco y ya archivadas (a mano, solas o al desplegar con «Archivar»): siguen siendo «terminadas en los
+    // últimos 14 días». El mismo criterio que el resumen diario; solo salen en esa lista.
+    db.task.findMany({
+      where: { projectId, archivedAt: { not: null }, evergreen: false, OR: [{ events: { some: { code: "done", createdAt: recent } } }, { releases: { some: { release: { deployedAt: recent } } } }] },
+      orderBy: { archivedAt: "desc" },
+      take: 200,
+      select: {
+        id: true, title: true, kind: { select: { id: true, name: true } }, updatedAt: true,
+        events: { where: { code: "done" }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
+        releases: { select: { release: { select: { deployedAt: true } } } },
+      },
+    }),
   ]);
   const subtaskCounts = new Map<string, { total: number; done: number }>();
   for (const g of subtaskGroups) {
@@ -261,6 +274,11 @@ export async function generateProjectReportPdf(projectId: string, opts: PdfReque
         cost: task.cost?.toFixed(2) ?? null, costPaid: task.costPaid, estimatedHours: task.estimatedHours?.toFixed(2) ?? null, actualHours: task.actualHours?.toFixed(2) ?? null,
         priority: task.priority, client: task.client, startDate: dateToIso(task.startDate),
       },
+    })),
+    archivedDone: archivedDone.map((task) => ({
+      title: mentionsToPlain(task.title),
+      kind: localizeGeneralKind(task.kind, opts.locale).name,
+      doneAt: [...task.events.map((e) => e.createdAt), ...task.releases.map((x) => x.release.deployedAt)].map((d) => d.toISOString()).sort().at(-1) ?? task.updatedAt.toISOString(),
     })),
     deliverables: deliverables.map((d) => ({ ...d, dueDate: dateToIso(d.dueDate), progress: progress.get(d.id) })),
     releases: releases.map((r) => ({ number: r.number, title: r.title, day: todayIso(appTimeZone(), r.deployedAt), taskCount: r.taskCount })),

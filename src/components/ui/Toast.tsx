@@ -252,7 +252,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           focusBefore.current = null;
           pause("focus", false);
         }}
-        className="pointer-events-none fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-[80] flex flex-col items-center gap-2 px-4 max-md:top-auto max-md:bottom-[calc(env(safe-area-inset-bottom)+max(9rem,1rem+var(--selection-bar-space,0px),1rem+var(--keyboard-inset,0px))+var(--connection-notice-space,0px))] max-md:[&>:not([data-pinned]):nth-last-child(n+3)]:hidden"
+        className="pointer-events-none fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-[80] flex flex-col items-center gap-2 px-4 max-md:top-auto max-md:bottom-[calc(env(safe-area-inset-bottom)+max(var(--notice-base,9rem),1rem+var(--selection-bar-space,0px),1rem+var(--keyboard-inset,0px))+var(--connection-notice-space,0px))] max-md:[&>:not([data-pinned]):nth-last-child(n+3)]:hidden"
         aria-live="polite"
       >
         {items.map((item) => (

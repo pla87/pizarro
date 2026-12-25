@@ -265,6 +265,9 @@ if (only.includes("borrador")) {
   await U.openTask(m.page, TITLE);
   await comment(m.page).getByRole("button", { name: "Editar comentario" }).tap();
   await U.dialog(m.page).locator('textarea[aria-label="Editar comentario"]').fill("Desde el móvil pequeño");
+  // «Cambiado sin aviso» se puso en la base a mano: el otro dispositivo aún puede tener el texto anterior (y no lo pisaría).
+  await L.reload(other.page);
+  await comment(other.page).getByText("Cambiado sin aviso").waitFor({ timeout: 10000 });
   await editElsewhere("palabralarguisima".repeat(8));
   await comment(m.page).getByTestId("version-choice").waitFor({ timeout: 10000 });
   await comment(m.page).getByTestId("version-choice").scrollIntoViewIfNeeded();
@@ -410,14 +413,20 @@ if (only.includes("rel")) {
     await p.locator("[role=dialog]").last().getByRole("button", { name: /Descartar|Cerrar sin guardar|Continuar|Cerrar/ }).first().click({ timeout: 2000 }).catch(() => {});
     await L.q(`UPDATE "Task" SET title='Rel Alpha', "updatedAt"=NOW() WHERE id=$1`, [alpha]);
   }
-  // Generada de nuevo con los títulos de ahora, sí se despliega.
+  // Generada de nuevo con los títulos de ahora, sí se despliega. Una de las dos es fija: la pregunta no la cuenta entre las que pasan.
+  await L.q(`UPDATE "Task" SET evergreen=true WHERE title='Rel Beta'`);
   await L.reload(p);
   await p.getByRole("button", { name: "Generar release" }).click();
   const dlg = U.dialog(p);
   await dlg.getByRole("button", { name: /Generar con 2 tarea/ }).click();
   await dlg.getByText("Paso 2 de 2").waitFor();
   await dlg.getByRole("button", { name: "Marcar como desplegado" }).click();
-  await p.locator("[role=dialog]").last().getByRole("button", { name: "Marcar como desplegado" }).click();
+  const sure = p.locator("[role=dialog]").last();
+  await sure.getByText("Se guardará la release").waitFor();
+  const asked = await sure.innerText();
+  L.check("REL: la pregunta dice cuántas pasan y que la fija se queda", /1 tarjeta pasará/.test(asked) && asked.includes("La tarea fija se queda en su columna."), asked);
+  await sleep(600);
+  await sure.getByRole("button", { name: "Marcar como desplegado" }).click();
   await L.eqEventually("REL: generada de nuevo, se despliega", async () => (await L.q(`SELECT count(*)::int n FROM "Release"`))[0].n, 1, { timeout: 15000 });
   await s.ctx.close();
 }

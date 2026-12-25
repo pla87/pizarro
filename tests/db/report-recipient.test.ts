@@ -32,6 +32,9 @@ describe("destinatario del informe semanal", () => {
     await loginAs(member);
     expectOk(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: mate.id } }));
     assert.equal(await stored(f.project.id), mate.email);
+    // Otra persona, con la página abierta de cuando no había ninguno, lo programa «por primera vez»: no pisa el que ya hay.
+    expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: member.id } }, true), /Otra persona ha programado este informe/);
+    assert.equal(await stored(f.project.id), mate.email);
     const foreign = expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: outsider.id } }));
     const missing = expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: "c" + "0".repeat(24) } }));
     assert.equal(foreign, NOT_ALLOWED);
@@ -143,7 +146,7 @@ describe("el destinatario cambia de email", () => {
 });
 
 describe("el destinatario borra su cuenta", () => {
-  test("al borrarse la cuenta se desactivan los informes que iban a su email (sin distinguir mayúsculas), con su anotación", async () => {
+  test("al borrarse la cuenta se quitan los informes que iban a su email (sin distinguir mayúsculas, también los desactivados) y su baja de otros, con su anotación", async () => {
     const [admin, member] = [await makeUser({ role: "ADMIN" }), await makeUser()];
     const a = await makeProject({ members: [member] });
     const b = await makeProject({ members: [member] });
@@ -153,14 +156,15 @@ describe("el destinatario borra su cuenta", () => {
     expectOk(await saveReportSchedule(b.project.id, { ...week, recipient: { userId: member.id } }));
     expectOk(await saveReportSchedule(other.project.id, { ...week, recipient: { email: "fuera@example.com" } }));
     await db.reportSchedule.update({ where: { projectId: b.project.id }, data: { recipient: member.email.toUpperCase() } });
+    const off = await makeProject({ members: [member] });
+    await db.reportSchedule.create({ data: { projectId: off.project.id, recipient: member.email, enabled: false } });
+    await db.reportSchedule.update({ where: { projectId: other.project.id }, data: { unsubscribedEmail: member.email, unsubscribedAt: new Date() } });
     expectOk(await deleteUser(member.id));
-    const enabled = async (projectId: string) => (await db.reportSchedule.findUniqueOrThrow({ where: { projectId } })).enabled;
-    assert.equal(await enabled(a.project.id), false, "ya no sale hacia la dirección de una cuenta borrada");
-    assert.equal(await enabled(b.project.id), false);
-    assert.equal(await enabled(other.project.id), true, "la dirección externa no se toca");
+    const left = await db.reportSchedule.findMany({ where: { projectId: { in: [a.project.id, b.project.id, off.project.id, other.project.id] } } });
+    assert.deepEqual(left.map((s) => [s.projectId, s.enabled, s.recipient, s.unsubscribedEmail, s.unsubscribedAt]), [[other.project.id, true, "fuera@example.com", null, null]], "ni el informe ni la dirección de una cuenta borrada; el externo no se toca");
     await flushLogs();
-    const logs = await db.appLog.findMany({ where: { action: "report.scheduleDisabled", projectId: { in: [a.project.id, b.project.id] } } });
-    assert.equal(logs.length, 2);
+    const logs = await db.appLog.findMany({ where: { action: "report.scheduleDisabled", projectId: { in: [a.project.id, b.project.id, off.project.id] } } });
+    assert.equal(logs.length, 2, "se anotan los que estaban activados");
     assert.equal(logs[0]!.userId, admin.id);
   });
 });

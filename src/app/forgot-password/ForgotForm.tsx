@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { requestPasswordReset } from "@/actions/auth";
 import { AUTH_TEXT_LINK } from "@/components/auth/AuthCard";
+import { earlyForm, typed } from "@/components/auth/early-form";
 import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
@@ -27,20 +28,21 @@ export function ForgotForm() {
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
+      {...earlyForm((data) => {
+        const email = typed(data, "email");
+        setEmail(email);
         setError(null);
         start(async () => {
           const res = await requestPasswordReset(email);
           if (res.ok) setSent(true);
           else setError(res.error);
         });
-      }}
+      })}
     >
       <p className="text-sm text-slate-500">{t("Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.")}</p>
       <div>
         <label className="label" htmlFor="fp-email">Email</label>
-        <input id="fp-email" type="email" autoComplete="username" required className="input" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input id="fp-email" name="email" type="email" autoComplete="username" required className="input" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <button type="submit" className="btn-primary w-full" disabled={pending}>

@@ -86,6 +86,8 @@ export const portapapeles: Record<string, string> = {
   "1 tarea importada": "1 task imported",
   "{n} tareas importadas": "{n} tasks imported",
   "Importadas, salvo: {list}": "Imported, except: {list}",
+  "{what} en {n} tareas": "{what} in {n} tasks",
+  "Las tareas ya están en el tablero. Esto no se ha podido aplicar:": "The tasks are on the board. This could not be applied:",
   "tarea {n}: {reason}": "task {n}: {reason}",
   "no es un JSON válido": "is not valid JSON",
   "no es una tarea": "is not a task",

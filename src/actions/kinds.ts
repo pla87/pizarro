@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { retryDeadlock } from "@/lib/deadlock";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { AppError, notFound } from "@/lib/errors";
@@ -15,6 +16,7 @@ import * as v from "@/lib/validation";
 import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
 import { onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { lockKindScope } from "@/lib/kind-lock";
 import { sameText } from "@/lib/same-text";
 
@@ -125,13 +127,17 @@ export async function createKind(input: KindInput, projectId?: string | null) {
   });
 }
 
-/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. */
-export async function updateKind(kindId: string, input: Partial<KindInput>) {
+/**
+ * Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. `seen`: cómo estaban al abrir el
+ * formulario (seenFields); si otra persona ha cambiado uno de ellos, no se guarda nada y se avisa.
+ */
+export async function updateKind(kindId: string, input: Partial<KindInput>, seen?: Record<string, string>) {
   return runAction({ name: "kinds.updateKind", args: [kindId, input] }, async () => {
     const kind = await loadKind(kindId);
     const data = onlySent(kindSchema.partial().parse(input), input);
     await db.$transaction(async (tx) => {
       await lockKindScope(tx, kind.projectId);
+      assertFieldsSeen(seen, data, (await tx.taskKind.findUnique({ where: { id: kind.id } })) ?? {});
       const clashing = data.name === undefined ? [] : await assertUniqueName(data.name, kind.projectId, kind.id, tx, kind.user);
       await tx.taskKind.update({ where: { id: kind.id }, data });
       await hideClashingGeneral(tx, kind.id, clashing);
@@ -207,7 +213,7 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     if (kind.id === chosen) throw new AppError("Elige otro tipo para las tareas.");
     const target = chosen ? await db.taskKind.findUnique({ where: { id: chosen }, select: { projectId: true, name: true } }) : null;
     if (chosen && (!target || (target.projectId !== null && target.projectId !== kind.projectId))) throw new AppError("El tipo de destino no es válido.");
-    const moved = await db.$transaction(async (tx) => {
+    const moved = await retryDeadlock(() => db.$transaction(async (tx) => {
       const to = chosen ?? (await assertKindsRemain(tx, kind, null));
       if (chosen) await assertKindsRemain(tx, kind, target!.projectId === null ? chosen : null);
       // El tipo, bloqueado: quien crea a la vez una tarea con él espera.
@@ -226,7 +232,7 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
       }
       await tx.taskKind.delete({ where: { id: kind.id } });
       return { count };
-    });
+    }));
     if (moved.count === 0) describeAction("Borró el tipo «{name}»", { name: kind.name });
     else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target?.name ?? "", n: moved.count });
     revalidate(kind.projectId);

@@ -30,6 +30,14 @@ describe("resumen diario", () => {
     assert.deepEqual(d.created.filter((x) => x.projectId === f.project.id).map((x) => x.title).sort(), ["De otra persona", "Sin autor"]);
   });
 
+  test("con cientos de tareas en un apartado, el total es el de verdad", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await db.task.createMany({ data: Array.from({ length: 450 }, (_, i) => ({ projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId, title: `Vencida ${i}`, position: 1000 + i, assigneeId: user.id, createdById: user.id, dueDate: new Date("2026-01-10") })) });
+    const input = await gatherDigest({ id: user.id, role: "MEMBER" }, new Date(), "2026-02-01");
+    assert.deepEqual(buildDigest(input).sections.map((s) => [s.key, s.total]), [["overdue", 450]]);
+  });
+
   // Antes, una tarea terminada y archivada antes del envío desaparecía de «Terminadas» (se filtraba por archivedAt).
   test("«Terminadas» incluye las que se terminaron y luego se archivaron, pero no las de proyectos ajenos ni las que se han vuelto a abrir", async () => {
     const user = await makeUser();

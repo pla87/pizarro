@@ -23,7 +23,7 @@ import { LOGIN_ACCOUNT_LIMIT, LOGIN_ACCOUNT_LIMIT_TRUSTED, loginRateKeys, rateIp
 import { clientIp } from "@/lib/request";
 import { retargetReportSchedules } from "@/lib/report-recipient";
 import { safeNextPath } from "@/lib/redirect";
-import { createSession, destroySession, getCurrentUser, requirePendingUser } from "@/lib/session";
+import { createSession, destroySession, endCurrentSession, getCurrentUser, requirePendingUser } from "@/lib/session";
 import { isKnownDevice, knownDeviceCheck } from "@/lib/devices";
 import { lockUserIf } from "@/lib/user-lock";
 import { secondStepFor, sendEmailCode, startChallenge } from "@/lib/two-factor";
@@ -189,19 +189,19 @@ export async function requestPasswordReset(email: string) {
       // El envío va tras la respuesta: así tampoco se nota por el tiempo que tarde.
       sendMailInBackground("restablecer contraseña", async () => {
         const user = await db.user.findUnique({ where: { email: address }, select: { id: true, name: true, email: true, locale: true, active: true } });
-        if (!user?.active) return;
+        if (!user?.active) return false;
         const day = `reset:email-day:${address}`;
         // El dispositivo solo se mira si ya ha salido alguno hoy (el primero sale de todas formas).
         const known = rateLimitReached(day, 1) && (await knownDevice(user.id));
         // Desde aquí, sin ningún await hasta anotar el envío: dos envíos a la vez no pueden ver el mismo contador.
         if (!known && rateLimitReached(day, 1)) {
-          if (rateLimitReached(day, RESET_MAILS_PER_ADDRESS_DAY)) return;
+          if (rateLimitReached(day, RESET_MAILS_PER_ADDRESS_DAY)) return false;
           if (!rateLimit("reset:repeat-day", RESET_REPEAT_MAILS_PER_DAY, DAY_MS)) {
             releaseRateLimit("reset:repeat-day");
             if (rateLimit("reset:repeat-day:logged", 1, DAY_MS)) {
               logEvent({ level: "warn", category: "auth", action: "auth.resetMailCapped", label: { k: "Tope de emails repetidos para restablecer la contraseña: {n} en 24 horas. Hasta que pase, solo sale el primero del día a cada dirección y los pedidos desde un dispositivo conocido de la cuenta.", p: { n: RESET_REPEAT_MAILS_PER_DAY } }, ip });
             }
-            return;
+            return false;
           }
         }
         rateLimit(day, RESET_MAILS_PER_ADDRESS_DAY, DAY_MS);
@@ -223,6 +223,13 @@ export async function resetPassword(token: string, password: string) {
     const row = await findUsableToken(String(token), ["PASSWORD_RESET", "INVITE"]);
     if (!row) throw new AppError(INVALID_LINK);
     await applyNewPassword(row.userId, await hashPassword(pw), { tokenId: row.id }, { notice: row.purpose === "PASSWORD_RESET" });
+    // Abierto en un navegador con la sesión de otra persona: «Iniciar sesión» entraba en la cuenta de esa persona, sin decirlo.
+    const other = await getCurrentUser().catch(() => null);
+    if (other && other.id !== row.userId) {
+      logEvent({ category: "auth", action: "auth.logout", label: { k: "{name} ha cerrado sesión", p: { name: other.name } }, userId: other.id, userName: other.name, ip });
+      // La cookie se queda (ya no vale): cambiarla aquí repinta la página, con el enlace ya gastado.
+      await endCurrentSession();
+    }
     // Quien demuestra que controla su email sale del bloqueo por intentos fallidos (si no, seguía sin poder entrar).
     resetRateLimit(loginRateKeys(ip, row.user.email).account);
     describeAction(row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", { name: row.user.name });
@@ -231,6 +238,7 @@ export async function resetPassword(token: string, password: string) {
       label: { k: row.purpose === "INVITE" ? "{name} ha elegido su contraseña inicial" : "{name} ha restablecido su contraseña", p: { name: row.user.name } },
       userId: row.userId, userName: row.user.name, ip,
     });
+    return { closed: other && other.id !== row.userId ? other.name : null };
   });
 }
 

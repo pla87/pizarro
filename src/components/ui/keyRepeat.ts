@@ -8,6 +8,9 @@
 export function installKeyRepeatGuard(): () => void {
   let pressedOn: EventTarget | null = null;
   const onKeyDown = (e: KeyboardEvent) => {
+    // Escape a mitad de una composición (japonés, chino, tildes muertas) solo la cancela, y eso lo hace el sistema: ningún
+    // menú, diálogo ni editor debe darse por aludido (cerraba la tarea con el título a medias).
+    if (e.key === "Escape" && (e.isComposing || e.keyCode === 229)) return e.stopImmediatePropagation();
     if (e.key !== "Enter" || e.isComposing) return;
     if (!e.repeat) {
       pressedOn = e.target;

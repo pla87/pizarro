@@ -29,6 +29,10 @@ export async function drag(page, title, target, fromCol) {
     const tb = await cardLoc(page, target.card).boundingBox();
     tx = tb.x + tb.width / 2;
     ty = target.where === "bottom" ? tb.y + tb.height - 4 : tb.y + 4;
+  } else if (target.title) {
+    const hb = await colLoc(page, target.title).locator("header").first().boundingBox();
+    tx = hb.x + hb.width / 2;
+    ty = hb.y + hb.height / 2;
   } else if (target.below) {
     const cards = await colLoc(page, target.below).locator("[data-task-card]").all();
     const lb = await cards[cards.length - 1].boundingBox();

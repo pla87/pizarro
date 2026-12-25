@@ -18,6 +18,7 @@ import { Lightbox } from "../ui/Lightbox";
 import { Modal } from "../ui/Modal";
 import { useShortcut } from "./shortcuts";
 import { useToast } from "../ui/Toast";
+import { DateInput } from "../ui/typedDate";
 import { useDropGone } from "./useDropGone";
 import { useBoard } from "./context";
 import { useLostColumn, useProjectForm } from "./useProjectForm";
@@ -26,7 +27,7 @@ import { fieldsForDraft, fieldsFromDraft } from "@/lib/fields-form";
 import { DescriptionField } from "../ui/DescriptionField";
 import { DictationButton, insertIntoField } from "../ui/DictationButton";
 import { pasteAsOneLine } from "../ui/textarea-edit";
-import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
+import { attachablePasteFiles, pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { copyText } from "../ui/clipboard";
 import { appTimeZone, formatDate } from "@/lib/format";
 import { readOneTask, strictJsonFormat, stringifyTaskJson } from "@/lib/task-json";
@@ -53,7 +54,7 @@ import { subtaskLines } from "@/lib/subtask-lines";
 import { cutText } from "@/lib/graphemes";
 import { documentDownloadName, type DocumentKindName } from "@/lib/document-kind";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
-import { newDraftKey, useDraftAutosave, type NewTaskDraft } from "./drafts";
+import { newDraftKey, storedRetryKeys, useDraftAutosave, type NewTaskDraft } from "./drafts";
 import { actionThrowResult } from "@/lib/stale-action";
 import { fetchErrorMessage } from "@/lib/connection";
 import { subtasksDidNotFit } from "./count-texts";
@@ -334,13 +335,16 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Borrador cada 5 s; cancelar o crear lo borra (los archivos no se guardan en el borrador).
-  const discardDraft = useDraftAutosave(newDraftKey(board.currentUserId, board.project.id), () =>
+  const discardDraft = useDraftAutosave(newDraftKey(board.currentUserId, board.project.id), d, () =>
     !autosave
       ? undefined
       : templateOnly() || (!title.trim() && !description.trim() && !subtasks.length && !subtaskDraft.trim() && !labelIds.length && !color && !linkUrl.trim())
         ? null
         : ({ title, kindId, description, columnId, assigneeId, dueDate, deliverableId, evergreen, subtasks, subtaskDraft, projectId, fields: loading ? fieldsForm : fieldsForDraft(fieldsForm, form.project.taskFields), recurrence, recurrenceDay, recurrenceDayPicked: dayPicked.current, labelIds, color, linkUrl } satisfies NewTaskDraft),
   );
+  // Clave de reintento: el mismo envío tras un fallo de red lleva la misma clave (con el borrador, también tras recargar); si
+  // cambia algo, otra.
+  const [retry] = useState(() => (autosave ? storedRetryKeys(newDraftKey(board.currentUserId, board.project.id)) : retryKeys()));
   // Si el diálogo ya no está montado (cierre del padre, navegación), una subida tardía no cierra ni descarta nada ajeno.
   const alive = useRef(true);
   useEffect(() => {
@@ -351,7 +355,10 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   }, []);
   const onClose = () => {
     if (!alive.current) return;
-    if (autosave) discardDraft();
+    if (autosave) {
+      discardDraft();
+      retry.done();
+    }
     close(projectId);
   };
   // Aviso de los archivos de entrada omitidos (una sola vez al abrir).
@@ -450,7 +457,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
   // Pegar varias líneas en «Añadir subtarea» crea una subtarea por línea (sin viñetas); una sola línea se pega normal.
   const pasteSubtasks = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text/plain");
-    const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
+    const lines = /[\r\n]/.test(text) && !attachablePasteFiles(e.nativeEvent).length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setSubtaskDraft);
     e.preventDefault();
     const room = Math.max(0, MAX_NEW_SUBTASKS - subtasks.length);
@@ -472,8 +479,6 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
     setSubtaskDraft("");
   };
 
-  // Clave de reintento: el mismo envío tras un fallo de red lleva la misma clave; si cambia algo, otra.
-  const [retry] = useState(retryKeys);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || busyRef.current || loading || !title.trim() || !columnId) return;
@@ -756,7 +761,7 @@ export function NewTaskDialog({ initialColumnId, initialEvergreen, initialFiles,
           </div>
           <div className="min-w-0">
             <label className="label truncate" htmlFor={`${uid}-due`}>{t("Fecha límite")}</label>
-            <input id={`${uid}-due`} type="date" min="1900-01-01" max="2999-12-31" className="input" value={dueDate} onChange={(e) => changeDue(e.target.value)} />
+            <DateInput id={`${uid}-due`} className="input" value={dueDate} onDay={changeDue} />
           </div>
           <div className="col-span-2 min-w-0">
             <label className="label" htmlFor={`${uid}-repeat`}>{t("Repetir")}</label>

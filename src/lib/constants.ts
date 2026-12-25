@@ -42,11 +42,6 @@ export const RELEASE_TEMPLATE_KINDS = ["HEADER", "FOOTER"] as const;
 export const PLAN_TEMPLATE_KINDS = ["PLAN_HEADER", "PLAN_FOOTER"] as const;
 export const TEMPLATE_KINDS = [...RELEASE_TEMPLATE_KINDS, ...PLAN_TEMPLATE_KINDS] as const;
 export type TemplateKindValue = (typeof TEMPLATE_KINDS)[number];
-/** Solo las plantillas de release (las del plan no cuentan en «Generar release», en las plantillas de proyecto ni al aplicarlas). */
-export function releaseTemplateRows<R extends { kind: string }>(rows: R[]): (R & { kind: (typeof RELEASE_TEMPLATE_KINDS)[number] })[] {
-  return rows.filter((r): r is R & { kind: (typeof RELEASE_TEMPLATE_KINDS)[number] } => r.kind === "HEADER" || r.kind === "FOOTER");
-}
-
 /** Días por defecto de una columna de espera antes de recordar a la persona asignada. */
 export const DEFAULT_WAITING_DAYS = 3;
 export const MAX_WAITING_DAYS = 365;
@@ -181,3 +176,6 @@ export const MAX_SELECTION_ACTION = 500;
 export const TASK_CREATE_PER_MINUTE = 300;
 export const LABEL_CREATE_PER_MINUTE = 30;
 export const DELIVERABLE_CREATE_PER_MINUTE = 30;
+
+/** Cambios que se enseñan al abrir el historial de una tarea (los más recientes). */
+export const TASK_HISTORY_LIMIT = 200;

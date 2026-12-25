@@ -79,7 +79,7 @@ export function dropColumnDefaultKind<C extends DefaultKindColumn>(columns: C[],
 
 /** Fila sin nombre: cuál es (`n`, desde 1, dentro de su lista tal y como se ve) y su clave local (`null`: la plantilla). */
 export interface MissingTemplateName {
-  what: "template" | "column" | "kind" | "header" | "footer" | "label";
+  what: "template" | "column" | "kind" | "header" | "footer" | "planHeader" | "planFooter" | "label";
   n: number;
   key: string | null;
 }
@@ -88,7 +88,7 @@ type NamedRow = { name: string; key: string };
 
 /**
  * Primer nombre vacío (o solo espacios) en el orden del formulario: la plantilla, las columnas, los tipos propios, las
- * cabeceras y los pies de release y las etiquetas. El servidor solo decía «El nombre es obligatorio.», sin decir cuál.
+ * cabeceras y los pies (de release y del plan para IA) y las etiquetas. El servidor solo decía «El nombre es obligatorio.», sin decir cuál.
  */
 export function missingTemplateName(d: { name: string; columns: NamedRow[]; kinds: NamedRow[]; releaseTemplates: (NamedRow & { kind: string })[]; labels: NamedRow[] }): MissingTemplateName | null {
   if (!d.name.trim()) return { what: "template", n: 1, key: null };
@@ -97,6 +97,8 @@ export function missingTemplateName(d: { name: string; columns: NamedRow[]; kind
     ["kind", d.kinds],
     ["header", d.releaseTemplates.filter((r) => r.kind === "HEADER")],
     ["footer", d.releaseTemplates.filter((r) => r.kind === "FOOTER")],
+    ["planHeader", d.releaseTemplates.filter((r) => r.kind === "PLAN_HEADER")],
+    ["planFooter", d.releaseTemplates.filter((r) => r.kind === "PLAN_FOOTER")],
     ["label", d.labels],
   ];
   for (const [what, list] of lists) {

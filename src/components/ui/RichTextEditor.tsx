@@ -7,7 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
 import { Bold, Check, Code, Code2, Heading2, Heading3, IndentDecrease, IndentIncrease, Italic, Link2, List, ListOrdered, Minus, Pilcrow, Quote, Strikethrough, Underline, Unlink, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/client";
 import { CursorAfterPastedTable, ListDeleteFix, PASTED } from "@/lib/editor-keys";
@@ -15,12 +15,14 @@ import { formatExtensions } from "@/lib/editor-extensions";
 
 // Para DescriptionField, que la recibe al cargar el editor (así no importa ProseMirror por su cuenta).
 export { insertImageBlocks } from "@/lib/editor-extensions";
+import { emptyBoxes } from "@/lib/list-marker";
+import { tooHeavyMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { MentionChip } from "@/lib/editor-mention";
 import { mentionSuffix } from "@/lib/mention-edit";
 import { normalizeEditorMarkdown } from "@/lib/markdown-entities";
 import { COPY_MARKER } from "@/lib/markdown-copy";
-import { markdownFromPaste } from "@/lib/markdown-paste";
+import { emojiImages, markdownFromPaste } from "@/lib/markdown-paste";
 import { htmlHasText } from "@/lib/clipboard-files";
 import { replaceHtmlTables } from "@/lib/paste-table";
 import { replaceWordLists } from "@/lib/paste-word-list";
@@ -31,7 +33,7 @@ import { DictationButton, insertIntoEditor } from "./DictationButton";
 import { registerDragEditor } from "./dragMove";
 import { pastedFiles } from "./pasteFiles";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
-import { SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
+import { suggestionsAria, SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
 import type { MentionCommand } from "./MentionTextarea";
 
 interface Popup {
@@ -156,6 +158,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
   // Espejo síncrono del popup para el manejo de teclado y clic. Sigue aquí si la lista se esconde al salir del editor.
   const popupRef = useRef<{ popup: Popup; run: (o: MentionOption) => void; rect: () => DOMRect | null } | null>(null);
   const { style: listStyle, listRef } = useSuggestionsStyle(!!popup, popup?.items ?? NO_OPTIONS, () => popupRef.current?.rect());
+  const listId = useId();
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -239,7 +242,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         },
       }),
     ],
-    content: value,
+    content: emptyBoxes(value),
     contentType: "markdown",
     editorProps: {
       handleClick: (view, _pos, event) => clickPastLineEnd(view, event),
@@ -263,17 +266,20 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         ...(fieldName(id) ?? placeholder ? { "aria-label": fieldName(id) ?? placeholder } : {}),
       },
       // Tablas pegadas (Word, Google Docs, Excel, una web): cada una entra como tabla Markdown. Las listas de Word, que llegan
-      // como párrafos con la viñeta escrita, como listas. El resto del HTML, igual que siempre.
+      // como párrafos con la viñeta escrita, como listas, y los emojis que son imágenes, como texto. El resto del HTML, igual que siempre.
       // Si la conversión falla (un HTML que no se esperaba), se pega el original: un error aquí perdería el pegado.
       transformPastedHTML: (html) => {
         try {
-          return replaceWordLists(replaceHtmlTables(html));
+          return replaceWordLists(replaceHtmlTables(emojiImages(html)));
         } catch (err) {
           console.error("[paste] tablas y listas", err);
           return html;
         }
       },
       handleDOMEvents: {
+        // ProseMirror se queda con Escape (preventDefault) aunque no hace nada con él: con el cursor en el texto no se
+        // cerraba el diálogo ni la nota. Solo le llega si cierra la lista de «@».
+        keydown: (_view, event) => event.key === "Escape" && !event.isComposing && !popupRef.current,
         // Solo archivos (una captura, «Copiar imagen»): no hay texto que pegar aquí; los adjunta el diálogo (ui/pasteFiles).
         // Sin esto ProseMirror movía el foco a una caja oculta y volvía a procesar el mismo pegado 50 ms después.
         paste: (_view, event) => {
@@ -285,14 +291,14 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       },
       // Texto plano con aspecto de Markdown: se interpreta como Markdown. El HTML que solo envuelve el texto
       // (div/span/br que añaden los teclados y navegadores móviles) cuenta como texto plano.
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const data = event.clipboardData;
         if (!data) return false;
         // Copiado con «Copiar descripción» de Pizarro: se pega el Markdown original (conserva menciones y subrayado).
         const own = data.getData("text/html").includes(COPY_MARKER) ? data.getData("text/plain") : "";
-        if (own) {
+        if (own && !tooHeavyMarkdown(own)) {
           try {
-            if (editorRef.current?.chain().focus().insertContent(own, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
+            if (editorRef.current?.chain().focus().insertContent(emptyBoxes(own), { contentType: "markdown" }).setMeta(PASTED, true).run()) {
               event.preventDefault();
               return true;
             }
@@ -300,10 +306,11 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
             // Markdown que el editor no admite: se pega el HTML con el comportamiento normal.
           }
         }
-        const text = markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
-        if (!text) return false;
+        // Dentro de un bloque de código, el pegado normal: el texto tal cual.
+        const text = view.state.selection.$from.parent.type.spec.code ? null : markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
+        if (!text || tooHeavyMarkdown(text)) return false;
         try {
-          if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
+          if (editorRef.current?.chain().focus().insertContent(emptyBoxes(text), { contentType: "markdown" }).setMeta(PASTED, true).run()) {
             event.preventDefault();
             return true;
           }
@@ -330,12 +337,22 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
     return editor ? registerDragEditor(editor) : undefined;
   }, [editor]);
 
+  // La lista de «@» y «/», dicha en el propio texto editable (lo hace MentionTextarea en los demás campos).
+  const popupActive = popup && listStyle ? popup.active : null;
+  useEffect(() => {
+    const aria = suggestionsAria(listId, popupActive);
+    if (editor) for (const [k, v] of Object.entries(aria)) editor.view.dom.setAttribute(k, v);
+    return () => {
+      if (editor && !editor.isDestroyed) for (const k of Object.keys(aria)) editor.view.dom.removeAttribute(k);
+    };
+  }, [editor, listId, popupActive]);
+
   // Antes de pintar: quien cambia `value` y enfoca el editor en la misma pasada (el campo provisional) ya lo encuentra
   // con el texto nuevo, y el cursor al final no se mueve después.
   useLayoutEffect(() => {
     if (editor && value !== lastEmitted.current) {
       lastEmitted.current = value;
-      editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
+      editor.commands.setContent(emptyBoxes(value), { contentType: "markdown", emitUpdate: false });
     }
   }, [editor, value]);
 
@@ -473,6 +490,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
       {popup && listStyle && typeof document !== "undefined" &&
         createPortal(
           <SuggestionsList
+            id={listId}
             listRef={listRef}
             style={listStyle}
             options={popup.items}

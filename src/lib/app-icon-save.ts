@@ -6,6 +6,7 @@ import { APP_SHORT_NAME_KEY, getAppIcon, getAppShortName, setAppIcon, setAppShor
 import { APP_ICON_ACCENTS, APP_ICON_LABEL, cleanAppShortName } from "./app-icon-core";
 import { appStateVersion, assertVersion } from "./edit-conflict";
 import { AppError } from "./errors";
+import { inTurn } from "./in-turn";
 import { requireAdmin } from "./session";
 
 /**
@@ -32,12 +33,14 @@ export async function changeAppIcon(accent: string) {
 export async function changeAppShortName(label: string, since?: string) {
   await requireAdmin();
   if (typeof label !== "string" || label.length > 200) throw new AppError("Datos no válidos.");
-  assertVersion(since, await appStateVersion([APP_SHORT_NAME_KEY]));
-  const prev = await getAppShortName();
-  const next = cleanAppShortName(label);
-  await setAppShortName(next);
-  describeAction("Cambió el nombre bajo el icono de la app de «{from}» a «{to}»", { from: prev || { k: "automático" }, to: next || { k: "automático" } });
-  // Lo leen el manifiesto y el <head> de todas las páginas (apple-mobile-web-app-title).
-  revalidatePath("/", "layout");
-  return { shortName: next, version: await appStateVersion([APP_SHORT_NAME_KEY]) };
+  return inTurn("settings", async () => {
+    assertVersion(since, await appStateVersion([APP_SHORT_NAME_KEY]));
+    const prev = await getAppShortName();
+    const next = cleanAppShortName(label);
+    await setAppShortName(next);
+    describeAction("Cambió el nombre bajo el icono de la app de «{from}» a «{to}»", { from: prev || { k: "automático" }, to: next || { k: "automático" } });
+    // Lo leen el manifiesto y el <head> de todas las páginas (apple-mobile-web-app-title).
+    revalidatePath("/", "layout");
+    return { shortName: next, version: await appStateVersion([APP_SHORT_NAME_KEY]) };
+  });
 }

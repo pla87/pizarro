@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, restoreSession, saveSession, SESSION_EXPIRED } from "./helpers";
-import { deleteMyAccount, sendAccountDeleteCode } from "../../src/actions/profile";
+import { deleteMyAccount, sendAccountDeleteCode, updateProfileName } from "../../src/actions/profile";
 import { deleteUser, updateUser } from "../../src/actions/users";
-import { deleteTask, updateTask } from "../../src/actions/tasks";
+import { addComment, deleteTask, updateTask } from "../../src/actions/tasks";
+import { saveReportSchedule } from "../../src/actions/report-schedule";
 import { undoLast } from "../../src/actions/undo";
 import { getCurrentUser } from "../../src/lib/session";
 import { hashPassword } from "../../src/lib/password";
@@ -20,6 +21,14 @@ import { GET as googleCallback } from "../../src/app/api/auth/google/callback/ro
 import { generateTotpSecret, hashEmailCode, totpAt } from "../../src/lib/two-factor-core";
 import { loadTaskHistory } from "../../src/lib/task-events";
 import { flushLogs } from "../../src/lib/log";
+import { setColumnAssignee } from "../../src/actions/columns";
+import { getPersonDuties } from "../../src/actions/projects";
+import { GOOGLE_CONTACT_KEY } from "../../src/lib/google-config-core";
+import { notifyReportUnsubscribed, notifyShareRevoked } from "../../src/lib/notify";
+import { projectNoticeActor, shareRevokedParts } from "../../src/lib/notification-text";
+import { dutiesWarning } from "../../src/lib/person-duties-text";
+import { subscribeProject } from "../../src/lib/realtime";
+import { pendingPurgeKey, purgePendingProjects } from "../../src/lib/project-delete";
 import { deletionBlock, eraseUser, soloPrivateProjectIdsByUser, soloPrivateProjects } from "../../src/lib/user-delete";
 import { ADMINS_LOCK_NAME } from "../../src/lib/advisory-locks";
 import { makeT } from "../../src/i18n/core";
@@ -242,6 +251,33 @@ describe("borrar mi cuenta", () => {
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: shared.project.id } })).isPrivate, true);
     assert.deepEqual((await db.projectMember.findMany({ where: { projectId: shared.project.id } })).map((m) => m.userId).sort(), [inactive.id, active.id].sort());
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedTask.id } })).assigneeId, inactive.id);
+  });
+
+  test("si la base falla justo al borrar el proyecto marcado, sigue privado y sin nadie, y el mantenimiento lo borra después", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const u = await member();
+    const [first, second] = [await makeProject({ visibility: "PRIVATE", owner: u }), await makeProject({ visibility: "PRIVATE", owner: u })];
+    const ids = [first.project.id, second.project.id];
+    await makeTask(first);
+    await db.$executeRawUnsafe(`CREATE FUNCTION pz_test_no_purge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte' USING ERRCODE = '57P01'; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER pz_test_no_purge BEFORE DELETE ON "Project" FOR EACH ROW EXECUTE FUNCTION pz_test_no_purge()`);
+    const marks = () => db.appState.count({ where: { key: { in: ids.map(pendingPurgeKey) } } });
+    try {
+      expectOk(await deleteMyAccount({ password: PASSWORD, deleteProjects: ids }));
+      assert.ok(await gone(u.id));
+      assert.equal(await db.project.count({ where: { id: { in: ids }, isPrivate: true } }), 2, "siguen privados: se pidió borrarlos, no enseñarlos");
+      assert.equal(await db.project.count({ where: { id: { in: ids }, ...visibleProjectsWhere({ id: admin.id, role: "ADMIN" } as CurrentUser) } }), 0, "nadie los ve");
+      assert.equal(await db.notification.count({ where: { userId: admin.id, type: "PROJECT_TO_TEAM" } }), 0);
+      await assert.rejects(purgePendingProjects());
+      assert.equal(await marks(), 2, "sigue pendiente mientras falle");
+    } finally {
+      await db.$executeRawUnsafe(`DROP FUNCTION pz_test_no_purge() CASCADE`);
+    }
+    // Entretanto alguien ha entrado en uno (a mano, en la base): ese ya no se borra.
+    await db.projectMember.create({ data: { projectId: second.project.id, userId: admin.id } });
+    await purgePendingProjects();
+    assert.deepEqual((await db.project.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id), [second.project.id]);
+    assert.equal(await marks(), 0);
   });
 
   test("Administración → Usuarios: la misma regla y la misma casilla", async () => {
@@ -552,6 +588,68 @@ describe("borrar la cuenta sin contraseña conocida (entra con Google)", () => {
   });
 });
 
+test("borrar una cuenta mientras se crea un privado suyo: espera a que termine y no queda un proyecto sin nadie", async () => {
+  const u = await makeUser({ role: "ADMIN" });
+  await makeUser({ role: "ADMIN" });
+  let id = "";
+  let erased: Promise<unknown> = Promise.resolve();
+  // Como una importación larga: el proyecto (con su dueño) se crea al principio y la membresía, al final.
+  await db.$transaction(async (tx) => {
+    const f = await tx.project.create({ data: { name: "Traído a la vez", isPrivate: true, privateOwnerId: u.id, position: 1 }, select: { id: true } });
+    id = f.id;
+    erased = eraseUser(u.id, { self: true });
+    await lockWaiters(1);
+    await tx.projectMember.create({ data: { projectId: f.id, userId: u.id } });
+  }, { timeout: 20_000 });
+  await erased;
+  assert.equal(await gone(u.id), true);
+  const p = await db.project.findUniqueOrThrow({ where: { id }, select: { isPrivate: true, members: true } });
+  assert.deepEqual(p, { isPrivate: false, members: [] }, "de equipo: lo ven los administradores");
+});
+
+test("lo que dependía de la cuenta: los informes que programó se apagan ya, los tableros abiertos se refrescan y sus avisos no la nombran", async () => {
+  const boss = await makeUser({ role: "ADMIN" });
+  const u = await makeUser({ role: "ADMIN", name: `Perséfone ${randomBytes(4).toString("hex")}` });
+  const f = await makeProject({ members: [boss, u] });
+  await loginAs(u);
+  expectOk(await saveReportSchedule(f.project.id, { enabled: true, weekday: 1, hour: 8, recipient: { userId: boss.id } }));
+  // «Borrar mi cuenta» avisa de lo mismo que Administración: también del email publicado como contacto.
+  const { email } = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { email: true } });
+  const contact = await db.appState.findUnique({ where: { key: GOOGLE_CONTACT_KEY } });
+  await db.appState.upsert({ where: { key: GOOGLE_CONTACT_KEY }, create: { key: GOOGLE_CONTACT_KEY, value: email.toUpperCase() }, update: { value: email.toUpperCase() } });
+  const plain = await makeUser();
+  try {
+    await loginAs(plain);
+    expectFail(await getPersonDuties(u.id));
+    assert.equal(dutiesWarning(makeT("es"), expectOk(await getPersonDuties(plain.id)), true), null, "cada persona, lo suyo");
+    await loginAs(u);
+    const said = dutiesWarning(makeT("es"), expectOk(await getPersonDuties(u.id)), true)!;
+    assert.match(said, /^Programaste el informe semanal de «.+»\. .*Tu email es el contacto público/);
+  } finally {
+    if (contact) await db.appState.update({ where: { key: GOOGLE_CONTACT_KEY }, data: { value: contact.value } });
+    else await db.appState.delete({ where: { key: GOOGLE_CONTACT_KEY } });
+  }
+  const { name } = await db.user.findUniqueOrThrow({ where: { id: u.id }, select: { name: true } });
+  await notifyShareRevoked(f.project.id, boss.id, name, "Para Hugo");
+  await notifyReportUnsubscribed(f.project.id, boss.id, name);
+  await loginAs(boss);
+  expectOk(await setColumnAssignee(f.columns.todo, { assigneeId: u.id, dueDays: null }));
+  const heard: { action: string; full?: boolean }[] = [];
+  const stop = subscribeProject(f.project.id, (c) => heard.push(c));
+  try {
+    await eraseUser(u.id, { self: false });
+  } finally {
+    stop();
+  }
+  assert.ok(heard.some((c) => c.action === "users.eraseUser" && c.full), "los tableros abiertos piden los datos otra vez");
+  assert.equal((await db.reportSchedule.findUniqueOrThrow({ where: { projectId: f.project.id } })).enabled, false);
+  const notices = await db.notification.findMany({ where: { userId: boss.id, projectId: f.project.id }, orderBy: { type: "asc" }, select: { type: true, excerpt: true } });
+  assert.deepEqual(notices.map((n) => [n.type, projectNoticeActor(n.type, n.excerpt), n.type === "SHARE_REVOKED" ? shareRevokedParts(n.excerpt).column : ""]).sort(), [["REPORT_UNSUBSCRIBED", "", ""], ["SHARE_REVOKED", "", "Para Hugo"]]);
+  const [undo] = await db.undoEntry.findMany({ where: { userId: boss.id, projectId: f.project.id }, orderBy: { createdAt: "desc" }, take: 1, select: { label: true } });
+  assert.match(undo!.label, /Usuario eliminado/);
+  assert.ok(!undo!.label.includes("Perséfone"));
+});
+
 test("borrar una cuenta quita su nombre de «Asignó la tarea a…», salvo que otra persona se llame igual", async () => {
   const { encodeLabel } = await import("../../src/lib/undo-label");
   const f = await makeProject();
@@ -580,4 +678,41 @@ test("borrar una cuenta: su nombre tampoco vuelve al deshacer el borrado de una 
   const texts = (await loadTaskHistory(task.id, makeT("es"))).map((h) => h.text);
   assert.ok(texts.includes("Asignó la tarea a Usuario eliminado"), texts.join(" | "));
   assert.ok(!texts.some((x) => x.includes("Mengana")), texts.join(" | "));
+});
+
+test("borrar una cuenta: ni su email ni sus nombres (el de ahora y los de antes) quedan en ninguna tabla, salvo lo que otros escribieron", async () => {
+  const boss = await makeUser({ role: "ADMIN" });
+  const twin = await makeUser({ name: "Zutana \"Vieja\" \\ ñ" });
+  const gone = await makeUser({ name: twin.name });
+  const f = await makeProject({ members: [gone, twin, boss] });
+  const [t1, t2, kept] = [await makeTask(f), await makeTask(f), await makeTask(f)];
+  await loginAs(boss);
+  for (const t of [t1, t2, kept]) expectOk(await updateTask(t.id, { assigneeId: gone.id }));
+  expectOk(await updateTask(kept.id, { assigneeId: twin.id }));
+  expectOk(await saveReportSchedule(f.project.id, { enabled: true, weekday: 1, hour: 8, recipient: { userId: gone.id } }));
+  await loginAs(gone);
+  expectOk(await updateProfileName("Mengano Nuevo"));
+  expectOk(await addComment(t1.id, "Un comentario suyo"));
+  await loginAs(boss);
+  expectOk(await updateTask(t1.id, { assigneeId: null }));
+  expectOk(await updateTask(t1.id, { assigneeId: gone.id }));
+  // Una tarea borrada se lleva su historial a la entrada de deshacer de otra persona.
+  expectOk(await deleteTask(t1.id));
+  await eraseUser(gone.id, { self: true });
+  const traces: string[] = [];
+  const tables = await db.$queryRaw<{ t: string }[]>`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'AppLog'`;
+  for (const { t } of tables) {
+    for (const term of [gone.email, "Mengano Nuevo"]) {
+      const [row] = await db.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${t}" x WHERE strpos(x::text, $1) > 0`, term);
+      if (row!.n) traces.push(`${t}: ${term}`);
+    }
+  }
+  assert.deepEqual(traces, []);
+  expectOk(await undoLast(f.project.id));
+  const texts = async (id: string) => (await loadTaskHistory(id, makeT("es"))).map((h) => `${h.userName}: ${h.text}`);
+  const b = boss.name;
+  assert.deepEqual((await texts(t1.id)).filter((x) => /Asignó|Quitó/.test(x)), [`${b}: Asignó la tarea a Usuario eliminado`, `${b}: Quitó el responsable`, `${b}: Asignó la tarea a Usuario eliminado`]);
+  assert.ok((await texts(t1.id)).some((x) => x.startsWith("Usuario eliminado: Comentó")));
+  assert.deepEqual(await texts(t2.id), [`${b}: Asignó la tarea a Usuario eliminado`]);
+  assert.deepEqual(await texts(kept.id), [`${b}: Asignó la tarea a ${twin.name}`, `${b}: Asignó la tarea a Usuario eliminado`], "la otra persona que se llama igual conserva su nombre");
 });

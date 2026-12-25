@@ -7,6 +7,8 @@
 // Si no responde, no refresca: lo deja pendiente, marca «sin conexión» (aviso persistente, ver ConnectionNotice) y lo
 // vuelve a intentar al volver la red (evento `online`) o cada cierto tiempo, cada vez más espaciado.
 
+import { pageIsBusy } from "./leave-guard";
+
 /** Mensaje de una acción que no llegó al servidor (sin red o servidor caído). */
 export const OFFLINE_MESSAGE = "Sin conexión: no se ha guardado";
 
@@ -46,6 +48,8 @@ const RETRY_MAX_MS = 30_000;
 
 let offline = false;
 let lastOkAt = -Infinity;
+/** El servidor responde pero su base de datos no: el canal en vivo sigue abierto y no dice nada de si se puede pedir la página. */
+let dbDown = false;
 let probing: Promise<boolean> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = RETRY_MIN_MS;
@@ -106,8 +110,9 @@ async function checkNow(): Promise<boolean> {
 
 /**
  * ¿Responde el servidor? Sin red (navigator.onLine) ni se intenta. Un 503 de la propia aplicación por otro motivo
- * (base de datos lenta, carpeta de subidas; una versión anterior también por el disco casi lleno) cuenta como que responde: la página se puede pedir. Mientras se apaga
- * (`shutting_down`) o si responde un proxy con otro error (502/504), no.
+ * (carpeta de subidas; una versión anterior también por el disco casi lleno) cuenta como que responde: la página se puede
+ * pedir. Mientras se apaga (`shutting_down`), sin base de datos (`database`: la página acabaría en «Algo ha fallado») o si
+ * responde un proxy con otro error (502/504), no.
  */
 export function probeServer(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
@@ -121,9 +126,13 @@ export function probeServer(): Promise<boolean> {
       let ok = res.ok;
       if (res.status === 503) {
         const body = (await res.json().catch(() => null)) as { reason?: unknown } | null;
-        ok = !!body && body.reason !== "shutting_down";
+        dbDown = body?.reason === "database";
+        ok = !!body && !dbDown && body.reason !== "shutting_down";
       }
-      if (ok) lastOkAt = performance.now();
+      if (ok) {
+        lastOkAt = performance.now();
+        dbDown = false;
+      }
       return ok;
     } catch {
       return false;
@@ -133,6 +142,11 @@ export function probeServer(): Promise<boolean> {
     }
   })();
   return probing;
+}
+
+/** El servidor acaba de fallar en una petición: el último «responde» ya no vale y el próximo refresco vuelve a preguntar. */
+export function doubtServer(): void {
+  lastOkAt = -Infinity;
 }
 
 /** Una acción no llegó al servidor: «sin conexión» ya (sin esperar a un sondeo) y reintentos hasta que vuelva. */
@@ -156,6 +170,120 @@ export async function safeRefresh(refresh: () => void, key: unknown = refresh): 
   if (offline) goOnline();
   refresh();
   return true;
+}
+
+/** Peticiones de página del router de Next (abrir un enlace, `router.refresh()`): llevan `RSC` y no son precargas. */
+function isPageRequest(init: RequestInit | undefined): boolean {
+  const h = init?.headers as Record<string, string> | undefined;
+  return !!h && h["rsc"] === "1" && !Object.keys(h).some((k) => k.startsWith("next-router-prefetch") || k.startsWith("next-router-segment-prefetch"));
+}
+
+/** Evento de window con el que cualquier código cliente pide mostrar el aviso de versión nueva (VersionWatcher). */
+export const NEW_VERSION_EVENT = "pz:new-version";
+/** La compilación de esta página, como la escribe Next en la cabecera de las suyas (deploymentId, next.config.ts). */
+const OWN_BUILD = (process.env.NEXT_PUBLIC_BUILD_ID ?? "").replace(/[^a-zA-Z0-9_-]/g, "-");
+const BUILD_HEADER = "x-nextjs-deployment-id";
+const BUSY_POLL_MS = 1000;
+
+/** ¿Es la página que ya se ve (un refresco) y no otra que se abre? */
+function isRefresh(input: RequestInfo | URL): boolean {
+  const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, window.location.href);
+  url.searchParams.delete("_rsc");
+  const here = new URL(window.location.href);
+  return url.pathname === here.pathname && url.searchParams.toString() === here.searchParams.toString();
+}
+
+/** Evento de window: la sesión ha caducado y la página, con algo a medias, no se va sola al acceso (aviso en ConnectionNotice). */
+export const SESSION_LOST_EVENT = "pz:session-lost";
+
+/** ¿La respuesta a un refresco manda a la pantalla de acceso (sin sesión)? La redirección va dentro de lo que se lee, o ya seguida. */
+function toLogin(res: Response, text: string): boolean {
+  if (res.redirected) return new URL(res.url).pathname === "/login";
+  return /NEXT_REDIRECT;[a-z]+;\/login[?;]/.test(text);
+}
+
+/** ¿Trae la página un fallo del servidor (una fila de error con su número)? Pintarla la cambiaría por «Algo ha fallado». */
+const failedPage = (text: string) => /(?:^|\n)[0-9a-f]+:E\{"digest":"\d/.test(text);
+/** Entre dos intentos de una página que falla: lo que tarda /api/health en enterarse de que la base no responde (HEALTH_CACHE_MS). */
+const FAILED_PAGE_WAIT_MS = 2000;
+
+/** Espera a que no haya nada a medias en la página (una sola espera para todos los refrescos), tras avisar con `event`. */
+let freeing: Promise<void> | null = null;
+function untilFree(busy: () => boolean, event: string): Promise<void> {
+  freeing ??= new Promise<void>((resolve) => {
+    window.dispatchEvent(new Event(event));
+    const timer = setInterval(() => {
+      if (busy()) return;
+      clearInterval(timer);
+      freeing = null;
+      resolve();
+    }, BUSY_POLL_MS);
+  });
+  return freeing;
+}
+
+/** Respuestas del proxy de delante mientras el servidor no está (no las da la aplicación a una petición de página). */
+const GATEWAY_ERRORS = new Set([502, 503, 504]);
+
+/**
+ * La red puede caer con la página ya pedida: el sondeo de `safeRefresh` no lo evita, y Next cambiaba la página por la de error
+ * del navegador (con lo escrito dentro). Una petición de página que no llega espera a que el servidor responda y se repite;
+ * mientras, se sigue viendo la página, con el aviso «Sin conexión». Si el servidor responde y aun así falla tres veces, sigue
+ * como antes.
+ *
+ * Y si la página que se refresca la sirve ya otra compilación (el servidor se ha actualizado), Next la recarga entera: con
+ * un diálogo abierto o algo a medio escribir se perdía. Entonces sale «Hay una versión nueva» y el refresco espera a que
+ * no haya nada a medias. Igual si la sesión ha caducado y el refresco lleva a la pantalla de acceso («Sesión caducada», con
+ * el botón para entrar), y si la página llega con un fallo del servidor (la base se cayó un momento): se vuelve a pedir en vez
+ * de cambiar lo escrito por «Algo ha fallado». Devuelve la función que lo quita.
+ */
+export function installPageRetry(target: { fetch: typeof fetch } = window, own: { build: string; busy: () => boolean; failedWaitMs?: number } = { build: OWN_BUILD, busy: pageIsBusy }): () => void {
+  install();
+  const original = target.fetch;
+  const retrying: typeof fetch = async (input, init) => {
+    if (!isPageRequest(init)) return original.call(target, input, init);
+    for (let left = 2; ; ) {
+      const refresh = isRefresh(input);
+      if (refresh && freeing) await freeing;
+      let res: Response | null = null;
+      let failure: unknown;
+      try {
+        res = await original.call(target, input, init);
+        if (!GATEWAY_ERRORS.has(res.status)) {
+          if (!refresh || !own.busy()) return res;
+          const build = res.headers.get(BUILD_HEADER);
+          const newVersion = !!own.build && !!build && build !== own.build;
+          const text = newVersion ? "" : await res.clone().text().catch(() => "");
+          const event = newVersion ? NEW_VERSION_EVENT : toLogin(res, text) ? SESSION_LOST_EVENT : null;
+          if (event) {
+            await res.body?.cancel(); // la conexión no se queda ocupada mientras
+            await untilFree(own.busy, event);
+            continue;
+          }
+          if (!failedPage(text)) return res;
+          await new Promise((resolve) => setTimeout(resolve, own.failedWaitMs ?? FAILED_PAGE_WAIT_MS));
+        }
+      } catch (err) {
+        if (init?.signal?.aborted || !isNetworkError(err)) throw err;
+        failure = err;
+      }
+      lastOkAt = -Infinity; // el último sondeo ya no vale: se pregunta otra vez
+      if (await probeServer()) {
+        if (left-- > 0) continue;
+        if (res) return res;
+        throw failure;
+      }
+      left = 2;
+      await new Promise<void>((resolve) => {
+        refreshWhenOnline(resolve, {});
+        goOffline();
+      });
+    }
+  };
+  target.fetch = retrying;
+  return () => {
+    if (target.fetch === retrying) target.fetch = original;
+  };
 }
 
 /** Deja un refresco pendiente para cuando vuelva la conexión (sin intentarlo ahora). */
@@ -245,6 +373,7 @@ export function saveDataOn(nav: unknown = typeof navigator === "undefined" ? und
  * páginas, así que un mensaje recibido vale lo mismo que un sondeo. Si se daba por perdida la conexión, ha vuelto.
  */
 export function reportServerHeard(): void {
+  if (dbDown) return;
   lastOkAt = performance.now();
   if (offline) goOnline();
 }
@@ -252,6 +381,7 @@ export function reportServerHeard(): void {
 /** Una petición acaba de llegar al servidor: si se daba por perdida la conexión, ha vuelto. */
 export function reportReachable(): void {
   if (!offline) return;
+  if (dbDown) return void checkNow();
   lastOkAt = performance.now();
   goOnline();
 }
@@ -272,6 +402,7 @@ export function subscribeConnection(listener: () => void): () => void {
 export function resetConnectionForTests(): void {
   offline = false;
   lastOkAt = -Infinity;
+  dbDown = false;
   probing = null;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;

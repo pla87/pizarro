@@ -69,6 +69,9 @@ export const admin: Record<string, string> = {
   "Miembro": "Member",
   "Inactivo": "Inactive",
   "Usuario actualizado": "User updated",
+  "Aún no ha entrado: la invitación que tenía dejará de valer y habrá que enviarle otra.": "They haven’t signed in yet: their current invitation will stop working and you’ll need to send another one.",
+  "Usuario actualizado. Su invitación anterior ya no vale: pulsa «Reenviar invitación» en su fila.": "User updated. Their previous invitation no longer works: click “Resend invitation” in their row.",
+  "Usuario actualizado. Su invitación anterior ya no vale: genera un enlace nuevo en su fila y pásaselo.": "User updated. Their previous invitation no longer works: generate a new link in their row and share it with them.",
   "Usuario creado": "User created",
   "Editar usuario": "Edit user",
   "Rol": "Role",
@@ -212,6 +215,14 @@ export const admin: Record<string, string> = {
   "Revisa los Logs (categoría sistema) por si hay algún error y prueba «Crear copia ahora».": "Check the Logs (system category) for errors and try \"Create backup now\".",
   "Copia de seguridad atrasada": "Backup overdue",
   "Pizarro: la copia de seguridad está atrasada": "Pizarro: the backup is overdue",
+  "La última prueba de restauración ha fallado": "The latest restore test failed",
+  "Las copias se hacen, pero puede que no sirvan para recuperar los datos. El motivo está abajo, en «Última prueba de restauración».": "Backups are being made, but they may not be usable to recover your data. The reason is below, under “Latest restore test”.",
+  "Se repite sola cada día hasta que salga bien. Mientras tanto, revisa que el destino externo funcione y que haya una copia reciente.": "It repeats every day by itself until it passes. Meanwhile, check that the external destination works and that there is a recent backup.",
+  "Pizarro: la prueba de restauración de la copia ha fallado": "Pizarro: the backup restore test failed",
+  "La prueba de restauración del {date} no ha salido bien: puede que la copia no sirva para recuperar los datos.": "The restore test on {date} did not pass: the backup may not be usable to recover your data.",
+  "Motivo: {error}": "Reason: {error}",
+  "Se repite sola cada día hasta que salga bien.": "It repeats every day by itself until it passes.",
+  "Aviso de prueba de restauración fallida enviado a {n} administrador(es)": "Failed restore test notice sent to {n} administrator(s)",
   "La última copia de seguridad correcta es del {date}, hace más de 48 horas.": "The latest successful backup is from {date}, more than 48 hours ago.",
   "Todavía no hay ninguna copia de seguridad correcta y la clave BACKUP_KEY está configurada.": "There is no successful backup yet and BACKUP_KEY is set.",
   "Revisa los Logs de Administración y prueba «Crear copia ahora» en Administración → Copias de seguridad.": "Check the Logs in Administration and try \"Create backup now\" in Administration → Backups.",
@@ -244,6 +255,11 @@ export const admin: Record<string, string> = {
   "Elige un proveedor o rellena a mano": "Pick a provider or fill in by hand",
   "Desactivar el envío de emails": "Turn off email sending",
   "Nadie recibirá avisos, invitaciones, códigos de acceso ni enlaces para restablecer la contraseña. Se borran el servidor, el usuario y la contraseña: para volver a activarlo habrá que escribirlos otra vez.": "Nobody will get notifications, invitations, sign-in codes or password reset links. The server, the user and the password are deleted: to turn it back on, you will have to enter them again.",
+  "Tú entras con un código que te llega por email: si sales, no podrás volver a entrar.": "You sign in with a code sent by email: once you sign out, you won't be able to sign in again.",
+  "1 persona entra con un código que le llega por email y no podrá volver a entrar.": "1 person signs in with a code sent by email and won't be able to sign in again.",
+  "{n} personas, y tú entre ellas, entran con un código que les llega por email y no podrán volver a entrar.": "{n} people, including you, sign in with a code sent by email and won't be able to sign in again.",
+  "{n} personas entran con un código que les llega por email y no podrán volver a entrar.": "{n} people sign in with a code sent by email and won't be able to sign in again.",
+  "Antes hay que cambiar a la app de autenticación en Mi perfil → Verificación en dos pasos.": "First they need to switch to the authenticator app in My profile → Two-step verification.",
   "Google Workspace (buzón con contraseña de aplicación)": "Google Workspace (mailbox with app password)",
   "Google Workspace (relay SMTP)": "Google Workspace (SMTP relay)",
   "Mailchimp Transactional (Mandrill)": "Mailchimp Transactional (Mandrill)",
@@ -357,6 +373,13 @@ export const admin: Record<string, string> = {
   "Con el disco lleno no se pueden subir archivos ni hacer copias de seguridad. Libera espacio o amplía el volumen.": "With a full disk, files can't be uploaded and backups can't be made. Free up space or enlarge the volume.",
   "Ver el almacenamiento": "See storage",
   "El disco del servidor está casi lleno": "The server's disk is almost full",
+  "El reloj del servidor ha dado un salto": "The server's clock has jumped",
+  "El reloj del servidor ha dado un salto.": "The server's clock has jumped.",
+  "Tocaba {from} y pasó a marcar {to}.": "It should have been {from} and it went to {to}.",
+  "Ahora marca {now}. Si no es la hora buena, corrígela en el servidor: los avisos, las copias y los plazos van con ella. Lo que se guardó mientras iba mal conserva esa fecha.": "It now says {now}. If that is not the right time, fix it on the server: notifications, backups and deadlines depend on it. Anything saved while it was wrong keeps that date.",
+  "Quitar este aviso": "Remove this notice",
+  "Quitó el aviso del reloj del servidor": "Removed the server clock notice",
+  "El reloj del servidor ha dado un salto: tocaban las {from} y marca las {to} (UTC)": "The server's clock has jumped: it should have been {from} and it says {to} (UTC)",
   // Integraciones → Email: aviso de APP_URL (ronda 59)
   "Falta la variable APP_URL del servidor (la dirección pública de Pizarro): los enlaces de los emails llevarán a http://localhost:3000 y no funcionarán. Defínela (por ejemplo https://pizarro.tuempresa.com) y redespliega.": "The server's APP_URL variable is missing (Pizarro's public address): links in emails will point to http://localhost:3000 and won't work. Set it (for example https://pizarro.yourcompany.com) and redeploy.",
   "Entras por {current} pero APP_URL es {app}, y los enlaces de los emails salen de APP_URL. Es normal si aún usas la dirección antigua; para usar {current}, cambia APP_URL (Railway → Variables) y redespliega.": "You are visiting {current} but APP_URL is {app}, and links in emails come from APP_URL. That is normal if you still use the old address; to use {current}, change APP_URL (Railway → Variables) and redeploy.",
@@ -525,6 +548,7 @@ export const admin: Record<string, string> = {
   "Fallo al procesar un mensaje del bot de Telegram: {error}": "Failed to process a Telegram bot message: {error}",
   "Fallo al dar de baja un email: {error}": "Failed to unsubscribe an email: {error}",
   "Error no controlado en {method} {path}: {error}": "Unhandled error in {method} {path}: {error}",
+  "Demasiados errores seguidos en las peticiones: durante un minuto, los siguientes solo salen en la consola del servidor.": "Too many request errors in a row: for the next minute, further ones only appear in the server console.",
   "Disco lleno: no se han copiado los adjuntos {purpose} ({size})": "Disk full: the attachments were not copied {purpose} ({size})",
   "No se pudo copiar el adjunto «{name}» {purpose}: {error}": "Could not copy the attachment “{name}” {purpose}: {error}",
   "No se pudieron guardar los adjuntos copiados {purpose}: {error}": "Could not save the copied attachments {purpose}: {error}",
@@ -653,6 +677,14 @@ export const admin: Record<string, string> = {
   "Telegram conectado para {name}": "Telegram connected for {name}",
   "Fallo en la exportación de un proyecto: {error}": "Project export failed: {error}",
   "Fallo en la importación de un proyecto: {error}": "Project import failed: {error}",
+  "Proyecto «{name}» exportado ({tasks}, {size})": "Project “{name}” exported ({tasks}, {size})",
+  "Proyecto «{name}» importado desde {source} ({tasks}, {size})": "Project “{name}” imported from {source} ({tasks}, {size})",
+  "Calendario suscrito consultado ({tasks}, {deliverables})": "Subscribed calendar fetched ({tasks}, {deliverables})",
+  "Copia de seguridad creada: {file} ({size}, {rows} filas, {files})": "Backup created: {file} ({size}, {rows} rows, {files})",
+  "ZIP de adjuntos de la release «{release}» (paquete {part}/{parts}, {files}, {size})": "Attachments ZIP of the release “{release}” (package {part}/{parts}, {files}, {size})",
+  "1 entregable": "1 deliverable",
+  "{n} entregables": "{n} deliverables",
+  // Las cinco de antes (con el número y la palabra juntos): las filas ya guardadas en Logs las siguen usando.
   "Proyecto «{name}» exportado ({tasks} tareas, {size})": "Project “{name}” exported ({tasks} tasks, {size})",
   "Proyecto «{name}» importado desde {source} ({tasks} tareas, {size})": "Project “{name}” imported from {source} ({tasks} tasks, {size})",
   "un JSON de Trello": "a Trello JSON",
@@ -666,6 +698,7 @@ export const admin: Record<string, string> = {
   "Informe semanal de «{project}» dado de baja por su destinatario ({to}) desde el enlace del email":
     "Weekly report for “{project}” unsubscribed by its recipient ({to}) from the email link",
   "{name} se ha dado de baja de los emails «{kind}» desde el enlace del email": "{name} unsubscribed from “{kind}” emails from the email link",
+  "Informe semanal desactivado: se ha borrado la cuenta de quien lo programó, «{name}»": "Weekly report turned off: the account of the person who scheduled it, “{name}”, was deleted",
   "Informe semanal desactivado: se ha borrado la cuenta de su destinatario, «{name}»":
     "Weekly report turned off: its recipient's account, “{name}”, was deleted",
   "No se pudo borrar un proyecto privado de una cuenta borrada": "Could not delete a private project of a deleted account",
@@ -685,6 +718,7 @@ export const admin: Record<string, string> = {
   "aviso de verificación en dos pasos restablecida": "two-step verification reset notice",
   "aviso de Google desvinculado": "Google unlinked notice",
   "aviso de verificación en dos pasos": "two-step verification notice",
+  "código de la verificación en dos pasos": "two-step verification code",
   "aviso de proyecto añadido": "project added notice",
   "restablecer contraseña": "password reset",
   "aviso de email cambiado": "email change notice",
@@ -757,6 +791,8 @@ export const admin: Record<string, string> = {
   "Cambió la configuración del envío de emails": "Changed the email sending settings",
   "Consultó las tareas archivadas": "Viewed the archived tasks",
   // Informe semanal rechazado para siempre por el servidor de correo.
+  "Informe semanal a {to}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces":
+    "Weekly report to {to}: the mail server received the message but didn't confirm it was accepted ({error}). It isn't sent again, to avoid sending it twice",
   "Informe semanal no enviado a {to}: el servidor de correo lo rechaza ({error}). No se reintenta hasta el próximo envío":
     "Weekly report not sent to {to}: the mail server rejects it ({error}). Not retried until the next send",
   // Logs: copias pedidas a mano (antes solo «OK»)
@@ -792,6 +828,17 @@ export const admin: Record<string, string> = {
   "Tabla {table} no figura en el manifiesto.": "Table {table} is not in the manifest.",
   "La copia no se podría restaurar: {rows} valores de {child} ({columns}) apuntan a filas de {parent} que no están en la copia.": "The backup couldn't be restored: {rows} values of {child} ({columns}) point to rows of {parent} that aren't in the backup.",
   "La carpeta del destino externo no existe: {path}. Créala o monta el disco; no se crea sola para no dejar las copias en el disco del sistema.": "The external destination folder doesn't exist: {path}. Create it or mount the disk; it isn't created automatically so backups don't end up on the system disk.",
+  "La carpeta del destino externo está vacía y antes tenía copias: {path}. ¿Está montado el disco? No se copia nada en ella para no dejar las copias en el disco del sistema. Si es un disco nuevo, pulsa «Copiar ahora a destino externo».":
+    "The external destination folder is empty and it used to have backups: {path}. Is the disk mounted? Nothing is copied to it so backups don't end up on the system disk. If it's a new disk, press “Copy to external destination now”.",
+  "Hay copias de otra instalación de Pizarro en el mismo sitio (la última, {stem}): no se ha borrado ninguna copia antigua. Pon a cada una su BACKUP_S3_PREFIX o su carpeta":
+    "There are backups from another Pizarro installation in the same place (the latest, {stem}): no old backup has been deleted. Give each one its own BACKUP_S3_PREFIX or folder",
+  "Ya no hay ninguna copia en {dest}, y antes las había.": "There are no backups left in {dest}, and there used to be.",
+  "Falta la base de datos de la copia {stem} en {dest}.": "The database of backup {stem} is missing in {dest}.",
+  "La base de datos de la copia {stem} está dañada en {dest}: no es la que se subió y no se podría restaurar desde allí.":
+    "The database of backup {stem} is damaged in {dest}: it isn't the one that was uploaded and couldn't be restored from there.",
+  "No se hacen copias porque falta la variable BACKUP_KEY.": "No backups are being made because the BACKUP_KEY variable is missing.",
+  "No se hacen copias porque BACKUP_KEY no es una clave válida.": "No backups are being made because BACKUP_KEY isn't a valid key.",
+  "Vuelve a poner la clave que guardaste fuera del servidor y reinicia Pizarro.": "Put back the key you saved outside the server and restart Pizarro.",
   "El destino externo no es una carpeta: {path}.": "The external destination is not a folder: {path}.",
   "El destino externo está lleno: {path}. Libera sitio o amplíalo: la copia se vuelve a intentar sola cada hora.": "The external destination is full: {path}. Free up space or make it bigger: the backup is retried on its own every hour.",
   "Escritura incompleta en {key} ({size} de {expected} bytes).": "Incomplete write to {key} ({size} of {expected} bytes).",
@@ -802,6 +849,12 @@ export const admin: Record<string, string> = {
   "El volcado de la base de datos pasó de {min} min y se ha cortado.": "The database dump took longer than {min} min and was stopped.",
   "Sin respuesta de S3 en {s} s.": "No response from S3 in {s} s.",
   "El fichero cambió de tamaño durante la subida ({sent} de {size} bytes).": "The file changed size during the upload ({sent} of {size} bytes).",
+  "El almacenamiento en la nube no acepta las claves ({path}). Vuelve a copiar las dos de tu proveedor: BACKUP_S3_ACCESS_KEY_ID y BACKUP_S3_SECRET_ACCESS_KEY.": "The cloud storage does not accept the keys ({path}). Copy both again from your provider: BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY.",
+  "Las claves del almacenamiento en la nube no tienen permiso para eso en {path}. Dales permiso para leer y escribir en ese bucket, o revisa que las dos sean las de ese bucket.": "The cloud storage keys are not allowed to do that in {path}. Give them permission to read and write in that bucket, or check that both are the ones for that bucket.",
+  "El bucket no existe en ese almacenamiento: {path}. Revisa BACKUP_S3_BUCKET y BACKUP_S3_ENDPOINT.": "The bucket does not exist in that storage: {path}. Check BACKUP_S3_BUCKET and BACKUP_S3_ENDPOINT.",
+  "El bucket está en otra región ({path}). Revisa BACKUP_S3_REGION y BACKUP_S3_ENDPOINT: tienen que ser los que dice tu proveedor.": "The bucket is in another region ({path}). Check BACKUP_S3_REGION and BACKUP_S3_ENDPOINT: they must be the ones your provider gives.",
+  "El almacenamiento en la nube rechaza las copias porque el reloj del servidor no está en hora ({path}). Ponlo en hora: la copia se vuelve a intentar sola cada hora.": "The cloud storage rejects the backups because the server clock is wrong ({path}). Set the right time: the backup is retried automatically every hour.",
+  "No se sube la copia {stem}: su base de datos ocupa {local} y la de la última del destino ({good}), {remote}; esa se hizo con otra BACKUP_KEY y no se puede abrir para compararlas mejor. ¿Se ha perdido la base de datos? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena con su BACKUP_KEY (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».": "Backup {stem} is not uploaded: its database takes {local}, and that of the latest one at the destination ({good}) takes {remote}; that one was made with another BACKUP_KEY and cannot be opened for a better comparison. Has the database been lost? So as not to replace a good backup with an almost empty one, nothing is uploaded and retention is not applied. Restore the good backup with its BACKUP_KEY (node dist/restore.mjs with its name; --list shows them) or, if the reduction is intentional, press “Copy to external destination now”.",
   "No se sube la copia {stem}: tiene {local} {what} y la última del destino ({good}) tiene {remote}. ¿Se ha perdido la base de datos o el volumen? Para no sustituir una copia buena por una casi vacía, no se sube ni se aplica la retención. Restaura la copia buena (node dist/restore.mjs con su nombre; --list las muestra) o, si la reducción es intencionada, pulsa «Copiar ahora a destino externo».": "The backup {stem} is not uploaded: it has {local} {what} and the latest one at the destination ({good}) has {remote}. Has the database or the volume been lost? To avoid replacing a good backup with an almost empty one, it isn't uploaded and retention isn't applied. Restore the good backup (node dist/restore.mjs with its name; --list shows them) or, if the reduction is intentional, click “Copy to external destination now”.",
   "No se pudo comparar con la última copia del destino: {error}": "Couldn't compare with the latest backup at the destination: {error}",
   "No se limpió el almacén: {error}": "The file store wasn't cleaned up: {error}",
@@ -859,6 +912,8 @@ export const admin: Record<string, string> = {
   // Ronda 71: prueba de restauración sin disco para la base temporal
   "Sin espacio para restaurar entera: se ha comprobado el archivo.": "Not enough space to restore it in full: the file was checked instead.",
   // Ronda 79: resumen diario rechazado para siempre por el servidor de correo.
+  "Resumen diario a {name}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces":
+    "Daily digest to {name}: the mail server received the message but didn't confirm it was accepted ({error}). It isn't sent again, to avoid sending it twice",
   "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana":
     "Daily digest not sent to {name}: the mail server rejects the address ({error}). Not retried until tomorrow",
   // Guardar una plantilla: qué sobra o qué se repite

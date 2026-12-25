@@ -5,6 +5,7 @@ import { listProjectDocumentsOf, listTrashedDocumentsOf } from "@/lib/documents"
 import { projectUsers } from "@/lib/board";
 import { requireUserPage } from "@/lib/session";
 import { effectiveFileMaxMb } from "@/lib/upload-size";
+import { FocusRefresh } from "@/components/FocusRefresh";
 import { AccessWatch } from "@/components/project/AccessWatch";
 import { NoProjectAccess } from "@/components/project/NoProjectAccess";
 import { getT } from "@/i18n/server";
@@ -36,6 +37,7 @@ export default async function ProjectDocsPage({ params, searchParams }: { params
   return (
     <>
       <AccessWatch projects={[{ id: project.id }]} />
+      <FocusRefresh withDialog />
       <DocsManager
         projectId={project.id}
         projectName={project.name}

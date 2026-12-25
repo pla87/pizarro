@@ -20,13 +20,14 @@ import { createExampleContent } from "@/lib/project-example-apply";
 import { resolveExamples } from "@/lib/project-examples";
 import { listStartTemplates } from "@/lib/template-store";
 import { buildTemplateApplication, parseStoredTemplate, type TemplateData } from "@/lib/project-templates";
-import { setColumnDefaultKinds } from "@/lib/template-apply";
+import { setColumnsByName } from "@/lib/template-apply";
 import { requireUser } from "@/lib/session";
 import { flushLogs } from "@/lib/log";
 import { normalizeTaskFields, TASK_FIELDS } from "@/lib/task-fields";
 import { purgeProject } from "@/lib/project-delete";
 import { personDuties } from "@/lib/person-duties";
 import { mergeToggles, onlySent } from "@/lib/changed-fields";
+import { assertFieldsSeen } from "@/lib/edit-conflict";
 import { inTurn } from "@/lib/in-turn";
 import { sameName } from "@/lib/name-spaces";
 import { textHash } from "@/lib/text-version";
@@ -42,12 +43,12 @@ import { assertDeliverableCapacity, assertDeliverableCreateRate, assertLabelCapa
 async function applyTemplate(tx: Prisma.TransactionClient, projectId: string, template: TemplateData, locale: "es" | "en") {
   const general = await tx.taskKind.findMany({ where: { projectId: null }, orderBy: { position: "asc" }, select: { id: true, name: true } });
   const app = buildTemplateApplication(template, general, locale);
-  const columns = await tx.column.createManyAndReturn({ data: app.columns.map(({ defaultKind: _k, ...c }) => ({ ...c, projectId })), select: { id: true, position: true } });
+  const columns = await tx.column.createManyAndReturn({ data: app.columns.map(({ defaultKind: _k, routineTarget: _r, ...c }) => ({ ...c, projectId })), select: { id: true, position: true } });
   if (app.kinds.length) await tx.taskKind.createMany({ data: app.kinds.map((k) => ({ ...k, projectId })) });
   if (app.hiddenKindIds.length) await tx.projectHiddenKind.createMany({ data: app.hiddenKindIds.map((kindId) => ({ projectId, kindId })) });
-  // «Tipo por defecto» de cada columna, por el nombre del tipo, ya con los tipos creados y los generales ocultos.
+  // «Tipo por defecto» y destino de las rutinas de cada columna, por su nombre, ya con todo creado y los generales ocultos.
   const byPosition = new Map(columns.map((c) => [c.position, c.id]));
-  await setColumnDefaultKinds(tx, projectId, app.columns.flatMap((c) => (byPosition.has(c.position) ? [{ columnId: byPosition.get(c.position)!, kind: c.defaultKind }] : [])), locale);
+  await setColumnsByName(tx, projectId, app.columns.flatMap((c) => (byPosition.has(c.position) ? [{ columnId: byPosition.get(c.position)!, ...c }] : [])), locale);
   if (app.labels.length) await tx.label.createMany({ data: app.labels.map((l) => ({ ...l, projectId })) });
   if (app.releaseTemplates.length) await tx.projectReleaseTemplate.createMany({ data: app.releaseTemplates.map((r) => ({ ...r, projectId })) });
   if (app.taskFields.length) await tx.project.update({ where: { id: projectId }, data: { taskFields: app.taskFields } });
@@ -342,15 +343,15 @@ export async function addProjectMember(projectId: string, userId: string) {
 }
 
 /**
- * Lo que deja de funcionar si a esta persona se la desactiva o borra (sin `projectId`, solo administradores) o se la
- * quita de un proyecto. Solo informa.
+ * Lo que deja de funcionar si a esta persona se la desactiva o borra (sin `projectId`, solo administradores, o ella misma)
+ * o se la quita de un proyecto. Solo informa.
  */
 export async function getPersonDuties(userId: string, projectId?: string) {
   return runAction({ name: "projects.getPersonDuties", args: [userId, projectId] }, async () => {
     const user = await requireUser();
     const targetId = v.id.parse(userId);
     if (projectId === undefined) {
-      if (user.role !== "ADMIN") throw forbidden();
+      if (user.role !== "ADMIN" && targetId !== user.id) throw forbidden();
       return personDuties(user, targetId);
     }
     const project = await findManageableProject(user, projectId);
@@ -498,13 +499,21 @@ async function findLabel(labelId: string) {
   return label;
 }
 
-/** Solo se guardan los campos que vienen; devuelve la etiqueta como ha quedado. */
-export async function updateLabel(labelId: string, input: { name?: string; color?: string }) {
+/**
+ * Solo se guardan los campos que vienen; devuelve la etiqueta como ha quedado. `seen`: el nombre que tenía al abrirla; si otra
+ * persona se lo ha cambiado entretanto, un nombre nuevo no pisa el suyo.
+ */
+export async function updateLabel(labelId: string, input: { name?: string; color?: string }, seen?: string) {
   return runAction({ name: "projects.updateLabel", args: [labelId, input] }, async (): Promise<LabelOption> => {
     const label = await findLabel(labelId);
     const data = onlySent(labelSchema.partial().parse(input), input);
     const saved = await db.$transaction(async (tx) => {
       await lockProject(tx, label.projectId);
+      const now = await tx.label.findUnique({ where: { id: label.id }, select: { name: true } });
+      if (!now) throw notFound();
+      if (data.name !== undefined && seen !== undefined && now.name !== seen && now.name !== data.name) {
+        throw new AppError((await getT())("Otra persona ha llamado «{name}» a esta etiqueta mientras la editabas. Recarga para verla.", { name: now.name }), 409);
+      }
       // Con el nombre que ya tiene no se comprueba: dos que ya eran iguales salvo en mayúsculas se pueden recolorear.
       if (data.name !== undefined && data.name !== label.name) await assertLabelNameFree(tx, label.projectId, data.name, label.id);
       return tx.label.update({ where: { id: label.id }, data, select: { id: true, name: true, color: true } });
@@ -560,15 +569,20 @@ async function findDeliverable(deliverableId: string) {
   return d;
 }
 
-/** Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. Devuelve cómo queda. */
-export async function updateDeliverable(deliverableId: string, input: Partial<z.input<typeof deliverableSchema>>) {
+/**
+ * Solo se guardan los campos que vienen: los que no se han tocado se quedan como estén. Devuelve cómo queda. `seen`: cómo
+ * estaban al abrir el formulario (seenFields; la fecha, "" si no tenía); si otra persona ha cambiado uno, se avisa.
+ */
+export async function updateDeliverable(deliverableId: string, input: Partial<z.input<typeof deliverableSchema>>, seen?: Record<string, string>) {
   return runAction({ name: "projects.updateDeliverable", args: [deliverableId, input] }, async () => {
     const d = await findDeliverable(deliverableId);
     const { dueDate, ...data } = onlySent(deliverableSchema.partial().parse(input), input);
-    const row = await db.deliverable.update({
-      where: { id: d.id },
-      data: { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ? isoToDate(dueDate) : null } : {}) },
-      select: { id: true, name: true, description: true, dueDate: true },
+    const select = { id: true, name: true, description: true, dueDate: true } as const;
+    const row = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Deliverable" WHERE "id" = ${d.id} FOR UPDATE`;
+      const now = await tx.deliverable.findUnique({ where: { id: d.id }, select });
+      assertFieldsSeen(seen, { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ?? "" } : {}) }, { ...now, dueDate: dateToIso(now?.dueDate ?? null) ?? "" });
+      return tx.deliverable.update({ where: { id: d.id }, data: { ...data, ...(dueDate !== undefined ? { dueDate: dueDate ? isoToDate(dueDate) : null } : {}) }, select });
     });
     describeAction("Modificó el entregable «{name}»", { name: row.name });
     return { ...row, dueDate: dateToIso(row.dueDate) };
@@ -579,20 +593,22 @@ export async function updateDeliverable(deliverableId: string, input: Partial<z.
  * Cambia solo la fecha objetivo de un entregable (arrastrarlo en el calendario); devuelve la anterior para poder deshacerlo.
  * `expected` (al deshacer): la fecha que se le puso; si ya tiene otra, alguien la cambió después y no se toca (`changed`).
  */
-export async function moveDeliverable(deliverableId: string, dueDate: string, expected?: string) {
+export async function moveDeliverable(deliverableId: string, dueDate: string | null, expected?: string) {
   return runAction({ name: "projects.moveDeliverable", args: [deliverableId, dueDate, expected] }, async (): Promise<{ from: string | null; changed?: true }> => {
     const d = await findDeliverable(deliverableId);
-    const day = v.dayIso.parse(dueDate);
-    if (!day) throw new AppError("Fecha no válida.");
+    // Sin fecha solo al deshacer: es como estaba si alguien se la quitó justo antes de moverlo.
+    const day = dueDate === null ? null : v.dayIso.parse(dueDate);
+    if (dueDate !== null && !day) throw new AppError("Fecha no válida.");
     const was = expected === undefined ? undefined : v.dayIso.parse(expected);
-    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: isoToDate(day) } });
+    const { count } = await db.deliverable.updateMany({ where: { id: d.id, ...(was ? { dueDate: isoToDate(was) } : {}) }, data: { dueDate: day ? isoToDate(day) : null } });
     if (!count) {
       const store = actionContext.getStore();
       if (store) store.noPublish = true;
       describeAction("Deshacer pendiente de confirmar: la fecha del entregable «{name}» cambió después", { name: d.name });
       return { from: dateToIso(d.dueDate), changed: true };
     }
-    describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
+    if (day) describeAction("Movió el entregable «{name}» al {day}", { name: d.name, day });
+    else describeAction("Dejó sin fecha el entregable «{name}»", { name: d.name });
     return { from: dateToIso(d.dueDate) };
   });
 }

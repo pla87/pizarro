@@ -16,9 +16,11 @@ const EN: Record<string, string> = {
 
 /** Error en el propio layout raíz: se registra y se ofrece recargar. */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const retry = useRef(reset);
+  // Un fallo del servidor (con `digest`) está en la página que llegó: hay que pedirla otra vez (aquí no hay router).
+  const again = () => (error.digest ? window.location.reload() : reset());
+  const retry = useRef(again);
   useEffect(() => {
-    retry.current = reset;
+    retry.current = again;
   });
   useEffect(() => {
     handleBoundaryError("global-error", error, () => retry.current());
@@ -30,9 +32,9 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     () => "es",
   );
   return (
-    <html lang={locale}>
+    <html lang={locale} translate="no">
       <body style={{ fontFamily: "system-ui, sans-serif", display: "grid", placeItems: "center", minHeight: "100vh", margin: 0 }}>
-        <Content reset={reset} locale={locale} />
+        <Content reset={again} locale={locale} />
       </body>
     </html>
   );

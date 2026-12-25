@@ -67,8 +67,8 @@ export function publishChange(change: Omit<ProjectChange, "at" | "cid" | "seq">)
 }
 
 // --- Avisos sin leer ---------------------------------------------------------------
-// Un aviso que se crea (o se retira) fuera de la acción que lo provocó no llega con ningún cambio del tablero: se le dice a
-// las pestañas de esa persona para que pongan al día el contador de «Avisos» (assigned-notices.ts).
+// Un aviso que se crea, se lee o se retira se les dice a todas las pestañas de esa persona (el canal del tablero o el de las
+// demás páginas), para que pongan al día el contador de «Avisos»: no llega con ningún cambio del tablero.
 
 const unreadListeners = (globalThis as unknown as { __pzUnread?: Map<string, Set<() => void>> }).__pzUnread ??= new Map();
 

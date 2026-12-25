@@ -8,6 +8,7 @@ import { useEffect, useState, useRef } from "react";
 import { focusWhenGone, keepFocusNear } from "@/components/ui/keep-focus";
 import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import { changedFields } from "@/lib/changed-fields";
+import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
 import { cleanName, sameName } from "@/lib/name-spaces";
 import { useDraft, useServerState, useTextDraft, useToggleDraft } from "@/components/useDraft";
 import { privateKeepNames } from "@/lib/project-private";
@@ -22,6 +23,7 @@ import { TaskFieldToggles } from "@/components/TaskFieldToggles";
 import { ColorPicker } from "@/components/ui/ColorPicker";
 import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { Modal } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -46,6 +48,7 @@ import { useTypedText } from "@/components/board/typedText";
 import { whileLeaving } from "@/components/project/AccessWatch";
 import { confirmRemoveMember, personDutiesWarning } from "@/components/personDutiesWarning";
 import { generateInviteLink, inviteToProject, resendInvite } from "@/actions/users";
+import { DateInput } from "@/components/ui/typedDate";
 import { copyText } from "@/components/ui/clipboard";
 import { actionThrowResult } from "@/lib/stale-action";
 import { textHash } from "@/lib/text-version";
@@ -565,6 +568,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
   const [candidate, setCandidate] = useState("");
+  const candidateRef = useRef<HTMLSelectElement>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [shared, setShared] = useState<SharedLink | null>(null);
   // Mientras se mira qué depende de la persona, otro clic no abre una segunda confirmación.
@@ -586,6 +590,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
       // Quien se añade a sí mismo (un administrador en un proyecto de equipo): «Miembro añadido» parecía hablar de otra persona.
       toast(candidate === currentUserId ? t("Te has añadido al proyecto") : res.data.emailed ? t("Miembro añadido y avisado por email") : t("Miembro añadido"));
       setCandidate("");
+      candidateRef.current?.focus(); // el botón se apaga: el foco, donde se elige al siguiente
       // Con la invitación sin aceptar, el enlace al tablero no le sirve: lo que necesita es el de invitación. Quien se añade
       // a sí mismo no necesita que le pasen nada (antes salía «Enlace al tablero para pasárselo a <yo>»).
       if (candidate === currentUserId) return setShared(null);
@@ -720,7 +725,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
         </p>
       )}
       <div className="flex gap-2">
-        <select className="input min-w-0 max-w-xs flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)}>
+        <select ref={candidateRef} className="input min-w-0 max-w-xs flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)}>
           <option value="">{t("Añadir miembro…")}</option>
           {candidates.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
@@ -871,10 +876,10 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
   if (!editing) {
     return (
       <li className="flex items-center gap-2">
-        <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
-        <button ref={pencil} className="btn-icon ml-auto h-7 w-7" onClick={() => { opened.current = { name: label.name, color: label.color }; setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
+        <span className="min-w-0 rounded px-2 py-0.5 text-xs font-medium break-words" style={{ backgroundColor: label.color, color: onColor(label.color), boxShadow: isWhite(label.color) ? "inset 0 0 0 1px rgb(0 0 0 / 0.2)" : undefined }}>{label.name}</span>
+        <button ref={pencil} className="btn-icon ml-auto h-7 w-7 shrink-0" onClick={() => { opened.current = { name: label.name, color: label.color }; setName(label.name); setColor(label.color); setEditing(true); }} aria-label={t("Editar {name}", { name: label.name })}><Pencil size={14} /></button>
         <button
-          className="btn-icon h-7 w-7 hover:text-red-600"
+          className="btn-icon h-7 w-7 shrink-0 hover:text-red-600"
           aria-label={t("Borrar {name}", { name: label.name })}
           onClick={async (e) => {
             const button = e.currentTarget;
@@ -899,7 +904,7 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
           if (saving) return;
           setSaving(true);
           // Solo lo que ha cambiado: cambiar el color no devuelve el nombre de antes si otra persona la ha renombrado.
-          const res = await updateLabel(label.id, changedFields({ name, color: color ?? PALETTE[0] }, opened.current)).catch((e) => actionThrowResult(e, t));
+          const res = await updateLabel(label.id, changedFields({ name, color: color ?? PALETTE[0] }, opened.current), opened.current.name).catch((e) => actionThrowResult(e, t));
           setSaving(false);
           if (!res.ok) return toast(res.error, "error");
           onSaved(res.data);
@@ -974,7 +979,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
   const [pending, start] = useActionTransition();
 
   const opened = useRef(form);
+  // Otra persona ha cambiado lo mismo entretanto: no se ha guardado.
+  const [conflict, setConflict] = useState(false);
   const open = (d?: DeliverableRow) => {
+    setConflict(false);
     session.current++;
     setEditing(d?.id ?? "");
     opened.current = d ? { name: d.name, description: d.description, dueDate: d.dueDate ?? "" } : { name: "", description: "", dueDate: "" };
@@ -1012,8 +1020,10 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
     const input = { name: form.name, description: form.description, dueDate: form.dueDate || null };
     start(async () => {
       if (editing) {
-        const { dueDate, ...rest } = changedFields(form, opened.current);
-        const res = await updateDeliverable(editing, { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}) });
+        const sent = changedFields(form, opened.current);
+        const { dueDate, ...rest } = sent;
+        const res = await updateDeliverable(editing, { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}) }, seenFields(sent, opened.current));
+        if (isEditConflict(res)) return setConflict(true);
         if (!res.ok) return toast(res.error, "error");
         setRows((r) => r.map((d) => (d.id === editing ? { ...d, ...res.data } : d)));
         toast(t("Entregable actualizado"));
@@ -1035,12 +1045,12 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         {rows.map((d) => (
           <li key={d.id} className="flex items-start gap-3 py-2">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">{d.name}</div>
+              <div className="text-sm font-medium break-words">{d.name}</div>
               <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1"><CalendarClock size={12} /> {d.dueDate ? formatDay(d.dueDate, undefined, locale) : t("Sin fecha")}</span>
                 <span>{d.taskCount === 1 ? t("1 tarjeta") : t("{n} tarjetas", { n: d.taskCount })}</span>
               </div>
-              {d.description && <p className="mt-0.5 text-xs text-slate-500">{d.description}</p>}
+              {d.description && <p className="mt-0.5 text-xs break-words text-slate-500">{d.description}</p>}
             </div>
             <button className="btn-icon h-7 w-7" aria-label={t("Editar {name}", { name: d.name })} onClick={() => open(d)}>
               <Pencil size={14} />
@@ -1082,13 +1092,14 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
         }
       >
         <form id="deliverable-form" onSubmit={submit} className="space-y-3">
+          {conflict && <EditConflictNotice draft={[form.name, form.dueDate, form.description].filter((x) => x.trim()).join("\n\n")} onReload={() => { setEditing(null); router.refresh(); }} />}
           <div>
             <label className="label" htmlFor="dl-name">{t("Nombre")}</label>
             <input id="dl-name" className="input" placeholder={t("p. ej. «Beta cerrada»")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} required data-autofocus />
           </div>
           <div>
             <label className="label" htmlFor="dl-date">{t("Fecha objetivo (opcional)")}</label>
-            <input id="dl-date" className="input" type="date" min="1900-01-01" max="2999-12-31" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
+            <DateInput id="dl-date" className="input" value={form.dueDate} onDay={(dueDate) => setForm({ ...form, dueDate })} />
           </div>
           <div>
             <label className="label" htmlFor="dl-desc">{t("Descripción (opcional)")}</label>

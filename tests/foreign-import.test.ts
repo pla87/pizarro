@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, describe } from "node:test";
 import { makeT } from "../src/i18n/core";
-import { assertCsvHeader, detectDelimiter, MAX_CSV_FIELDS, mapHeaders, parseCsv, parseCsvBoard } from "../src/lib/foreign-import/csv";
+import { detectDelimiter, MAX_CSV_FIELDS, mapHeaders, parseCsv } from "../src/lib/foreign-import/csv";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign, sniffFormat } from "../src/lib/foreign-import/parse";
 import { cleanMarkdown, cleanName, cleanTitle, instantDay, isDoneName, parseDay, stripHtml } from "../src/lib/foreign-import/text";
-import { readForeignTasks } from "../src/lib/foreign-import/tasks";
+import { assertCsvHeader, parseCsvBoard, readForeignTasks } from "../src/lib/foreign-import/tasks";
 import { parseTrello } from "../src/lib/foreign-import/trello";
 import { assertFast } from "./timing";
 
@@ -81,7 +81,8 @@ describe("Trello JSON", () => {
     assert.doesNotMatch(d, /<img|onerror|javascript:/);
     assert.match(d, /pulsa y @/);
     assert.doesNotMatch(d, /pulsa\)/);
-    assert.doesNotMatch(d, /@\[Falso\]\(user:/);
+    assert.doesNotMatch(d, /@ ?\[Falso\]\(user:/);
+    assert.match(d, /@Falso/); // solo el nombre, sin su código
   });
 
   test("miembros: nombres como responsables posibles (sin email)", () => {
@@ -223,6 +224,11 @@ describe("CSV: lectura RFC 4180", () => {
     assert.equal(decodeText(new Uint8Array([0xff, 0xfe, 0x61, 0x00, 0xf1, 0x00])), "añ");
   });
 
+  test("un CSV en UTF-8 con un byte dañado no rompe las tildes de todo lo demás", () => {
+    const csv = Buffer.concat([Buffer.from("Título,Descripción\nCamión,"), Buffer.from([0xf1]), Buffer.from("\n")]);
+    assert.equal(decodeText(csv, true), "Título,Descripción\nCamión,\ufffd\n");
+  });
+
   test("cabecera cortada a mitad de un carácter: solo se deja fuera ese carácter, no pasa todo a Windows-1252", () => {
     const enc = new TextEncoder();
     // «é», una letra y el primer byte de «ñ» al final: quitar 3 bytes cortaba también la «é».
@@ -309,20 +315,48 @@ describe("CSV: tablero", () => {
     assert.equal(a!.title, "Arreglar el login");
     assert.equal(a!.priority, "URGENTE");
     assert.equal(a!.due, "2026-01-15");
-    assert.deepEqual(a!.labels.map((l) => l.name), ["auth", "web"]);
+    assert.deepEqual(a!.labels.map((l) => l.name), ["auth", "urgente", "web"]);
     assert.deepEqual(a!.assignees, [{ email: "ana@example.com", name: null }, { email: null, name: "Luis" }]);
     assert.equal(a!.description, 'Falla con "SSO"');
     assert.equal(d!.priority, "BAJA");
     assert.deepEqual(d!.labels.map((l) => l.name), ["docs"]);
   });
 
-  test("«Issue key», «Key», «Issue Type», «Parent» y «Parent summary» no son cabeceras reconocidas", () => {
+  test("«Issue key», «Key», «Issue Type», «Parent» y «Parent summary»: solo las de Jira se leen, y como al importar tareas", () => {
     assert.deepEqual(Object.keys(mapHeaders(["Summary", "Issue key", "Key", "Issue Type", "Parent", "Parent summary"]).columns), ["title"]);
     const b = csv("Summary,Issue key,Parent,Parent summary\nMadre,PRJ-1,,\nHija,PRJ-2,PRJ-1,Madre\n");
-    assert.deepEqual(b.tasks.map((x) => [x.title, x.description, x.subtasks.length]), [["Madre", "", 0], ["Hija", "", 0]]);
+    assert.deepEqual(b.tasks.map((x) => [x.title, x.description, x.subtasks.length]), [["Madre", "_Referencia original: PRJ-1_", 1]]);
     // La referencia y la tarea madre genéricas siguen valiendo.
     const g = csv("Title,ID,Parent task\nMadre,7,\nHija,8,Madre\n");
     assert.deepEqual(g.tasks.map((x) => [x.title, x.description, x.subtasks]), [["Madre", "_Referencia original: 7_", [{ title: "Hija", done: false }]]]);
+  });
+
+  test("al crear un proyecto, los CSV de Trello, ClickUp, Planner, Jira y Todoist se leen como al importar tareas, y con las terminadas", () => {
+    const names = (b: ReturnType<typeof csv>) => b.tasks.map((x) => x.title);
+    const trello = csv('Card Name,Card Description,List Name,Labels\nPintar,Dos manos,Reformas,"Casa (green), Urgente (red)"\n');
+    assert.deepEqual([trello.columns, trello.tasks[0]!.description, trello.tasks[0]!.labels.map((l) => l.name)], [["Reformas"], "Dos manos", ["Casa", "Urgente"]]);
+    const clickup = csv('Task ID,Task Name,Task Content,Status,Date Created,Parent ID,Assignees,Tags\n86a,Campaña,Texto,to do,1,,"[Ana Pérez, Luis]","[marketing,q1]"\n86b,Otra,,to do,1,,[],[]\n');
+    assert.deepEqual([clickup.tasks[0]!.description.split("\n")[0], clickup.tasks[0]!.labels.map((l) => l.name), clickup.tasks[0]!.assignees.map((p) => p.name)], ["Texto", ["marketing", "q1"], ["Ana Pérez", "Luis"]]);
+    assert.deepEqual([clickup.tasks[1]!.labels, clickup.tasks[1]!.assignees], [[], []]);
+    assert.deepEqual(csv("Task Name,Bucket Name\nUna,Cubo 1\nDos,Cubo 2\n").columns, ["Cubo 1", "Cubo 2"]);
+    const jira = csv("Summary,Issue key,Status,Labels,Labels,Resolution\nUna,P-1,En curso,a,b,\nDos,P-2,Listo,,,Done\n");
+    assert.deepEqual([names(jira), jira.tasks[0]!.labels.map((l) => l.name)], [["Una", "Dos"], ["a", "b"]], "las resueltas también");
+    const todoist = csv("TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE\nsection,Casa,,,,,,\ntask,Pintar @hogar,,1,1,,,\ntask,Comprar pintura,,4,2,,,\n");
+    assert.deepEqual([todoist.columns, names(todoist), todoist.tasks[0]!.subtasks.map((x) => x.title)], [["Casa"], ["Pintar"], ["Comprar pintura"]]);
+    for (const header of ["Subject,Ref\n", "TYPE,CONTENT,INDENT\n"]) assert.doesNotThrow(() => assertCsvHeader(header), header);
+  });
+
+  test("Linear pone la fecha en «Archived»: entran archivadas; un intervalo de Notion vence al final; las etiquetas largas se avisan", () => {
+    const linear = csv('Title,Status,Archived\nA,Todo,2026-09-14T10:11:12.000Z\nB,Todo,\nC,Todo,"Mon Sep 14 2026 10:11:12 GMT+0000 (GMT)"\nD,Todo,false\n');
+    assert.deepEqual(linear.tasks.map((x) => x.archived), [true, false, true, false]);
+    const due = (raw: string) => csv(`Name,Due Date\nA,"${raw}"\n`).tasks[0]!.due;
+    assert.equal(due("December 15, 2026 → December 20, 2026"), "2026-12-20");
+    assert.equal(due("15/12/2026 → 20/12/2026"), "2026-12-20");
+    assert.equal(due("December 15, 2026 10:00 AM → 11:00 AM"), "2026-12-15");
+    const long = "Departamento de Comunicación y Marketing";
+    const labels = csv(`Title,Labels\nA,"${long} interno, ${long} externo"\n`);
+    assert.equal(labels.tasks[0]!.labels.length, 1);
+    assert.ok(labels.warnings.some((w) => /^2 etiquetas tenían un nombre de más de 40 letras/.test(w)), labels.warnings.join());
   });
 
   test("las columnas que cuentan como terminadas van al final; el resto conserva su orden de aparición", () => {
@@ -708,7 +742,17 @@ describe("entradas hostiles y rendimiento", () => {
     const text = JSON.stringify({ name: "x", lists: [{ id: "l1", name: "A", pos: 1 }], cards, actions, checklists });
     const board = fast(5000, () => parseTrello(text, { t, timeZone: "Europe/Madrid" }));
     assert.equal(board.tasks.length, 1000);
-    assert.equal(board.tasks[0]!.subtasks.length, 50);
+    assert.equal(board.tasks[0]!.subtasks.length, 100);
+  });
+
+  test("Trello: dice lo que el tablero trae y no se importa", () => {
+    const board = (over: object) => ({ name: "x", lists: [{ id: "l1", name: "A", pos: 1 }], cards: [{ id: "c1", name: "una", idList: "l1", ...over }], checklists: [{ idCard: "c1", name: "L", checkItems: [{ name: "x", due: "2026-12-01T10:00:00Z" }] }] });
+    const read = (over: object) => parseTrello(JSON.stringify(board(over)), { t }).warnings;
+    assert.deepEqual(read({ start: "2026-12-01T10:00:00Z", customFieldItems: [{ id: "f" }], badges: { comments: 7 } }), [
+      "El tablero traía datos que no se importan: fechas y personas de los elementos de checklist, fechas de inicio, campos personalizados.",
+      "Faltan 7 comentarios: Trello no los ha puesto en el archivo.",
+    ]);
+    assert.deepEqual(read({ badges: { comments: 0 } }), ["El tablero traía datos que no se importan: fechas y personas de los elementos de checklist."]);
   });
 
   test("Trello: más de 20 etiquetas se recortan con aviso, las tarjetas sin título y el recorte de la descripción del tablero también", () => {

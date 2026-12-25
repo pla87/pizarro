@@ -35,6 +35,27 @@ describe("undoEntry: deshacer exactamente una entrada", () => {
     assert.equal(await db.taskAttachment.count({ where: { id: att.id } }), 1);
   });
 
+  test("a los 7 días justos caduca, sin esperar a la limpieza diaria: ni ↶, ni ↷, ni el aviso", async () => {
+    const user = await makeUser();
+    const f = await makeProject();
+    await loginAs(user);
+    const age = (id: string, minutes: number) => db.undoEntry.update({ where: { id }, data: { createdAt: new Date(Date.now() - 7 * 86_400_000 + minutes * 60_000) } });
+    const task = await makeTask(f, { title: "Cero" });
+    const first = expectOk(await updateTask(task.id, { title: "Uno" })).undo.id!;
+    const second = expectOk(await updateTask(task.id, { title: "Dos" })).undo.id!;
+    await age(first, -1);
+    await age(second, 1); // aún le queda un minuto
+    assert.equal(expectOk(await undoLast(f.project.id)).remaining, 0, "la caducada no se cuenta");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Uno");
+    expectFail(await undoLast(f.project.id), /^No hay nada que deshacer\.$/);
+    expectFail(await undoLast(f.project.id, task.id), /No hay nada que deshacer en esta tarea/);
+    expectFail(await undoEntry(first), /más de 7 días: ya no se puede deshacer/);
+    const redo = await db.undoEntry.findFirstOrThrow({ where: { userId: user.id, kind: "REDO" } });
+    await age(redo.id, -1);
+    expectFail(await redoChecked(f.project.id), /^No hay nada que rehacer\.$/);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).title, "Uno");
+  });
+
   test("una entrada ya aplicada o ajena no se puede deshacer; con la tarea borrada no se restaura nada", async () => {
     const user = await makeUser();
     const f = await makeProject();

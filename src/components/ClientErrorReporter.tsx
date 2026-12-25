@@ -3,12 +3,13 @@
 import { useEffect } from "react";
 import { reportClientError } from "./clientErrors";
 import { NEW_VERSION_EVENT, STALE_ACTION } from "@/lib/stale-action";
-import { busy, reloadForNewVersion } from "./VersionWatcher";
+import { pageIsBusy } from "@/lib/leave-guard";
+import { reloadForNewVersion } from "./VersionWatcher";
 import { rejectionFromApp, windowErrorFromApp } from "@/lib/client-error-origin";
 
 /** Pestaña antigua: se recarga sola si no hay nada a medias; si lo hay, se muestra el aviso con el botón. */
 function staleTab(): boolean {
-  if (busy()) {
+  if (pageIsBusy()) {
     window.dispatchEvent(new Event(NEW_VERSION_EVENT));
     return true;
   }

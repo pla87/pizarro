@@ -9,6 +9,7 @@ import { db } from "./db";
 import { assertDiskRoom, isNoSpaceError, NO_SPACE_MESSAGE, releaseDisk, reserveDisk } from "./disk-space";
 import { AppError } from "./errors";
 import { logError, logEvent } from "./log";
+import { tasksN } from "./undo-label";
 import { buildProjectExport, estimateProjectExport, MAX_ESTIMATED_JSON_BYTES, tooBigForJson } from "./project-export/export";
 import { ArchiveError, INTERRUPTED_MESSAGE, zipDetail } from "./project-export/errors";
 import { importForeignFile } from "./foreign-import/create";
@@ -268,11 +269,14 @@ export async function executeJob(job: JobRow): Promise<void> {
   const beat = setInterval(() => progress.beat(), HEARTBEAT_MS);
   beat.unref?.();
   const started = performance.now();
-  const user = await db.user.findUnique({ where: { id: job.userId }, select: { id: true, name: true, email: true, role: true, active: true } }).catch(() => null);
+  const findUser = () => db.user.findUnique({ where: { id: job.userId }, select: { id: true, name: true, email: true, role: true, active: true } });
+  let user: Awaited<ReturnType<typeof findUser>> = null;
   let result: object | null = null;
   let projectId = job.projectId;
   let error: string | null = null;
   try {
+    // Dentro del try y sin tapar el fallo: con la base caída un momento, «No autorizado» no era la razón.
+    user = await findUser();
     if (!user || !user.active) throw new AppError("No autorizado", 401);
     if (job.kind === "EXPORT") result = await runExport(job, user, progress);
     else {
@@ -422,7 +426,7 @@ async function runExport(job: JobRow, user: { id: string; role: "ADMIN" | "MEMBE
   const u = await db.user.findUnique({ where: { id: job.userId }, select: { name: true } });
   logEvent({
     category: "api", action: "projects.export",
-    label: { k: "Proyecto «{name}» exportado ({tasks} tareas, {size})", p: { name: project.name, tasks: String(built.manifest.counts.tasks), size: logSize(size) } },
+    label: { k: "Proyecto «{name}» exportado ({tasks}, {size})", p: { name: project.name, tasks: tasksN(built.manifest.counts.tasks ?? 0), size: logSize(size) } },
     userId: job.userId, userName: u?.name ?? null, projectId: project.id, path: "background:transfer", durationMs: performance.now() - started,
     details: { jobId: job.id, options: built.manifest.options, counts: built.manifest.counts, bytes: size, missingFiles: built.missingFiles },
   });
@@ -450,8 +454,8 @@ async function runImport(job: JobRow, user: { id: string; name: string; email: s
   logEvent({
     category: "api", action: "projects.import",
     label: {
-      k: "Proyecto «{name}» importado desde {source} ({tasks} tareas, {size})",
-      p: { name: summary.name, source: { k: summary.source === "trello" ? "un JSON de Trello" : summary.source === "csv" ? "un CSV" : "un archivo" }, tasks: summary.counts.tasks, size: logSize(opts.bytes ?? 0) },
+      k: "Proyecto «{name}» importado desde {source} ({tasks}, {size})",
+      p: { name: summary.name, source: { k: summary.source === "trello" ? "un JSON de Trello" : summary.source === "csv" ? "un CSV" : "un archivo" }, tasks: tasksN(summary.counts.tasks), size: logSize(opts.bytes ?? 0) },
     },
     userId: user.id, userName: user.name, projectId: summary.projectId, path: "background:transfer", durationMs: performance.now() - started,
     details: { jobId: job.id, bytes: opts.bytes, isPrivate: !!opts.isPrivate, counts: summary.counts, unmappedUsers: summary.unmappedUsers.length, addedMembers: summary.addedMembers, warnings: summary.warnings.length },

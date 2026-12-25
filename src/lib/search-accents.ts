@@ -29,6 +29,27 @@ export function foldAccents(text: string): string {
   return text.toLowerCase().replace(/[áàäâãéèëêíìïîóòöôõúùüûñç]/g, (c) => UNACCENTED[ACCENTED.indexOf(c)]!);
 }
 
+/**
+ * Expresión regular de PostgreSQL (para `~*`) que casa con lo buscado escrito con o sin tildes: «zoe» → «z[oóòöôõ][eéèëê]».
+ */
+export function accentPattern(query: string): string {
+  return [...foldAccents(query)].map((c) => {
+    const accents = [...ACCENTED.slice(0, ACCENTED.length / 2)].filter((_, i) => UNACCENTED[i] === c).join("");
+    return accents ? `[${c}${accents}]` : c.replace(/[^\p{L}\p{N}\s]/u, "\\$&");
+  }).join("");
+}
+
+/** Palabras de una búsqueda que se miran como mucho (cada una es una condición más en la consulta). */
+const MAX_SEARCH_WORDS = 12;
+
+/**
+ * Las palabras de lo buscado, sin repetir: se encuentran en cualquier orden y sin ir seguidas, como en el buscador del
+ * tablero («presupuesto revisar» encuentra «Revisar el presupuesto»).
+ */
+export function searchWords(query: string): string[] {
+  return [...new Set(query.split(/\s+/).filter(Boolean))].slice(0, MAX_SEARCH_WORDS);
+}
+
 /** Patrón de LIKE «contiene» para comparar con translate(lower(columna), ACCENTED, UNACCENTED). */
 export function foldedContains(query: string): string {
   return `%${foldAccents(query).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

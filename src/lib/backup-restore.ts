@@ -22,6 +22,7 @@ import { quoteIdent, restoreDatabase } from "./backup-db";
 import { checkObjectSizes, DirDestination, dumpKey, externalDestinations, listObjectKeys, listStems, manifestKey, readManifest, type BackupDestination, type StemInfo } from "./backup-dest";
 import { decryptFileObject, mapLimit, objectKey, uniqueObjects, type FullManifest, type ManifestFile } from "./backup-files";
 import { connectPg, type PgSql } from "./backup-pg";
+import { esText } from "./es-text";
 
 type Log = (msg: string) => void;
 
@@ -407,6 +408,16 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreResult
     log(`Ficheros: ${result.files.restored} restaurados, ${result.files.skipped} ya estaban.`);
   }
   return result;
+}
+
+/** Que el volcado de esa copia sigue en el destino y es el que se subió: sin él, restaurar desde allí falla. */
+export async function checkDump(dest: BackupDestination, manifest: FullManifest): Promise<void> {
+  const vars = { dest: dest.label, stem: manifest.stem };
+  const size = await dest.head(dumpKey(manifest.stem));
+  if (size === null) throw new Error(esText("Falta la base de datos de la copia {stem} en {dest}.", vars));
+  const hash = createHash("sha256");
+  if (size === manifest.db.bytes) for await (const chunk of await dest.get(dumpKey(manifest.stem))) hash.update(chunk);
+  if (hash.digest("hex") !== manifest.db.sha256) throw new Error(esText("La base de datos de la copia {stem} está dañada en {dest}: no es la que se subió y no se podría restaurar desde allí.", vars));
 }
 
 /**

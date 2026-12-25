@@ -1,8 +1,11 @@
 "use client";
 
 import { useId, useRef } from "react";
+import { fullYear } from "@/lib/dates";
 import { useT } from "@/i18n/client";
 import { cn } from "../ui/cn";
+import { BAD_DATE } from "../ui/typedDate";
+import { useToast } from "../ui/Toast";
 import { fieldsError, type FieldsForm } from "@/lib/fields-form";
 import { HOURS_STEP, loneHalfBeforeCost, MAX_CLIENT, PRIORITY_LABEL, TASK_PRIORITIES, type TaskFieldKey } from "@/lib/task-fields";
 
@@ -63,7 +66,17 @@ export function TaskFieldsGroup({
 }) {
   const t = useT();
   const uid = useId();
+  const toast = useToast();
   const startKey = useRef(0);
+  const startBefore = useRef("");
+  /** Lo tecleado en la fecha de inicio, al salir o con Intro: el año en dos cifras es 20xx; a medias, se queda la que había. */
+  const typedStart = (el: HTMLInputElement): string => {
+    const v = fullYear(el.value);
+    if (!el.validity.badInput && (v === "" || v.slice(0, 4) >= "1900")) return v;
+    el.value = "";
+    toast(t(BAD_DATE), "error");
+    return startBefore.current;
+  };
   if (!enabled.length) return null;
   const error = fieldsError(value, enabled, dueDate, t);
   const has = (k: TaskFieldKey) => enabled.includes(k);
@@ -84,10 +97,16 @@ export function TaskFieldsGroup({
       <label className={label} htmlFor={`${uid}-start`}>{t("Fecha de inicio")}</label>
       <input id={`${uid}-start`} type="date" className={input} value={value.startDate} min="1900-01-01" max={dueDate || "2999-12-31"} onKeyDown={(e) => {
         if (e.key !== "Enter") startKey.current = Date.now();
-        else if (onCommit) {
-          e.preventDefault();
-          onCommit(value);
+        else {
+          if (onCommit) e.preventDefault();
+          change({ startDate: typedStart(e.currentTarget) });
         }
+      }} onFocus={() => {
+        startBefore.current = value.startDate;
+      }} onBlur={(e) => {
+        // El grupo guarda al salir de cualquier campo: aquí, con la fecha ya entendida.
+        e.stopPropagation();
+        change({ startDate: typedStart(e.currentTarget) });
       }} onChange={(e) => {
         // Como la fecha límite del detalle: escrita con el teclado se guarda al salir o con Intro (Chrome da una fecha
         // completa a cada tecla, y 0002, 0020… al teclear el año); elegida en el calendario o borrada con su botón, al momento.

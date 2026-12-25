@@ -12,6 +12,12 @@ function containerOf(container: { data: { current?: unknown } }): string | null 
   return id == null ? null : String(id);
 }
 
+/** Columna («col:…») de la que salió la tarjeta que se arrastra, aunque ya se esté pintando en otra (TaskCard). */
+function homeOf(active: { data: { current?: unknown } }): string | null {
+  const home = (active.data.current as { home?: unknown } | undefined)?.home;
+  return typeof home === "string" ? home : null;
+}
+
 type RectMap = Parameters<CollisionDetection>[0]["droppableRects"];
 type Rect = NonNullable<ReturnType<RectMap["get"]>>;
 type Id = Parameters<RectMap["get"]>[0];
@@ -76,6 +82,9 @@ export const columnDragCollision: CollisionDetection = ({ droppableContainers, d
   return best ? [{ id: best.id, data: { droppableContainer: best, value: bestD } }] : [];
 };
 
+/** Rendija entre el título de la columna y su primera tarjeta (px): ColumnView, `pt-1.5`. */
+const LIST_TOP_GAP = 6;
+
 export const createBoardCollisionDetection = (algos: {
   closestCorners: CollisionDetection;
   pointerWithin: CollisionDetection;
@@ -101,7 +110,9 @@ export const createBoardCollisionDetection = (algos: {
     // En el hueco entre dos tarjetas de la columna, la más cercana: si no, al cruzar cada hueco el destino saltaba a la
     // columna y volvía a la tarjeta siguiente, y todas las tarjetas de la columna se recolocaban dos veces (tirones).
     // Por encima de la primera o por debajo de la última sigue mandando la columna (la tarjeta va al final), salvo si la
-    // arrastrada es de esa misma columna: con la columna de destino no se movía, y soltarla bajo la última no hacía nada.
+    // arrastrada está ya en esa lista: con la columna de destino no se movía, y soltarla bajo la última no hacía nada. Sobre
+    // el título, solo si salió de esa misma columna (`home`): es la forma de ponerla la primera; una de otra va al final
+    // (en la rendija de justo encima de la primera, no: ahí se apunta al primer puesto).
     const pointer = args.pointerCoordinates;
     if (column) {
       let nearest: (typeof cards)[number] | null = null;
@@ -122,7 +133,9 @@ export const createBoardCollisionDetection = (algos: {
           nearest = card;
         }
       }
-      if (nearest && pointer.y > top && (pointer.y < bottom || containerOf(args.active) === column)) return [{ id: nearest.id, data: { droppableContainer: nearest, value: best } }];
+      const above = pointer.y <= top - LIST_TOP_GAP;
+      const below = pointer.y >= bottom;
+      if (nearest && (above ? homeOf(args.active) === column : !below || containerOf(args.active) === column)) return [{ id: nearest.id, data: { droppableContainer: nearest, value: best } }];
     }
     if (columnHits.length) return columnHits;
   }

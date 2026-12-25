@@ -141,6 +141,19 @@ describe("Markdown de la web", () => {
 });
 
 describe("guías de docs/guias", () => {
+  test("las tarjetas de Integraciones que nombran existen con ese título, en su idioma", async () => {
+    const { makeT } = await import("../src/i18n/core");
+    const cards = readFileSync("src/app/(app)/admin/integrations/page.tsx", "utf8") + readdirSync("src/app/(app)/admin/integrations").filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(`src/app/(app)/admin/integrations/${f}`, "utf8")).join("");
+    const titles = [...new Set([...cards.matchAll(/"(\d\. [^"]+)"/g)].map((m) => m[1]!))];
+    assert.ok(titles.length >= 3, titles.join(" · "));
+    for (const [dir, locale, path] of [["docs/guias", "es", /Administración → Integraciones → ([^*→]+?)(?:\*| →)/g], ["docs/guias/en", "en", /Administration → Integrations → ([^*→]+?)(?:\*| →)/g]] as const) {
+      const known = titles.map((x) => makeT(locale)(x)).flatMap((x) => [x, x.replace(/^\d\. /, "")]);
+      for (const f of readdirSync(dir).filter((x) => x.endsWith(".md"))) {
+        for (const m of readFileSync(`${dir}/${f}`, "utf8").matchAll(path)) assert.ok(known.includes(m[1]!), `${dir}/${f}: «${m[1]}» no es ninguna de ${known.join(" · ")}`);
+      }
+    }
+  });
+
   const list = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
   test("cada guía tiene su versión en inglés, título y descripción", () => {
     const es = list("docs/guias");
@@ -241,4 +254,23 @@ test("workflow de la web: se lanza al cambiar cualquier módulo que carga build-
     }
   }
   assert.ok(seen.has("src/lib/html-escape.ts"));
+});
+
+test("menú del móvil: se cierra al elegir una sección, al tocar fuera y con Escape", () => {
+  // El script en línea de la cabecera, sobre un documento de mentira (el <details> del menú y su botón).
+  const code = /const MENU_SCRIPT = `<script>(.*)<\/script>`;/.exec(readFileSync("scripts/build-site.mjs", "utf8"))![1]!;
+  const on: Record<string, (e: unknown) => void> = {}, onMenu: Record<string, (e: unknown) => void> = {};
+  let focused = 0;
+  const inside = { closest: () => null }, link = { closest: () => link }, outside = {};
+  const menu = { open: true, addEventListener: (t: string, f: (e: unknown) => void) => (onMenu[t] = f), contains: (x: unknown) => x === inside || x === link, querySelector: () => ({ focus: () => focused++ }) };
+  new Function("document", code)({ querySelector: () => menu, addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f) });
+  const click = (target: unknown) => { menu.open = true; onMenu.click!({ target: menu.contains(target) ? target : inside }); on.click!({ target }); return menu.open; };
+  assert.equal(click(inside), true);
+  assert.equal(click(link), false);
+  assert.equal(click(outside), false);
+  menu.open = true;
+  on.keydown!({ key: "Tab" });
+  assert.equal(menu.open, true);
+  on.keydown!({ key: "Escape" });
+  assert.deepEqual([menu.open, focused], [false, 1]);
 });

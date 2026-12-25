@@ -109,6 +109,20 @@ test("resumen de la descripción: líneas sin marcas de Markdown, sin bloques de
   assert.ok(long.endsWith("…"));
 });
 
+test("resumen de la descripción: una tabla sale fila a fila con el nombre de sus columnas, sin barras ni guiones", () => {
+  const table = "Material:\n\n| Qué | **Cuánto** |\n|---|:--:|\n| Papel \\| cartón | 4 |\n| [Tinta](https://example.com) | |\n\nAvisar al llegar";
+  assert.deepEqual(descriptionSummary(table), ["Material:", "Qué: Papel | cartón · Cuánto: 4", "Qué: Tinta", "Avisar al llegar"]);
+  // Sin barras a los lados, con más celdas de la cuenta y con la primera columna sin nombre.
+  assert.deepEqual(descriptionSummary("|| Mañana | Tarde\n--|--|--\nLunes | Ana | Luis | sobra"), ["Lunes · Mañana: Ana · Tarde: Luis"]);
+  // Solo la cabecera; y lo que se le parece pero no es una tabla.
+  assert.deepEqual(descriptionSummary("| A | B |\n|---|---|"), ["A · B"]);
+  assert.deepEqual(descriptionSummary("a | b\n\n---\nc"), ["a | b", "c"]);
+  assert.deepEqual(descriptionSummary("```\n| A |\n|---|\n```"), []);
+  // Las filas cuentan para el tope de líneas.
+  const long = descriptionSummary(`| N |\n|---|\n${Array.from({ length: 9 }, (_, i) => `| ${i + 1} |`).join("\n")}`);
+  assert.deepEqual([long.length, long.at(-1)], [6, "N: 6…"]);
+});
+
 test("resumen de la descripción: sin los apartados vacíos de la plantilla del tipo, cada etiqueta con su respuesta", () => {
   // La plantilla del tipo «Cita» con solo un apartado relleno: antes salía «Quién:» (la primera línea) y nada más.
   const cita = "**Quién:**\n\n**Dónde y cuándo:**\nCentro de salud, a las 10\n\n**Qué preguntar o llevar:**\n- \n";

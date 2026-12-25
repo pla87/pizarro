@@ -9,6 +9,10 @@ test("subtareas pegadas: una por línea no vacía, sin viñetas ni casillas", ()
   ]);
 });
 
+test("subtareas pegadas: las viñetas de Notas de Apple, Word y Google Docs, y las casillas dibujadas", () => {
+  assert.deepEqual(subtaskLines("⁃\tUno\n◦ Dos\n▪ Tres\n● Cuatro\n■ Cinco\n· Seis\n— Siete\n☐ Ocho\n☑ Nueve\n- ☐ Diez\n⁃\n☐", 210), ["Uno", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"]);
+});
+
 test("subtareas pegadas: no confunde números ni guiones del propio texto con viñetas", () => {
   assert.deepEqual(subtaskLines("3.5 horas de revisión\n-5 grados\n2026: plan\nA - B", 210), ["3.5 horas de revisión", "-5 grados", "2026: plan", "A - B"]);
 });

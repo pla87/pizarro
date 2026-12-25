@@ -1,6 +1,7 @@
 import "server-only";
 import { visibleProjectsWhere } from "./access";
 import { db } from "./db";
+import { GOOGLE_CONTACT_KEY } from "./google-config-core";
 import type { PersonDuties } from "./person-duties-text";
 import type { CurrentUser } from "./session";
 import { soloPrivateWhere } from "./user-delete";
@@ -16,7 +17,7 @@ export async function personDuties(viewer: CurrentUser, userId: string, projectI
   if (!person) return { columns: [], reports: [], scheduled: [], hidden: false };
   const inScope = projectId ? { projectId } : {};
   const byProject = [{ project: { position: "asc" as const } }, { projectId: "asc" as const }];
-  const [columns, schedules, visible, alone] = await Promise.all([
+  const [columns, schedules, visible, alone, contact] = await Promise.all([
     // Solo rol NONE: con otro rol la persona guardada no asigna (isAssignColumn).
     db.column.findMany({ where: { ...inScope, assigneeId: userId, role: "NONE" }, orderBy: [...byProject, { position: "asc" }], select: { name: true, projectId: true, project: { select: { name: true } } } }),
     db.reportSchedule.findMany({
@@ -25,6 +26,7 @@ export async function personDuties(viewer: CurrentUser, userId: string, projectI
     }),
     db.project.findMany({ where: visibleProjectsWhere(viewer), select: { id: true } }),
     projectId ? 0 : db.project.count({ where: soloPrivateWhere(userId) }),
+    projectId ? 0 : db.appState.count({ where: { key: GOOGLE_CONTACT_KEY, value: sameText(person.email) } }),
   ]);
   const seen = new Set(visible.map((p) => p.id));
   const mine = (s: { recipient: string }) => s.recipient.toLowerCase() === person.email.toLowerCase();
@@ -34,6 +36,7 @@ export async function personDuties(viewer: CurrentUser, userId: string, projectI
     reports: shown.filter(mine).map((s) => s.project.name),
     scheduled: shown.filter((s) => !mine(s)).map((s) => s.project.name),
     ...(alone ? { alone } : {}),
+    ...(contact ? { contact: true } : {}),
     hidden: [...columns, ...schedules].some((x) => !seen.has(x.projectId)),
   };
 }

@@ -14,7 +14,7 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useIntlLocale, useLocale, useT } from "@/i18n/client";
-import { dueStatus } from "@/lib/dates";
+import { dueStatus, fullYear } from "@/lib/dates";
 import { mentionsToPlain } from "@/lib/mentions";
 import { defaultRecurrenceDay, type RecurrenceRule } from "@/lib/recurrence-date";
 import { COLOR_NAME, hasEvergreenTasks, kindBadgeStyle, MAX_SUBTASKS, MAX_TITLE, swatchBorder } from "@/lib/constants";
@@ -36,11 +36,12 @@ import { kindChangeNotice, kindDescriptionChange, switchKindDescription, switchK
 import { useConfirm } from "../ui/ConfirmDialog";
 import { copyText } from "../ui/clipboard";
 import { pasteAsOneLine } from "../ui/textarea-edit";
-import { pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
+import { attachablePasteFiles, pasteClaimed, pastedFiles, usePasteFiles } from "../ui/pasteFiles";
 import { actionTextFits, readOneTask, strictJsonFormat, TASK_JSON_MAX_CHARS } from "@/lib/task-json";
 import { acceptsPastedText, copyTextLater, eventIsFor, hasTextSelection, isCopyKey } from "./taskClipboard";
 import { TaskJsonButtons } from "./TaskJsonButtons";
 import { isSessionExpiredMessage, useToast } from "../ui/Toast";
+import { BAD_DATE } from "../ui/typedDate";
 import { isOfflineMessage, loadWhenOnline } from "@/lib/connection";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { textHash, type TextSince } from "@/lib/text-version";
@@ -74,7 +75,7 @@ import { sortByFileName } from "@/lib/attachment-sort";
 import { subtaskBatch, subtaskLines } from "@/lib/subtask-lines";
 import { fieldsError, fieldsFormOf, fieldsPatch, TaskFieldsGroup, type FieldsForm } from "./TaskFieldsGroup";
 import { loneHalfBeforeCost } from "@/lib/task-fields";
-import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, useDraftAutosave, type EditTaskDraft } from "./drafts";
+import { editDraftKey, readCommentDraft, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, storedRetryKeys, subtaskDraftKey, useDraftAutosave, type EditTaskDraft } from "./drafts";
 import { setUndoTask, UNDONE_EVENT } from "../undo-context";
 import { useIsMobile } from "../ui/useIsMobile";
 import { UndoButton } from "../UndoButton";
@@ -117,7 +118,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   const [draftUsed, setDraftUsed] = useState(false);
   // Borrador local cada 5 s: al volver tras cerrar la página, la tarea se reabre con lo escrito.
   // Solo hay borrador si queda algo sin guardar; si no, se borra (no se reabre una tarea ya cerrada).
-  const discardDraft = useDraftAutosave(editDraftKey(board.currentUserId, board.project.id, task.id), (): EditTaskDraft | null | undefined => {
+  const discardDraft = useDraftAutosave(editDraftKey(board.currentUserId, board.project.id, task.id), draft, (): EditTaskDraft | null | undefined => {
     const desc = descDraft.current;
     const descChanged = desc !== null && desc !== (detail?.description ?? "");
     // Sin el detalle cargado aún no se sabe si hay algo que guardar: no se toca lo que hubiera.
@@ -895,10 +896,16 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
   // Fecha límite a medio escribir (ver su campo): se guarda al salir, con Intro o al elegirla en el calendario.
   const [dueDraft, setDueDraft] = useState<string | null>(null);
   const dueKey = useRef(0);
-  const commitDue = (v: string) => {
+  const commitDue = (el: HTMLInputElement) => {
+    // El año en dos cifras («31/12/27») es 2027. A medias (sin día, mes o año) el campo está «vacío» para el navegador: se
+    // queda la que había, con un aviso; antes la borraba sin decir nada.
+    const v = fullYear(el.value);
     setDueDraft(null);
-    // Al teclear el año, Chrome emite 0002, 0020… : solo se guarda una fecha completa y válida (o vacía), y si cambia.
-    if ((v === "" || v.slice(0, 4) >= "1900") && v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
+    if (el.validity.badInput || (v !== "" && v.slice(0, 4) < "1900")) {
+      el.value = task.dueDate ?? "";
+      return toast(t(BAD_DATE), "error");
+    }
+    if (v !== (task.dueDate ?? "")) void save({ dueDate: v || null }, { dueDate: v || null });
   };
   const dropping = useFileDrop((files) => void upload(files), dropAnchor);
   // El arrastre va sobre la descripción en edición con alguna imagen (ver el aviso de soltar).
@@ -1451,7 +1458,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
             />
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {images.map((a, i) => (
-                <div key={a.id} className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+                <div key={a.id} data-row className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
                   <button type="button" onClick={() => setLightbox(i)} className="block w-full" aria-label={t("Ver {name}", { name: a.originalName })}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/attachments/${a.id}?thumb=1`} alt={a.originalName} loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
@@ -1460,7 +1467,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                     type="button"
                     className="absolute top-1 right-1 rounded-md bg-black/60 p-1 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t("Borrar adjunto")}
-                    onClick={() => removeAttachment(a.id)}
+                    onClick={(e) => { keepFocusNear(e.currentTarget); void removeAttachment(a.id); }}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -1489,7 +1496,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                       <a href={`/api/attachments/${a.id}?download=1`} download={a.originalName} className="btn-icon h-7 w-7 shrink-0" aria-label={t("Descargar {name}", { name: a.originalName })} title={t("Descargar")}>
                         <Download size={15} />
                       </a>
-                      <button type="button" className="btn-icon h-7 w-7 shrink-0 text-red-600" aria-label={t("Borrar adjunto")} onClick={() => removeAttachment(a.id)}>
+                      <button type="button" className="btn-icon h-7 w-7 shrink-0 text-red-600" aria-label={t("Borrar adjunto")} onClick={(e) => { keepFocusNear(e.currentTarget); void removeAttachment(a.id); }}>
                         <Trash2 size={15} />
                       </button>
                     </li>
@@ -1587,7 +1594,7 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    commitDue(e.currentTarget.value);
+                    commitDue(e.currentTarget);
                   } else {
                     dueKey.current = Date.now();
                   }
@@ -1598,9 +1605,9 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
                   // Elegida en el calendario del navegador (o borrada con su botón), al momento.
                   const v = e.target.value;
                   setDueDraft(v);
-                  if (Date.now() - dueKey.current > 300) commitDue(v);
+                  if (Date.now() - dueKey.current > 300 && (v === "" || v.slice(0, 4) >= "1900")) commitDue(e.target);
                 }}
-                onBlur={(e) => commitDue(e.currentTarget.value)}
+                onBlur={(e) => commitDue(e.currentTarget)}
               />
             )}
           </Field>
@@ -2364,7 +2371,7 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
   const update = (fn: (list: SubtaskInfo[]) => SubtaskInfo[]) =>
     setDetail((d) => (d ? { ...d, subtasks: fn(d.subtasks) } : d));
 
-  const [retry] = useState(retryKeys);
+  const [retry] = useState(() => storedRetryKeys(subtaskDraftKey(board.currentUserId, taskId)));
   const addNow = async (): Promise<boolean> => {
     const title = newTitle.trim();
     if (!title) return true;
@@ -2389,7 +2396,7 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
   // deshace de una vez. Una sola línea se pega normal en el campo.
   const pasteMany = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text/plain");
-    const lines = /[\r\n]/.test(text) && !e.clipboardData.files.length ? subtaskLines(text, MAX_TITLE) : [];
+    const lines = /[\r\n]/.test(text) && !attachablePasteFiles(e.nativeEvent).length ? subtaskLines(text, MAX_TITLE) : [];
     if (lines.length < 2) return pasteAsOneLine(e, setNewTitle);
     e.preventDefault();
     const whole = subtaskLines(text, Number.MAX_SAFE_INTEGER);
@@ -2555,7 +2562,10 @@ function Subtasks({ taskId, detail, setDetail, initialDetail, flushRef, draftRef
         </SortableContext>
       </DndContext>
       <form onSubmit={add} className="mt-1 flex gap-2">
-        <input className="input py-1.5" placeholder={t("Añadir subtarea…")} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} onPaste={pasteMany} maxLength={MAX_TITLE} disabled={!detail} />
+        <input className="input py-1.5" placeholder={t("Añadir subtarea…")} value={newTitle} onChange={(e) => {
+          if (!e.target.value.trim()) retry.done();
+          setNewTitle(e.target.value);
+        }} onPaste={pasteMany} maxLength={MAX_TITLE} disabled={!detail} />
         <button className="btn-secondary touch-target py-1.5" disabled={!newTitle.trim()} aria-label={t("Añadir subtarea")}><Plus size={15} /></button>
       </form>
     </section>
@@ -2620,6 +2630,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
       {editing ? (
         <input
           className="input min-w-0 flex-1 py-0.5 text-sm"
+          aria-label={t("Editar subtarea")}
           value={draft}
           maxLength={MAX_TITLE}
           autoFocus

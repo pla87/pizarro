@@ -20,6 +20,12 @@ export function trackDraft(dirty: () => boolean): () => void {
 /** ¿Hay algo en marcha, o escrito sin guardar, que se perdería al salir de la página? */
 export const pageIsHeld = (): boolean => held > 0 || [...drafts].some((dirty) => dirty());
 
+/** ¿Hay algo a medias (un diálogo abierto, un campo con foco o una subida en cola)? Entonces la página no se recarga sola. */
+export function pageIsBusy(): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  return pageIsHeld() || !!document.querySelector("[role=dialog]") || !!active?.closest("input, textarea, select, [contenteditable=true]");
+}
+
 /** Algo en marcha que se perdería al salir. Devuelve cómo soltarlo (llamarlo más de una vez no resta de más). */
 export function holdPage(): () => void {
   if (held++ === 0 && typeof window !== "undefined") window.addEventListener("beforeunload", warn);

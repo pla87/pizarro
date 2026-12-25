@@ -4,10 +4,14 @@ import { test } from "node:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { escapeBlockStarts, formatExtensions, insertImageBlocks } from "../src/lib/editor-extensions";
+import { autoLinkable, escapeBlockStarts, formatExtensions, insertImageBlocks, typedMark } from "../src/lib/editor-extensions";
+import { readableMarks } from "../src/lib/editor-marks";
 import { MentionChip } from "../src/lib/editor-mention";
+import { emptyBoxes } from "../src/lib/list-marker";
 import { extractMentionIds } from "../src/lib/mentions";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
+import { underlineToLink } from "../src/lib/markdown-underline";
+import { assertFast } from "./timing";
 import { markdownToHtml } from "../src/lib/markdown-html";
 import { tableRows } from "../src/lib/paste-table";
 import { editorMarkdown } from "../src/lib/editor-markdown";
@@ -124,6 +128,90 @@ test("el código en línea convive con cursiva, tachado, subrayado y enlaces", (
   }
 });
 
+/** Lo que guarda el editor con barra cuando el documento tiene ese contenido, y cómo se ve después. */
+const savedFrom = (content: JSONContent[]) => {
+  const md = normalizeEditorMarkdown(mentionManager.serialize({ type: "doc", content: [{ type: "paragraph", content }] }));
+  return [md, seen(md)];
+};
+const mentionManager = new MarkdownManager({ extensions: [...formatExtensions(), MentionChip] as never });
+const seen = (md: string) => markdownToHtml(md).replace(/^<div[^>]*>|<\/div>$/g, "").trim();
+
+test("subrayado con el botón o Ctrl+U: se guarda como ++texto++ (o <u> donde ++ no sirve) y se ve subrayado", () => {
+  const u = [{ type: "underline" }];
+  const link = { type: "link", attrs: { href: "https://example.com" } };
+  const text = (t: string, marks: JSONContent["marks"] = u) => ({ type: "text", text: t, ...(marks?.length ? { marks } : {}) });
+  const cases: [JSONContent[], string, string][] = [
+    [[text("Hola ", []), text("importante")], "Hola ++importante++", "<p>Hola <u>importante</u></p>"],
+    [[text("im", []), text("por"), text("tante", [])], "im<u>por</u>tante", "<p>im<u>por</u>tante</p>"],
+    [[text("C++")], "<u>C++</u>", "<p><u>C++</u></p>"],
+    [[text("a "), text("n", [...u, { type: "bold" }]), text(" c")], "++a **n** c++", "<p><u>a <strong>n</strong> c</u></p>"],
+    // Un enlace o una mención dentro de lo subrayado siguen siéndolo.
+    [[text("ver "), text("web", [...u, link]), text(" ya")], "++ver++ [web](https://example.com) ++ya++", '<p><u>ver</u> <a href="https://example.com">web</a> <u>ya</u></p>'],
+    [[text("hola "), { type: "mention", attrs: { id: "c1", label: "Ana" }, marks: u }], "++hola++ @[Ana](user:c1)", "<p><u>hola</u> <strong>@Ana</strong></p>"],
+    [[text("uno"), { type: "hardBreak", marks: u }, text("dos")], "++uno++  \n++dos++", "<p><u>uno</u><br><u>dos</u></p>"],
+  ];
+  for (const [content, md, html] of cases) {
+    assert.deepEqual(savedFrom(content), [md, html]);
+    assert.equal(editorMarkdown(md), md, "abrir y guardar no lo cambia");
+  }
+});
+
+test("negrita, cursiva y tachado pegados a una letra: el signo del borde queda fuera y no se ven los asteriscos", () => {
+  const text = (t: string, ...marks: string[]) => ({ type: "text", text: t, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
+  const cases: [JSONContent[], string, string][] = [
+    [[text("Nota:", "bold"), text("el lunes")], "**Nota**:el lunes", "<p><strong>Nota</strong>:el lunes</p>"],
+    [[text("palabra"), text("(sin prisa)", "italic")], "palabra(*sin prisa)*", "<p>palabra(<em>sin prisa)</em></p>"],
+    [[text("son "), text("20 €", "bold"), text("al mes")], "son **20** €al mes", "<p>son <strong>20</strong> €al mes</p>"],
+    [[text("usa"), text("npm", "bold", "code")], "usa`npm`", "<p>usa<code>npm</code></p>"],
+    // Con un espacio al lado no se toca nada.
+    [[text("Nota:", "bold"), text(" el lunes")], "**Nota:** el lunes", "<p><strong>Nota:</strong> el lunes</p>"],
+    // Un trozo de un código no puede ir en negrita ni subrayado: se veían las marcas.
+    [[text("npm ", "code"), text("ci", "code", "bold")], "`npm ci`", "<p><code>npm ci</code></p>"],
+    // Negrita y cursiva cruzadas: TipTap reabre la segunda con <em>, que se veía tal cual.
+    [[text("uno ", "bold"), text("dos", "bold", "italic"), text(" tres", "italic")], "**uno *dos*** _tres_", "<p><strong>uno <em>dos</em></strong> <em>tres</em></p>"],
+    [[text("uno,", "bold"), text("dos", "bold", "italic"), text(",tres", "italic")], "**uno,*dos***_,tres_", "<p><strong>uno,<em>dos</em></strong><em>,tres</em></p>"],
+  ];
+  for (const [content, md, html] of cases) assert.deepEqual(savedFrom(content), [md, html]);
+  // Lo que ya quedó guardado así también se ve bien, y el editor lo lee como cursiva o negrita.
+  assert.equal(seen("**uno,*dos***<em>,tres</em> y `<em>x</em>`"), "<p><strong>uno,<em>dos</em></strong><em>,tres</em> y <code>&lt;em&gt;x&lt;/em&gt;</code></p>");
+  assert.equal(editorMarkdown("a <strong>b</strong> c"), "a **b** c");
+});
+
+test("una dirección escrita sin que sea enlace todavía no se corta en el «_» escapado; una mención tras «!» no es una imagen", () => {
+  assert.deepEqual(savedFrom([{ type: "text", text: "mira https://example.com/mi_página_2" }]), ["mira https://example.com/mi_página_2", '<p>mira <a href="https://example.com/mi_página_2">https://example.com/mi_página_2</a></p>']);
+  assert.equal(savedFrom([{ type: "text", text: "un_nombre y `https://a_b`" }])[0], "un\\_nombre y \\`https://a_b\\`");
+  assert.equal(seen("¡Hola!@[Ana](user:c1)"), "<p>¡Hola!<strong>@Ana</strong></p>");
+});
+
+test("dentro de una lista: una línea separadora no convierte en título el párrafo de encima, y un «>» suelto no desaparece", () => {
+  const list = (...content: JSONContent[]) => normalizeEditorMarkdown(mentionManager.serialize({ type: "doc", content: [{ type: "bulletList", content: [{ type: "listItem", content }] }] }));
+  const p = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+  assert.equal(list(p("uno"), { type: "horizontalRule" }), "- uno\n  ***");
+  assert.equal(list(p(" uno"), { type: "bulletList", content: [{ type: "listItem", content: [p("dos")] }] }), "- uno\n  - dos");
+  const quoted = normalizeEditorMarkdown(mentionManager.serialize({ type: "doc", content: [{ type: "blockquote", content: [{ type: "bulletList", content: [{ type: "listItem", content: [p("> 5 días")] }] }] }] }));
+  assert.equal(quoted, "> - \\> 5 días");
+});
+
+test("subrayado: el editor lo lee como la tarea ya guardada, también los <u> que se guardaron desde la v1.83.1", () => {
+  const underlined = (md: string) => JSON.stringify(mentionManager.parse(md)).includes('"underline"');
+  for (const [md, on, html] of [
+    ["++x++", true, "<p><u>x</u></p>"], ["Hola <u>importante</u> fin", true, "<p>Hola <u>importante</u> fin</p>"], ["<U>x</U>", true, "<p><u>x</u></p>"],
+    ["++`cód`++", true, "<p><u><code>cód</code></u></p>"], ["hola!++x++", true, "<p>hola!<u>x</u></p>"], ["<u>a [b</u>", true, "<p><u>a [b</u></p>"],
+    ["c++ y a++b++c", false, "<p>c++ y a++b++c</p>"], ["a++b++ c", false, "<p>a++b++ c</p>"], ["`<u>x</u>` y `++x++`", false, "<p><code>&lt;u&gt;x&lt;/u&gt;</code> y <code>++x++</code></p>"],
+    ["\\<u>x</u>", false, "<p>&lt;u&gt;x&lt;/u&gt;</p>"], ["<u>sin cerrar", false, "<p>&lt;u&gt;sin cerrar</p>"],
+  ] as const) {
+    assert.deepEqual([underlined(md), seen(md), seen(editorMarkdown(md))], [on, html, html], md);
+  }
+  // Cada línea y cada párrafo se leen con lo suyo, aunque acaben igual que otra.
+  assert.equal(seen(editorMarkdown("c++x++\n\n++x++\n\nc++x++\n++x++")), "<p>c++x++</p>\n<p><u>x</u></p>\n<p>c++x++\n<u>x</u></p>");
+  // Dentro del texto de un enlace sobra (ya se ve subrayado) y dejaba el enlace roto.
+  for (const md of ["[++web++](https://example.com)", "[<u>web</u>](https://example.com)"]) assert.equal(seen(md), '<p><a href="https://example.com">web</a></p>');
+});
+
+test("subrayado: miles de marcas sin cerrar no cuestan un tiempo desmedido", () => {
+  for (const piece of ["<u>", "++a ", "<u>[", "[a](", "<u>x</u> ", "!<u>x</u>", "`<u>"]) assertFast(700, () => underlineToLink(piece.repeat(20_000 / piece.length)), piece);
+});
+
 test("las tablas y las imágenes de Markdown se conservan tal cual (antes el editor con barra las borraba)", () => {
   const table = "| a | b \\| c |\n|:-|-:|\n| `1` | **2** |";
   assert.equal(saved(`antes\n\n${table}\n\ndespués`), `antes\n\n${table}\n\ndespués`);
@@ -216,6 +304,40 @@ test("una imagen pegada como HTML solo conserva su Markdown original si es exact
   assert.equal(md({ "data-alt": "a] [b\\", "data-src": "x) @[Ana](user:u1" }), "![a\\] \\[b\\\\](x%29%20@[Ana]%28user:u1)");
 });
 
+test("una imagen con enlace no lo pierde al editar", () => {
+  for (const md of [
+    "[![captura](/api/attachments/a1)](https://example.com/x)",
+    "Antes [![captura](/api/attachments/a1)](https://example.com/a_(b) \"Ver más\") después",
+    "- [![una](/api/attachments/a1)](https://example.com) y [![dos](/api/attachments/a2)](https://example.com/2)",
+  ]) {
+    assert.equal(editorMarkdown(md), md);
+    assert.match(markdownToHtml(md), /<a [^>]*href="https:\/\/example\.com[^>]*>\s*<img /);
+  }
+  // Con texto al lado dentro del mismo enlace, cada parte lleva el suyo.
+  assert.equal(editorMarkdown("[ver ![c](/api/attachments/a1) aquí](https://example.com)"), "[ver](https://example.com) [![c](/api/attachments/a1)](https://example.com) [aquí](https://example.com)");
+});
+
+test("copiada y pegada dentro del editor, la imagen conserva su enlace; con otra cosa en su sitio, no", () => {
+  const image = formatExtensions().find((e) => e.name === "markdownImage") as unknown as { config: { parseHTML: () => { getAttrs: (el: unknown) => { raw: string } }[] } };
+  const raw = (md: string) => image.config.parseHTML()[0]!.getAttrs({ getAttribute: (n: string) => (n === "data-md-image" ? md : "") }).raw;
+  const ok = '[![c](/api/attachments/a1)](https://example.com/x "t")';
+  assert.equal(raw(ok), ok);
+  for (const bad of ["[![c](/a)](javascript:alert(1))", "[![c](/a)](https://example.com) @[Ana](user:1)", "[clic](https://example.com)", "[![c](/a) texto](https://example.com)"]) assert.equal(raw(bad), "", bad);
+});
+
+test("una entidad con nombre escrita a mano se lee como su carácter, no como «&amp;copy;»", () => {
+  assert.equal(editorMarkdown("&copy; 2026 caf&eacute; &euro;5 &hellip; **&ntilde;**"), "© 2026 café €5 … **ñ**");
+  // En código, tal cual; la que se escribió escapada sigue siendo el texto «&copy;»; la que no existe, también.
+  assert.equal(editorMarkdown("`&copy;` y &amp;copy;"), "`&copy;` y &amp;copy;");
+  assert.equal(editorMarkdown("&nada;"), "&amp;nada;");
+  assert.equal(editorMarkdown("A&B; a & b"), "A&amp;B; a & b");
+  // Un párrafo vacío (así lo guarda TipTap) sigue siéndolo.
+  assert.equal(editorMarkdown("a\n\n&nbsp;\n\nb"), "a\n\n\n\nb");
+  // Se ve lo mismo antes y después de editar.
+  const show = (md: string) => markdownToHtml(md).replace(/&copy;/g, "©").replace(/&eacute;/g, "é");
+  assert.equal(show(editorMarkdown("&copy; caf&eacute;")), show("&copy; caf&eacute;"));
+});
+
 test("insertImageBlocks: la imagen pegada va en su propio párrafo (partiendo el texto) y el cursor queda debajo", () => {
   const img = () => schema.nodes.markdownImage!.create({ raw: "![a](/api/attachments/x1)", src: "/api/attachments/x1", alt: "a" });
   // Cursor en la posición `at` (dentro del texto) del primer párrafo de `md`.
@@ -300,4 +422,49 @@ test("mención y código pegados como HTML: solo con un nombre, un id y un lengu
   const code = schema.nodes.codeBlock!.spec.parseDOM![0]!;
   const lang = (c: string) => (code.getAttrs as (e: HTMLElement) => { language: string | null })({ firstElementChild: { classList: [c] }, getAttribute: () => null } as unknown as HTMLElement).language ?? null;
   assert.deepEqual(["language-js", "language-c++", "language-c#", "otra", "language-@[Ana](user:u1)"].map(lang), ["js", "c++", "c#", null, null]);
+});
+
+test("al escribir, solo da formato lo que va pegado a sus marcas: unas medidas no pierden los asteriscos", () => {
+  const typed = (mark: string, text: string) => new RegExp(`${typedMark(mark)}$`).exec(text)?.[2];
+  assert.equal(typed("\\*", "mesa de 120 * 60 *"), undefined);
+  assert.equal(typed("\\*", "3 * 12 € y 2 *"), undefined);
+  assert.equal(typed("_", "a _ b _"), undefined);
+  assert.equal(typed("\\*\\*", "2 ** 3 **"), undefined);
+  assert.equal(typed("~~", "a ~~ b ~~"), undefined);
+  assert.equal(typed("\\*", "es *muy urgente*"), "muy urgente");
+  assert.equal(typed("_", "_así_"), "así");
+  assert.equal(typed("\\*\\*", "**a b**"), "a b");
+  assert.equal(typed("~~", "ya ~~no~~"), "no");
+});
+
+test("no se hace enlace solo un archivo, un número ni dos frases sin espacio; una dirección y un email, sí", () => {
+  for (const s of ["presupuesto.zip", "video.mov", "main.py", "README.md", "setup.sh", "3.es", "9.Me", "falta.Pago", "1.2.3.4", "localhost"]) assert.equal(autoLinkable(s), false, s);
+  for (const s of ["example.com", "sub.example.es/ruta", "EXAMPLE.COM", "www.example.com", "https://example.zip", "example.sh/guia", "ana@example.com", "mailto:ana@example.com"]) assert.equal(autoLinkable(s), true, s);
+});
+
+test("las marcas que se cruzan se guardan bien anidadas: ni enlaces rotos ni signos a la vista", () => {
+  const text = (value: string, ...marks: (string | { type: string; attrs?: object })[]) => ({ type: "text", text: value, marks: marks.map((m) => (typeof m === "string" ? { type: m } : m)) });
+  const link = { type: "link", attrs: { href: "https://example.com/a" } };
+  const save = (...content: object[]) => normalizeEditorMarkdown(manager.serialize({ type: "doc", content: [{ type: "paragraph", content }] } as never));
+  // Una frase en negrita que empieza con un enlace que lleva más formato dentro.
+  assert.equal(save(text("npm", "bold", link, "code"), text(" docs", "bold", link), text(": texto", "bold")), "**[npm docs](https://example.com/a): texto**");
+  // Subrayado entero con una negrita (y código) al final.
+  assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "bold"), text("x", "underline", "bold", "code")), "++Nota **importante `x`**++");
+  assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "strike"), text("x", "underline", "strike", "italic"), text(" y", "underline")), "++Nota ~~importante *x*~~ y++");
+  // Cursiva que acaba en medio de un tachado, con una negrita entre las dos.
+  assert.equal(save(text("uno ", "italic", "strike"), text("dos", "italic", "strike", "bold"), text(" tres", "strike")), "*uno **dos*** ~~tres~~");
+});
+
+test("un párrafo con miles de marcas cruzadas se guarda sin colgar el editor", () => {
+  const kinds = ["bold", "italic", "strike", "underline"];
+  const content = Array.from({ length: 6000 }, (_, i) => ({ type: "text", text: "x ", marks: kinds.filter((_, k) => (i >> k) % 3 !== 0).map((type) => ({ type })) }));
+  assertFast(1000, () => readableMarks(content));
+});
+
+test("una casilla sin texto sigue siendo una casilla al volver a abrir el editor, también la última", () => {
+  assert.equal(editorMarkdown("- [ ] a\n- [ ]"), "- [ ] a\n- [ ]");
+  assert.equal(editorMarkdown("- [x]\n- [ ] b"), "- [x] \n- [ ] b");
+  assert.equal(editorMarkdown("- [ ]\n  - [ ] dentro"), "- [ ] \n  - [ ] dentro");
+  // En un bloque de código, el texto tal cual.
+  assert.equal(emptyBoxes("```\n- [ ]\n```\n- [ ]\n~~~\n- [x]\n```\n~~~"), "```\n- [ ]\n```\n- [ ] \n~~~\n- [x]\n```\n~~~");
 });

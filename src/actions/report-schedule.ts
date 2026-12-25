@@ -11,7 +11,7 @@ import { AppError } from "@/lib/errors";
 import { getT } from "@/i18n/server";
 import { maskEmail } from "@/lib/mask-email";
 import { rateLimit } from "@/lib/rate-limit";
-import { reportRecipientAllowed, reportRecipientPeople } from "@/lib/report-recipient";
+import { reportRecipientAllowed, reportRecipientPeople, reportUnsubscribed, withoutUnsubscribed } from "@/lib/report-recipient";
 import { requireUser } from "@/lib/session";
 import * as v from "@/lib/validation";
 import { sameEmail, sameText } from "@/lib/same-text";
@@ -47,7 +47,7 @@ const NOT_ALLOWED = "El destinatario debe ser alguien con acceso al proyecto.";
  * y hora). Activarlo reinicia el «ya enviado»; cambiar el día o la hora no (lo ya enviado esta semana no se repite). Nadie escribe el email de otra persona: se
  * elige de la lista por nombre, así que la respuesta no dice si una dirección es de alguien.
  */
-export async function saveReportSchedule(projectId: string, input: Partial<z.input<typeof schema>>) {
+export async function saveReportSchedule(projectId: string, input: Partial<z.input<typeof schema>>, first = false) {
   return runAction({ name: "projects.saveReportSchedule", args: [projectId, logged(input)] }, async () => {
     const user = await requireUser();
     const pid = v.id.parse(projectId);
@@ -58,7 +58,9 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
     const { data, resubscribing } = await db.$transaction(async (tx) => {
       await lockProject(tx, pid);
       await tx.$queryRaw`SELECT "projectId" FROM "ReportSchedule" WHERE "projectId" = ${pid} FOR UPDATE`;
-      const prev = await tx.reportSchedule.findUnique({ where: { projectId: pid }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true } });
+      const prev = await tx.reportSchedule.findUnique({ where: { projectId: pid }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true, earlierUnsubscribed: true } });
+      // Quien lo programa por primera vez no lo veía programado: si otra persona lo hizo entretanto, no se pisa lo suyo.
+      if (first && prev) throw new AppError("Otra persona ha programado este informe mientras tanto. Recarga para verlo.", 409);
       // Lo que no viene no se ha tocado: se queda como esté ahora (no como estaba al abrir la página).
       const data = { enabled: sent.enabled ?? prev?.enabled ?? false, weekday: sent.weekday ?? prev?.weekday ?? 1, hour: sent.hour ?? prev?.hour ?? 8, recipient: sent.recipient ?? { keep: true as const } };
       let recipient: string;
@@ -88,8 +90,7 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
       // Su destinatario se dio de baja con el enlace del email: nadie más puede volver a activarlo hacia esa dirección, ni
       // siquiera un administrador (no sabe si esa persona lo quiere; si lo quiere, lo activa ella con su sesión). Elegir a
       // otra persona sí se puede. Al activarlo la propia persona, la baja se olvida.
-      const unsubscribed = prev?.unsubscribedEmail ?? null;
-      const resubscribing = data.enabled && unsubscribed !== null && sameEmail(unsubscribed, recipient);
+      const resubscribing = data.enabled && prev !== null && reportUnsubscribed(prev, recipient);
       if (resubscribing && !sameEmail(user.email, recipient)) {
         const t = await getT();
         const person = await db.user.findFirst({ where: { email: sameText(recipient) }, select: { name: true } });
@@ -99,7 +100,7 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
       }
       // lastSentAt no se reinicia: cambiar el día o la hora, o desactivarlo y volver a activarlo, no lo repite si el último
       // salió hace menos de 3 días (reportDue). Uno más antiguo (o ninguno) ya cuenta como pendiente.
-      const row = { enabled: data.enabled, recipient, weekday: data.weekday, hour: data.hour, ...(resubscribing ? { unsubscribedEmail: null, unsubscribedAt: null } : {}) };
+      const row = { enabled: data.enabled, recipient, weekday: data.weekday, hour: data.hour, ...(resubscribing ? withoutUnsubscribed(prev, recipient) : {}) };
       await tx.reportSchedule.upsert({
         where: { projectId: pid },
         create: { projectId: pid, ...row, createdById: user.id },

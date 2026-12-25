@@ -80,4 +80,5 @@ export const task: Record<string, string> = {
   "{n} títulos recortados: eran demasiado largos": "{n} titles shortened: they were too long",
   // Casilla de la tarea fija, sin la palabra interna «evergreen»
   "Fija en la release": "Pinned to the release",
+  "Esa fecha no está completa. Escribe el día, el mes y el año con cuatro cifras.": "That date is incomplete. Type the day, the month and a four-digit year.",
 };

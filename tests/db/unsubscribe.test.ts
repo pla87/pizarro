@@ -242,6 +242,40 @@ describe("baja del informe semanal: recordada y avisada", () => {
     assert.deepEqual([r.enabled, r.recipient, r.unsubscribedEmail, r.unsubscribedAt], [true, readerEmail, null, null]);
   });
 
+  test("si se dan de baja dos personas seguidas, tampoco se le vuelve a enviar a la primera (también si cambia de email)", async () => {
+    const { setter, reader, other, f, readerEmail, token } = await scheduled();
+    const otherEmail = (await db.user.findUniqueOrThrow({ where: { id: other.id } })).email;
+    const save = (userId: string) => saveReportSchedule(f.project.id, { enabled: true, recipient: { userId }, weekday: 1, hour: 8 });
+    const earlier = async () => (await db.reportSchedule.findUniqueOrThrow({ where: { projectId: f.project.id } })).earlierUnsubscribed;
+    assert.equal((await call("POST", token, ONE_CLICK)).status, 200);
+    await loginAs(setter);
+    expectOk(await save(other.id));
+    assert.equal((await call("POST", unsubscribeToken("report", f.project.id, otherEmail), ONE_CLICK)).status, 200);
+    expectFail(await save(reader.id), /Rita Lectora se dio de baja de este informe/);
+    const fresh = `nueva-${Date.now()}@example.com`;
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: reader.id }, data: { email: fresh } });
+      await retargetReportSchedules(tx, readerEmail.toUpperCase(), fresh);
+    });
+    assert.deepEqual(await earlier(), [fresh]);
+    expectFail(await save(reader.id), /se dio de baja/);
+    expectFail(await save(other.id), /se dio de baja/);
+    // Ella misma sí se lo activa, y solo se olvida la suya.
+    await loginAs(reader);
+    expectOk(await save(reader.id));
+    assert.deepEqual([await earlier(), (await row(f.project.id)).unsubscribedEmail], [[], otherEmail]);
+  });
+
+  test("la página de baja sale en el idioma del email: el de la persona o, sin cuenta, el de quien lo configuró", async () => {
+    const { setter, reader, f, token } = await scheduled();
+    await db.user.update({ where: { id: reader.id }, data: { locale: "EN" } });
+    assert.equal((await resolveUnsubscribe(token))?.locale, "EN");
+    const external = "cliente@example.com";
+    await db.reportSchedule.update({ where: { projectId: f.project.id }, data: { recipient: external } });
+    await db.user.update({ where: { id: setter.id }, data: { locale: "EN" } });
+    assert.equal((await resolveUnsubscribe(unsubscribeToken("report", f.project.id, external)))?.locale, "EN");
+  });
+
   test("darse de baja de un informe ya desactivado también se apunta (sin aviso); si lo configuró ella misma, sin aviso", async () => {
     const { f, readerEmail, token } = await scheduled();
     await db.reportSchedule.update({ where: { projectId: f.project.id }, data: { enabled: false } });

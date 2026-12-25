@@ -9,7 +9,7 @@ import { buildDigest, digestEmail, digestPeriod, emptyDigestInput, type DigestIn
 import { logEvent, logText } from "./log";
 import { maskEmail, maskEmailsIn } from "./mask-email";
 import { assignedBatchCount } from "./notification-text";
-import { appUrl, emailEnabled, escapeHtml, noReplyNote, sendMail, unsubscribeFooter } from "./mail";
+import { appUrl, emailEnabled, escapeHtml, mailUnconfirmed, noReplyNote, sendMail, unsubscribeFooter } from "./mail";
 import { PROJECT_EMAIL_FIELDS } from "./unsubscribe-core";
 import { unsubscribeLinks } from "./unsubscribe-links";
 import { getInstanceSettings } from "./instance";
@@ -30,7 +30,8 @@ import { sameText } from "./same-text";
 // apagado ya en marcha no se reserva nada más (lo que quede sale en la primera pasada del proceso nuevo).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_ROWS = 300;
+/** Filas de cada apartado que se leen: el total que dice el resumen se cuenta con ellas (300 se quedaba corto). */
+const MAX_ROWS = 5000;
 
 const taskSelect = { id: true, title: true, project: { select: { id: true, name: true } } } as const;
 type TaskRow = { id: string; title: string; project: { id: string; name: string } };
@@ -323,6 +324,12 @@ async function sendDigest(u: DigestUser, now: Date, tz: string): Promise<boolean
       logEvent({ level: "warn", category: "notify", action: "digest.rejected", label: { k: "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana", p: { name: u.name, error: logText(maskEmailsIn((err as Error).message)) } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
       return false;
     }
+    if (sending && mailUnconfirmed(err)) {
+      // El servidor se quedó con el mensaje y no contestó: lo normal es que llegue. Devolver la reserva lo mandaría cada hora.
+      digestFailures.clear(u.id);
+      logEvent({ level: "warn", category: "notify", action: "digest.unconfirmed", label: { k: "Resumen diario a {name}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces", p: { name: u.name, error: logText(maskEmailsIn((err as Error).message)) } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
+      return false;
+    }
     digestFailures.note(u.id, now);
     await returnClaim("digest", u.id, u.lastDigestAt, now);
     logEvent({ level: "error", category: "notify", action: "digest.failed", label: { k: "Fallo al enviar el resumen diario a {name}: {error}", p: { name: u.name, error: logText(maskEmailsIn((err as Error).message)) } }, userId: u.id, userName: u.name, durationMs: performance.now() - t0 });
@@ -520,6 +527,12 @@ async function sendReport(s: Schedule, creator: Creator, now: Date, generate: Ge
       clearReportFailure(s.projectId);
       logEvent({ ...base, level: "error", action: "report.scheduledRejected", label: { k: "Informe semanal no enviado a {to}: el servidor de correo lo rechaza ({error}). No se reintenta hasta el próximo envío", p: { to: maskEmail(s.recipient), error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details: { to: maskEmail(s.recipient) } });
       await notifyReportRejected(s, creator, url, now);
+      return false;
+    }
+    if (sending && mailUnconfirmed(err)) {
+      // El servidor se quedó con el mensaje y no contestó: lo normal es que llegue. Devolver la reserva lo mandaría cada hora.
+      clearReportFailure(s.projectId);
+      logEvent({ ...base, level: "warn", action: "report.scheduledUnconfirmed", label: { k: "Informe semanal a {to}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces", p: { to: maskEmail(s.recipient), error: logText(maskEmailsIn((err as Error).message)) } }, durationMs: performance.now() - t0, details: { to: maskEmail(s.recipient) } });
       return false;
     }
     noteReportFailure(s.projectId, now);

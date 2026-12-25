@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { AppError } from "@/lib/errors";
+import { inTurn } from "@/lib/in-turn";
 import { envGoogleCredentials, validateGoogleSettings, type GoogleSettingsInput } from "@/lib/google-config-core";
 import { saveGoogleExtras, saveGoogleSettings as persist } from "@/lib/google-config";
 import { requireAdmin } from "@/lib/session";
@@ -19,7 +20,7 @@ interface GoogleSettingsForm extends GoogleSettingsInput {
 }
 
 export async function saveGoogleSettings(form: GoogleSettingsForm) {
-  return runAction({ name: "settings.saveGoogle" }, async () => {
+  return runAction({ name: "settings.saveGoogle" }, () => inTurn("google-settings", async () => {
     await requireAdmin();
     if (envGoogleCredentials()) {
       // El ID y el secreto los fija el servidor (se ignoran); sí se guardan el dominio (si el servidor no lo fija) y el contacto público.
@@ -54,5 +55,5 @@ export async function saveGoogleSettings(form: GoogleSettingsForm) {
     });
     revalidatePath("/admin/integrations");
     return { settings: after };
-  });
+  }));
 }

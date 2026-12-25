@@ -28,7 +28,7 @@ Optional: `/setdescription` and `/setuserpic` in BotFather let you give the bot 
 
 ## Step 2. Paste the token into Pizarro
 
-1. In Pizarro, go to **Administration → Integrations → 3. Telegram and WhatsApp notices**.
+1. In Pizarro, go to **Administration → Integrations → 3. Telegram and WhatsApp notifications**.
 2. Under **Telegram (free)**, paste the token into **Bot token**.
 3. Press **Save and turn on**.
 

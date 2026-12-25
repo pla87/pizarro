@@ -158,15 +158,45 @@ const PLAN_SUMMARY_CHARS = 400;
 /** De cada descripción solo se lee (y se procesa) su comienzo: el resumen nunca llega más lejos. */
 export const PLAN_DESCRIPTION_READ = 4000;
 
-/** Una línea de Markdown en texto: sin imágenes, enlaces (su texto), marcas de título, cita o lista, ni negritas. */
-function plainLine(raw: string): string {
+/** Texto de Markdown sin imágenes, enlaces (su texto) ni negritas. */
+function plainText(raw: string): string {
   return raw
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
     .replace(/[*_`~]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Una línea de Markdown en texto (plainText), también sin marcas de título, cita o lista. */
+function plainLine(raw: string): string {
+  return plainText(raw.replace(/^(\s{0,3}(?:!\[[^\]]*\]\([^)]*\))*)(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "$1"));
+}
+
+/** Celdas de una fila de tabla de Markdown («| a | b \| c |» → «a», «b | c»), en texto. */
+function tableCells(raw: string): string[] {
+  const inner = raw.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  return inner.split(/(?<!\\)\|/).map((c) => plainText(c.replaceAll("\\|", "|")));
+}
+
+/** Fila de guiones que separa la cabecera del resto («|---|:--:|»). */
+const TABLE_RULE = /^\s{0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/**
+ * Tabla que empieza en `lines[at]` (cabecera, guiones y filas), en líneas de texto: cada fila con el nombre de sus columnas
+ * («Talla: M · Cantidad: 4»). Null si ahí no empieza ninguna; `end`: la primera línea que ya no es suya.
+ */
+function tableAt(lines: readonly string[], at: number): { rows: string[]; end: number } | null {
+  const rule = lines[at + 1];
+  if (!lines[at]!.includes("|") || !rule?.includes("|") || !TABLE_RULE.test(rule)) return null;
+  const header = tableCells(lines[at]!);
+  if (tableCells(rule).length !== header.length) return null;
+  const rows: string[] = [];
+  let end = at + 2;
+  for (; end < lines.length && lines[end]!.includes("|"); end++) {
+    rows.push(tableCells(lines[end]!).slice(0, header.length).flatMap((cell, i) => (!cell ? [] : header[i] ? [`${header[i]!.replace(/:$/, "")}: ${cell}`] : [cell])).join(" · "));
+  }
+  return { rows: rows.some(Boolean) ? rows.filter(Boolean) : [header.filter(Boolean).join(" · ")].filter(Boolean), end };
 }
 
 const clip = (line: string, max: number) => (line.length > max ? `${line.slice(0, Math.max(0, max - 1)).trimEnd()}…` : line);
@@ -175,7 +205,7 @@ const clip = (line: string, max: number) => (line.length > max ? `${line.slice(0
  * Resumen de una descripción en Markdown para el plan: las líneas con texto, sin marcas de formato y sin los apartados del
  * formulario del tipo que siguen vacíos (withoutEmptyFormSections, el mismo filtro que el plan para IA). Una etiqueta
  * sola en su línea («**Quién:**») se une a su respuesta («Quién: Ana»). Los bloques de código (de ``` o ~~~ a la línea que
- * los cierra) se saltan enteros. Como mucho `maxLines` líneas y `maxChars` caracteres en total; si queda algo fuera, la
+ * los cierra) se saltan enteros; una tabla sale fila a fila, con el nombre de cada columna. Como mucho `maxLines` líneas y `maxChars` caracteres en total; si queda algo fuera, la
  * última acaba en «…».
  */
 export function descriptionSummary(markdown: string, maxLines = PLAN_SUMMARY_LINES, maxChars = PLAN_SUMMARY_CHARS): string[] {
@@ -195,7 +225,9 @@ export function descriptionSummary(markdown: string, maxLines = PLAN_SUMMARY_LIN
   };
   /** Valla del bloque de código abierto («```», «~~~~»…) o null fuera de uno. */
   let fence: string | null = null;
-  for (const raw of withoutEmptyFormSections(markdown.split(/\r?\n/))) {
+  const lines = withoutEmptyFormSections(markdown.split(/\r?\n/));
+  read: for (let at = 0; at < lines.length; at++) {
+    const raw = lines[at]!;
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
     if (fence) {
       // Lo cierra una valla del mismo carácter y al menos igual de larga, sin nada detrás.
@@ -204,6 +236,15 @@ export function descriptionSummary(markdown: string, maxLines = PLAN_SUMMARY_LIN
     }
     if (mark && !(mark[0] === "`" && raw.trim().slice(mark.length).includes("`"))) {
       fence = mark;
+      continue;
+    }
+    const table = tableAt(lines, at);
+    if (table) {
+      at = table.end - 1;
+      for (const row of table.rows) {
+        if (!push(label !== null ? `${label} ${row}` : row)) break read;
+        label = null;
+      }
       continue;
     }
     const line = plainLine(raw);

@@ -7,7 +7,8 @@
 // editor sin tener que repetirlo; (archivos) soltar en el texto una imagen y un PDF a la vez: la imagen queda en la nota, el PDF
 // sube a Documentación y un aviso lo dice;
 // (fijar) «Fijar en «Notas generales»» del menú ⋯ la sube a la sección «Notas generales» y el botón del visor la quita;
-// (buscar) el buscador encuentra la nota por una palabra de su texto sin tildes ni mayúsculas, y no por otra; (conflicto)
+// (buscar) el buscador encuentra la nota por una palabra de su texto sin tildes ni mayúsculas, y no por otra, y deja de salir si se le quita
+// esa palabra; (titulo) la nota abierta coge el nombre que le ponga otra persona al volver a la pestaña; (conflicto)
 // dos pestañas editando a la vez: la segunda recibe «Esta nota ha cambiado en otra pestaña o por otra persona…», con el foco, y «Quedarme con la mía» guarda
 // la suya sin perder nada; (visual) con el editor con barra (modo visual) también se guarda; (papelera) enviarla a la
 // papelera desde el menú ⋯ la quita de la lista, en la papelera se ve su texto y se restaura; (enlace) la nota abierta con
@@ -15,11 +16,11 @@
 // otra vez la nota desde la lista; abierta desde un aviso y cerrada con Atrás, ir y venir con Atrás y Adelante deja la
 // dirección y el visor de acuerdo (rv8); un `?doc=` que no existe avisa y también se quita. Misma base y servidor que
 // tablero-e2e.mjs:
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera (crear va siempre)
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node documentacion-notas-e2e.mjs      # PART=mencion,recargar,listo,archivos,enlace,fijar,buscar,titulo,conflicto,visual,papelera (crear va siempre)
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
-const only = (process.env.PART || "mencion,recargar,listo,archivos,enlace,fijar,buscar,conflicto,visual,papelera").split(",");
+const only = (process.env.PART || "mencion,recargar,listo,archivos,enlace,fijar,buscar,titulo,conflicto,visual,papelera").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -351,9 +352,56 @@ if (only.includes("buscar") && noteId) {
   await page.unroute("**/docs**", cut);
   await search.fill("otra");
   await L.checkEventually("BUSCAR: por el nombre, como siempre", async () => (await page.locator(`[data-doc-open="e2enotaotra"]`).count()) === 1);
+  // Ronda 94: la nota abierta desde los resultados deja de tener la palabra: al cerrarla, tampoco sale.
+  const original = (await noteById(noteId)).noteContent;
+  const rewrite = async (text) => {
+    await page.locator(`[data-doc-open="${noteId}"]`).first().click();
+    await U.dialog(page).getByTestId("note-edit").click();
+    await editorBox(page).fill(text);
+    await L.checkEventually("BUSCAR: la nota se guarda", async () => (await noteById(noteId)).noteContent === text, { timeout: 10000 });
+    await closeViewer(page);
+  };
+  await search.fill("cancion");
+  await L.checkEventually("BUSCAR: la palabra está en la nota", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1);
+  await rewrite(original.replace(/canción/gi, "Tonadilla"));
+  await L.checkEventually("BUSCAR: quitada la palabra de la nota, deja de salir", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 0 && (await page.getByText("Ningún documento coincide").count()) === 1);
+  L.eq("BUSCAR: lo buscado sigue escrito", await search.inputValue(), "cancion");
+  await search.fill("tonadilla");
+  await L.checkEventually("BUSCAR: y sale por la palabra nueva", async () => (await page.locator(`[data-doc-open="${noteId}"]`).count()) === 1);
+  await rewrite(original);
   // Los de la búsqueda cortada a propósito.
   s.errors.splice(0, s.errors.length, ...s.errors.filter((e) => !/Failed to fetch|ERR_CONNECTION_RESET|net::/i.test(e)));
   L.assertNoErrors("BUSCAR", [s]);
+}
+
+// --- El nombre cambiado por otra persona (ronda 94) --------------------------------------------------------------------
+if (only.includes("titulo") && noteId) {
+  L.scenario("titulo: la nota abierta se pone al día si otra persona le cambia el nombre");
+  const before = (await noteById(noteId)).name;
+  const rename = (name) => L.q(`UPDATE "ProjectDocument" SET name=$2 WHERE id=$1`, [noteId, name]);
+  const heading = () => U.dialog(page).locator("h2, h3").first().textContent().then((text) => text.trim());
+  const comeBack = async () => {
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+  };
+  await openById(page, noteId);
+  L.check("TITULO: de entrada, el suyo", (await heading()).includes(before), await heading());
+  await rename("Nombre de otra persona");
+  await comeBack();
+  await L.checkEventually("TITULO: al volver a la pestaña, el nuevo", async () => { const text = await heading(); return [text.includes("Nombre de otra persona"), text]; });
+  // Con el lápiz ya pulsado: no se pisa lo que se está escribiendo, y guardar sin tocarlo no deshace el cambio de la otra persona.
+  await U.dialog(page).getByRole("button", { name: "Renombrar", exact: true }).click();
+  const input = U.dialog(page).locator("form input").first();
+  await rename("Otro nombre más");
+  await comeBack();
+  await sleep(1500);
+  L.eq("TITULO: con el lápiz pulsado, lo del campo se queda", await input.inputValue(), "Nombre de otra persona");
+  await input.press("Enter");
+  await L.checkEventually("TITULO: guardar sin tocarlo deja el nombre de la otra persona", async () => { const text = await heading(); return [text.includes("Otro nombre más"), text]; });
+  L.eq("TITULO: … también en la base", (await noteById(noteId)).name, "Otro nombre más");
+  await rename(before);
+  await closeViewer(page);
+  L.assertNoErrors("TITULO", [s]);
 }
 
 // --- Conflicto: dos pestañas a la vez ---------------------------------------------------------------------------------

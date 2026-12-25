@@ -1,4 +1,5 @@
 // Ordenación por posiciones fraccionarias: mover una tarjeta solo actualiza una fila.
+import { COLUMN_DROPPABLE_PREFIX } from "./collision";
 
 export const POSITION_STEP = 1024;
 const MIN_GAP = 1e-6;
@@ -71,6 +72,18 @@ export function insertBefore(list: string[], id: string, overId: string): string
   const rest = list.filter((x) => x !== id);
   const index = rest.indexOf(overId);
   return index >= 0 ? [...rest.slice(0, index), id, ...rest.slice(index)] : [...rest, id];
+}
+
+/**
+ * Una tarjeta arrastrada sobre el título de otra columna (`overId`, la columna entera), la última: si de camino había pasado
+ * por encima de sus tarjetas, se quedaba en el hueco que le hicieron (la primera), y soltarla en el título daba un resultado
+ * u otro según el recorrido. `null` si no hay que moverla (no está en esa columna, ya es la última o salió de ella).
+ */
+export function lastOnTitle(items: Record<string, string[]>, id: string, overId: string, home: string | undefined): Record<string, string[]> | null {
+  const column = overId.startsWith(COLUMN_DROPPABLE_PREFIX) ? overId.slice(COLUMN_DROPPABLE_PREFIX.length) : null;
+  const list = column ? items[column] : undefined;
+  if (!column || column === home || !list?.includes(id) || list.at(-1) === id) return null;
+  return { ...items, [column]: [...list.filter((x) => x !== id), id] };
 }
 
 /** Vecinos de `id` en la lista completa (null si es la primera o la última). */

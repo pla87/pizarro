@@ -76,6 +76,27 @@ export async function reportUnsubscribedView(
   };
 }
 
+type Unsubscribed = { unsubscribedEmail: string | null; earlierUnsubscribed: string[] };
+
+/** ¿Se dio de baja esa dirección del informe (la última en hacerlo u otra antes)? */
+export const reportUnsubscribed = (s: Unsubscribed, email: string): boolean =>
+  [s.unsubscribedEmail, ...s.earlierUnsubscribed].some((e) => e?.toLowerCase() === email.toLowerCase());
+
+/** Se apunta la baja de `email`: la que hubiera de otra dirección pasa a las anteriores. */
+export const withUnsubscribed = (s: Unsubscribed, email: string) => ({
+  unsubscribedEmail: email,
+  unsubscribedAt: new Date(),
+  earlierUnsubscribed: withoutEmail([...s.earlierUnsubscribed, ...(s.unsubscribedEmail ? [s.unsubscribedEmail] : [])], email),
+});
+
+const withoutEmail = (emails: string[], email: string): string[] => emails.filter((e) => e.toLowerCase() !== email.toLowerCase());
+
+/** Se olvida la baja de `email` (se lo ha vuelto a activar esa persona, o ha borrado su cuenta). */
+export const withoutUnsubscribed = (s: Unsubscribed, email: string) => ({
+  ...(s.unsubscribedEmail?.toLowerCase() === email.toLowerCase() ? { unsubscribedEmail: null, unsubscribedAt: null } : {}),
+  earlierUnsubscribed: withoutEmail(s.earlierUnsubscribed, email),
+});
+
 /**
  * Una persona cambia de email (lo confirma en Mi perfil o se lo edita un administrador): los informes semanales que iban
  * a su dirección anterior pasan a la nueva, en la misma transacción. Si no, seguían saliendo hacia la vieja (que ya no es
@@ -85,5 +106,6 @@ export async function retargetReportSchedules(tx: Prisma.TransactionClient, oldE
   if (oldEmail === newEmail) return 0;
   // La baja que dio con la dirección anterior sigue valiendo con la nueva (si no, cualquiera podía volver a activárselo).
   await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(oldEmail) }, data: { unsubscribedEmail: newEmail } });
+  await tx.$executeRaw`UPDATE "ReportSchedule" SET "earlierUnsubscribed" = ARRAY(SELECT CASE WHEN lower(e) = lower(${oldEmail}) THEN ${newEmail} ELSE e END FROM unnest("earlierUnsubscribed") e) WHERE EXISTS (SELECT 1 FROM unnest("earlierUnsubscribed") e WHERE lower(e) = lower(${oldEmail}))`;
   return (await tx.reportSchedule.updateMany({ where: { recipient: sameText(oldEmail) }, data: { recipient: newEmail } })).count;
 }

@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Search }) {
   const contactEmail = await getPublicContactEmail().catch(() => "");
   return (
     <I18nProvider locale={locale}>
-      <div lang={locale}>
+      <div lang={locale} translate="yes">
         <Landing t={makeT(locale)} locale={locale} contactEmail={contactEmail} />
       </div>
     </I18nProvider>

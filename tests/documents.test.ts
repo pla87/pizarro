@@ -230,6 +230,23 @@ test("looksLikeText: un binario que empieza por FF FE o FE FF no pasa por UTF-16
   assert.equal(looksLikeText(longText), true);
 });
 
+test("UTF-8 con algún byte dañado: se lee como UTF-8, con el carácter roto en su sitio", () => {
+  const good = "Año válido, camión y «comillas».\n".repeat(20);
+  const cases = [
+    { name: "byte suelto al final", buf: Buffer.concat([Buffer.from(good), Buffer.from([0xf1])]), text: `${good}\ufffd` },
+    { name: "byte suelto en medio", buf: Buffer.concat([Buffer.from("Más "), Buffer.from([0xf1]), Buffer.from(" allá\n")]), text: "Más \ufffd allá\n" },
+    { name: "cortado a mitad de una tilde", buf: Buffer.from("Más allá").subarray(0, -1), text: "Más all\ufffd" },
+  ];
+  for (const c of cases) {
+    assert.equal(decodeDocumentText(c.buf), c.text, c.name);
+    assert.equal(looksLikeText(c.buf), true, c.name);
+  }
+  // Muchos caracteres con bytes que en Windows-1252 no existen (Á, Í, ”): sigue siendo texto.
+  assert.equal(looksLikeText(Buffer.concat([Buffer.from("ÁÍ”".repeat(50)), Buffer.from([0xf1])])), true);
+  // Un texto latino con dos letras seguidas que por casualidad forman UTF-8 («Ã±») no pasa a UTF-8.
+  assert.equal(decodeDocumentText(Buffer.from("Año: Ã± y cigüeña", "latin1")), "Año: Ã± y cigüeña");
+});
+
 test("decodeDocumentText: BOM, charset declarado, UTF-8 y Windows-1252", () => {
   const utf16le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("<p>Camión ñandú</p>", "utf16le")]);
   assert.equal(decodeDocumentText(utf16le, "HTML"), "<p>Camión ñandú</p>");

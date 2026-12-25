@@ -1,7 +1,7 @@
 // Instalación desde cero con `npm start` (sin SEED_ADMIN_* y con la base vacía), recorrida como lo haría una persona:
 // el código del asistente sale en la terminal, el asistente no se reinicia al cambiar de idioma, el acceso sale en el
 // idioma elegido, el segundo paso obligatorio del admin tiene un solo «Atrás», Administración → Ajustes → Instalación,
-// el email de prueba con el buzón de pruebas, invitar en otro idioma y reenviar la invitación, el idioma tras /reset,
+// el aviso de que el reloj del servidor ha dado un salto, el email de prueba con el buzón de pruebas, invitar en otro idioma y reenviar la invitación, el idioma tras /reset,
 // cambiar de idioma en «Mi perfil» sin desmontar la página y «Documentos de Google» sin Google configurado.
 //
 // Borra y crea la base de DATABASE_URL (solo nombres pz_*) y arranca su propio `npm start` en el puerto de BASE (debe
@@ -165,6 +165,8 @@ L.check("SETUP: sin errores de consola", w.errors.length === 0, w.errors.join(" 
 
 // --- 15. Segundo paso obligatorio del admin: un solo botón para volver -------------------------------------------------
 L.scenario("verificación en dos pasos obligatoria del admin");
+// Un salto del reloj, como lo anota lib/clock-watch.ts, antes de que nadie haya mirado: se ve en el paso siguiente.
+await L.q(`INSERT INTO "AppState"(key,value,"updatedAt") VALUES ('clockJumps','[{"from":"2026-12-24T12:01:00.000Z","to":"2027-03-24T12:01:00.000Z"}]',NOW())`);
 await part("2FA", async () => {
 await w.page.fill("#email", ADMIN_EMAIL);
 await w.page.fill("#password", ADMIN_PASSWORD);
@@ -201,6 +203,16 @@ await part("INST", async () => {
 await w.page.goto(L.BASE + "/admin/settings");
 const inst = w.page.locator("section#instalacion");
 await inst.waitFor({ timeout: 15000 });
+{
+  const notice = w.page.getByTestId("clock-notice");
+  const text = (await notice.innerText().catch(() => "")).replace(/\s+/g, " ");
+  L.check("INST: avisa del salto del reloj, con las dos horas en la zona de la instalación", /The server's clock has jumped\. It should have been .*2026.*12:01.* and it went to .*2027.*12:01/.test(text), text);
+  const dot = w.page.getByRole("img", { name: "The server's clock has jumped" });
+  L.eq("INST: … con su punto en el menú", await dot.count(), 1);
+  await notice.getByRole("button", { name: "Remove this notice" }).click();
+  await L.eqEventually("INST: … y se quita, con el punto", async () => [await notice.count(), await dot.count()], [0, 0]);
+  L.eq("INST: … para todos", (await L.q(`SELECT count(*)::int n FROM "AppState" WHERE key='clockJumps'`))[0].n, 0);
+}
 L.eq("INST: muestra el nombre elegido en el asistente", await w.page.inputValue("#instance-org"), "Acme");
 L.eq("INST: y el idioma", await w.page.inputValue("#instance-locale"), "en");
 L.eq("INST: y la zona horaria", await w.page.inputValue("#instance-tz"), "Europe/Lisbon");

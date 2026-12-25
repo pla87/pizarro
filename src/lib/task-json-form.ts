@@ -6,6 +6,7 @@ import { MAX_TASK_LABELS, PALETTE } from "./constants";
 import { ellipsize } from "./graphemes";
 import { generalKindNames } from "./kinds-localize";
 import { isHttpUrl, normalizeLinkUrl } from "./link-url";
+import { mentionsToPlain } from "./mentions";
 import { foldName, labelNamed, sameNamed } from "./closest-name";
 import { buildTaskJson, TASK_JSON_FIELD_LABEL as FIELD_LABEL, type TaskJsonField, type TaskJsonInput } from "./task-json";
 import type { FieldsForm } from "./fields-form";
@@ -30,6 +31,16 @@ const findKind = <T extends { id: string; name: string; codeName?: string }>(lis
 
 /** Un nombre del JSON dentro de un aviso: corto y sin saltos de línea. */
 const quote = (s: string) => ellipsize(s.replace(/\s+/g, " "), 40);
+
+type Person = NonNullable<TaskJsonInput["assignee"]>;
+/** Por id o por nombre (si solo hay una persona con ese nombre). El navegador no conoce los emails de los demás. */
+const personOf = <U extends { id: string; name: string }>(users: readonly U[], a: Person): U | undefined => {
+  const byName = a.name ? sameNamed(users, (u) => u.name, a.name) : [];
+  return users.find((u) => u.id === a.id) ?? (byName.length === 1 ? byName[0] : undefined);
+};
+const noAccess = (a: Person, t: T) => t("responsable «{name}» (sin acceso al proyecto)", { name: quote(a.name ?? a.email ?? a.id ?? "") });
+/** Un título que se enseña: con las menciones como «@Ana». */
+const plain = (title: string) => mentionsToPlain(title);
 
 /** Lo del proyecto que hace falta para pasar de nombres a ids en el formulario. */
 export interface FormProject {
@@ -121,12 +132,9 @@ export function fillNewTaskForm(task: TaskJsonInput, problems: readonly TaskJson
   if (task.assignee !== undefined) {
     if (task.assignee === null) form.assigneeId = "";
     else {
-      // Por id o por nombre (si solo hay una persona con ese nombre). El navegador no conoce los emails de los demás.
-      const a = task.assignee;
-      const byName = a.name ? sameNamed(p.users, (u) => u.name, a.name) : [];
-      const who = p.users.find((u) => u.id === a.id) ?? (byName.length === 1 ? byName[0] : undefined);
+      const who = personOf(p.users, task.assignee);
       if (who) form.assigneeId = who.id;
-      else notices.push(t("responsable «{name}» (sin acceso al proyecto)", { name: quote(a.name ?? a.email ?? a.id ?? "") }));
+      else notices.push(noAccess(task.assignee, t));
     }
   }
   if (task.deliverable !== undefined) {
@@ -181,7 +189,7 @@ export function fillNewTaskForm(task: TaskJsonInput, problems: readonly TaskJson
     const value = task[key];
     if (value === undefined) continue;
     if (!p.enabledFields.includes(toggle)) {
-      notices.push(t("{field} (campo no activado)", { field: t(FIELD_LABEL[key]) }));
+      if (value !== null && value !== false) notices.push(t("{field} (campo no activado)", { field: t(FIELD_LABEL[key]) }));
       continue;
     }
     if (key === "costPaid") fields.costPaid = value === true;
@@ -193,8 +201,11 @@ export function fillNewTaskForm(task: TaskJsonInput, problems: readonly TaskJson
   return { form, notices };
 }
 
-/** Vista previa de «Importar»: a qué columna va cada tarea y qué se sabe ya que no se va a poder aplicar. */
-export function importPreview(task: TaskJsonInput, p: Pick<FormProject, "columns" | "kinds">, forcedColumnId: string | null, t: T): { columnId: string | null; notices: string[] } {
+/**
+ * Vista previa de «Importar»: a qué columna va cada tarea y qué se sabe ya que no se va a poder aplicar. Una persona que
+ * viene con email no se da por perdida (el navegador no conoce los emails de los demás): si no está, se dice al terminar.
+ */
+export function importPreview(task: TaskJsonInput, p: Omit<FormProject, "labels">, forcedColumnId: string | null, t: T): { columnId: string | null; notices: string[] } {
   const notices: string[] = [];
   let columnId = forcedColumnId;
   if (!columnId && task.column !== undefined) {
@@ -202,7 +213,27 @@ export function importPreview(task: TaskJsonInput, p: Pick<FormProject, "columns
     if (!columnId) notices.push(t("columna «{name}» (no existe)", { name: quote(task.column) }));
   }
   if (task.type !== undefined && !findKind(p.kinds, task.type)) notices.push(t("tipo «{name}» (no existe)", { name: quote(task.type) }));
+  const who = task.assignee;
+  if (who && !who.email && !personOf(p.users, who)) notices.push(noAccess(who, t));
+  if (task.deliverable && !findByName(p.deliverables, task.deliverable)) notices.push(t("entregable «{name}» (no existe)", { name: quote(task.deliverable) }));
+  for (const [key, toggle] of OPTIONAL) {
+    if (task[key] !== undefined && task[key] !== null && task[key] !== false && !p.enabledFields.includes(toggle)) notices.push(t("{field} (campo no activado)", { field: t(FIELD_LABEL[key]) }));
+  }
   return { columnId: columnId ?? p.columns[0]?.id ?? null, notices };
+}
+
+/**
+ * Lo que una importación no ha podido aplicar, para leerlo de una vez: lo que se repite en muchas tareas (la misma persona
+ * sin acceso, la misma columna) va junto, con el número de tareas.
+ */
+export function importLeftovers(data: { warnings?: readonly string[]; failed: readonly { n: number; title: string | null; text: string }[]; notices: readonly { title: string | null; text: string }[] }, t: T): string[] {
+  const byText = new Map<string, (string | null)[]>();
+  for (const x of data.notices) (byText.get(x.text) ?? byText.set(x.text, []).get(x.text)!).push(x.title);
+  return [
+    ...(data.warnings ?? []),
+    ...data.failed.map((f) => (f.title ? `«${plain(f.title)}»: ${f.text}` : t("tarea {n}: {reason}", { n: f.n, reason: f.text }))),
+    ...[...byText].map(([text, titles]) => (titles.length === 1 ? `«${plain(titles[0] ?? "")}»: ${text}` : t("{what} en {n} tareas", { what: text, n: titles.length }))),
+  ];
 }
 
 /**

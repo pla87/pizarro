@@ -42,4 +42,5 @@ export const accesibilidad: Record<string, string> = {
   "Has soltado «{title}» fuera de la lista: no se mueve.": "Dropped “{title}” outside the list: it stays where it was.",
   "Para reordenar la subtarea con el teclado, pulsa Espacio o Enter para cogerla, muévela con las flechas arriba y abajo, y pulsa Espacio o Enter para soltarla. Escape cancela.":
     "To reorder the subtask with the keyboard, press Space or Enter to pick it up, move it with the Up and Down arrow keys, and press Space or Enter to drop it. Escape cancels.",
+  "Sugerencias": "Suggestions",
 };

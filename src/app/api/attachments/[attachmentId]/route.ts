@@ -2,15 +2,16 @@ import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { canAccessProject } from "@/lib/access-cache";
 import type { Variant } from "@/lib/attachment-cache";
-import { attachmentFileStat, getAttachmentMeta } from "@/lib/attachment-lookup";
+import { attachmentFileStat, getAttachmentMeta, releaseCopiesOf } from "@/lib/attachment-lookup";
 import { attachmentDownloadName } from "@/lib/document-kind";
 import { ifNoneMatchHas } from "@/lib/etag";
 import { contentDisposition } from "@/lib/file-name";
+import { rangedDownload } from "@/lib/http-range";
 import { logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { getCurrentUser } from "@/lib/session";
 import { getT } from "@/i18n/server";
-import { attachmentPath, safeDownloadMime } from "@/lib/uploads";
+import { attachmentPath, releaseAttachmentFileSize, releaseAttachmentStream, safeDownloadMime } from "@/lib/uploads";
 import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
 
 export const runtime = "nodejs";
@@ -46,6 +47,9 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   if (!/^[a-z0-9]{1,40}$/i.test(attachmentId)) return fail(404, (t) => t("No encontrado"));
 
   const attachment = await getAttachmentMeta(attachmentId);
+  if (!attachment) {
+    for (const copy of await releaseCopiesOf(attachmentId)) if (await canAccessProject(user, copy.projectId)) return releaseCopy(req, copy, head);
+  }
   // Misma respuesta (404) si no existe o si no se tiene acceso: no se revela cuál de las dos.
   if (!attachment || !(await canAccessProject(user, attachment.projectId))) return fail(404, (t) => t("No encontrado"));
 
@@ -72,11 +76,11 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   let etag = makeEtag(attachment.id, variant, size, mtimeMs);
   // Solo se registran las descargas explícitas (también si el navegador revalida con 304); ver una imagen
   // (en línea, miniatura o visor) no deja rastro.
-  const logDownload = () => {
+  const logDownload = (from = 0) => {
     if (!download || asImage || head) return;
     logEvent({
       category: "api", action: "attachments.download", label: { k: "Descarga de «{name}»", p: { name: attachment.originalName } },
-      userId: user.id, userName: user.name, projectId: attachment.projectId, path: url.pathname, ip: clientIp(req.headers), details: { attachmentId: attachment.id, taskId: attachment.taskId, size },
+      userId: user.id, userName: user.name, projectId: attachment.projectId, path: url.pathname, ip: clientIp(req.headers), details: { attachmentId: attachment.id, taskId: attachment.taskId, size, ...(from ? { from } : {}) },
     });
   };
   const headers: Record<string, string> = {
@@ -102,18 +106,39 @@ async function serve(req: Request, ctx: { params: Promise<{ attachmentId: string
   }
   etag = makeEtag(attachment.id, variant, size, mtimeMs);
   headers.ETag = etag;
-  logDownload();
+  // Una descarga cortada sigue donde se quedó (cada petición queda en Logs, con el byte desde el que sigue).
+  const part = download && !head ? rangedDownload(req.headers, size, etag) : null;
+  if (part?.status === 416) return new Response(null, { status: 416, headers: { ...headers, ...part.headers } });
+  logDownload(part?.read?.start);
+  const length = String(part?.length ?? size);
   const fullHeaders = {
     ...headers,
+    ...(download ? { "Accept-Ranges": "bytes" } : {}),
+    ...part?.headers,
     "Content-Type": attachment.isImage ? "image/webp" : safeDownloadMime(attachment.mimeType),
-    "Content-Length": String(size),
+    "Content-Length": length,
     // Next quita el Content-Length al copiar la respuesta: el gancho de response-length.ts lo repone.
-    [DECLARED_LENGTH_HEADER]: String(size),
+    [DECLARED_LENGTH_HEADER]: length,
     "Content-Disposition": contentDisposition(download ? "attachment" : "inline", attachmentDownloadName(attachment)),
   };
   if (head) return new Response(null, { headers: fullHeaders });
-  const stream = Readable.toWeb(createReadStream(attachmentPath(attachment.id, variant))) as ReadableStream;
-  return new Response(stream, { headers: fullHeaders });
+  const stream = Readable.toWeb(createReadStream(attachmentPath(attachment.id, variant), part?.read)) as ReadableStream;
+  return new Response(stream, { status: part?.status ?? 200, headers: fullHeaders });
+}
+
+/** La imagen guardada con una release cuando la de la tarea ya no existe: una sola variante, y la copia no cambia. */
+async function releaseCopy(req: Request, copy: { id: string; fileName: string }, head: boolean): Promise<Response> {
+  const size = await releaseAttachmentFileSize(copy.id);
+  if (size === null) return fail(404, (t) => t("Archivo no disponible"));
+  const etag = `"r-${copy.id}"`;
+  const download = new URL(req.url).searchParams.has("download") && req.headers.get("sec-fetch-dest") !== "image";
+  const headers = { ETag: etag, "Cache-Control": "private, max-age=10", Vary: "Cookie", "X-Content-Type-Options": "nosniff" };
+  if (ifNoneMatchHas(req.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
+  const full = {
+    ...headers, "Content-Type": "image/webp", "Content-Length": String(size), [DECLARED_LENGTH_HEADER]: String(size),
+    "Content-Disposition": contentDisposition(download ? "attachment" : "inline", copy.fileName),
+  };
+  return new Response(head ? null : (Readable.toWeb(Readable.from(releaseAttachmentStream(copy.id))) as ReadableStream), { headers: full });
 }
 
 /** ETag fuerte a partir de la identidad del fichero guardado (id, variante, tamaño y fecha de modificación), sin leerlo. */

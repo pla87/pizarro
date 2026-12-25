@@ -202,6 +202,7 @@ export const server: Record<string, string> = {
   "Generado el {date} a las {time} por {name}": "Generated on {date} at {time} by {name}",
   "Generado el {date} por {name}": "Generated on {date} by {name}",
   "Avance: {pct}%": "Progress: {pct}%",
+  "{done} de 1 tarjeta terminada": "{done} of 1 card finished",
   "{done} de {total} tarjetas terminadas": "{done} of {total} cards done",
   "Pendientes": "Pending",
   "Vencidas": "Overdue",
@@ -219,6 +220,9 @@ export const server: Record<string, string> = {
   "Estado": "Status",
   "Carga por persona": "Workload by person",
   "Terminadas en los últimos {n} días": "Completed in the last {n} days",
+  "Archivada": "Archived",
+  "Otra persona ha programado este informe mientras tanto. Recarga para verlo.": "Someone else has scheduled this report in the meantime. Reload to see it.",
+  "Otra persona ha llamado «{name}» a esta etiqueta mientras la editabas. Recarga para verla.": "Someone else renamed this label to “{name}” while you were editing it. Reload to see it.",
   "Últimas releases": "Latest releases",
   "Nº": "No.",
   "Fecha": "Date",
@@ -366,6 +370,7 @@ export const server: Record<string, string> = {
   // Ronda 68: «Deshacer» de un aviso que ya no es lo último. El texto anterior queda en Logs (avisos de acciones fallidas,
   // se traduce al leerlo): textos guardados por versiones anteriores.
   "Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.": "Only the last change can be undone: use the ↶ arrow at the top.",
+  "Esa acción es de hace más de 7 días: ya no se puede deshacer.": "That action is more than 7 days old: it can no longer be undone.",
   "Esa acción ya no se puede deshacer desde aquí: usa Deshacer.": "That action can no longer be undone from here: use Undo.",
   // Ronda 70: etiquetas desde el detalle (cambio en lugar de lista entera).
   "Etiquetas: o la lista entera o los cambios, no las dos cosas.": "Labels: send either the whole list or the changes, not both.",

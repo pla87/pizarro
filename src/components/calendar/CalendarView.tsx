@@ -25,9 +25,11 @@ import { useMidnightRefresh } from "@/components/useMidnightRefresh";
 import { initialsOf } from "@/lib/graphemes";
 import type { RecurrenceRule } from "@/lib/recurrence-date";
 import { recurrenceLabel } from "@/components/board/recurrence-ui";
+import { OFFLINE_MESSAGE } from "@/lib/connection";
 import { actionThrowResult } from "@/lib/stale-action";
 import { undoneText } from "@/components/undo-text";
 import { undoAsking } from "@/components/undoAsking";
+import { focusIsLost, focusWhenGone } from "@/components/ui/keep-focus";
 
 export interface CalendarTask {
   id: string;
@@ -82,8 +84,13 @@ interface Preview {
   due: string;
 }
 
-/** Último cambio hecho desde el calendario (el que deshace Ctrl+Z). */
-type Last = { kind: "task"; taskId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; from: string; to: string };
+/** Un cambio hecho desde el calendario. Ctrl+Z los deshace del último al primero (los 10 últimos, como en el tablero). */
+type Change = { kind: "task"; taskId: string; projectId: string; /** Su entrada de deshacer: la de ese cambio, no la última de la tarea. */ undo: string; from: TaskDates } | { kind: "deliverable"; id: string; /** null: alguien le había quitado la fecha. */ from: string | null; to: string };
+
+/** Los mismos que guarda el tablero (saveUndo). */
+const UNDO_STEPS = 10;
+/** Fallos que no son del cambio: sigue en la pila para repetirlo. Con cualquier otro, el siguiente Ctrl+Z va por el anterior. */
+const RETRY_UNDO = [OFFLINE_MESSAGE, "Error inesperado. Inténtalo de nuevo.", "Los datos han cambiado mientras tanto. Recarga e inténtalo de nuevo.", "Hay una versión nueva de Pizarro. Recarga para seguir."];
 
 interface BandDrag {
   kind: "task" | "del";
@@ -241,7 +248,9 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const [last, setLast] = useState<Last | null>(null);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const addChange = useCallback((change: Change) => setChanges((all) => [...all, change].slice(-UNDO_STEPS)), []);
+  const last = changes.at(-1);
   const [undoing, setUndoing] = useState(false);
   const focusAfter = useRef<string | null>(null);
   // Banda movida con el teclado: se sigue dibujando aunque en su nueva semana quede detrás de «+N más», para no perder el
@@ -409,8 +418,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
    */
   const keepFocusOn = useCallback((id: string, gone: boolean) => {
     const own = `[data-chip="${CSS.escape(id)}"], [data-band="${CSS.escape(id)}"]`;
-    const active = document.activeElement;
-    if (active && active !== document.body && !active.matches(own)) return;
+    if (!focusIsLost() && !document.activeElement!.matches(own)) return;
     if (!gone) {
       focusAfter.current = id;
       return;
@@ -426,6 +434,12 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
   }, []);
   /** ¿El servidor dice que ya no está? (borrada, archivada o de un proyecto al que ya no se tiene acceso). */
   const isGone = useCallback((error: string) => error === t("No encontrado o sin acceso.") || error === t("La tarea está archivada. Restáurala para modificarla."), [t]);
+
+  /** El aviso de una fecha cambiada. Si la que tenía no era la que se veía aquí (alguien la había cambiado entretanto), lo dice. */
+  const moved = useCallback((text: string, seen: string, was: string | null) => {
+    if (was === seen) return toast(text);
+    toast(was ? t("{text}. Ojo: desde que abriste el calendario se había cambiado al {date}.", { text, date: formatDay(was, today, locale) }) : t("{text}. Ojo: desde que abriste el calendario se le había quitado la fecha.", { text }), "info");
+  }, [toast, t, today, locale]);
 
   // Guarda las fechas nuevas de una tarea en una sola actualización (con deshacer en el servidor).
   const saveTask = useCallback(
@@ -445,12 +459,14 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
+      // La fecha que tenía de verdad: esta pantalla podía ir atrasada (otra persona la había movido ya).
+      const was = res.data.was;
       // Sin entrada, la fecha ya era esa: no hay nada que deshacer.
-      setLast(res.data.undo.id ? { kind: "task", taskId: task.id, undo: res.data.undo.id, from } : null);
-      toast(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }));
+      if (res.data.undo.id) addChange({ kind: "task", taskId: task.id, projectId: task.projectId, undo: res.data.undo.id, from: was?.due ? { start: was.start, due: was.due } : from });
+      moved(next.start && next.start !== next.due ? t("Rango cambiado: {from} → {to}", { from: formatDay(next.start, today, locale), to: formatDay(next.due, today, locale) }) : t("Fecha límite cambiada al {date}", { date: formatDay(next.due, today, locale) }), from.due, was ? was.due : from.due);
       safeRefresh();
     },
-    [overrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [overrides, addChange, moved, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
   // Un chip (sin rango) se mueve entero: el inicio, si lo tiene, acompaña a la fecha límite.
   const moveTask = useCallback(
@@ -475,16 +491,21 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         if (gone) safeRefresh();
         return;
       }
-      setLast({ kind: "deliverable", id: d.id, from, to });
-      toast(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }));
+      addChange({ kind: "deliverable", id: d.id, from: res.data.from, to });
+      moved(t("Entregable movido al {date}", { date: formatDay(to, today, locale) }), from, res.data.from);
       safeRefresh();
     },
-    [delOverrides, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
+    [delOverrides, addChange, moved, toast, t, today, locale, safeRefresh, keepFocusOn, isGone],
   );
 
   const undo = useCallback(async () => {
     if (!last || undoing) return;
     setUndoing(true);
+    const drop = (gone: (c: Change) => boolean = (c) => c === last) => setChanges((all) => all.filter((c) => !gone(c)));
+    const refused = (error: string) => {
+      if (!RETRY_UNDO.some((m) => t(m) === error)) drop();
+      toast(error, "error");
+    };
     try {
       if (last.kind === "deliverable") {
         let res = await moveDeliverable(last.id, last.from, last.to).catch((e) => actionThrowResult(e, t));
@@ -494,41 +515,45 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
           if (!(await confirm({ title: t("Ha cambiado después"), message: t("Esto ha cambiado después.") + " " + t("¿Deshacer igualmente?"), confirmLabel: t("Deshacer igualmente") }))) return;
           res = await moveDeliverable(last.id, last.from).catch((e) => actionThrowResult(e, t));
         }
-        if (!res.ok) return toast(res.error, "error");
+        if (!res.ok) return refused(res.error);
+        keepFocusOn(last.id, false);
         setDelOverrides((o) => ({ ...o, [last.id]: last.from }));
-        setLast(null);
-        toast(t("Deshecho: {label}", { label: t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) }), "undo");
+        drop();
+        toast(t("Deshecho: {label}", { label: last.from ? t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) : t("Entregable sin fecha") }), "undo");
         safeRefresh();
         return;
       }
       const res = await undoAsking((entryId) => undoEntry(last.undo, !!entryId).catch((e) => actionThrowResult(e, t)), confirm);
       if (!res) return;
       if (!res.ok) {
-        // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar.
-        if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return toast(res.error, "error");
-        setLast(null);
+        // Hizo otro cambio después (en el tablero o en otra pestaña): aquí no hay flecha ↶ a la que mandar. Ese cambio va
+        // también por delante de los anteriores del mismo proyecto.
+        if (res.error !== t("Solo se puede deshacer el último cambio: usa la flecha ↶ de arriba.")) return refused(res.error);
+        drop((c) => c.kind === "task" && c.projectId === last.projectId);
         return toast(t("Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano."), "info");
       }
+      keepFocusOn(last.taskId, false);
       setOverrides((o) => ({ ...o, [last.taskId]: last.from }));
-      setLast(null);
+      drop();
       toast(undoneText(t, res.data), "undo");
       safeRefresh();
     } finally {
       setUndoing(false);
     }
-  }, [last, undoing, toast, t, confirm, safeRefresh, today, locale]);
+  }, [last, undoing, toast, t, confirm, safeRefresh, today, locale, keepFocusOn]);
 
-  // Ctrl/⌘+Z deshace el último cambio de fecha hecho desde el calendario.
+  // Ctrl/⌘+Z deshace, del último al primero, los cambios de fecha hechos desde el calendario.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]")) return;
-      if (!last) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]:not([data-day-popover])")) return;
       e.preventDefault();
-      void undo();
+      if (e.repeat) return; // cada pulsación deshace una cosa, como en el tablero
+      if (last) void undo();
+      else toast(t("No hay nada que deshacer."), "error");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [last, undo]);
+  }, [last, undo, toast, t]);
 
   // Cierra el panel «+N más». Con Escape o «Cerrar» el foco vuelve al botón que lo abrió (si estaba en el panel o se ha
   // perdido): al desmontarse el panel el foco caía en <body>.
@@ -748,7 +773,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       style={kindBadgeStyle(task.kind.color)}
       className={cn(
         "kind-badge flex w-full min-w-0 cursor-grab items-center gap-1 rounded px-1.5 py-0.5 text-left text-xs leading-5 outline-offset-1 focus-visible:outline-3 focus-visible:outline-focus active:cursor-grabbing",
-        task.done && "opacity-55 line-through",
+        task.done && "kind-done line-through",
         isOverdue(task, today) && OVERDUE_MARK,
         dragging === task.id && "opacity-40",
       )}
@@ -825,7 +850,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         <h2 className="order-last min-w-0 basis-full text-lg font-semibold first-letter:uppercase md:order-none md:flex-1 md:basis-auto" aria-live="polite">{monthTitle}</h2>
         <CalendarSubscribe initialActive={feed.active} initialScope={feed.scope} className="ml-auto md:ml-0" />
         {last && (
-          <button type="button" onClick={undo} disabled={undoing} className={cn(navBtn, "disabled:opacity-60")} title="Ctrl+Z">
+          // Sin `disabled` mientras deshace (perdía el foco y las siguientes pulsaciones no hacían nada). Con el último, a «Hoy».
+          <button type="button" onClick={(e) => (focusWhenGone(e.currentTarget, () => todayRef.current), void undo())} aria-disabled={undoing || undefined} className={cn(navBtn, "aria-disabled:opacity-60")} title="Ctrl+Z">
             <Undo2 size={15} aria-hidden />
             {t("Deshacer")}
           </button>
@@ -945,7 +971,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           onKeyDown={(e) => onBandKey(e, "del", b.id)}
                           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
                           style={{ gridColumn: `${b.colStart} / ${b.colEnd + 1}` }}
-                          title={`${t("Entregable: {name}", { name: d.name })} · ${showProject ? `${d.projectName} · ` : ""}${t("{done} de {total} tareas", { done: d.done, total: d.total })} · ${t(status)}`}
+                          title={`${t("Entregable: {name}", { name: d.name })} · ${showProject ? `${d.projectName} · ` : ""}${d.total === 1 ? t("{done} de 1 tarea", { done: d.done }) : t("{done} de {total} tareas", { done: d.done, total: d.total })} · ${t(status)}`}
                           className={cn(
                             "relative flex h-5 min-w-0 cursor-grab touch-pan-y select-none items-center [-webkit-touch-callout:none] data-held:z-10 data-held:ring-2 data-held:ring-brand-500 gap-1 overflow-hidden border px-1.5 text-[11px] leading-5 outline-offset-1 hover:brightness-95 focus-visible:outline-3 focus-visible:outline-focus",
                             preview?.id === b.id && "z-10 opacity-80 ring-2 ring-brand-500",
@@ -1009,7 +1035,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             preview?.id === b.id && "z-10 opacity-80 ring-2 ring-brand-500",
                             b.continuesLeft ? "rounded-l-none" : "rounded-l",
                             b.endsHere ? "rounded-r" : "rounded-r-none",
-                            task.done && "opacity-55 line-through",
+                            task.done && "kind-done line-through",
                             // La marca, una sola vez: en el tramo en que acaba.
                             b.endsHere && isOverdue(task, today) && OVERDUE_MARK,
                           )}
@@ -1032,7 +1058,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             {rangeView.hidden.map((b) => {
                               const task = rangedById.get(b.id)!;
                               return (
-                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}>
+                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "kind-done line-through", isOverdue(task, today) && OVERDUE_MARK)}>
                                   <span dir="auto" className="truncate">{task.title}</span>
                                   {isOverdue(task, today) && <span className="sr-only">{` (${t("Plazo vencido")})`}</span>}
                                   <span className="ml-auto shrink-0 tabular-nums opacity-80">{shortDay(task.start!)} → {shortDay(task.due)}</span>
@@ -1172,7 +1198,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           prefetch={false}
                           href={`/p/${task.projectId}?task=${task.id}`}
                           style={kindBadgeStyle(task.kind.color)}
-                          className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}
+                          className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", task.done && "kind-done line-through", isOverdue(task, today) && OVERDUE_MARK)}
                           data-overdue={isOverdue(task, today) || undefined}
                         >
                           <span dir="auto" className="min-w-0 flex-1 truncate">{task.title}</span>

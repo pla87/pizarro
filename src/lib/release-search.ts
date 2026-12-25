@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
-import { foldedContains } from "./search-accents";
+import { foldedContains, searchWords } from "./search-accents";
 
 // Búsqueda del histórico de releases (página Releases, ?q=): por título o texto, sin distinguir mayúsculas ni tildes.
 // Compara `search_fold(columna)` (función IMMUTABLE de la migración 20261127103000_indice_busqueda_releases:
@@ -11,18 +11,20 @@ import { foldedContains } from "./search-accents";
 
 /** La consulta, aparte para poder comprobar su plan (tests/db/release-search.test.ts). */
 export function releaseSearchSql(projectId: string, q: string, limit: number): Prisma.Sql {
-  const needle = foldedContains(q);
+  // Cada palabra, en el título o en el texto: no hace falta que vayan seguidas.
+  const words = searchWords(q);
+  const every = (match: (needle: string) => Prisma.Sql) => (words.length ? Prisma.join(words.map((w) => match(foldedContains(w))), " AND ") : Prisma.sql`TRUE`);
   // Con menos de 3 letras no hay trigramas: el índice no sirve y plegar el texto de cada release (hasta 200 KB) sale caro
   // mientras se escribe. Entonces solo se busca en el título.
-  if (q.trim().length < MIN_CONTENT_SEARCH) {
+  if (!words.some((w) => w.length >= MIN_CONTENT_SEARCH)) {
     return Prisma.sql`
     SELECT "id" FROM "Release" WHERE "projectId" = ${projectId}
-      AND search_fold("title") LIKE ${needle}
+      AND ${every((needle) => Prisma.sql`search_fold("title") LIKE ${needle}`)}
     ORDER BY "deployedAt" DESC LIMIT ${limit}`;
   }
   return Prisma.sql`
     SELECT "id" FROM "Release" WHERE "projectId" = ${projectId}
-      AND (search_fold("title") LIKE ${needle} OR search_fold("content") LIKE ${needle})
+      AND ${every((needle) => Prisma.sql`(search_fold("title") LIKE ${needle} OR search_fold("content") LIKE ${needle})`)}
     ORDER BY "deployedAt" DESC LIMIT ${limit}`;
 }
 

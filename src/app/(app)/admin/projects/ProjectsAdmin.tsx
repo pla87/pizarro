@@ -57,6 +57,7 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
   const [candidate, setCandidate] = useState("");
+  const candidateRef = useRef<HTMLSelectElement>(null);
   // Mientras se mira qué depende de la persona, otro clic no abre una segunda confirmación.
   const asking = useRef(false);
   const memberSet = new Set(project.memberIds);
@@ -138,7 +139,7 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
         {members.length === 0 && admins.length === 0 && <li className="text-sm text-slate-500">{t("Sin miembros.")}</li>}
       </ul>
       <div className="mt-3 flex gap-2">
-        <select className="input min-w-0 flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)} disabled={candidates.length === 0}>
+        <select ref={candidateRef} className="input min-w-0 flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)} disabled={candidates.length === 0}>
           <option value="">{candidates.length === 0 ? t("No queda nadie por añadir") : t("Añadir miembro…")}</option>
           {candidates.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
@@ -146,7 +147,10 @@ function ProjectCard({ project, users, byId }: { project: Row; users: AdminUser[
           type="button"
           className="btn-primary shrink-0"
           disabled={pending || !candidate}
-          onClick={() => run(() => addProjectMember(project.id, candidate), t("Miembro añadido"), () => setCandidate(""))}
+          onClick={() => run(() => addProjectMember(project.id, candidate), t("Miembro añadido"), () => {
+            setCandidate("");
+            candidateRef.current?.focus(); // el botón se apaga: el foco, donde se elige al siguiente
+          })}
         >
           {t("Añadir")}
         </button>

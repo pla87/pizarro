@@ -16,6 +16,8 @@ import {
   reorderSubtask, updateSubtask, updateTask,
 } from "../../src/actions/tasks";
 import { undoLast } from "../../src/actions/undo";
+import { retryDeadlock } from "../../src/lib/deadlock";
+import { purgeProject } from "../../src/lib/project-delete";
 import { applyShareChange, resolveShareToken } from "../../src/lib/share-out";
 import { spawnRecurrences } from "../../src/lib/recurrence";
 import { importTasks } from "../../src/lib/task-import";
@@ -396,5 +398,52 @@ describe("destinos que dejan de valer a la vez", () => {
     assert.equal((await get(t.id)).kindId, own.id);
     await db.projectHiddenKind.deleteMany({ where: { kindId: general.id } });
     await db.taskKind.delete({ where: { id: general.id } });
+  });
+});
+
+test("desplegar mientras otra persona borra el tipo de la tarea: el histórico lleva el tipo al que ha pasado", async () => {
+  const p = await pair();
+  const [old, now] = [await makeKind(p.f.project.id), await makeKind(p.f.project.id)];
+  const t = await makeTask(p.f);
+  await db.task.update({ where: { id: t.id }, data: { kindId: old.id } });
+  const [deployed] = await race(row("Project", p.f.project.id), () => as(p.ana, () => deploy(p, t.id, "ARCHIVE")), () => as(p.beto, () => deleteKind(old.id, now.id)));
+  expectOk(deployed);
+  assert.equal((await db.releaseTask.findFirstOrThrow({ where: { taskId: t.id } })).kindName, now.name);
+});
+
+describe("un interbloqueo al borrar algo entero", () => {
+  /** Otra transacción que ya toca el proyecto y luego pide la tarea que `remove` tiene cogida: Postgres aborta a quien borra. */
+  async function crossed<T>(projectId: string, taskId: string, remove: () => Promise<T>): Promise<T> {
+    let removing!: Promise<T>;
+    const other = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR KEY SHARE`;
+      removing = remove();
+      removing.catch(() => undefined);
+      for (let i = 0; i < 200; i++) {
+        const [r] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (r!.n) break;
+        await new Promise((done) => setTimeout(done, 5));
+      }
+      await tx.$queryRaw`SELECT "id" FROM "Task" WHERE "id" = ${taskId} FOR NO KEY UPDATE`;
+    }, { timeout: 20_000 });
+    await other;
+    return removing;
+  }
+
+  test("borrar un proyecto mientras alguien termina una de sus tareas: se borra, sin pedir que se repita", async () => {
+    const { f } = await pair();
+    const t = await makeTask(f);
+    await crossed(f.project.id, t.id, () => purgeProject(f.project.id));
+    assert.equal(await db.project.count({ where: { id: f.project.id } }), 0);
+  });
+
+  test("solo se repite lo que Postgres abortó, y como mucho tres veces", async () => {
+    let n = 0;
+    const abort = () => (n++, Promise.reject(Object.assign(new Error("x"), { code: "40P01" })));
+    await assert.rejects(retryDeadlock(abort));
+    assert.equal(n, 3);
+    n = 0;
+    await assert.rejects(retryDeadlock(() => (n++, Promise.reject(new Error("otra cosa")))));
+    assert.equal(n, 1);
   });
 });

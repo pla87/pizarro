@@ -40,6 +40,14 @@ describe("rango de una tarea", () => {
     assert.deepEqual([day(row.startDate), day(row.dueDate)], ["2026-11-04", "2026-11-04"]);
   });
 
+  test("devuelve las fechas que tenía de verdad, por si la pantalla iba atrasada; solo si se cambia la fecha límite", async () => {
+    const { f } = await setup();
+    const t = expectOk(await createTask(range(f)));
+    assert.deepEqual(expectOk(await updateTask(t.id, { startDate: "2026-11-09", dueDate: "2026-11-13" })).was, { start: "2026-11-02", due: "2026-11-06" });
+    assert.deepEqual(expectOk(await updateTask(t.id, { dueDate: "2026-11-13" })).was, { start: "2026-11-09", due: "2026-11-13" });
+    assert.equal(expectOk(await updateTask(t.id, { title: "Otro" })).was, undefined);
+  });
+
   test("una tarea archivada no se puede mover", async () => {
     const { f } = await setup();
     const t = expectOk(await createTask(range(f, "Vieja")));

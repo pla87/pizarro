@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { attachmentDownloadName } from "@/lib/document-kind";
 import { contentDisposition } from "@/lib/file-name";
+import { rangedDownload } from "@/lib/http-range";
 import { logError, logEvent } from "@/lib/log";
 import { clientIp } from "@/lib/request";
 import { DECLARED_LENGTH_HEADER } from "@/lib/response-length";
@@ -71,10 +72,11 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
   };
   let variant: "full" | "thumb" | "file" = meta.isImage ? "full" : "file";
   let size: number | undefined;
+  let mtimeMs = 0;
   // La miniatura, si existe; si no (imágenes antiguas o sin miniatura), la normal.
   if (thumbWanted) {
     try {
-      size = (await stat(attachmentPath(meta.id, "thumb"))).size;
+      ({ size, mtimeMs } = await stat(attachmentPath(meta.id, "thumb")));
       variant = "thumb";
     } catch {
       size = undefined;
@@ -82,33 +84,43 @@ async function serveFile(req: Request, ctx: Ctx, head: boolean): Promise<Respons
   }
   if (size === undefined) {
     try {
-      size = (await stat(attachmentPath(meta.id, variant))).size;
+      ({ size, mtimeMs } = await stat(attachmentPath(meta.id, variant)));
     } catch {
       return notServed(404, "Not found");
     }
   }
+  // Una descarga cortada sigue donde se quedó: solo cuentan los bytes que faltaban.
+  const etag = `"${meta.id}-${variant}-${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}"`;
+  const part = inline || head ? null : rangedDownload(req.headers, size, etag);
+  if (part?.status === 416) {
+    if (counted) releaseShareDownload(share);
+    return new Response(null, { status: 416, headers: { ...shareResponseHeaders(), ...part.headers } });
+  }
+  const length = part?.length ?? size;
+  const from = part?.read?.start;
   // Los bytes cuentan en todas las variantes (HEAD no sirve nada).
-  const unsent = head ? null : reserveShareBytes(share, size);
+  const unsent = head ? null : reserveShareBytes(share, length);
   if (!head && !unsent) return notServed(429, "Too many requests");
   // El nombre con el que se sirve (una imagen se guarda como WebP): el mismo que enseña la lista y el que anota Logs.
   const name = attachmentDownloadName(meta);
   if (counted) {
-    logEvent({ category: "api", action: open ? "shareOut.view" : "shareOut.download", label: open ? { k: "Vista de «{name}» desde la web de «Compartir fuera»", p: { name } } : { k: "Descarga de «{name}» desde la web de «Compartir fuera»", p: { name } }, userName: await shareAuthorName(share), projectId: share.projectId, path: "/x/…", ip, details: { attachmentId: meta.id, taskId: meta.taskId, shareId: share.id, size } });
+    logEvent({ category: "api", action: open ? "shareOut.view" : "shareOut.download", label: open ? { k: "Vista de «{name}» desde la web de «Compartir fuera»", p: { name } } : { k: "Descarga de «{name}» desde la web de «Compartir fuera»", p: { name } }, userName: await shareAuthorName(share), projectId: share.projectId, path: "/x/…", ip, details: { attachmentId: meta.id, taskId: meta.taskId, shareId: share.id, size, ...(from ? { from } : {}) } });
   }
   const headers = {
     ...shareResponseHeaders(),
     // Solo la miniatura se guarda en el navegador (una hora, sin compartirla): el resto, nunca.
     ...(variant === "thumb" ? { "Cache-Control": "private, max-age=3600" } : {}),
+    ...(inline ? {} : { "Accept-Ranges": "bytes", ETag: etag }),
+    ...part?.headers,
     "Content-Type": meta.isImage ? "image/webp" : safeDownloadMime(meta.mimeType),
-    "Content-Length": String(size),
-    [DECLARED_LENGTH_HEADER]: String(size),
+    "Content-Length": String(length),
+    [DECLARED_LENGTH_HEADER]: String(length),
     "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", name),
     "Content-Security-Policy": SHARE_FILE_CSP,
   };
   if (head) return new Response(null, { headers });
-  const source = createReadStream(attachmentPath(meta.id, variant));
+  const source = createReadStream(attachmentPath(meta.id, variant), part?.read);
   // Una descarga cortada solo gasta lo leído del fichero (lo enviado y, como mucho, unos cientos de KB más que esperaban).
-  const reserved = size;
-  source.once("close", () => unsent?.(reserved - source.bytesRead));
-  return new Response(Readable.toWeb(source) as ReadableStream, { headers });
+  source.once("close", () => unsent?.(length - source.bytesRead));
+  return new Response(Readable.toWeb(source) as ReadableStream, { status: part?.status ?? 200, headers });
 }

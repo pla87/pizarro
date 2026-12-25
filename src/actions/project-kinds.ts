@@ -6,6 +6,7 @@ import { assertProjectAccess } from "@/lib/access";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
+import { retryDeadlock } from "@/lib/deadlock";
 import { lockKindScope } from "@/lib/kind-lock";
 import { AppError, notFound } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
@@ -38,7 +39,7 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
     } else {
       // Recuento, cambio de tipo y ocultación van juntos con el candado de los tipos del proyecto: si dos personas
       // ocultan a la vez los dos últimos tipos visibles, la segunda espera, ve que ya solo queda el suyo y se rechaza.
-      const moved = await db.$transaction(async (tx) => {
+      const moved = await retryDeadlock(() => db.$transaction(async (tx) => {
         await lockKindScope(tx, pid);
         // Tipos que seguirían disponibles en el proyecto.
         const remaining = await tx.taskKind.findMany({
@@ -66,7 +67,7 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
           update: {},
         });
         return target ? { n: inUse, to: remaining.find((k) => k.id === target)!.name } : null;
-      });
+      }));
       if (!moved) describeAction("Desactivó el tipo general «{name}» en el proyecto", { name: kind.name });
       else describeAction(moved.n === 1 ? "Desactivó el tipo general «{name}» en el proyecto y pasó su tarea a «{to}»" : "Desactivó el tipo general «{name}» en el proyecto y pasó sus {n} tareas a «{to}»", { name: kind.name, to: moved.to, n: moved.n });
     }

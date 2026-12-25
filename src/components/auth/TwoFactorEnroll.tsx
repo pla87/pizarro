@@ -1,6 +1,7 @@
 "use client";
 
 import { copyText } from "@/components/ui/clipboard";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useToast } from "@/components/ui/Toast";
 import { Copy, Download, Loader2, Mail, Smartphone } from "lucide-react";
 import { useState } from "react";
@@ -94,7 +95,8 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
     >
       {info.method === "TOTP" ? (
         <>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          {/* Sustituyen al botón pulsado: reciben el foco, y el lector de pantalla las lee antes del código. */}
+          <p ref={focusOnMount} tabIndex={-1} className="text-sm text-slate-600 outline-none dark:text-slate-300">
             {t("Añade esta cuenta en tu app de autenticación (Google Authenticator, Aegis, 1Password…) escaneando el código QR o con la clave, y escribe el código de 6 dígitos que te muestre.")}
           </p>
           {info.qr && (
@@ -114,7 +116,7 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
         </>
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-slate-600 dark:text-slate-300">{sent ? t("Te hemos enviado un código de 6 dígitos a tu email. Escríbelo aquí.") : t("Pide un código a tu email.")}</p>
+          <p ref={focusOnMount} tabIndex={-1} className="text-sm text-slate-600 outline-none dark:text-slate-300">{sent ? t("Te hemos enviado un código de 6 dígitos a tu email. Escríbelo aquí.") : t("Pide un código a tu email.")}</p>
           <button type="button" className="btn-ghost shrink-0" disabled={pending} onClick={() => choose("EMAIL")}>{sent ? t("Reenviar") : t("Enviar código")}</button>
         </div>
       )}
@@ -150,13 +152,14 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
     const url = URL.createObjectURL(new Blob([`Pizarro\n\n${text}\n`], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "pizarro-codigos-de-recuperacion.txt";
+    a.download = t("pizarro-codigos-de-recuperacion.txt");
     a.click();
     URL.revokeObjectURL(url);
   };
   return (
     <div className="space-y-3">
-      <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+      {/* Sustituyen al formulario: con el foco se ven (en el móvil quedaban por encima de la pantalla) y el lector los lee. */}
+      <p ref={focusOnMount} tabIndex={-1} className="scroll-mt-20 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 outline-none dark:bg-amber-500/10 dark:text-amber-300">
         {t("Guarda estos códigos en un sitio seguro. Cada uno sirve una sola vez si pierdes el acceso a tu app o a tu email, y no volverán a mostrarse.")}
       </p>
       <ul className="mx-auto grid grid-cols-2 justify-items-center gap-1 rounded-lg bg-slate-100 p-3 text-center font-mono text-sm dark:bg-slate-800" data-testid="recovery-codes" data-pz-no-capture="">

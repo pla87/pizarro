@@ -1,6 +1,7 @@
 import "server-only";
 import { lockProject } from "./caps";
 import { db } from "./db";
+import { retryDeadlock } from "./deadlock";
 import { flushLogs } from "./log";
 import { forgetReleaseNumbers } from "./release-number";
 import { revokeProject } from "./revoke";
@@ -8,6 +9,34 @@ import { discardProjectTransfers } from "./transfer-jobs";
 import { lockTaskRowsForDelete } from "./task-positions";
 import { discardUndo } from "./undo";
 import { removeAttachmentFiles, removeDocumentFiles, removeReleaseAttachmentFiles } from "./uploads";
+
+const PENDING = "project-purge:";
+/** Marca de que un proyecto privado se ha pedido borrar con la cuenta de su único miembro: se guarda en la misma transacción que la baja. */
+export const pendingPurgeKey = (projectId: string): string => PENDING + projectId;
+
+/**
+ * Borra los proyectos que quedaron marcados (pendingPurgeKey) porque el borrado falló o el servidor se apagó a medias. Mientras
+ * tanto siguen privados y sin nadie: no los ve ninguna persona. Si alguien ha entrado en uno, ya no se borra. Devuelve cuántos.
+ */
+export async function purgePendingProjects(): Promise<number> {
+  const marks = await db.appState.findMany({ where: { key: { startsWith: PENDING } }, select: { key: true } });
+  let done = 0;
+  let failure: unknown = null;
+  for (const { key } of marks) {
+    const id = key.slice(PENDING.length);
+    try {
+      if (await db.project.count({ where: { id, isPrivate: true, members: { none: {} } } })) {
+        await purgeProject(id);
+        done++;
+      }
+      await db.appState.deleteMany({ where: { key } });
+    } catch (err) {
+      failure = err; // los demás no se quedan sin intentar
+    }
+  }
+  if (failure) throw failure;
+  return done;
+}
 
 /** Borra un proyecto con sus tareas, releases, documentación, los ficheros de sus adjuntos y sus exportaciones. */
 export async function purgeProject(projectId: string): Promise<void> {
@@ -20,7 +49,7 @@ export async function purgeProject(projectId: string): Promise<void> {
   const releaseAttachments = await db.releaseAttachment.findMany({ where: { release: { projectId } }, select: { id: true } });
   // La documentación del proyecto también cae en cascada: sus ficheros se borran con el resto.
   const documents = await db.projectDocument.findMany({ where: { projectId }, select: { id: true } });
-  await db.$transaction(
+  await retryDeadlock(() => db.$transaction(
     async (tx) => {
       // El proyecto y después sus tareas, en orden de id, antes del DELETE: si alguien las mueve o despliega a la vez, espera
       // en vez de cruzarse (40P01).
@@ -31,7 +60,7 @@ export async function purgeProject(projectId: string): Promise<void> {
       await tx.project.delete({ where: { id: projectId } });
     },
     { timeout: 60_000 },
-  );
+  ));
   revokeProject(projectId);
   await forgetReleaseNumbers(projectId);
   await removeAttachmentFiles(attachments.map((a) => a.id));

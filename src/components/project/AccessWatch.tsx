@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useT } from "@/i18n/client";
 import { accessDenied } from "@/lib/project-access-check";
+import { announceUnreadCount } from "@/lib/unread-core";
 import { copyTypedAction, typedNow } from "../board/typedText";
 import { useToast } from "../ui/Toast";
 import { usePageVisible } from "../ui/usePageVisible";
@@ -31,7 +32,8 @@ export async function whileLeaving<R extends { ok: boolean }>(projectId: string,
  * En las páginas sin el canal del tablero (Releases, Documentación, Ajustes y Calendario): si a la persona le quitan el
  * acceso a uno de los proyectos que está viendo (o lo borran), se le dice al momento, con lo que tuviera escrito sin
  * guardar para copiarlo, y se pide la página otra vez, como en el tablero (board/useLostAccess.ts). `name`: solo en el
- * calendario, que junta varios. No pinta nada.
+ * calendario, que junta varios. Por el mismo canal llega el número de avisos sin leer de la cabecera («Mis tareas» y «Avisos»
+ * lo abren solo para eso, sin proyectos). No pinta nada.
  */
 export function AccessWatch({ projects }: { projects: { id: string; name?: string }[] }): null {
   const t = useT();
@@ -91,6 +93,13 @@ export function AccessWatch({ projects }: { projects: { id: string; name?: strin
           return;
         }
         if (Array.isArray(ids)) void check(new Set(ids.filter((x): x is string => typeof x === "string")));
+      });
+      es.addEventListener("unread", (e) => {
+        try {
+          announceUnreadCount((JSON.parse((e as MessageEvent<string>).data) as { count: number }).count);
+        } catch {
+          // Dato ilegible: el siguiente lo corrige.
+        }
       });
       es.addEventListener("busy", () => reopenIn(60_000));
       // Un corte lo reabre el navegador solo; si el servidor lo ha rechazado, aquí.

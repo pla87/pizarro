@@ -5,7 +5,7 @@ import { prefetchTaskDetail } from "./taskDetailPrefetch";
 import { advanceCursor, announceMissedChanges, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { lazyDialog } from "../lazyDialog";
-import { isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
+import { doubtServer, isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
 import { afterModalHistory } from "../ui/useBackToClose";
 import {
   closestCorners, DndContext, type CollisionDetection, DragOverlay, pointerWithin, KeyboardSensor, MeasuringStrategy, PointerSensor,
@@ -20,7 +20,7 @@ import { archiveTasks, deleteTasks, duplicateTask, makeEvergreen, moveTask, move
 import { placeColumn } from "@/actions/columns";
 import { showAssignedNotice } from "./assignNotice";
 import { COLUMN_DRAG_PREFIX, COLUMN_DROPPABLE_PREFIX, columnDragCollision, createBoardCollisionDetection } from "@/lib/collision";
-import { compareTaskOrder, insertBefore, moveOnto, neighboursOf, positionBetween, spreadPositions } from "@/lib/positions";
+import { compareTaskOrder, insertBefore, lastOnTitle, moveOnto, neighboursOf, positionBetween, spreadPositions } from "@/lib/positions";
 import type { BoardColumn, BoardData, BoardPageData, BoardTask, LabelOption } from "@/lib/types";
 import { MAX_SELECTION_ACTION } from "@/lib/constants";
 import { unpackBoardTask, type BoardTaskWire } from "@/lib/board-task-wire";
@@ -38,6 +38,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useLostAccess } from "./useLostAccess";
 import { cn } from "../ui/cn";
+import { focusWhenGone } from "../ui/keep-focus";
 import { BoardContext, boardClients, useSelectionSize, type BoardApi } from "./context";
 import { createBoardStores, createStore, mergeTasks, tasksById, useStableValue } from "./stores";
 import { ColumnView } from "./ColumnView";
@@ -76,7 +77,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { latestEditDraft, newDraftKey, readDraft, readEditDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -100,6 +101,8 @@ const ImportTasksDialog = lazyDialog(loadImportTasksDialog, (m) => m.ImportTasks
 
 /** Contenedor virtual del arrastre de una tarea fija (evergreen): origen fuera de las listas ordenables. */
 const EVERGREEN_ORIGIN = "__evergreen__";
+/** Reloj de los manejadores del arrastre (nunca se llama al dibujar). */
+const clock = () => performance.now();
 /** Tiempo tras cambiar de lista durante el que la tarjeta arrastrada no vuelve a la lista de la que salió (ver onDragOver). */
 const PINGPONG_MS = 60;
 /** Entradas del historial que se guardan al cambiar de columna en móvil (atrás vuelve a ellas). */
@@ -390,7 +393,9 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const [newTask, setNewTask] = useState<{ columnId?: string; files?: File[]; evergreen?: boolean; draft?: NewTaskDraft | null } | null>(null);
   const [editDraft, setEditDraft] = useState<EditTaskDraft | null>(null);
   const [secondNew, setSecondNew] = useState<{ columnId?: string } | null>(null);
-  const [bulk, setBulk] = useState<{ columnId?: string } | null>(null);
+  const [bulk, setBulk] = useState<{ columnId?: string; draft?: BulkTaskDraft } | null>(null);
+  /** «Varias tareas», con la lista que se quedó a medias si la hay. */
+  const openBulk = (columnId?: string) => setBulk({ columnId, draft: readBulkDraft(data.currentUserId, data.project.id) ?? undefined });
   // «Importar tareas» (JSON): con el texto ya puesto si se abrió con Ctrl+V en el tablero.
   const [importing, setImporting] = useState<{ text: string } | null>(null);
   // «Varias tareas» en el hueco del segundo diálogo (a la derecha, con selector de proyecto).
@@ -495,6 +500,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       }
       const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
+      // Con una tarea que reabrir, la lista espera a la próxima vez que se abra «Varias tareas».
+      else if (!edit && !initialTaskId && readBulkDraft(data.currentUserId, data.project.id)) openBulk();
     });
     return () => cancelAnimationFrame(frame);
     // Solo al abrir el tablero.
@@ -855,6 +862,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           // Sin red: hay que decirlo antes de refrescar. El aviso en vivo que lo ha pedido acaba de llegar y daba el servidor
           // por bueno: la recarga acababa en la página de error del navegador (connection.ts).
           if (isNetworkError(err)) reportOffline();
+          // Ha contestado con un fallo (la base de datos, por ejemplo): se pregunta si está bien antes de pedir la página entera.
+          else doubtServer();
           refresh();
         })
         .finally(() => {
@@ -1477,7 +1486,20 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     toast(t("Como mucho 500 tarjetas a la vez: selecciona menos."), "error");
     return true;
   };
+  /**
+   * La barra de selección desaparece con lo que hace: con teclado, el foco vuelve al tablero (a la última de esas tarjetas o,
+   * si ya no está, a la de al lado). Sin esto caía en <body> y había que recorrer la página desde el principio.
+   */
+  const barFocus = () => {
+    if (!document.activeElement?.matches(":focus-visible")) return () => {};
+    return (ids: Iterable<string>) => {
+      const mine = new Set(ids);
+      const last = [...document.querySelectorAll<HTMLElement>("[data-task-card]")].map((el) => el.dataset.taskCard!).filter((id) => mine.has(id)).at(-1);
+      if (last) restoreCardFocus(last);
+    };
+  };
   const moveSelected = async (columnId: string) => {
+    const backToCards = barFocus();
     const selected = stores.selection.get();
     const ids = [...selected];
     if (!ids.length || tooManySelected(ids.length)) return;
@@ -1490,6 +1512,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     const ordered = sortedColumns.flatMap((c) => (baseItems[c.id] ?? []).filter((id) => selected.has(id) && c.id !== columnId));
     const optimistic = new Map(ordered.map((id) => [id, (pos += 1024)]));
     setTasks((prev) => prev.map((t) => (optimistic.has(t.id) ? { ...t, columnId, position: optimistic.get(t.id)!, evergreen: false, evergreenEvery: 1, columnEnteredAt: new Date().toISOString() } : t)));
+    backToCards(ids);
     setSelected(new Set());
     // Como en moveBlock: al responder, solo se tocan las que nadie ha vuelto a mover entretanto.
     const turn = moveTurns.start(ids.filter((id) => before.get(id)?.columnId !== columnId));
@@ -1514,10 +1537,12 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   };
 
   const archiveSelected = async () => {
+    const backToCards = barFocus();
     const ids = [...stores.selection.get()];
     if (!ids.length || tooManySelected(ids.length)) return;
     const before = new Map(tasks.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
     const gone = new Set(ids);
+    backToCards(ids);
     setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
     setSelected(new Set());
     const res = await track(archiveTasks(ids));
@@ -1543,6 +1568,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   };
 
   const deleteSelected = async () => {
+    const backToCards = barFocus();
     const ids = [...stores.selection.get()];
     if (!ids.length || tooManySelected(ids.length)) return;
     const ok = await confirm({
@@ -1554,6 +1580,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (!ok) return;
     const before = new Map(tasks.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
     const gone = new Set(ids);
+    backToCards(ids);
     setTasks((prev) => prev.filter((t) => !gone.has(t.id)));
     setSelected(new Set());
     const res = await track(deleteTasks(ids));
@@ -1753,15 +1780,19 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       const target = findContainer(dragItems, overId);
       if (target && target !== from) to = target;
     }
-    if (!to) return;
+    if (!to) {
+      const moved = lastOnTitle(dragItems, id, overId, dragOrigin.current?.columnId);
+      if (moved) setDragItems(moved);
+      return;
+    }
     // Vaivén: si justo al cambiar de lista lo que queda bajo el puntero es la lista de la que venía (la tarjeta empuja a las
     // demás, el panel de fijas cambia de alto…), volver allí haría cambiar de nuevo lo que hay debajo, y así sin fin: cada
     // vuelta es un dibujo de dnd-kit seguido de otro del tablero, y React lo corta con «Maximum update depth exceeded»
     // (error #185, la pantalla «Algo ha fallado»). Volver a la lista de la que acaba de salir no se hace hasta pasado un
     // momento; mientras, la tarjeta se queda donde está (y al soltar va a la lista que hay bajo el puntero: onDragEnd).
     const last = lastContainerMove.current;
-    if (last && last.to === from && last.from === to && performance.now() - last.at < PINGPONG_MS) return;
-    lastContainerMove.current = { from, to, at: performance.now() };
+    if (last && last.to === from && last.from === to && clock() - last.at < PINGPONG_MS) return;
+    lastContainerMove.current = { from, to, at: clock() };
     // Una fija que sale de su panel a una lista: su fila se vuelve a montar al terminar (ver EvergreenPanel, `remounts`).
     if (from === EVERGREEN_ORIGIN && to !== EVERGREEN_ORIGIN) evergreenLeftPanel.add(id);
     setDragItems(to === EVERGREEN_ORIGIN
@@ -1879,6 +1910,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       if (now && target && target !== now && target !== EVERGREEN_ORIGIN) {
         current = { ...current, [now]: current[now]!.filter((x) => x !== id), [target]: insertBefore(current[target]!, id, overId) };
       }
+      current = lastOnTitle(current, id, overId, origin?.columnId) ?? current;
     }
     const copy = mouseDrag.current && duplicateRef.current;
     // Ctrl al soltar una selección: se copia solo la tarjeta cogida (duplicar es siempre de una en una).
@@ -1986,7 +2018,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         if (primaryOpen && !secondOpen && window.matchMedia("(min-width: 1024px)").matches) addSecondBulk();
         return;
       }
-      setBulk({});
+      openBulk();
     },
     search: () => {
       // El buscador de escritorio, o el de móvil/tableta si es el visible.
@@ -2174,7 +2206,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
               no mueve el buscador, el botón de filtros ni su panel abierto (antes iba a la derecha y lo desplazaba ~75 px, y
               el segundo clic caía fuera del panel y lo cerraba). */}
           {filterCount > 0 && (
-            <button type="button" className="ml-auto text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:hover:text-slate-300" onClick={() => changeFilters(EMPTY_FILTERS)}>
+            <button type="button" className="ml-auto text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:hover:text-slate-300" onClick={(e) => { focusWhenGone(e.currentTarget, () => searchRef.current); changeFilters(EMPTY_FILTERS); }}>
               {t("Limpiar filtros")}
             </button>
           )}
@@ -2212,14 +2244,15 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
               <Archive size={16} /> <span className={HEADER_LABEL}>{t("Archivadas")}</span>
             </button>
             <TransferButton onImport={() => setImporting({ text: "" })} />
-            <button ref={bulkBtnRef} className="btn-secondary" onClick={() => setBulk({})} aria-label={t("Varias tareas")} title={`${t("Crear varias tareas pegando una lista")} (${sc("Alt+Shift+N")})`}>
+            <button ref={bulkBtnRef} className="btn-secondary" onClick={() => openBulk()} aria-label={t("Varias tareas")} title={`${t("Crear varias tareas pegando una lista")} (${sc("Alt+Shift+N")})`}>
               <PlusStack size={16} /> <span className={HEADER_LABEL}>{t("Varias tareas")}</span>
             </button>
           </div>
           <button
             ref={newTaskBtnRef}
             className={cn("btn-primary", dropNew && "bg-brand-700 ring-2 ring-brand-300 ring-offset-2")}
-            onClick={() => (primaryOpen ? (!secondOpen && addSecond()) : setNewTask({}))}
+            // El segundo clic de un doble clic abría otra al lado.
+            onClick={(e) => e.detail < 2 && (primaryOpen ? (!secondOpen && addSecond()) : setNewTask({}))}
             aria-label={t("Nueva tarea")}
             title={dropNew ? t("Suelta para crear tarea") : `${t("Nueva tarea")} (${sc("Alt+N")})`}
             onDragEnter={(e) => {
@@ -2385,7 +2418,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             <button
               type="button"
               className="font-medium text-brand-700 underline-offset-2 hover:underline dark:text-brand-300"
-              onClick={() => {
+              onClick={(e) => {
+                focusWhenGone(e.currentTarget, () => (searchRef.current?.getClientRects().length ? searchRef.current : document.querySelector<HTMLElement>("[data-task-card]")));
                 setQuery("");
                 changeFilters(EMPTY_FILTERS);
               }}
@@ -2401,7 +2435,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           // Con un diálogo de tarea abierto no se pintan: el diálogo ya tiene sus propios accesos y los flotantes no deben
           // quedar nunca encima de su pie («Crear tarea», «Guardar»).
           hidden={primaryOpen}
-          onBulk={() => setBulk({ columnId: activeMobileColumn })}
+          onBulk={() => openBulk(activeMobileColumn)}
           onNew={() => setNewTask({ columnId: activeMobileColumn })}
           fullReason={mobileColumnFull}
           onFull={(reason) => toast(reason, "error")}
@@ -2419,7 +2453,10 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
             // Con selección solo van las elegidas (las fijas entran únicamente desde «Generar release»).
             setRelease({ taskIds: ids, preselected: ids });
           }}
-          onClear={() => setSelected(new Set())}
+          onClear={() => {
+            barFocus()(stores.selection.get());
+            setSelected(new Set());
+          }}
         />
 
 
@@ -2469,6 +2506,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
         {bulk && (
           <BulkTaskDialog
             initialColumnId={bulk.columnId}
+            draft={bulk.draft}
+            autosave
             onClose={() => setBulk(null)}
             onImport={(text) => {
               setBulk(null);

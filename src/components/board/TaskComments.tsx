@@ -14,7 +14,7 @@ import { MentionTextarea, type MentionCommand } from "../ui/MentionTextarea";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 import { useBoard } from "./context";
-import { purgeExpiredCommentDrafts, readCommentDraft, readCommentEditDraft, saveCommentDraft, saveCommentEditDraft, type CommentDraft, type CommentEditDraft } from "./drafts";
+import { commentDraftKey, purgeExpiredCommentDrafts, readCommentDraft, readCommentEditDraft, saveCommentDraft, saveCommentEditDraft, storedRetryKeys, type CommentDraft, type CommentEditDraft } from "./drafts";
 import { REMOTE_CHANGE_EVENT, touchesComments, type RemoteChange } from "./remoteChange";
 import { actionThrowResult } from "@/lib/stale-action";
 import { isBefore, mergeComments } from "./comment-list";
@@ -22,9 +22,8 @@ import { useTypedText } from "./typedText";
 import { applyFirstPage } from "@/lib/comment-refresh";
 import { textHash } from "@/lib/text-version";
 import { CopyMine, NOTICE_BOX, VersionChoiceNotice } from "../ui/EditConflictNotice";
-import { focusWhenGone } from "../ui/keep-focus";
+import { focusIsLost, focusWhenGone } from "../ui/keep-focus";
 import { cutText } from "@/lib/graphemes";
-import { retryKeys } from "@/lib/retry-key";
 
 /** Igual que en el servidor (tasks.ts): el texto guardado, con las menciones completas. */
 const MAX_COMMENT = 10_000;
@@ -33,6 +32,10 @@ const LIVE_DELAY_MS = 250;
 
 type ReplyTarget = NonNullable<CommentDraft["replyTo"]>;
 const replyTargetOf = (c: CommentInfo): ReplyTarget => ({ id: c.id, authorName: c.authorName, body: c.body });
+
+/** Caja de comentario a la vista de cada tarea: le llega el texto ya enviado, para vaciarse. */
+type OpenBox = (sentBody: string) => void;
+const openBoxes = new Map<string, OpenBox>();
 
 // Una vez por carga de la página: fuera los borradores de comentario caducados de cualquier tarea.
 let purged = false;
@@ -111,11 +114,15 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
   const roots = comments.filter((c) => !c.parentId || !ids.has(c.parentId));
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
 
+  // Clave de reintento: el mismo envío (mismo texto y respuesta) tras un fallo de red lleva la misma clave, también al volver a
+  // abrir la tarea o recargar con el borrador.
+  const [retry] = useState(() => storedRetryKeys(commentDraftKey(me, taskId)));
   // Cada cambio se guarda al momento: recargar o cerrar el detalle justo después no lo pierde.
   const draftRef = useRef<CommentDraft>({ text, replyTo });
   const persist = (next: CommentDraft) => {
     draftRef.current = next;
     saveCommentDraft(me, taskId, next);
+    if (!next.text.trim()) retry.done();
   };
   const setText = (v: string | ((prev: string) => string)) => {
     const value = typeof v === "function" ? v(draftRef.current.text) : v;
@@ -194,9 +201,12 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     }
   };
 
-  const loadOlder = async () => {
+  const loadOlder = async (button: HTMLElement) => {
     const first = comments[0];
     if (!first || loadingOlder) return;
+    // Con todos cargados, el botón se va: el foco pasa al primero.
+    const area = button.closest("section");
+    focusWhenGone(button, () => area?.querySelector<HTMLElement>("[data-comment-id] button") ?? input.current);
     setLoadingOlder(true);
     const res = await board.track(getOlderComments(taskId, { createdAt: first.createdAt, id: first.id })).catch((e) => actionThrowResult(e, t));
     setLoadingOlder(false);
@@ -205,13 +215,34 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setDetail((d) => (d ? { ...d, comments: mergeComments(res.data.comments, d.comments), olderComments: res.data.olderComments } : d));
   };
 
-  // Clave de reintento: el mismo envío (mismo texto y respuesta) tras un fallo de red lleva la misma clave.
-  const [retry] = useState(retryKeys);
+  /** Quita de la caja el texto que ya se ha enviado. */
+  const takeSent = (body: string) => {
+    // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
+    // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
+    const current = draftRef.current.text.trimStart();
+    if (!current.startsWith(body)) return;
+    const rest = current.slice(body.length).trimStart();
+    persist({ text: rest, replyTo: null });
+    setTextState(rest);
+    setReplyToState(null);
+  };
+  // Con la tarea cerrada y vuelta a abrir antes de la respuesta, la caja que se ve es otra: es ella la que se vacía.
+  useEffect(() => {
+    const box: OpenBox = (body) => {
+      takeSent(body);
+      requestRefresh.current(0);
+    };
+    openBoxes.set(taskId, box);
+    return () => {
+      if (openBoxes.get(taskId) === box) openBoxes.delete(taskId);
+    };
+  });
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
     if (body.length > MAX_COMMENT) return toast(t("El comentario es demasiado largo."), "error");
     setSending(true);
+    const byKeys = !!document.activeElement?.matches("button:focus-visible");
     // Al terminar se relee la primera página: así llegan también los comentarios que otras personas enviaron a la vez
     // (anteriores al nuestro) aunque su aviso en vivo se cruce con el envío.
     const key = retry.keyFor({ taskId, body, parent: replyTo?.id ?? null });
@@ -220,19 +251,15 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     // Si falla, el texto (y su borrador) se quedan para reintentar.
     if (!res.ok) return toast(res.error, "error");
     retry.done();
-    // La caja sigue editable durante el envío: lo añadido mientras tanto detrás del texto enviado se conserva (sin el
-    // enviado, para no duplicarlo al reenviar), y si se reescribió entero se deja tal cual.
-    const current = draftRef.current.text.trimStart();
-    if (current.startsWith(body)) {
-      const rest = current.slice(body.length).trimStart();
-      persist({ text: rest, replyTo: null });
-      setTextState(rest);
-      setReplyToState(null);
-    }
-    unlisted.current.add(res.data.id);
+    (openBoxes.get(taskId) ?? takeSent)(body);
+    // Reenviado tras perderse la respuesta, puede estar ya en la lista.
+    const more = detailRef.current?.comments.some((c) => c.id === res.data.id) ? 0 : 1;
+    if (more) unlisted.current.add(res.data.id);
+    // Con el teclado, el botón se apaga al quedarse el campo vacío: el foco vuelve al campo. Con el dedo no (saldría el teclado).
+    if (byKeys && focusIsLost()) input.current?.focus({ preventScroll: true });
     // En su sitio por fecha (no al final): puede haber comentarios de otras personas posteriores que ya llegaron.
-    setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + 1 } : d));
-    board.patchTask(taskId, (t) => ({ commentCount: t.commentCount + 1 }));
+    setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + more } : d));
+    board.patchTask(taskId, (t) => ({ commentCount: t.commentCount + more }));
     requestRefresh.current(0);
   };
 
@@ -249,8 +276,12 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     setEditing({ id: c.id, createdAt: c.createdAt, text: c.body, base: textHash(c.body) });
   };
 
-  const remove = async (c: CommentInfo) => {
+  const remove = async (c: CommentInfo, button: HTMLElement) => {
     if (!(await confirm({ title: t("Borrar comentario"), message: t("¿Borrar este comentario?"), confirmLabel: t("Borrar"), danger: true }))) return;
+    // El foco, al comentario siguiente, al anterior o, si no queda ninguno, a la caja de escribir.
+    const all = [...(button.closest("section")?.querySelectorAll<HTMLElement>("[data-comment-id]") ?? [])];
+    const at = all.findIndex((el) => el.dataset.commentId === c.id);
+    focusWhenGone(button, () => [...all.slice(at + 1), ...all.slice(0, Math.max(0, at)).reverse()].find((el) => el.isConnected)?.querySelector<HTMLElement>("button") ?? input.current);
     const res = await local(board.track(deleteComment(c.id)));
     if (!res.ok) return toast(res.error, "error");
     const { soft, removed } = res.data;
@@ -334,7 +365,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
               <Reply size={12} /> {t("Responder")}
             </button>
             {c.authorId === me && (
-              <button className={`${iconBtn} hover:text-red-600`} onClick={() => remove(c)}>
+              <button className={`${iconBtn} hover:text-red-600`} onClick={(e) => void remove(c, e.currentTarget)}>
                 {t("Borrar")}
               </button>
             )}
@@ -356,7 +387,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
           />
         ) : (
           <div className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-            <Markdown>{c.body}</Markdown>
+            <Markdown keepBreaks>{c.body}</Markdown>
           </div>
         )}
       </div>
@@ -367,7 +398,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     <section>
       <h3 className="mb-2 text-sm font-semibold">{t("Comentarios")} {(detail?.commentCount ?? 0) > 0 && <span className="font-normal text-slate-500">{detail?.commentCount}</span>}</h3>
       {older > 0 && (
-        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={loadOlder} disabled={loadingOlder}>
+        <button type="button" className="btn-ghost mb-2 w-full justify-center py-1.5 text-xs pointer-coarse:mb-3" onClick={(e) => void loadOlder(e.currentTarget)} aria-disabled={loadingOlder}>
           {loadingOlder ? <Loader2 size={13} className="animate-spin" /> : <ChevronUp size={13} />} {t("Ver anteriores")} ({older})
         </button>
       )}
@@ -481,15 +512,16 @@ function CommentEditor({ value, onChange, users, saving, autoFocus, changedTo, o
     el.setSelectionRange(el.value.length, el.value.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, []);
-  // El aviso solo se lleva el foco si sale al guardar: llegado mientras se escribe, cortaría lo que se teclea.
-  const save = async () => {
-    if (changedTo !== null) return choice.current?.focus();
-    if ((await onSave()) === false) requestAnimationFrame(() => choice.current?.focus());
-  };
-  /** Al elegir se cierra el editor: el foco pasa al «Editar» de su comentario. */
+  /** Al cerrarse el editor (guardar, cancelar, elegir), el foco pasa al «Editar» de su comentario. */
   const backToComment = (from: HTMLElement) => {
     const comment = from.closest("[data-comment-id]");
     focusWhenGone(from, () => comment?.querySelector<HTMLElement>("button"));
+  };
+  // El aviso solo se lleva el foco si sale al guardar: llegado mientras se escribe, cortaría lo que se teclea.
+  const save = async (from: HTMLElement) => {
+    if (changedTo !== null) return choice.current?.focus();
+    backToComment(from);
+    if ((await onSave()) === false) requestAnimationFrame(() => choice.current?.focus());
   };
   return (
     <div className="mt-0.5 space-y-1.5">
@@ -525,19 +557,20 @@ function CommentEditor({ value, onChange, users, saving, autoFocus, changedTo, o
             // Cancela la edición sin cerrar el detalle.
             e.preventDefault();
             e.stopPropagation();
+            backToComment(e.currentTarget);
             onCancel();
           } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            void save();
+            void save(e.currentTarget);
           }
         }}
       />
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto truncate text-xs text-slate-500 dark:text-slate-400 max-sm:hidden">{t("Ctrl+Enter para guardar · Escape para cancelar")}</span>
-        <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={onCancel} disabled={saving}>
+        <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={(e) => { backToComment(e.currentTarget); onCancel(); }} disabled={saving}>
           {t("Cancelar")}
         </button>
-        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => void save()} disabled={saving || !value.trim()}>
+        <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={(e) => void save(e.currentTarget)} disabled={saving || !value.trim()}>
           {saving && <Loader2 size={13} className="animate-spin" />} {t("Guardar")}
         </button>
       </div>

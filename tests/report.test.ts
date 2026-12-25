@@ -115,6 +115,17 @@ test("terminadas recientes: cuenta la fecha de cierre, no la última edición", 
   assert.deepEqual(r2.recentDone.map((t) => t.title), ["Hecha vencida"]);
 });
 
+test("terminadas recientes: las ya archivadas salen con las demás, por fecha, y no cambian el avance", () => {
+  const plain = buildReport(base);
+  const r = buildReport({
+    ...base,
+    tasks: base.tasks.map((t) => (t.id === "c" ? { ...t, doneAt: "2026-10-10T08:00:00.000Z" } : t)),
+    archivedDone: [{ title: "Desplegada y archivada", kind: "Corrección", doneAt: "2026-10-12T08:00:00.000Z" }, { title: "De hace un mes", kind: "Corrección", doneAt: "2026-09-10T08:00:00.000Z" }],
+  });
+  assert.deepEqual(r.recentDone.map((t) => [t.title, t.column]), [["Desplegada y archivada", "Archivada"], ["Hecha vencida", "Cerrado"]]);
+  assert.deepEqual(r.kpis, plain.kpis);
+});
+
 test("terminadas recientes: el día de cierre se cuenta en la zona horaria de la app", () => {
   const withDoneAt = (timeZone?: string) => buildReport({ ...base, timeZone, tasks: base.tasks.map((t) => (t.id === "c" ? { ...t, doneAt: "2026-10-03T23:30:00.000Z" } : t)) });
   // 23:30 UTC ya es el 4 de octubre en Madrid (14 días antes de «hoy»: dentro); en UTC es el 3 (15 días: fuera).

@@ -9,7 +9,7 @@ import { AppError, forbidden } from "../errors";
 import { appTimeZone } from "../format";
 import { isoToDate } from "../dates";
 import { POSITION_STEP } from "../positions";
-import { freeProjectName, insertChunks, newId, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
+import { freeProjectName, insertChunks, newId, settleProjectName, type ImportProgress, type ImportSummary, type ImportUser } from "../project-export/import";
 import { normalizeTaskFields } from "../task-fields";
 import { labelKey } from "../name-spaces";
 import { assertBoardLimits, decodeText, foreignMaxBytes, parseForeign } from "./parse";
@@ -152,7 +152,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
 
     taskRows.push({
       id, projectId, columnId: columnIds[col]!, title: task.title, description, kindId, position: pos, assigneeId, createdById: user.id,
-      dueDate: task.due ? isoToDate(task.due) : null, priority: task.priority, cost: task.cost ?? null, estimatedHours: task.estimatedHours ?? null, actualHours: task.actualHours ?? null,
+      dueDate: task.due ? isoToDate(task.due) : null, startDate: task.start ? isoToDate(task.start) : null, client: task.client ?? null, priority: task.priority, cost: task.cost ?? null, estimatedHours: task.estimatedHours ?? null, actualHours: task.actualHours ?? null,
       archivedAt: task.archived ? now : null, archivedFromColumnId: task.archived ? columnIds[col]! : null,
     });
     // Una tarea con más etiquetas de las que admite el editor (updateTask: 20) no se podría volver a guardar.
@@ -172,8 +172,10 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     ...(board.tasks.some((x) => x.priority) ? ["priority"] : []),
     ...(board.tasks.some((x) => x.cost) ? ["cost"] : []),
     ...(board.tasks.some((x) => x.estimatedHours || x.actualHours) ? ["hours"] : []),
+    ...(board.tasks.some((x) => x.client) ? ["client"] : []),
+    ...(board.tasks.some((x) => x.start) ? ["startDate"] : []),
   ]);
-  const projectName = await freeProjectName(user, board.name, t("(importado)"));
+  let projectName = await freeProjectName(user, board.name, t("(importado)"));
   const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
 
   await db.$transaction(
@@ -196,6 +198,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
       await insertChunks(taskLabelRows, (rows) => tx.taskLabel.createMany({ data: rows, skipDuplicates: true }));
       await insertChunks(subtaskRows, (rows) => tx.subtask.createMany({ data: rows }));
       await insertChunks(commentRows, (rows) => tx.taskComment.createMany({ data: rows }));
+      projectName = await settleProjectName(tx, user, { id: projectId, name: projectName }, board.name, t("(importado)"));
     },
     { timeout: 5 * 60_000, maxWait: 60_000 },
   );

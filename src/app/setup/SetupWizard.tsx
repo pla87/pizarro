@@ -3,6 +3,7 @@
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { startTransition, useEffect, useState } from "react";
 import { completeSetupAction, sendSetupTestEmail, verifySetupCodeAction } from "@/actions/setup";
+import { earlyForm, typed } from "@/components/auth/early-form";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { PasswordInput } from "@/components/ui/PasswordInput";
@@ -84,8 +85,9 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
     setStep(n);
   };
 
-  const submitCode = () =>
+  const submitCode = (code: string) =>
     start(async () => {
+      setCode(code);
       setError(null);
       const res = await verifySetupCodeAction(code, lang);
       if (res.ok) go(2);
@@ -127,15 +129,15 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">{t("Paso {n} de {total}", { n: step, total: STEPS })}</p>
 
           {step === 1 && (
-            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submitCode(); }}>
+            <form className="space-y-4" {...earlyForm((data) => submitCode(typed(data, "code")))}>
               <h1 className="text-lg font-semibold">{t("Configurar Pizarro")}</h1>
               <p className="text-sm text-slate-500">{codeHint(codeSource, t)}</p>
               <div>
                 <label className="label" htmlFor="setup-code">{t("Código de configuración")}</label>
-                <input id="setup-code" data-pz-no-capture="" className="input font-mono tracking-widest" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
+                <input id="setup-code" name="code" data-pz-no-capture="" className="input font-mono tracking-widest" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
               </div>
               {errorBox}
-              <button type="submit" className="btn-primary w-full" disabled={pending || !code.trim()}>
+              <button type="submit" className="btn-primary w-full" disabled={pending}>
                 {busy}
                 {t("Continuar")}
               </button>

@@ -72,7 +72,7 @@ async function copyAttachments(releaseId: string, { items, allowed, projectId, u
         const source = attachmentPath(att.id, att.isImage ? "full" : "file");
         const data = att.isImage ? await compactImage(await readFile(source)) : null;
         const size = data ? data.length : (await stat(source)).size;
-        const row = await createIfStillPending(releaseId, { fileName: names[i]!, size, isImage: att.isImage, position: position++ });
+        const row = await createIfStillPending(releaseId, { fileName: names[i]!, size, isImage: att.isImage, position: position++, sourceId: att.id });
         // «Borrar adjuntos» (quita el pendiente) o release borrada mientras se copiaba: no se copia nada más.
         if (!row) break outer;
         rowId = row.id;
@@ -109,7 +109,7 @@ async function copyAttachments(releaseId: string, { items, allowed, projectId, u
  * nunca se cuela después del borrado (antes, los adjuntos que se estaban copiando volvían a aparecer). null: ya no hay
  * que copiar (pendiente quitado o release borrada).
  */
-function createIfStillPending(releaseId: string, data: { fileName: string; size: number; isImage: boolean; position: number }) {
+function createIfStillPending(releaseId: string, data: { fileName: string; size: number; isImage: boolean; position: number; sourceId: string }) {
   return db.$transaction(async (tx) => {
     const live = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "Release" WHERE "id" = ${releaseId} AND "attachmentsPending" IS NOT NULL FOR UPDATE`;

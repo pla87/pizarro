@@ -194,6 +194,8 @@ try {
     // Deshacer desde la app (quien generó la web, sin responsable en la tarea).
     await U.undoKey(page, "Control+z");
     await L.eqEventually("DESHACER: Ctrl+Z la devuelve a su columna", () => taskCol(taskA), COL.share);
+    await op.reload();
+    L.check("FUERA: al recargar, la página ya no dice que está hecha", !(await op.content()).includes("Tarea marcada como hecha."));
     // Fecha y comentario.
     const card = op.locator(`#t-${taskA}`);
     await op.goto(url);
@@ -207,6 +209,22 @@ try {
     const [c] = await L.q(`SELECT "authorId","authorName",body FROM "TaskComment" WHERE "taskId"=$1`, [taskA]);
     L.eq("FUERA: comentario firmado «<columna> (fuera)»", [c?.authorId ?? null, c?.authorName, c?.body], [null, `${SHARE_COL} (fuera)`, "Listo para revisar, F68"]);
     L.check("FUERA: el comentario sale en la página", (await op.content()).includes("Listo para revisar, F68"));
+    // Con la página abierta de antes, «Cambiar fecha» sin tocarla no devuelve la que el equipo acaba de cambiar.
+    await L.q(`UPDATE "Task" SET "dueDate"='2026-12-20' WHERE id=$1`, [taskA]);
+    await card.getByRole("button", { name: "Cambiar fecha" }).click();
+    await op.waitForURL(/\?m=moved/);
+    L.eq("FUERA: la fecha del equipo se queda, y la página la enseña", [(await L.q(`SELECT to_char("dueDate",'YYYY-MM-DD') d FROM "Task" WHERE id=$1`, [taskA]))[0].d, await card.locator('input[name="due"]').inputValue()], ["2026-12-20", "2026-12-20"]);
+    // Un texto con miles de marcas anidadas: sale sin formato; ni la página ni el detalle dejan de abrirse.
+    for (const [name, evil] of [["citas", ">".repeat(2000)], ["listas", `${"- ".repeat(990)}fin`]]) {
+      const res = await op.request.post(`${url}/t/${taskA}`, { form: { op: "comment", body: evil }, headers: { origin: L.BASE } });
+      L.eq(`FUERA: la página se sigue abriendo con un comentario de ${name} anidadas`, [res.status(), (await op.request.get(url)).status()], [200, 200]);
+    }
+    await U.openTask(page, T.a);
+    const deep = U.dialog(page).locator("[data-comment-id]").filter({ hasText: /- - - - |> ?> ?> ?>/ });
+    await L.eqEventually("DETALLE: el equipo abre la tarea y ve los dos comentarios", () => deep.count(), 2, { timeout: 15000 });
+    await U.closeDialog(page);
+    await L.q(`DELETE FROM "TaskComment" WHERE "taskId"=$1 AND length(body) > 1500`, [taskA]);
+    await op.goto(url);
     // Un comentario que no se guarda (aquí, demasiado largo): la página lo devuelve para copiarlo.
     const lost = `Texto que no cabe ${"x".repeat(2100)}`;
     await card.locator('textarea[name="body"]').evaluate((el, text) => { el.removeAttribute("maxlength"); el.value = text; }, lost);

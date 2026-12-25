@@ -60,6 +60,20 @@ describe("rutinas", () => {
     assert.equal((await nextOf(b.id)).columnId, f.columns.todo);
   });
 
+  test("ronda 94: la columna se convierte en «Rutinas» con tareas ya dentro: también son rutinas al terminarlas", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const a = await makeTask(f, { title: "Ya estaba", recurrence: "DAILY", columnId: f.columns.doing });
+    const old = await makeTask(f, { title: "Archivada antes", recurrence: "DAILY", columnId: f.columns.doing });
+    await db.task.update({ where: { id: old.id }, data: { archivedAt: new Date() } });
+    expectOk(await setColumnRole(f.columns.doing, "ROUTINES"));
+    expectOk(await moveTask(a.id, f.columns.done, null, null));
+    const next = await nextOf(a.id);
+    assert.equal(next.columnId, f.columns.doing, "vuelve a su columna de rutinas, no a la primera del tablero");
+    assert.equal(next.routineColumnId, f.columns.doing);
+  });
+
   test("una tarea que nunca estuvo en rutinas sigue la regla general", async () => {
     const { f } = await setup();
     expectOk(await setColumnRoutineTarget(f.columns.todo, f.columns.doing));

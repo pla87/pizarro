@@ -99,6 +99,19 @@ describe("Trello JSON", () => {
   });
 });
 
+describe("varias importaciones del mismo archivo a la vez", () => {
+  test("ninguna repite el nombre de otra", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const path = await file("t.json", trello);
+    const all = await Promise.all([1, 2, 3].map(() => importForeignFile(path, "trello", asImporter(admin), { isPrivate: true, t })));
+    const rows = await db.project.findMany({ where: { id: { in: all.map((s) => s.projectId) } }, select: { id: true, name: true } });
+    const names = rows.map((r) => r.name).sort();
+    assert.equal(new Set(names).size, 3, names.join(" · "));
+    assert.ok(names.some((n) => n.endsWith("(importado)")) && names.some((n) => n.endsWith("(importado) 2")), names.join(" · "));
+    assert.deepEqual(all.map((s) => s.name).sort(), names, "y cada resumen dice el nombre con el que se ha quedado");
+  });
+});
+
 describe("Trello: comentarios por encima del tope", () => {
   test("una tarjeta con 230 comentarios guarda los 200 más recientes con su fecha original, y el aviso lo dice", async () => {
     const admin = await makeUser({ role: "ADMIN" });
@@ -156,6 +169,15 @@ describe("CSV", () => {
     assert.deepEqual([...p.taskFields].sort(), ["cost", "hours"]);
     const of = (title: string) => { const x = p.tasks.find((y) => y.title === title)!; return [x.cost, x.estimatedHours, x.actualHours].map((d) => (d === null ? null : Number(d))); };
     assert.deepEqual([of("Maquetar"), of("Revisar")], [[1234.5, 7.5, 2.25], [null, null, null]]);
+  });
+
+  test("cliente y fecha de inicio: se guardan y activan sus campos", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const s = await importForeignFile(await file("clientes.csv", "Título;Cliente;Fecha de inicio;Fecha límite\nMaquetar;ACME;2027-01-13;2027-01-20\nRevisar;;;\n"), "csv", asImporter(admin), { isPrivate: false, t, fileName: "clientes" });
+    const p = await load(s.projectId);
+    assert.deepEqual([...p.taskFields].sort(), ["client", "startDate"]);
+    const x = p.tasks.find((y) => y.title === "Maquetar")!;
+    assert.deepEqual([x.client, x.startDate?.toISOString().slice(0, 10), x.dueDate?.toISOString().slice(0, 10)], ["ACME", "2027-01-13", "2027-01-20"]);
   });
 
   test("una columna terminada que aparece primero («Hecho») queda al final, marcada como terminada, con sus tareas", async () => {

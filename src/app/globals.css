@@ -431,6 +431,20 @@ mark.search-hit {
   }
 }
 
+/* Terminada (Calendario): apagada con el color, no con transparencia, que dejaba el texto por debajo de 3:1. */
+.kind-badge.kind-done {
+  color: oklch(from var(--kind) 0.52 calc(c * 0.35) h);
+  background-color: color-mix(in srgb, var(--kind) 5%, transparent);
+  box-shadow: inset 0 0 0 1px oklch(from var(--kind) min(l, 0.7) c h / 0.25);
+}
+@variant dark {
+  .kind-badge.kind-done {
+    color: oklch(from var(--kind) 0.7 calc(c * 0.35) h);
+    background-color: color-mix(in srgb, var(--kind) 9%, transparent);
+    box-shadow: inset 0 0 0 1px oklch(from var(--kind) max(l, 0.62) c h / 0.3);
+  }
+}
+
 /*
  * Flecha de los desplegables (<select> de una sola línea), dibujada por la app y no por el navegador: la nativa de Chromium
  * quedaba a 4 px del borde derecho y no se puede mover. Esta es igual (8×5 px, del color del texto) pero a 6 px del borde,
@@ -696,5 +710,16 @@ body:has(> [data-pz-modal] ~ [data-pz-modal][data-pz-side="center"]) > button[da
   :is([aria-pressed="true"], [role="radio"][aria-checked="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"]):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+}
+
+/*
+ * Móvil con el teclado abierto (Android encoge la página) y un diálogo a la vista: los avisos (Toast.tsx, ConnectionNotice.tsx)
+ * van justo por encima de los botones del pie del diálogo. A su altura de siempre, que deja sitio a los «+» flotantes, tapaban
+ * el campo en el que se escribe («Título» de Nueva tarea) y se quedaban con el toque.
+ */
+@media (max-width: 767px) and (max-height: 480px) {
+  :root:has([role="dialog"][aria-modal="true"]) {
+    --notice-base: 4.75rem;
   }
 }

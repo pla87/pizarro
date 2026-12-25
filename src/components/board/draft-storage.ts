@@ -2,6 +2,8 @@
 // y en edición) y la caja de comentarios. Cada entrada guarda { at, value } y caduca a los 7 días (los comentarios, al día).
 
 import { cutText } from "@/lib/graphemes";
+import { newRetryKey, type RetryKeys } from "@/lib/retry-key";
+import { textHash } from "@/lib/text-version";
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -53,7 +55,7 @@ export const noteDraftKey = (userId: string, docId: string) => `${NOTE_DRAFT_PRE
 export function clearDraftsOnLogout(all: boolean): void {
   if (all) return clearAllDrafts();
   try {
-    const always = [COMMENT_PREFIX, COMMENT_EDIT_PREFIX, NOTE_DRAFT_PREFIX];
+    const always = [COMMENT_PREFIX, COMMENT_EDIT_PREFIX, NOTE_DRAFT_PREFIX, KEY_PREFIX];
     for (const key of Object.keys(localStorage)) if (always.some((p) => key.startsWith(p))) localStorage.removeItem(key);
   } catch {
     // Sin acceso a localStorage no hay borradores que borrar.
@@ -62,6 +64,128 @@ export function clearDraftsOnLogout(all: boolean): void {
 
 export function clearDraft(key: string): void {
   writeDraft(key, null);
+}
+
+// --- El mismo borrador con dos pestañas abiertas --------------------------------------------------------------
+// Título y descripción de una tarea y «Nueva tarea» se guardan cada pocos segundos: con la misma tarea abierta en dos
+// pestañas, la que no se toca borraba el borrador de la otra (o le ponía encima el texto de antes).
+
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+/** Lo escrito, para saber si ha cambiado (la versión de partida, `base`, no es algo que se escriba). */
+const typed = (value: unknown): string | null => (value == null ? null : JSON.stringify({ ...(value as object), base: undefined }));
+
+export interface DraftSlot {
+  /** Guarda lo escrito en esta pestaña (null: nada pendiente). `leaving`: la página se oculta o el diálogo se cierra. */
+  save: (value: unknown, leaving?: boolean) => void;
+  /** Quita el borrador (guardado o descartado) si es el de esta pestaña. */
+  clear: () => void;
+}
+
+/**
+ * El borrador `key` visto desde una pestaña. Solo escribe lo que se ha cambiado en ella (o lo repone si ya no está y aquí sigue
+ * a medias) y solo borra el que ha escrito o recuperado ella. `restored`: el borrador con el que se ha abierto, si lo hay, y
+ * `now` lo que se ve al abrir.
+ */
+export function draftSlot(key: string, restored: unknown, now: unknown): DraftSlot {
+  let mine: string | null = null;
+  let last: string | null = null;
+  if (restored) {
+    last = typed(now);
+    const raw = stored(key);
+    if (raw !== null && JSON.stringify(readDraft(key)) === JSON.stringify(restored)) mine = raw;
+  }
+  let touched = false;
+  const clear = () => {
+    if (mine !== null && stored(key) === mine) clearDraft(key);
+    mine = null;
+  };
+  return {
+    clear,
+    save: (value, leaving = false) => {
+      const text = typed(value);
+      const changed = text !== last;
+      last = text;
+      if (text === null) return clear();
+      touched ||= changed;
+      if (!touched) return;
+      const there = stored(key);
+      if (!changed && (leaving ? there === mine : there) && there !== null) return;
+      writeDraft(key, value);
+      mine = stored(key);
+    },
+  };
+}
+
+// --- Clave de reintento, junto al borrador ---------------------------------------------------------------------
+// Un envío que llega al servidor pero cuya respuesta se pierde deja el borrador: al recargar se vuelve a proponer y, con una
+// clave nueva, se guardaba otra vez. Aquí la clave (lib/retry-key.ts) sobrevive a la recarga y a cerrar la tarea.
+
+const KEY_PREFIX = "pz-draft-key:";
+const KEY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Como `retryKeys`, para lo que tiene borrador (`draftKey`). Se guarda una huella del contenido, no el contenido. `done` se
+ * llama también al vaciar o descartar lo escrito: lo mismo escrito otra vez más tarde es otro envío.
+ */
+export function storedRetryKeys(draftKey: string): RetryKeys {
+  const slot = KEY_PREFIX + draftKey;
+  let current: { sig: string; key: string } | null = null;
+  return {
+    keyFor(content) {
+      const sig = textHash(JSON.stringify(content));
+      const saved = current ?? readDraft<{ sig: string; key: string }>(slot, KEY_MAX_AGE_MS);
+      current = saved?.sig === sig && typeof saved.key === "string" ? saved : { sig, key: newRetryKey() };
+      writeDraft(slot, current);
+      return current.key;
+    },
+    done() {
+      current = null;
+      clearDraft(slot);
+    },
+  };
+}
+
+// --- «Varias tareas» --------------------------------------------------------------------
+
+/** «Varias tareas»: la lista a medio escribir y lo elegido para todas. */
+export interface BulkTaskDraft {
+  text: string;
+  columnId: string;
+  kindId: string;
+  /** El tipo se eligió a mano (no es el de la columna). */
+  kindPicked: boolean;
+  /** Tipo propio de cada línea (ver BulkTaskDialog). */
+  overrides: Record<string, string>;
+  assigneeId: string;
+  dueDate: string;
+  deliverableId: string;
+  labelIds: string[];
+  withSubtasks: boolean;
+  priority: string;
+  client: string;
+}
+
+export const bulkDraftKey = (userId: string, projectId: string) => `pz-draft-bulk:${userId}:${projectId}`;
+
+/** La lista guardada, si la hay y tiene forma de lista (lo leído de localStorage puede venir incompleto). */
+export function readBulkDraft(userId: string, projectId: string): BulkTaskDraft | null {
+  const d = readDraft<Partial<BulkTaskDraft>>(bulkDraftKey(userId, projectId));
+  if (!d || typeof d.text !== "string" || !d.text.trim()) return null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    text: d.text, columnId: str(d.columnId), kindId: str(d.kindId), kindPicked: d.kindPicked === true,
+    overrides: d.overrides && typeof d.overrides === "object" ? d.overrides : {},
+    assigneeId: str(d.assigneeId), dueDate: str(d.dueDate), deliverableId: str(d.deliverableId),
+    labelIds: Array.isArray(d.labelIds) ? d.labelIds.filter((x) => typeof x === "string") : [],
+    withSubtasks: d.withSubtasks === true, priority: str(d.priority), client: str(d.client),
+  };
 }
 
 // --- Borradores de tareas en edición ---------------------------------------------------
@@ -202,9 +326,9 @@ export function saveSubtaskDraft(userId: string, taskId: string, title: string):
   writeDraft(subtaskDraftKey(userId, taskId), title.trim() ? title : null);
 }
 
-/** Borra los borradores de comentario y de subtarea caducados (o ilegibles) de todas las tareas. */
+/** Borra las claves de reintento y los borradores de comentario y de subtarea caducados (o ilegibles) de todas las tareas. */
 export function purgeExpiredCommentDrafts(now = Date.now()): void {
-  const ages = [[COMMENT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [COMMENT_EDIT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [SUBTASK_PREFIX, MAX_AGE_MS]] as const;
+  const ages = [[COMMENT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [COMMENT_EDIT_PREFIX, COMMENT_DRAFT_MAX_AGE_MS], [SUBTASK_PREFIX, MAX_AGE_MS], [KEY_PREFIX, KEY_MAX_AGE_MS]] as const;
   try {
     for (const key of Object.keys(localStorage)) {
       const maxAge = ages.find(([p]) => key.startsWith(p))?.[1];

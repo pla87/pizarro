@@ -5,13 +5,13 @@
 // Misma base y servidor que tablero-e2e.mjs:
 // También (R75) el anillo de foco de las filas del panel de fijas («Siempre en la release»): rodea la fila entera, chips
 // incluidos, y el Tab siguiente va al interruptor de cadencia.
-//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs      # PART=atajos,foco,fijas
+//   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node tablero-teclado-e2e.mjs      # PART=atajos,foco,fijas,perdido
 // QA_CPU_THROTTLE=4 frena la CPU de las páginas (como con la máquina cargada; ver e2e/qa/lib.mjs).
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "atajos,foco,fijas").split(",");
+const only = (process.env.PART || "atajos,foco,fijas,perdido").split(",");
 
 await L.prepareUsers();
 
@@ -217,6 +217,149 @@ if (only.includes("fijas")) {
   await p.keyboard.press("Escape");
   await L.checkEventually("Esc lo cierra", () => p.evaluate(() => !document.querySelector("[role=dialog]")));
   L.assertNoErrors("fijas", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- El foco no se pierde, y nada se pulsa solo -----------------------------------------------------------------------
+if (only.includes("perdido")) {
+  L.scenario("perdido: lo que se apaga, se va o cambia de paso no deja el foco en ningún sitio");
+  await L.cleanBoard();
+  const project = await L.project();
+  const [a, b] = await L.seedTasks(COL.backlog, ["Una", "Otra"]);
+  await L.q(`UPDATE "Task" SET "dueDate"=date_trunc('month', now())::date + 14 WHERE id=ANY($1)`, [[a, b]]);
+  const s = await L.session({ viewport: U.WIDE });
+  const p = s.page;
+  /** Lo que tiene el foco, dicho en corto («BODY» si nadie). */
+  const focused = () => p.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return "BODY";
+    const by = el.getAttribute("aria-labelledby");
+    return (el.getAttribute("aria-label") || (by && document.getElementById(by)?.textContent) || el.textContent || "").trim().replace(/\s+/g, " ");
+  });
+  const press = async (loc, key = "Enter") => { await loc.focus(); await p.keyboard.press(key); };
+  const button = (name, inside = p) => inside.getByRole("button", { name, exact: typeof name === "string" }).first();
+  const column = async (id) => (await L.q(`SELECT c.name FROM "Task" t JOIN "Column" c ON c.id=t."columnId" WHERE t.id=$1`, [id]))[0].name;
+
+  // Una letra sobre un desplegable cerrado elegía (y guardaba) la primera opción que empieza por ella.
+  await L.cardLoc(p, "Una").focus();
+  await p.keyboard.press("Space");
+  const move = p.locator("select", { hasText: "Mover a…" }).first();
+  await move.focus();
+  await p.keyboard.press("e");
+  await L.sleep(600);
+  L.eq("PERDIDO: una letra en «Mover a…» no mueve la tarea", await column(a), COL.backlog);
+  await p.keyboard.press("Escape");
+  await L.reload(p);
+
+  // Confirmación: el lector oye también la pregunta, no solo el título y el botón.
+  await L.goto(p, `${L.BASE}/p/${project.id}/settings?tab=tablero`);
+  await press(button("Nuevo tipo"));
+  await p.getByRole("dialog").getByLabel("Nombre").first().waitFor();
+  await L.sleep(600);
+  await p.keyboard.type("A medias");
+  await button("Cancelar", p.getByRole("dialog")).press("Enter");
+  const ask = p.getByRole("dialog").last();
+  await L.checkEventually("PERDIDO: la confirmación dice su pregunta al lector", () => ask.evaluate((el) => (document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent ?? "").length > 10));
+  // Con la sesión caducada y el diálogo abierto se llega con Tab al botón del aviso.
+  await p.keyboard.press("Escape");
+  const cookies = await s.ctx.cookies();
+  await s.ctx.clearCookies();
+  await L.sleep(400);
+  await press(p.getByRole("dialog").locator("button.btn-primary"));
+  await p.locator("[data-toasts]").getByRole("button", { name: "Iniciar sesión" }).waitFor({ timeout: 8000 });
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i++) {
+    await p.keyboard.press("Tab");
+    reached = (await focused()) === "Iniciar sesión";
+  }
+  L.check("PERDIDO: con un diálogo abierto, Tab llega a «Iniciar sesión»", reached);
+  await p.keyboard.press("Tab");
+  L.check("PERDIDO: y el siguiente vuelve al diálogo", await p.evaluate(() => !!document.activeElement?.closest("[role=dialog]")));
+  await s.ctx.addCookies(cookies);
+
+  // Release: del paso 1 al 2 el foco no cae en ningún sitio, y con la sesión caducada lo escrito se queda en la pantalla.
+  await L.goto(p, `${L.BASE}/p/${project.id}`);
+  await L.liveOpen(p);
+  await L.q(`UPDATE "Task" SET "columnId"=(SELECT id FROM "Column" WHERE name=$1 AND "projectId"=$2) WHERE id=$3`, [COL.next, project.id, b]);
+  await L.reload(p);
+  await p.keyboard.press("Alt+r");
+  const release = p.getByRole("dialog").first();
+  await release.waitFor();
+  await L.sleep(600);
+  await press(button(/^Generar/, release));
+  await L.checkEventually("PERDIDO: el paso 2 de la release se anuncia", async () => { const x = await focused(); return [/^Generar release\s*· Paso 2 de 2/.test(x), x]; });
+  const text = release.locator("[role=textbox], textarea").first();
+  await text.focus();
+  await p.keyboard.type("TEXTO RETOCADO ");
+  await s.ctx.clearCookies();
+  await press(button("Marcar como desplegado", release));
+  await L.sleep(700);
+  await p.keyboard.press("Enter");
+  await p.locator("[data-toasts]").getByRole("button", { name: "Iniciar sesión" }).waitFor({ timeout: 8000 });
+  await L.sleep(1500);
+  L.eq("PERDIDO: sesión caducada al desplegar, sigue en el tablero", new URL(p.url()).pathname, `/p/${project.id}`);
+  L.check("PERDIDO: con el texto retocado", (await release.innerText()).includes("TEXTO RETOCADO") || (await text.inputValue().catch(() => "")).includes("TEXTO RETOCADO"));
+  await s.ctx.addCookies(cookies);
+
+  // Escape con el cursor en el editor con barra cierra el diálogo, como en los demás campos.
+  await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG' WHERE email=$1`, [L.ADMIN]);
+  await L.goto(p, `${L.BASE}/p/${project.id}/settings?tab=tablero`);
+  await press(button("Nuevo tipo"));
+  const rich = p.getByRole("dialog").locator(".ProseMirror").first();
+  await rich.waitFor();
+  await L.sleep(600);
+  await rich.focus();
+  await p.keyboard.press("Escape");
+  await L.checkEventually("PERDIDO: Escape en el editor con barra cierra el diálogo", async () => (await p.getByRole("dialog").count()) === 0);
+
+  // Calendario: «Deshacer» con Intro varias veces, y Ctrl+Z con el panel «+N más» abierto.
+  const due = async () => (await L.q(`SELECT to_char("dueDate",'DD') AS d FROM "Task" WHERE id=$1`, [a]))[0].d;
+  await L.goto(p, `${L.BASE}/calendar`);
+  const chip = p.locator(`[data-chip="${a}"]`).first();
+  await chip.focus();
+  for (const day of ["16", "17", "18"]) {
+    await p.keyboard.press("Alt+ArrowRight");
+    await L.eqEventually(`PERDIDO: movida al ${day}`, due, day);
+    await L.checkEventually(`PERDIDO: la tarea del ${day} tiene el foco`, () => p.evaluate((id) => document.activeElement?.getAttribute("data-chip") === id, a));
+  }
+  await p.keyboard.press("Control+z");
+  await L.eqEventually("PERDIDO: Ctrl+Z deshace el último", due, "17");
+  await L.checkEventually("PERDIDO: y el foco sigue en la tarea", () => p.evaluate((id) => document.activeElement?.getAttribute("data-chip") === id, a));
+  await button("Deshacer", p.locator("main")).focus();
+  for (const day of ["16", "15"]) {
+    await p.keyboard.press("Enter");
+    await L.eqEventually(`PERDIDO: «Deshacer» con Intro, al ${day}`, due, day);
+    await L.sleep(300);
+  }
+  await L.eqEventually("PERDIDO: con el último, el foco pasa a «Hoy»", focused, "Hoy");
+
+  // Dos pasos, sesiones: cada paso recibe el foco y se lee.
+  await L.goto(p, `${L.BASE}/settings`);
+  const two = p.locator("#two-factor");
+  await two.locator("button").first().waitFor();
+  await L.sleep(600);
+  await press(two.locator("button.btn-primary").first());
+  await L.eqEventually("PERDIDO: dos pasos pide la contraseña con el cursor en ella", () => p.evaluate(() => document.activeElement?.id), "tf-pass");
+  await p.keyboard.type(L.PASSWORD);
+  await press(button("App de autenticación", two));
+  await L.checkEventually("PERDIDO: las instrucciones reciben el foco", async () => (await focused()).startsWith("Añade esta cuenta"));
+  await press(button("Atrás", two));
+  await L.eqEventually("PERDIDO: al volver atrás, el título del apartado", focused, "Verificación en dos pasos");
+  // Un botón que se apaga al guardar (ya no hay nada que guardar): el foco va al título de su apartado.
+  const [me] = await L.q(`SELECT id, name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  await L.goto(p, `${L.BASE}/settings`);
+  const field = p.locator("#pf-name");
+  await field.waitFor();
+  await L.sleep(600);
+  await field.fill("Otro Nombre");
+  const form = p.locator("form").filter({ has: field });
+  await press(form.getByRole("button", { name: "Guardar", exact: true }));
+  await L.eqEventually("PERDIDO: el nombre se guarda", async () => (await L.q(`SELECT name FROM "User" WHERE id=$1`, [me.id]))[0].name, "Otro Nombre");
+  await L.checkEventually("PERDIDO: tras guardar, el foco no se queda en ningún sitio", async () => { const x = await focused(); return [x !== "BODY", x]; });
+  L.assertNoErrors("perdido", [s]);
+  await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
+  await L.q(`UPDATE "User" SET name=$1 WHERE id=$2`, [me.name, me.id]);
   await s.ctx.close();
   await L.cleanBoard();
 }

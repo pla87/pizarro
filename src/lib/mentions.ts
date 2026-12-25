@@ -2,15 +2,23 @@
 import { decodeEntities } from "./markdown-entities";
 import { ellipsize } from "./graphemes";
 
-const MENTION_RE = /@\[([^\]\n]{1,80})\]\(user:([a-z0-9]{1,40})\)/gi;
+/** El nombre dentro de una mención: hasta 80 caracteres sin corchetes sueltos; emparejados sí («Zoë [QA]»). */
+const MENTION_NAME = String.raw`(?:[^\[\]\n]|\[[^\[\]\n]{0,78}\](?!\()){1,80}`;
+/** Una mención guardada (texto de la expresión regular): grupo 1 = nombre, grupo 2 = id. Es el único sitio que la define. */
+export const MENTION_SOURCE = String.raw`@\[(${MENTION_NAME})\]\(user:([a-z0-9]{1,40})\)`;
+const MENTION_RE = new RegExp(MENTION_SOURCE, "gi");
+const BANG_MENTION_RE = new RegExp(String.raw`(\\?!)?${MENTION_SOURCE}`, "gi");
+const WHOLE_NAME = new RegExp(`^${MENTION_NAME}$`);
 
 /** Expresión nueva (con el estado a cero) que reconoce una mención; grupo 1 = nombre, grupo 2 = id. */
 export function mentionRegex(): RegExp {
   return new RegExp(MENTION_RE.source, MENTION_RE.flags);
 }
 
+/** La mención de una persona, como se guarda. Los corchetes del nombre que no van emparejados se quitan (la romperían). */
 export function mentionToken(name: string, userId: string): string {
-  return `@[${name.replace(/[\[\]\n]/g, "")}](user:${userId})`;
+  const line = name.replace(/\n/g, "");
+  return `@[${WHOLE_NAME.test(line) ? line : line.replace(/[\[\]]/g, "")}](user:${userId})`;
 }
 
 export function extractMentionIds(text: string): string[] {
@@ -22,9 +30,19 @@ export function mentionsToPlain(text: string, withAt = true): string {
   return text.replace(MENTION_RE, withAt ? "@$1" : "$1");
 }
 
-/** Para renderizar con Markdown: la mención pasa a ser un enlace interno #mention-ID. */
+/** Para renderizar con Markdown: la mención pasa a ser un enlace interno #mention-ID. Los signos del nombre se ven tal cual («Ana *QA*»). */
 export function mentionsToMarkdown(text: string): string {
-  return text.replace(MENTION_RE, (_m, name: string, id: string) => `[@${name}](#mention-${id})`);
+  // «¡Hola!@Ana»: el «!» pegado al corchete haría una imagen, y se escapa.
+  return text.replace(BANG_MENTION_RE, (_m, bang: string | undefined, name: string, id: string) =>
+    `${bang === "!" ? "\\!" : (bang ?? "")}[@${name.replace(/[\\`*_~[\]<>&|!]/g, "\\$&")}](#mention-${id})`);
+}
+
+/** Sin menciones de verdad: solo «@Nombre». Se repite hasta que no quede ninguna, por si una va dentro de otra. */
+export function withoutMentions(text: string): string {
+  for (let next = mentionsToPlain(text); ; next = mentionsToPlain(text)) {
+    if (next === text) return text;
+    text = next;
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   addMentions, applyTextChange, fitRaw, hasMentionIn, mentionSuffix, mentionTouching, modelFromRaw, modelToRaw, normalizeModel, redundantMentionSpace, replaceRange, sliceToRaw,
@@ -13,7 +13,7 @@ import type { UserOption } from "@/lib/types";
 import { cn } from "./cn";
 import { textareaCaretRect } from "./editAnchorDom";
 import { applyTextareaEdit } from "./textarea-edit";
-import { SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
+import { suggestionsAria, SuggestionsList, useSuggestionsStyle } from "./SuggestionsList";
 
 export type MentionCommand = GoogleFileKind;
 
@@ -175,6 +175,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
   // La lista va en un portal sobre <body>, junto al «@» (debajo o, si no cabe, encima): dentro del campo la cortaba el
   // borde del diálogo (comentarios al pie del detalle, descripción larga). Se recoloca al desplazar o cambiar el tamaño.
   const listOpen = !!query && options.length > 0;
+  const listId = useId();
   const { style: listStyle, listRef } = useSuggestionsStyle(listOpen, options, () => (inner.current && query ? textareaCaretRect(inner.current, query.start) : null));
 
   /** Copiar o cortar un trozo con menciones: texto legible para otras aplicaciones y el formato guardado para Pizarro. */
@@ -287,10 +288,12 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
           }
           onKeyDown?.(e);
         }}
+        aria-autocomplete="list"
+        {...suggestionsAria(listId, listOpen ? active : null)}
         {...rest}
       />
       {listOpen && listStyle && typeof document !== "undefined" && createPortal(
-        <SuggestionsList listRef={listRef} style={listStyle} options={options} active={active} onActive={setActive} onChoose={choose} />,
+        <SuggestionsList id={listId} listRef={listRef} style={listStyle} options={options} active={active} onActive={setActive} onChoose={choose} />,
         document.body,
       )}
     </div>

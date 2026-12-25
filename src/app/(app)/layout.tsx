@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { getBackupAlert } from "@/lib/backup-alert";
+import { getClockJumps } from "@/lib/clock-watch";
 import { lowDiskSpace } from "@/lib/health";
 import { uploadDir } from "@/lib/upload-dir";
 import { listVisibleProjects } from "@/lib/access";
@@ -29,19 +30,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const navProject = anyPathProject ?? last;
   const releaseUsePromise = navProject && isRowId(navProject) ? releaseUse(navProject).catch(() => null) : null;
   // En paralelo: estas consultas van en cada página.
-  const [projects, unread, accessRequests, backupAlert, updateAvailable, diskLow, licenseNudge, feedback] = await Promise.all([
+  const [projects, unread, accessRequests, backupAlert, updateAvailable, diskLow, clockJumped, licenseNudge, feedback] = await Promise.all([
     listVisibleProjects(user),
     // Con tope: la interfaz muestra «99+» a partir de 100, así que no hace falta contar más allá (AppShell).
     unreadCount(user.id, user.role),
     // Peticiones de acceso que esta persona puede resolver (el bocadillo junto a «Avisos»; una consulta por índice, con tope).
     pendingAccessRequestCount(user.id, user.role).catch(() => 0),
-    // Punto de aviso en «Administración» si la copia de seguridad está atrasada o es mucho menor que la última buena
+    // Punto de aviso en «Administración» si la copia de seguridad está atrasada, es mucho menor que la última buena o no pasó la prueba
     // (solo se consulta a los admins).
-    isAdmin ? getBackupAlert().then((a) => (a?.active ? (a.reason === "shrunk" ? ("shrunk" as const) : true) : false), () => false) : false,
+    isAdmin ? getBackupAlert().then((a) => (a?.active ? (a.reason === "shrunk" || a.reason === "testFailed" ? a.reason : true) : false), () => false) : false,
     // Punto discreto si hay una versión nueva sin descartar (consulta cacheada 12 h; nunca falla).
     isAdmin ? getUpdateNotice().then((n) => n !== null) : false,
     // Punto si el disco de las subidas está casi lleno (un statfs; /api/health ya no da 503 por esto).
     isAdmin ? lowDiskSpace(uploadDir()).then((d) => d !== null) : false,
+    // Punto si el reloj del servidor ha dado un salto, hasta que un admin quita el aviso (memorizado un minuto).
+    isAdmin ? getClockJumps().then((jumps) => jumps.length > 0, () => false) : false,
     // Recordatorio de licencia (solo admins, como mucho una vez al mes; nunca falla): a dónde lleva «Comprar».
     isAdmin
       ? licenseNudgeFor(user).then((show) => (show ? buyHref(user.locale === "EN" ? "en" : "es") : null))
@@ -58,7 +61,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const use = navProject && projects.some((p) => p.id === navProject) ? await releaseUsePromise : null;
   const releaseNav = use && navProject ? { id: navProject, show: use.column || use.release } : null;
   return (
-    <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} accessRequests={accessRequests} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} licenseNudge={licenseNudge} feedback={feedback}>
+    <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} accessRequests={accessRequests} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} clockJumped={clockJumped} licenseNudge={licenseNudge} feedback={feedback}>
       {children}
     </AppShell>
   );

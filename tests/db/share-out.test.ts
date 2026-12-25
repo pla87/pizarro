@@ -248,6 +248,13 @@ describe("compartir fuera: activar y generar", () => {
     expectOk(await revokeShareLink(f.columns.todo));
     assert.equal((await page(token)).status, 410);
     assert.equal(noticeOf(await post(token, "x", { op: "done" })), null, "un formulario de un enlace revocado vuelve a la página");
+    // El comentario que se estaba escribiendo se devuelve para copiarlo (antes se perdía).
+    const lost = await post(token, "x", { op: "comment", body: "Lo que <b>escribí</b>" });
+    assert.equal(lost.status, 410);
+    const html = await lost.text();
+    assert.ok(html.includes("Tu comentario no se ha enviado") && html.includes("ya no está disponible") && html.includes("Lo que &lt;b&gt;escribí&lt;/b&gt;") && !html.includes("Volver a la lista"), html);
+    assert.equal((await post(token, "x", { op: "comment", body: "de otra web" }, { "sec-fetch-site": "cross-site", origin: "https://otra.example" })).status, 403);
+    assert.equal(noticeOf(await post("A".repeat(43), "x", { op: "comment", body: "a un enlace que nunca existió" })), null);
     const next = tokenOf((await generate(f.columns.todo)).url);
     assert.equal((await page(next)).status, 200);
     // «Crear un enlace nuevo» con uno activo: el anterior termina ya.
@@ -350,6 +357,11 @@ describe("compartir fuera: lo que se hace desde fuera", () => {
     const [events, notices] = [await db.taskEvent.count({ where: { taskId: t1.id } }), await db.notification.count({ where: { taskId: t1.id } })];
     assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-12-03" })), "same");
     assert.deepEqual([await db.taskEvent.count({ where: { taskId: t1.id } }), await db.notification.count({ where: { taskId: t1.id } })], [events, notices]);
+    // Con la página abierta de antes: el equipo la cambió y pulsar «Cambiar fecha» no la devuelve a la de antes.
+    assert.ok((await (await page(token)).text()).includes('name="was" value="2026-12-03"'));
+    assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-10-01", was: "2026-10-01" })), "moved");
+    assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-10-05", was: "" })), "moved");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: t1.id } })).dueDate?.toISOString().slice(0, 10), "2026-12-03");
     // Antes de la fecha de inicio: aviso propio y nada cambia.
     await db.task.update({ where: { id: t1.id }, data: { startDate: new Date("2026-12-01T00:00:00Z") } });
     assert.equal(noticeOf(await post(token, t1.id, { op: "due", due: "2026-11-20" })), "early");
@@ -737,6 +749,27 @@ describe("compartir fuera: segunda vuelta de la revisión", () => {
     assert.equal((await (await file(token, att.id)).arrayBuffer()).byteLength, size);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(spent(), before + size);
+  });
+
+  test("una descarga cortada sigue donde se quedó: solo gasta del tope lo que faltaba", async () => {
+    const { f, t1 } = await setup();
+    const text = "%PDF-1.4 un archivo grande";
+    const att = await db.taskAttachment.create({ data: { taskId: t1.id, originalName: "a.pdf", size: text.length, isImage: false, mimeType: "application/pdf" } });
+    await writeFile(attachmentPath(att.id, "file"), text);
+    const token = tokenOf((await generate(f.columns.todo)).url);
+    const ask = (headers: Record<string, string>) => fileGet(new Request(`http://localhost:3000/x/${token}/a/${att.id}`, { headers }), { params: Promise.resolve({ token, attachmentId: att.id }) });
+    const whole = await ask({});
+    assert.equal(whole.headers.get("accept-ranges"), "bytes");
+    await whole.arrayBuffer();
+    const spent = () => rateLimitCount(`share-out:bytes:${shareKeyOf(token)}`);
+    const before = spent();
+    const rest = await ask({ range: "bytes=9-", "if-range": whole.headers.get("etag")! });
+    assert.equal(rest.status, 206);
+    assert.equal(await rest.text(), text.slice(9));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(spent(), before + text.length - 9);
+    assert.equal((await ask({ range: "bytes=500-" })).status, 416);
+    assert.equal(spent(), before + text.length - 9);
   });
 
   test("comentario que llega a un tope o no vale: la respuesta devuelve el texto escrito, solo a quien lo envía desde la página", async () => {

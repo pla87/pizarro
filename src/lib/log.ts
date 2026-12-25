@@ -166,7 +166,8 @@ export function logEvent(e: LogEvent): void {
     // Presencia en el tablero: cualquier acción. Las visitas de página no (el tablero se refresca solo): abrir el tablero o
     // una tarea lo anotan sus propios sondeos (rutas de presence y viewers).
     // Solo acciones correctas: una fallida (p. ej. sin acceso) podría traer un projectId ajeno del cliente.
-    if (projectId && e.userId && e.category !== "page" && !store?.noPresence && !e.noPresence && (e.level ?? "info") === "info") notePresence(projectId, e.userId, e.userName ?? "?");
+    // Y con el nombre: un evento que solo lleva el id (los avisos que crea una acción) la dejaba como «?» para todos.
+    if (projectId && e.userId && e.userName && e.category !== "page" && !store?.noPresence && !e.noPresence && (e.level ?? "info") === "info") notePresence(projectId, e.userId, e.userName);
     if (e.level === "error") console.error(`[${e.category}] ${e.action}: ${message.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")}`);
     if (state.queue.length >= MAX_QUEUE) void flushLogs();
     else state.timer ??= setTimeout(() => void flushLogs(), FLUSH_MS);

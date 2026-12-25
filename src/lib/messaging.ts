@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { appUrl } from "./mail";
-import { loadMessagingConfig, type MessagingConfig } from "./messaging-config";
+import { loadMessagingConfig, whatsappSettingsVersion, type MessagingConfig } from "./messaging-config";
 import { DEFAULT_CHANNEL_PREFS, DEFAULT_WHATSAPP_CODE_TEMPLATE, DEFAULT_WHATSAPP_DAILY_LIMIT, DEFAULT_WHATSAPP_TEMPLATE, telegramMode, WHATSAPP_CODE_ATTEMPTS, WHATSAPP_PRICING_URL, WHATSAPP_TEMPLATE_BODY, type ChannelPrefs, type Source } from "./messaging-core";
 import { telegramStatus, webhookInfo } from "./telegram";
 import { whatsappAuthError } from "./whatsapp";
@@ -26,9 +26,15 @@ export interface MessagingAdminView {
     lastError: string | null;
     /** Último error que Telegram tuvo al llamar al webhook (24 h). */
     deliveryError: string | null;
+    /** Telegram ya no acepta el token guardado (revocado o bot borrado): no sale ningún aviso. */
+    tokenRefused: boolean;
+    /** Id del bot guardado (los números de su token): para avisar antes de cambiarlo por otro. */
+    botId: string;
     connected: number;
   };
   whatsapp: {
+    /** Versión de los campos del formulario: al guardar, para no pisar lo que haya cambiado otro administrador. */
+    version: string;
     phoneNumberId: string;
     templateName: string;
     templateLang: string;
@@ -100,9 +106,12 @@ export async function getMessagingAdminView(): Promise<MessagingAdminView> {
       webhookUrl: m.webhookUrl,
       lastError: cfg.telegram.active ? status.lastError : null,
       deliveryError: info?.lastError || null,
+      tokenRefused: cfg.telegram.active && (info?.refused || /^Telegram (401|404)\b/.test(status.lastError ?? "")),
+      botId: cfg.telegramSettings.botId,
       connected: count("TELEGRAM"),
     },
     whatsapp: {
+      version: whatsappSettingsVersion(ws),
       phoneNumberId: ws.phoneNumberId,
       templateName: ws.templateName,
       templateLang: ws.templateLang,

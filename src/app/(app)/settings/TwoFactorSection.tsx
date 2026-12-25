@@ -43,6 +43,20 @@ export function TwoFactorSection({ method, admin, emailAvailable, codesLeft }: P
     router.refresh();
   };
 
+  const submit = (disable: boolean) => start(async () => {
+    if (disable) {
+      const res = await disableTwoFactor(password);
+      if (!res.ok) return void toast(res.error, "error");
+      toast(t("Verificación en dos pasos desactivada."), "success");
+      return reset();
+    }
+    const res = await regenerateRecoveryCodes(password);
+    if (!res.ok) return void toast(res.error, "error");
+    setCodes(res.data.codes);
+  });
+  // Activar lleva dentro su propio formulario (el del código).
+  const Step = mode === "enroll" ? "div" : "form";
+
   return (
     <section className="card p-5" id="two-factor">
       <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck size={18} /> {t("Verificación en dos pasos")}</h2>
@@ -75,10 +89,16 @@ export function TwoFactorSection({ method, admin, emailAvailable, codesLeft }: P
           )}
 
           {mode && (
-            <div className="space-y-3">
+            <Step
+              className="space-y-3"
+              onSubmit={mode === "enroll" ? undefined : (e: React.FormEvent) => {
+                e.preventDefault();
+                if (password) submit(mode === "disable");
+              }}
+            >
               <div className="max-w-sm">
                 <label className="label" htmlFor="tf-pass">{t("Contraseña actual")}</label>
-                <PasswordInput id="tf-pass" className="input" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <PasswordInput id="tf-pass" autoFocus className="input" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </div>
               {mode === "enroll" && (
                 <TwoFactorEnroll
@@ -95,25 +115,13 @@ export function TwoFactorSection({ method, admin, emailAvailable, codesLeft }: P
                   <button
                     className={mode === "disable" ? "btn-danger" : "btn-primary"}
                     disabled={pending || !password}
-                    onClick={() => start(async () => {
-                      if (mode === "disable") {
-                        const res = await disableTwoFactor(password);
-                        if (!res.ok) return void toast(res.error, "error");
-                        toast(t("Verificación en dos pasos desactivada."), "success");
-                        reset();
-                      } else {
-                        const res = await regenerateRecoveryCodes(password);
-                        if (!res.ok) return void toast(res.error, "error");
-                        setCodes(res.data.codes);
-                      }
-                    })}
                   >
                     {mode === "disable" ? t("Desactivar") : t("Generar")}
                   </button>
-                  <button className="btn-ghost" onClick={() => setMode(null)}>{t("Cancelar")}</button>
+                  <button type="button" className="btn-ghost" onClick={() => setMode(null)}>{t("Cancelar")}</button>
                 </div>
               )}
-            </div>
+            </Step>
           )}
         </div>
       )}

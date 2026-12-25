@@ -10,6 +10,10 @@ test("una tarea por línea, sin vacías ni viñetas", () => {
   assert.deepEqual(parseTaskLines(text), ["Primera", "Segunda con espacios", "Tercera", "Cuarta", "Quinta", "Sexta", "Séptima"]);
 });
 
+test("las viñetas de Notas de Apple, Word y Google Docs, y las casillas dibujadas; una viñeta sola no es una tarea", () => {
+  assert.deepEqual(parseTaskLines("⁃\tUno\n◦ Dos\n● Tres\n☐ Cuatro\n- ☑ Cinco\n-\n•\n⁃ "), ["Uno", "Dos", "Tres", "Cuatro", "Cinco"]);
+});
+
 test("respeta números y guiones que forman parte del título", () => {
   assert.deepEqual(parseTaskLines("2026 roadmap\n1.5 release\n-flag nueva\nv2 - login"), ["2026 roadmap", "1.5 release", "-flag nueva", "v2 - login"]);
 });

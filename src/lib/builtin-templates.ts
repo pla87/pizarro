@@ -330,6 +330,8 @@ export function comparable(t: TemplateData): string {
     // Igual con el límite WIP y el plazo de «Asignación a persona» (las de serie no traen ninguno): cambiarlos cuenta como
     // modificarla (antes se perdían al actualizarla o al crearla con la interfaz en inglés).
     ...(t.columns.some((c) => c.wipLimit != null || c.assignDueDays != null) ? { limits: t.columns.map((c) => [c.wipLimit ?? null, c.assignDueDays ?? null]) } : {}),
+    // Y con los días de espera y el destino de las rutinas.
+    ...(t.columns.some((c) => c.waitingDays != null || c.routineTarget) ? { roles: t.columns.map((c) => [c.waitingDays ?? null, c.routineTarget ?? null]) } : {}),
   });
 }
 

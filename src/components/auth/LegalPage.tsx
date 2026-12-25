@@ -20,7 +20,7 @@ export async function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const updated = picked.source !== "default" && s.updatedAt[kind] ? new Date(s.updatedAt[kind]!) : null;
   return (
     <AuthCard wide title={kind === "privacy" ? t("Política de privacidad") : t("Condiciones del servicio")}>
-      <div className="space-y-4 text-sm" data-testid={`legal-${kind}`}>
+      <div className="space-y-4 text-sm" data-testid={`legal-${kind}`} translate="yes">
         <div lang={picked.locale}>
           <StaticMarkdown t={t}>{body}</StaticMarkdown>
         </div>

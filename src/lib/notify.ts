@@ -22,6 +22,7 @@ import { sendWhatsappNotice, whatsappLocale } from "./whatsapp";
 import { followerIds } from "./followers";
 import { noticeTimer } from "./notice-timer";
 import { rateLimit, releaseRateLimit } from "./rate-limit";
+import { publishUnread } from "./realtime";
 import { reserveWhatsappNotice } from "./whatsapp-quota";
 import { EMAIL_PREF_FIELD, noticeEmailKind } from "./unsubscribe-core";
 import { unsubscribeLinks } from "./unsubscribe-links";
@@ -473,6 +474,7 @@ export async function notifyNoteMentions(opts: { actorId: string; documentId: st
     data: fresh.map((p) => ({ userId: p.id, actorId: opts.actorId, documentId: opts.documentId, type: "MENTION" as const, excerpt: mentionContext(opts.after, p.id) })),
     select: { id: true, userId: true },
   });
+  publishUnread(created.map((c) => c.userId));
   // Email al momento o aviso push, con el tope por hora de quien escribe (como los demás avisos que provoca una persona).
   const now = new Set(fresh.filter((p) => (emailEnabled() && emailWanted("MENTION", p)) || pushWanted("MENTION", p)).map((p) => p.id));
   const toDeliver = (await withinHourly(created.filter((c) => now.has(c.userId)), opts.actorId, () => opts.projectId)).map((c) => c.id);
@@ -606,6 +608,7 @@ export async function notifyTask(opts: {
     data: recipients.map((r) => ({ userId: r.id, actorId: opts.actorId, taskId: opts.taskId, type: opts.type, excerpt: opts.excerpt, commentId: opts.commentId ?? null })),
     select: { id: true, userId: true },
   });
+  publishUnread(created.map((c) => c.userId));
   const createdIds = created.map((c) => c.id);
   // Por email, Telegram o WhatsApp solo si la persona lo quiere para este tipo (lo decide deliver).
   const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds, opts.bucket);
@@ -723,6 +726,7 @@ export async function notifyProjectsToTeam(projects: readonly { id: string }[], 
     data: still.flatMap((p) => admins.map((a) => ({ userId: a.id, actorId: null, projectId: p.id, type: "PROJECT_TO_TEAM" as const, excerpt: deletedName.slice(0, 200) }))),
     select: { id: true, userId: true, projectId: true },
   });
+  publishUnread(created.map((c) => c.userId));
   const [prefs, messaging] = await Promise.all([
     db.user.findMany({ where: { id: { in: admins.map((a) => a.id) } }, select: { id: true, ...EXTERNAL_PREFS_SELECT } }),
     loadMessagingConfig(),
@@ -784,6 +788,7 @@ async function notifyProjectPerson(type: "REPORT_UNSUBSCRIBED" | "SHARE_REVOKED"
     data: { userId: person.id, actorId: null, projectId, type, excerpt },
     select: { id: true },
   });
+  publishUnread([person.id]);
   const messaging = await loadMessagingConfig();
   const wanted = externalWanted(type, person, messaging);
   // Mismo tope por hora que los avisos del sistema, por destinatario.
@@ -841,6 +846,7 @@ export async function notifyAccessRequested(opts: { requesterId: string; project
     data: people.map((p) => ({ userId: p.id, actorId: opts.requesterId, projectId: project.id, taskId, type: "ACCESS_REQUEST" as const, excerpt: "" })),
     select: { id: true, userId: true },
   });
+  publishUnread(created.map((c) => c.userId));
   const messaging = await loadMessagingConfig();
   const wanted = new Set(people.filter((p) => externalWanted("ACCESS_REQUEST", p, messaging)).map((p) => p.id));
   const toDeliver = (await withinHourly(created.filter((c) => wanted.has(c.userId)), opts.requesterId, () => project.id)).map((c) => c.id);
@@ -878,6 +884,7 @@ export async function notifyAccessApproved(opts: { approverId: string; userId: s
     data: { userId: person.id, actorId: opts.approverId, projectId: project.id, taskId, type: "ACCESS_REQUEST", excerpt: ACCESS_APPROVED_EXCERPT },
     select: { id: true },
   });
+  publishUnread([person.id]);
   const push = pushWanted("ACCESS_REQUEST", person);
   logEvent({
     category: "notify", action: "notify.access_approved", label: { k: push ? "Aviso a quien pidió acceso: ya lo tiene (con envío push)" : "Aviso a quien pidió acceso: ya lo tiene" },

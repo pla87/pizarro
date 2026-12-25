@@ -3,6 +3,7 @@ export const calendar: Record<string, string> = {
   "Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano.": "You have made another change since, so this one can no longer be undone from here: set the date back by hand.",
   "Calendario": "Calendar",
   "Fecha límite cambiada al {date}": "Due date changed to {date}",
+  "semana.pdf": "week.pdf",
   "Semana del {from} al {to}": "Week of {from} to {to}",
   "Navegar por meses": "Browse months",
   "Mes anterior": "Previous month",
@@ -18,6 +19,7 @@ export const calendar: Record<string, string> = {
   "Ocultar terminadas": "Hide finished",
   "Hay muchas tareas este mes: se muestran solo las primeras. Filtra por proyecto o persona.": "There are many tasks this month: only the first ones are shown. Filter by project or person.",
   "No hay tareas ni entregables con fecha en este mes.": "There are no tasks or deliverables with a date this month.",
+  "{done} de 1 tarea": "{done} of 1 task",
   "{done} de {total} tareas": "{done} of {total} tasks",
   "+{n} entregables más": "+{n} more deliverables",
   "Tareas con rango de fechas": "Tasks with a date range",
@@ -26,6 +28,9 @@ export const calendar: Record<string, string> = {
   "Arrastra tareas, rangos y entregables para cambiar sus fechas.": "Drag tasks, ranges and deliverables to change their dates.",
   "Rango cambiado: {from} → {to}": "Range changed: {from} → {to}",
   "Entregable movido al {date}": "Deliverable moved to {date}",
+  "Entregable sin fecha": "Deliverable without a date",
+  "{text}. Ojo: desde que abriste el calendario se había cambiado al {date}.": "{text}. Note: it had been changed to {date} since you opened the calendar.",
+  "{text}. Ojo: desde que abriste el calendario se le había quitado la fecha.": "{text}. Note: its date had been removed since you opened the calendar.",
 
   // Calendario: contadores con 1
   "+1 entregable más": "+1 more deliverable",

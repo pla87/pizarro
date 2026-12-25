@@ -82,7 +82,14 @@ export async function run() {
   await L.reload(p);
   L.eq("atajos: orden final tras recargar", [await U.uiOrder(p, COL.backlog), await U.uiOrder(p, COL.doing), await U.uiOrder(p, COL.next)], [["A", "C", "D"], ["X", "Y", "B"], []]);
   // deshacer los atajos (tres cambios de columna y cuatro reordenados + ...): se deshace B hasta Backlog
-  for (let i = 0; i < 8; i++) await U.undoKey(p, "Control+z");
+  // La primera, con las teclas pulsadas: deshace una sola cosa, no las diez de golpe.
+  const entries = (await L.undoEntries("UNDO")).length;
+  await p.keyboard.down("Control");
+  for (let i = 0; i < 15; i++) { await p.keyboard.down("z"); await L.sleep(80); }
+  await p.keyboard.up("z"); await p.keyboard.up("Control");
+  await L.sleep(800);
+  L.eq("atajos: mantener Ctrl+Z pulsado deshace solo una", entries - (await L.undoEntries("UNDO")).length, 1);
+  for (let i = 0; i < 7; i++) await U.undoKey(p, "Control+z");
   await L.eqEventually("atajos: tras deshacer todo, vuelve el estado inicial", async () => [await L.dbOrder(COL.backlog), await L.dbOrder(COL.doing), await L.dbOrder(COL.next)], [["A", "B", "C", "D"], ["X", "Y"], []]);
 
   // --- selección múltiple ---

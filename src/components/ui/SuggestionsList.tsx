@@ -77,8 +77,18 @@ function scrollActiveOption(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: "nearest" });
 }
 
+/**
+ * Lo que dice el campo mientras la lista está abierta: el foco no sale del texto, así que el lector de pantalla sabe por aquí
+ * que hay una lista y cuál es la opción elegida (con ↑↓ no anunciaba nada, e Intro insertaba a alguien sin decir a quién).
+ */
+export function suggestionsAria(id: string, active: number | null): Record<string, string> {
+  return active === null ? {} : { "aria-controls": id, "aria-haspopup": "listbox", "aria-activedescendant": `${id}-${active}` };
+}
+
 /** La lista en sí, para pintarla en un portal con el sitio de useSuggestionsStyle. Pulsar en ella no quita el foco del texto. */
-export function SuggestionsList({ options, active, style, listRef, onActive, onChoose }: {
+export function SuggestionsList({ id, options, active, style, listRef, onActive, onChoose }: {
+  /** Para el campo que la abre (suggestionsAria). */
+  id: string;
   options: readonly MentionOption[];
   active: number;
   style: React.CSSProperties;
@@ -90,13 +100,15 @@ export function SuggestionsList({ options, active, style, listRef, onActive, onC
   return (
     <ul
       ref={listRef}
+      id={id}
       role="listbox"
+      aria-label={t("Sugerencias")}
       style={style}
       data-dictation-keep
       className="z-[100] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       {options.map((o, i) => (
-        <li key={`${o.kind}-${o.id}`} ref={i === active ? scrollActiveOption : undefined} role="option" aria-selected={i === active}>
+        <li key={`${o.kind}-${o.id}`} id={`${id}-${i}`} ref={i === active ? scrollActiveOption : undefined} role="option" aria-selected={i === active}>
           <button
             type="button"
             onMouseDown={(e) => {

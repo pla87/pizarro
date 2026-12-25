@@ -10,7 +10,7 @@ export const FEED_TOKEN_LENGTH = Math.ceil((FEED_TOKEN_BYTES * 8) / 6);
 export const FEED_PAST_DAYS = 60;
 export const FEED_FUTURE_DAYS = 365;
 /** Topes de eventos por calendario. */
-export const FEED_MAX_TASKS = 2000;
+export const FEED_MAX_TASKS = 5000;
 export const FEED_MAX_DELIVERABLES = 500;
 /** Tope de tareas recurrentes cuyas apariciones futuras van como serie (una RRULE por tarea). */
 export const FEED_MAX_REPEATS = 500;

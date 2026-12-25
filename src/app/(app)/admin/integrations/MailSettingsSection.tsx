@@ -12,7 +12,7 @@ import { useT } from "@/i18n/client";
 import type { UrlMismatch } from "@/lib/google-config-core";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { isEditConflict } from "@/lib/edit-conflict-core";
-import { detectMailPreset, GMAIL_PRESET, mailSettingsVersion, MAIL_PRESETS, type MailMode, type MailSettings } from "@/lib/mail-settings-core";
+import { detectMailPreset, emailCodeWarning, GMAIL_PRESET, mailSettingsVersion, MAIL_PRESETS, type MailMode, type MailSettings } from "@/lib/mail-settings-core";
 import { actionThrowResult } from "@/lib/stale-action";
 
 interface EnvView {
@@ -24,7 +24,7 @@ interface EnvView {
 }
 
 /** «Avisos por email»: cómo envía Pizarro los avisos y los emails de las cuentas (o, si el servidor define SMTP_*, solo lectura). */
-export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
+export function MailSettingsSection({ initial, env, outbox, links, orgName, codeUsers }: {
   initial: MailSettings;
   env: EnvView | null;
   outbox: boolean;
@@ -32,6 +32,8 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
   links: { missing: boolean; mismatch: UrlMismatch | null };
   /** Nombre de la organización: el remitente por defecto si no se escribe otro. */
   orgName: string;
+  /** Cuántas personas entran con un código por email, y si quien mira es una. */
+  codeUsers: { count: number; me: boolean };
 }) {
   const t = useT();
   const toast = useToast();
@@ -93,7 +95,8 @@ export function MailSettingsSection({ initial, env, outbox, links, orgName }: {
 
   const disable = async () => {
     const message = t("Nadie recibirá avisos, invitaciones, códigos de acceso ni enlaces para restablecer la contraseña. Se borran el servidor, el usuario y la contraseña: para volver a activarlo habrá que escribirlos otra vez.");
-    if (await confirm({ title: t("Desactivar el envío de emails"), message, confirmLabel: t("Desactivar"), danger: true })) save(true);
+    const outside = emailCodeWarning(codeUsers, t);
+    if (await confirm({ title: t("Desactivar el envío de emails"), message: outside ? `${outside} ${message}` : message, confirmLabel: t("Desactivar"), danger: true })) save(true);
   };
 
   const test = () =>
