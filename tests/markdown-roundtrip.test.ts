@@ -439,3 +439,14 @@ test("no se hace enlace solo un archivo, un número ni dos frases sin espacio; u
   for (const s of ["presupuesto.zip", "video.mov", "main.py", "README.md", "setup.sh", "3.es", "9.Me", "falta.Pago", "1.2.3.4", "localhost"]) assert.equal(autoLinkable(s), false, s);
   for (const s of ["example.com", "sub.example.es/ruta", "EXAMPLE.COM", "www.example.com", "https://example.zip", "example.sh/guia", "ana@example.com", "mailto:ana@example.com"]) assert.equal(autoLinkable(s), true, s);
 });
+
+test("las marcas que se cruzan se guardan bien anidadas: ni enlaces rotos ni signos a la vista", () => {
+  const text = (value: string, ...marks: (string | { type: string; attrs?: object })[]) => ({ type: "text", text: value, marks: marks.map((m) => (typeof m === "string" ? { type: m } : m)) });
+  const link = { type: "link", attrs: { href: "https://example.com/a" } };
+  const save = (...content: object[]) => normalizeEditorMarkdown(manager.serialize({ type: "doc", content: [{ type: "paragraph", content }] } as never));
+  // Una frase en negrita que empieza con un enlace que lleva más formato dentro.
+  assert.equal(save(text("npm", "bold", link, "code"), text(" docs", "bold", link), text(": texto", "bold")), "**[npm docs](https://example.com/a): texto**");
+  // Subrayado entero con una negrita (y código) al final.
+  assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "bold"), text("x", "underline", "bold", "code")), "++Nota **importante `x`**++");
+  assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "strike"), text("x", "underline", "strike", "italic"), text(" y", "underline")), "++Nota ~~importante *x*~~ y++");
+});

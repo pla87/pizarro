@@ -60,10 +60,67 @@ function wholeCode(nodes: JSONContent[]): JSONContent[] {
   return out;
 }
 
+const linkOf = (n: JSONContent | undefined): string | null => {
+  const link = n?.type === "text" ? n.marks?.find((m) => m.type === "link") : undefined;
+  return link ? JSON.stringify(link.attrs ?? {}) : null;
+};
+
+/**
+ * Un enlace al principio de una negrita que sigue detrás de él, y con más formato dentro («**[`npm` docs](…): texto**»):
+ * TipTap abría la negrita dentro del enlace y la cerraba fuera, y se rompían los dos. Se queda con el formato que lleva
+ * entero. El subrayado de un enlace sobra (ya se ve así) y el de un salto de línea no se ve: también los cruzaban.
+ */
+function wholeLinks(nodes: JSONContent[]): JSONContent[] {
+  const out = nodes.map((n) => (n.type !== "text" ? (n.marks ? { ...n, marks: [] } : n) : linkOf(n) ? without(n, "underline") : n));
+  for (let i = 0; i < out.length; i++) {
+    const link = linkOf(out[i]);
+    if (!link) continue;
+    let end = i;
+    while (linkOf(out[end]) === link) end++;
+    const run = out.slice(i, end);
+    if (run.length > 1 && MARKS.some((m) => has(out[end], m) && !has(out[i - 1], m) && run.some((n) => has(n, m)))) {
+      out.splice(i, run.length, ...run.map((n) => ({ ...n, marks: n.marks!.filter((m) => m.type === "link" || run.every((x) => has(x, m.type))) })));
+    }
+    i = end - 1;
+  }
+  return out;
+}
+
+const same = (a: JSONContent["marks"], b: JSONContent["marks"]) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/** Cómo las abre TipTap cuando varias empiezan a la vez, de fuera adentro (el orden de sus extensiones). */
+const OUTER_FIRST = ["link", "bold", "italic", "strike", "underline", "code"];
+
+/**
+ * Las marcas de cada trozo, de la de fuera a la de dentro: TipTap las cierra al revés de como vienen, y vienen en un orden
+ * fijo. «Nota **importante `x`**» subrayada entera cerraba el subrayado antes que la negrita. Los trozos iguales, juntos.
+ */
+function nested(nodes: JSONContent[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  let open: string[] = [];
+  nodes.forEach((n, i) => {
+    if (n.type !== "text") {
+      open = [];
+      out.push(n);
+      return;
+    }
+    const types = (n.marks ?? []).map((m) => m.type);
+    open = open.filter((t) => types.includes(t));
+    const next = nodes[i + 1]?.type === "text" ? (nodes[i + 1]!.marks ?? []).map((m) => m.type) : [];
+    const order = (t: string) => (next.includes(t) ? 0 : 10) + OUTER_FIRST.indexOf(t);
+    open.push(...types.filter((t) => !open.includes(t)).sort((a, b) => order(a) - order(b)));
+    const marks = open.map((t) => n.marks!.find((m) => m.type === t)!);
+    const prev = out.at(-1);
+    if (prev?.type === "text" && same(prev.marks, marks)) prev.text += n.text!;
+    else out.push({ ...n, marks });
+  });
+  return out;
+}
+
 /** El contenido de un párrafo o un título, con las marcas donde el Markdown las va a leer. */
 export function readableMarks(content: JSONContent[]): JSONContent[] {
   if (!content.some((n) => n.marks?.length)) return content;
-  let nodes = wholeCode(content);
+  let nodes = wholeLinks(wholeCode(content));
   for (const mark of MARKS) for (const side of ["start", "end"] as const) nodes = trimEdge(nodes, mark, side);
-  return nodes;
+  return nested(nodes);
 }
