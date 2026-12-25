@@ -243,6 +243,18 @@ describe("borradores de comentarios", () => {
     }
   });
 
+  test("el texto retocado de «Generar plan de trabajo»: por persona y columna, y a medias no se recupera", async () => {
+    const { planDraftKey, readPlanDraft, writeDraft } = await import("../src/components/board/draft-storage");
+    const draft = { text: "# Contexto, retocado", headerId: "h", footerId: "", chosen: ["t1"], zipItems: [{ taskId: "t1", folder: "01-pagar", count: 1 }], zipTooMany: false, moveOn: true, moveTo: "c2" };
+    writeDraft(planDraftKey("u1", "c1"), draft);
+    assert.deepEqual(readPlanDraft("u1", "c1"), draft);
+    assert.deepEqual([readPlanDraft("u2", "c1"), readPlanDraft("u1", "c2")], [null, null]);
+    for (const broken of [{ ...draft, chosen: undefined }, { ...draft, moveTo: null }, { ...draft, text: "  " }]) {
+      writeDraft(planDraftKey("u1", "c1"), broken);
+      assert.equal(readPlanDraft("u1", "c1"), null);
+    }
+  });
+
   test("el comentario en edición y la subtarea nueva: por persona y tarea, y sin texto se borran", async () => {
     const { commentEditDraftKey, readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, subtaskDraftKey, writeDraft } = await import("../src/components/board/draft-storage");
     const edit = { id: "c1", createdAt: "2027-01-01T00:00:00.000Z", text: `Hola ${juan}`, base: "abc" };
@@ -260,13 +272,14 @@ describe("borradores de comentarios", () => {
     assert.deepEqual([readCommentEditDraft("u1", "t1"), readSubtaskDraft("u1", "t1")], [null, ""]);
   });
 
-  test("al cerrar sesión se borran siempre los borradores de comentarios, de notas y de la release; el resto, solo si se pidió", async () => {
-    const { clearDraftsOnLogout, commentDraftKey, commentEditDraftKey, noteDraftKey, releaseDraftKey, subtaskDraftKey } = await import("../src/components/board/draft-storage");
+  test("al cerrar sesión se borran siempre los borradores de comentarios, de notas, de la release y del plan; el resto, solo si se pidió", async () => {
+    const { clearDraftsOnLogout, commentDraftKey, commentEditDraftKey, noteDraftKey, planDraftKey, releaseDraftKey, subtaskDraftKey } = await import("../src/components/board/draft-storage");
     const fill = () => {
       store.set(commentDraftKey("u1", "t1"), "{}");
       store.set(commentEditDraftKey("u1", "t1"), "{}");
       store.set(noteDraftKey("u1", "d1"), "{}");
       store.set(releaseDraftKey("u1", "p1"), "{}");
+      store.set(planDraftKey("u1", "c1"), "{}");
       store.set(subtaskDraftKey("u1", "t1"), "{}");
       store.set("pz-draft-new:u1:p1", "{}");
       store.set("pz-board-filter", "{}");

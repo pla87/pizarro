@@ -45,18 +45,19 @@ export function writeDraft(key: string, value: unknown): void {
 /** Borradores locales de las notas de Documentación (por persona y nota; los usa NoteEditor). */
 const NOTE_DRAFT_PREFIX = "pz-draft-note:";
 const RELEASE_DRAFT_PREFIX = "pz-draft-release:";
+const PLAN_DRAFT_PREFIX = "pz-draft-plan:";
 export const noteDraftKey = (userId: string, docId: string) => `${NOTE_DRAFT_PREFIX}${userId}:${docId}`;
 
 /**
- * Lo que hay que borrar al cerrar sesión: los borradores de comentarios (nuevos o en edición), de notas y de la release siempre (los de
- * comentarios pueden contener menciones y texto a medio escribir de una tarea ajena; los otros dos, cientos de miles de caracteres de un
+ * Lo que hay que borrar al cerrar sesión: los borradores de comentarios (nuevos o en edición), de notas, de la release y del plan siempre (los de
+ * comentarios pueden contener menciones y texto a medio escribir de una tarea ajena; los otros, cientos de miles de caracteres de un
  * proyecto que puede ser privado, y en un equipo compartido sobrevivirían al cierre de sesión); el resto de borradores, solo si
  * la persona lo pidió en su perfil.
  */
 export function clearDraftsOnLogout(all: boolean): void {
   if (all) return clearAllDrafts();
   try {
-    const always = [COMMENT_PREFIX, COMMENT_EDIT_PREFIX, NOTE_DRAFT_PREFIX, RELEASE_DRAFT_PREFIX, KEY_PREFIX];
+    const always = [COMMENT_PREFIX, COMMENT_EDIT_PREFIX, NOTE_DRAFT_PREFIX, RELEASE_DRAFT_PREFIX, PLAN_DRAFT_PREFIX, KEY_PREFIX];
     for (const key of Object.keys(localStorage)) if (always.some((p) => key.startsWith(p))) localStorage.removeItem(key);
   } catch {
     // Sin acceso a localStorage no hay borradores que borrar.
@@ -216,6 +217,30 @@ export function readReleaseDraft(userId: string, projectId: string): ReleaseDraf
   const d = readDraft<Partial<ReleaseDraft>>(releaseDraftKey(userId, projectId));
   if (!d || typeof d.text !== "string" || !d.text.trim() || typeof d.title !== "string" || typeof d.number !== "number") return null;
   return [d.taskIds, d.tasks, d.codes, d.zipItems, d.zipFiles].every(Array.isArray) ? (d as ReleaseDraft) : null;
+}
+
+// --- «Generar plan de trabajo» ------------------------------------------------------------
+
+/** El texto retocado del paso 2 del plan de una columna y lo elegido para él. */
+export interface PlanDraft {
+  text: string;
+  headerId: string;
+  footerId: string;
+  /** Tareas del plan. */
+  chosen: string[];
+  zipItems: { taskId: string; folder: string; count: number }[];
+  zipTooMany: boolean;
+  moveOn: boolean;
+  moveTo: string;
+}
+
+export const planDraftKey = (userId: string, columnId: string) => `${PLAN_DRAFT_PREFIX}${userId}:${columnId}`;
+
+/** El plan a medias de esa columna, si lo hay entero (como readReleaseDraft). */
+export function readPlanDraft(userId: string, columnId: string): PlanDraft | null {
+  const d = readDraft<Partial<PlanDraft>>(planDraftKey(userId, columnId));
+  if (!d || typeof d.text !== "string" || !d.text.trim() || typeof d.moveTo !== "string") return null;
+  return [d.chosen, d.zipItems].every(Array.isArray) ? (d as PlanDraft) : null;
 }
 
 // --- Borradores de tareas en edición ---------------------------------------------------

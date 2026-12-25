@@ -77,7 +77,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, readReleaseDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft, type ReleaseDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, readPlanDraft, readReleaseDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft, type ReleaseDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -95,6 +95,7 @@ const loadImportTasksDialog = () => import("./ImportTasksDialog");
 const TaskDialog = lazyDialog(loadTaskDialog, (m) => m.TaskDialog);
 const NewTaskDialog = lazyDialog(loadNewTaskDialog, (m) => m.NewTaskDialog);
 const ReleaseDialog = lazyDialog(loadReleaseDialog, (m) => m.ReleaseDialog);
+const AiPlanDialog = lazyDialog(() => import("./AiPlanDialog"), (m) => m.AiPlanDialog);
 const BulkTaskDialog = lazyDialog(loadBulkTaskDialog, (m) => m.BulkTaskDialog);
 const ArchivedDialog = lazyDialog(loadArchivedDialog, (m) => m.ArchivedDialog);
 const ImportTasksDialog = lazyDialog(loadImportTasksDialog, (m) => m.ImportTasksDialog);
@@ -406,6 +407,9 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
     if (draft) setRelease({ taskIds: draft.taskIds, preselected: draft.tasks.map((x) => x.taskId), draft });
     return !!draft;
   }, [data.currentUserId, data.project.id]);
+  /** Columna del plan de trabajo que se quedó a medias (se abre sola al volver; pulsando su botón la abre ColumnView). */
+  const [planColumnId, setPlanColumnId] = useState<string | null>(null);
+  const planColumn = planColumnId && columns.find((c) => c.id === planColumnId);
   const [mobileColumn, setMobileColumn] = useState<string | null>(null);
   // Arrastrar archivos del escritorio sobre «Nueva tarea» abre el diálogo con ellos adjuntos.
   const [dropNew, setDropNew] = useState(false);
@@ -514,8 +518,13 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       }
       const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
-      // Con una tarea que reabrir, la release y la lista esperan a la próxima vez que se abra «Generar release» o «Varias tareas».
-      else if (!edit && !initialTaskId && !resumeRelease() && readBulkDraft(data.currentUserId, data.project.id)) openBulk();
+      // Con una tarea que reabrir, la release, el plan y la lista esperan a la próxima vez que se abra «Generar release», «Generar
+      // plan de trabajo» o «Varias tareas».
+      else if (!edit && !initialTaskId && !resumeRelease()) {
+        const plan = data.columns.find((c) => c.role === "AI_PLAN" && readPlanDraft(data.currentUserId, c.id));
+        if (plan) setPlanColumnId(plan.id);
+        else if (readBulkDraft(data.currentUserId, data.project.id)) openBulk();
+      }
     });
     return () => cancelAnimationFrame(frame);
     // Solo al abrir el tablero.
@@ -2531,6 +2540,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           />
         )}
         {importing && <ImportTasksDialog initialText={importing.text} onClose={() => setImporting(null)} />}
+        {planColumn && <AiPlanDialog column={planColumn} onClose={() => setPlanColumnId(null)} />}
         {release && (
           <ReleaseDialog
             tasks={release.taskIds.map((id) => taskById.get(id)).filter((t): t is BoardTask => !!t)}

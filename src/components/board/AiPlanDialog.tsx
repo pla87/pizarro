@@ -9,7 +9,6 @@ import { useIntlLocale, useLocale, useT } from "@/i18n/client";
 import { AI_PLAN_BUILTIN_ID, AI_PLAN_DEFAULTS, AI_PLAN_MAX_TASKS, AI_PLAN_SAVE_MAX, aiPlanDownloadName, aiPlanTooLong, aiPlanFileName, buildAiPlanMarkdown, planAttachmentPaths, type AiPlanTask } from "@/lib/ai-plan";
 import { isNetworkError, loadWhenOnline, reportOffline } from "@/lib/connection";
 import { compareTaskOrder } from "@/lib/positions";
-import { retryKeys } from "@/lib/retry-key";
 import { aiPlanZipName, evergreenDue, RELEASE_MAX_ATTACHMENT_TASKS, releasesUntilDue, swapTemplateBlock } from "@/lib/release";
 import { actionThrowResult } from "@/lib/stale-action";
 import { PRIORITY_LABEL } from "@/lib/task-fields";
@@ -21,6 +20,7 @@ import { useToast } from "../ui/Toast";
 import { downloadAttachmentsZip } from "./attachments-zip";
 import { showAssignedNotice } from "./assignNotice";
 import { useBoard } from "./context";
+import { planDraftKey, readPlanDraft, storedRetryKeys, useDraftAutosave, type PlanDraft } from "./drafts";
 import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftStep, useDraftText } from "./DraftText";
 
 type Groups = { headers: TemplateOption[]; footers: TemplateOption[] };
@@ -49,6 +49,7 @@ function columnTasks(all: BoardTask[], columnId: string): BoardTask[] {
  * el pie; 2) el texto en Markdown, editable con el editor de la preferencia de Mi perfil, para copiarlo, descargarlo
  * (.md, .txt) o guardarlo en la Documentación del proyecto («Plan de trabajo – AAAA-MM-DD_vN.md»). Al guardar se pueden
  * mover las tareas (no las fijas) a otra columna; por defecto no se mueve nada: generar un plan no termina las tareas.
+ * Con el texto de esa columna a medias (se recargó o se cerró la página) se abre en el paso 2, con él.
  */
 export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose: () => void }) {
   const board = useBoard();
@@ -60,13 +61,15 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const router = useRouter();
   const [tasks] = useState(() => columnTasks(board.getTasks(), column.id));
   const fixedIds = useMemo(() => tasks.filter((x) => x.evergreen).map((x) => x.id), [tasks]);
+  const [saved] = useState(() => readPlanDraft(board.currentUserId, column.id));
   const [chosen, setChosen] = useState<Set<string>>(() => {
+    if (saved) return new Set(saved.chosen);
     // Con tareas de la columna seleccionadas en el tablero, solo esas (y las fijas); si no, todas.
     const selected = board.getSelected();
     const picked = tasks.filter((x) => !x.evergreen && selected.has(x.id)).map((x) => x.id);
     return new Set(picked.length ? [...picked, ...fixedIds] : tasks.map((x) => x.id));
   });
-  const selectionTouched = useRef(false);
+  const selectionTouched = useRef(!!saved);
   const [setup, setSetup] = useState<Setup | null>(null);
   /**
    * «Generar» espera a las plantillas y la versión: generado antes, el texto llevaba la cabecera de serie y al llegar la de
@@ -78,22 +81,23 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
     const d = AI_PLAN_DEFAULTS[locale === "en" ? "en" : "es"];
     return { headers: [{ id: AI_PLAN_BUILTIN_ID, name: d.headerName, content: d.header }], footers: [{ id: AI_PLAN_BUILTIN_ID, name: d.footerName, content: d.footer }] };
   }, [locale]);
-  const [headerId, setHeaderId] = useState(AI_PLAN_BUILTIN_ID);
-  const [footerId, setFooterId] = useState(AI_PLAN_BUILTIN_ID);
-  const templatesTouched = useRef(false);
-  const [step, setStep] = useState<"select" | "edit">("select");
+  const [headerId, setHeaderId] = useState(saved?.headerId ?? AI_PLAN_BUILTIN_ID);
+  const [footerId, setFooterId] = useState(saved?.footerId ?? AI_PLAN_BUILTIN_ID);
+  const templatesTouched = useRef(!!saved);
+  const [step, setStep] = useState<"select" | "edit">(saved ? "edit" : "select");
+  // Uno recuperado no coincide con esto («»): cuenta como cambiado, que es por lo que se guardó.
   const [generated, setGenerated] = useState("");
-  const draft = useDraftText(board.editorMode);
+  const draft = useDraftText(board.editorMode, saved?.text);
   const { currentText, loadText, setTab } = draft;
   const [loading, setLoading] = useState(false);
   const [zipping, setZipping] = useState(false);
   /** Tareas con adjuntos del plan generado, con su carpeta en el ZIP (vacío si son demasiadas para ofrecerlo). */
-  const [zipItems, setZipItems] = useState<{ taskId: string; folder: string; count: number }[]>([]);
-  const [zipTooMany, setZipTooMany] = useState(false);
+  const [zipItems, setZipItems] = useState<{ taskId: string; folder: string; count: number }[]>(saved?.zipItems ?? []);
+  const [zipTooMany, setZipTooMany] = useState(saved?.zipTooMany ?? false);
   const [busy, setBusy] = useState(false);
   const targets = useMemo(() => [...board.columns].sort((a, b) => a.position - b.position).filter((c) => c.id !== column.id), [board.columns, column.id]);
-  const [moveOn, setMoveOn] = useState(false);
-  const [moveTo, setMoveTo] = useState(() => targets[targets.findIndex((c) => c.position > column.position)]?.id ?? targets[0]?.id ?? "");
+  const [moveOn, setMoveOn] = useState(saved?.moveOn ?? false);
+  const [moveTo, setMoveTo] = useState(() => saved?.moveTo || targets[targets.findIndex((c) => c.position > column.position)]?.id ?? targets[0]?.id ?? "");
   // La columna de destino ya no existe (otra persona la ha borrado con el diálogo abierto): el desplegable enseñaba otra y
   // al guardar no se movía nada, sin decirlo. Se pasa a la primera que haya y, si se iban a mover, se avisa.
   const [lostTarget, setLostTarget] = useState<{ name: string } | null>(null);
@@ -209,8 +213,21 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
     setStep("edit");
   };
 
+  // Borrador del texto retocado, como el de la release: sin retocar no se guarda; guardarlo o descartarlo lo borra.
+  const draftKey = planDraftKey(board.currentUserId, column.id);
+  const discardDraft = useDraftAutosave(draftKey, saved, () => {
+    if (step !== "edit") return null;
+    if (draft.closing()) return undefined;
+    const text = currentText();
+    if (text === generated || !text.trim()) return null;
+    return { text, headerId, footerId, chosen: [...chosen], zipItems, zipTooMany, moveOn, moveTo } satisfies PlanDraft;
+  });
   const { copied, requestClose, back, copy } = useDraftStep({
-    step, currentText, generated, onClose,
+    step, currentText, generated, onDiscard: discardDraft,
+    onClose: () => {
+      discardDraft();
+      onClose();
+    },
     message: t("Has cambiado el texto del plan. ¿Cerrar y descartar los cambios?"),
     onBack: () => setStep("select"),
   });
@@ -236,12 +253,12 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
   const movable = selectedTasks.filter((x) => !x.evergreen && board.getTask(x.id)?.columnId === column.id).map((x) => x.id);
   const target = targets.find((c) => c.id === moveTo);
 
-  const [saveRetry] = useState(retryKeys);
+  const [saveRetry] = useState(() => storedRetryKeys(draftKey));
   const save = async () => {
     const moving = moveOn && target && movable.length > 0;
     if (moving && !(await board.confirmLeaveReview(movable, target.id))) return;
     setBusy(true);
-    // Clave de reintento: si la respuesta se perdió y se vuelve a pulsar con el mismo texto, el servidor devuelve el
+    // Clave de reintento: si la respuesta se perdió y se vuelve a pulsar con el mismo texto (también tras recargar), el servidor devuelve el
     // documento ya guardado (sin otra versión ni otro plan en la columna).
     const payload = { projectId: board.project.id, columnId: column.id, content: currentText() };
     const res = await board.track(saveAiPlan({ ...payload, clientRequestId: saveRetry.keyFor(payload) })).catch((e) => actionThrowResult(e, t));
@@ -250,6 +267,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       return toast(res.error, "error");
     }
     saveRetry.done();
+    discardDraft();
     const name = res.data.name;
     const openDocs = { label: t("Abrir Documentación"), onClick: () => router.push(`/p/${board.project.id}/docs?doc=${res.data.id}`) };
     if (moving) {
