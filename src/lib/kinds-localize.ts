@@ -64,6 +64,9 @@ export function localizeGeneralKind<K extends { id: string; name: string }>(kind
   return out as K;
 }
 
+/** El nombre guardado de un tipo, aunque venga traducido. */
+export const storedName = (kind: { name: string; codeName?: string }): string => kind.codeName ?? kind.name;
+
 /**
  * Nombres de un tipo general de serie en los dos idiomas («Corrección» y «Bug fix»), si su nombre guardado sigue siendo el
  * de serie; [] si no es de serie o un administrador lo renombró. Sirve para reconocerlo al importar una tarea exportada con
@@ -71,7 +74,7 @@ export function localizeGeneralKind<K extends { id: string; name: string }>(kind
  */
 export function generalKindNames(kind: { id: string; name: string; codeName?: string }): string[] {
   const seed = SEEDS[kind.id];
-  if (!seed || (kind.codeName ?? kind.name) !== seed.es.name) return [];
+  if (!seed || storedName(kind) !== seed.es.name) return [];
   return [seed.es.name, seed.en.name];
 }
 

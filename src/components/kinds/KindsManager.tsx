@@ -19,6 +19,7 @@ import { markdownToPlain } from "@/lib/ics";
 import { describeKindAutomation, MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { EditConflictNotice } from "@/components/ui/EditConflictNotice";
 import { isEditConflict, seenFields } from "@/lib/edit-conflict-core";
+import { storedName } from "@/lib/kinds-localize";
 import { SubtaskLinesNote } from "./SubtaskLinesNote";
 import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { useSafeRefresh } from "@/components/useSafeRefresh";
@@ -56,7 +57,7 @@ interface Props {
   /** Tipos exclusivos de este proyecto; sin él, tipos generales. */
   projectId?: string;
   /** Otros tipos a los que se pueden pasar las tareas al borrar (los generales, en un proyecto). */
-  otherKinds?: { id: string; name: string }[];
+  otherKinds?: { id: string; name: string; codeName?: string }[];
   /** Dentro de otra tarjeta (ajustes del proyecto). */
   embedded?: boolean;
   /** Editor de Markdown elegido en el perfil de la persona. */
@@ -93,17 +94,24 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
     setEditing(null);
     return true;
   };
-  const [deleting, setDeleting] = useState<KindRow | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [replacement, setReplacement] = useState("");
   // Los generales no se pueden quedar a cero; los de proyecto sí.
   const canDelete = !!projectId || kinds.length > 1;
   const targets = (k: KindRow) => [...otherKinds, ...kinds.filter((x) => x.id !== k.id)];
+  // El tipo que se borra y el de destino salen siempre de la lista de ahora: se manda lo que se ve, con su nombre.
+  const deleting = kinds.find((k) => k.id === deletingId) ?? null;
+  const target = deleting ? (targets(deleting).find((x) => x.id === replacement) ?? targets(deleting)[0]) : undefined;
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string; code?: string }>, ok: string, after?: () => void) =>
     start(async () => {
       const res = await fn();
       if (isEditConflict(res)) return setConflict(true);
-      if (!res.ok) return toast(res.error ?? t("Error"), "error");
+      if (!res.ok) {
+        // La lista puede haberse quedado vieja (un tipo renombrado, tareas nuevas): se pone al día sin cerrar el diálogo.
+        safeRefresh();
+        return toast(res.error ?? t("Error"), "error");
+      }
       setConflict(false);
       toast(ok);
       after?.();
@@ -138,7 +146,7 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
                 <button
                   className="btn-icon hover:text-red-600"
                   disabled={!canDelete}
-                  onClick={() => { setDeleting(k); setReplacement(targets(k)[0]?.id ?? ""); }}
+                  onClick={() => { setDeletingId(k.id); setReplacement(targets(k)[0]?.id ?? ""); }}
                   aria-label={t("Borrar {name}", { name: k.name })}
                   title={canDelete ? undefined : t("Debe quedar al menos un tipo")}
                 >
@@ -243,18 +251,22 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
       {deleting && (
         <Modal
           open
-          onClose={() => setDeleting(null)}
+          onClose={() => setDeletingId(null)}
           title={t("Borrar «{name}»", { name: deleting.name })}
           size="sm"
           footer={
             <>
-              <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>{t("Cancelar")}</button>
+              <button type="button" className="btn-secondary" onClick={() => setDeletingId(null)}>{t("Cancelar")}</button>
               <button
                 type="button"
                 className="btn-danger"
-                disabled={pending || (deleting.taskCount > 0 && !replacement)}
+                disabled={pending || (deleting.taskCount > 0 && !target)}
                 // Sin tareas no hay destino: si entretanto se creó alguna, el servidor lo pide («Elige otro tipo…»).
-                onClick={() => run(() => deleteKind(deleting.id, deleting.taskCount > 0 ? replacement : null), t("Tipo borrado"), () => setDeleting(null))}
+                onClick={() => {
+                  const to = deleting.taskCount > 0 ? target : undefined;
+                  const seen = Object.fromEntries([deleting, ...(to ? [to] : [])].map((k) => [k.id, storedName(k)]));
+                  run(() => deleteKind(deleting.id, to?.id ?? null, seen), t("Tipo borrado"), () => setDeletingId(null));
+                }}
               >
                 <Trash2 size={15} /> {t("Borrar tipo")}
               </button>
@@ -268,7 +280,7 @@ export function KindsManager({ kinds, projectId, otherKinds = [], embedded = fal
               <p className="text-sm">
                 {deleting.taskCount === 1 ? t("Su única tarea pasará al tipo:") : t("Sus {n} tareas pasarán al tipo:", { n: deleting.taskCount })}
               </p>
-              <select className="input" value={replacement} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
+              <select className="input" value={target?.id ?? ""} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
                 {targets(deleting).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             </div>

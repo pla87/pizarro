@@ -163,6 +163,7 @@ export const common: Record<string, string> = {
   "Has cambiado este tipo. ¿Cerrar y descartar los cambios?": "You've changed this type. Close and discard the changes?",
   "Tipo de destino": "Target type",
   "Tipo borrado": "Type deleted",
+  "Otra persona acaba de cambiar el nombre de un tipo, que ahora se llama «{name}». No se ha movido ninguna tarea: comprueba los nombres y vuelve a intentarlo.": "Someone else just renamed a type, which is now called “{name}”. No tasks have been moved: check the names and try again.",
   "Borrar tipo": "Delete type",
   "Al elegirlo, el título empieza por «{title}» y la descripción, por «{desc}».": "When chosen, the title starts with “{title}” and the description with “{desc}”.",
   "Al elegirlo, el título empieza por «{title}».": "When chosen, the title starts with “{title}”.",

@@ -1122,22 +1122,31 @@ function GeneralKinds({ projectId, generalKinds, projectKinds }: {
   // Los tipos de serie se guardan en español: se muestran en el idioma de la interfaz (se envía igual su id).
   const shown = <K extends { id: string; name: string }>(k: K) => localizeGeneralKind(k, locale);
   const toast = useToast();
+  const router = useRouter();
   const [pending, start] = useActionTransition();
-  const [disabling, setDisabling] = useState<(KindOption & { taskCount: number }) | null>(null);
+  const [disablingId, setDisablingId] = useState<string | null>(null);
   const [replacement, setReplacement] = useState("");
 
-  const apply = (kindId: string, enabled: boolean, replacementId: string | null) =>
+  const apply = (kindId: string, enabled: boolean, to?: { id: string; name: string }) =>
     start(async () => {
-      const res = await setGeneralKindEnabled(projectId, kindId, enabled, replacementId);
-      if (!res.ok) return toast(res.error, "error");
+      const seen = Object.fromEntries([...generalKinds.filter((k) => k.id === kindId), ...(to ? [to] : [])].map((k) => [k.id, k.name]));
+      const res = await setGeneralKindEnabled(projectId, kindId, enabled, to?.id ?? null, seen);
+      if (!res.ok) {
+        // La lista puede haberse quedado vieja (un tipo renombrado, tareas nuevas): se pone al día sin cerrar el diálogo.
+        router.refresh();
+        return toast(res.error, "error");
+      }
       toast(enabled ? t("Tipo activado en el proyecto") : t("Tipo desactivado en el proyecto"));
-      setDisabling(null);
+      setDisablingId(null);
     });
 
   const targets = (kindId: string) => [
     ...generalKinds.filter((k) => k.enabled && k.id !== kindId),
     ...projectKinds,
   ];
+  // El tipo que se quita y el de destino salen siempre de la lista de ahora: se manda lo que se ve, con su nombre.
+  const disabling = generalKinds.find((k) => k.id === disablingId && k.enabled);
+  const target = disabling && (targets(disabling.id).find((k) => k.id === replacement) ?? targets(disabling.id)[0]);
 
   return (
     <div>
@@ -1152,9 +1161,9 @@ function GeneralKinds({ projectId, generalKinds, projectKinds }: {
               disabled={pending}
               onChange={() => {
                 if (k.enabled && k.taskCount > 0) {
-                  setDisabling(k);
+                  setDisablingId(k.id);
                   setReplacement(targets(k.id)[0]?.id ?? "");
-                } else apply(k.id, !k.enabled, null);
+                } else apply(k.id, !k.enabled);
               }}
             />
             <TypeBadge kind={shown(k)} />
@@ -1164,17 +1173,17 @@ function GeneralKinds({ projectId, generalKinds, projectKinds }: {
       </div>
       <p className="mt-1 text-xs text-slate-500">{t("Los desmarcados no aparecen en los selectores ni en las releases de este proyecto.")}</p>
       {disabling && (
-        <Modal open onClose={() => setDisabling(null)} title={t("Dejar de usar «{name}»", { name: shown(disabling).name })} size="sm">
+        <Modal open onClose={() => setDisablingId(null)} title={t("Dejar de usar «{name}»", { name: shown(disabling).name })} size="sm">
           <div className="space-y-3">
             <p className="text-sm">
               {disabling.taskCount === 1 ? t("Su tarea en este proyecto pasará al tipo:") : t("Sus {n} tareas en este proyecto pasarán al tipo:", { n: disabling.taskCount })}
             </p>
-            <select className="input" value={replacement} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
+            <select className="input" value={target?.id ?? ""} onChange={(e) => setReplacement(e.target.value)} aria-label={t("Tipo de destino")}>
               {targets(disabling.id).map((k) => <option key={k.id} value={k.id}>{shown(k).name}</option>)}
             </select>
             <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setDisabling(null)}>{t("Cancelar")}</button>
-              <button className="btn-primary" disabled={pending || !replacement} onClick={() => apply(disabling.id, false, replacement)}>
+              <button className="btn-secondary" onClick={() => setDisablingId(null)}>{t("Cancelar")}</button>
+              <button className="btn-primary" disabled={pending || !target} onClick={() => apply(disabling.id, false, target)}>
                 {t("Dejar de usarlo")}
               </button>
             </div>

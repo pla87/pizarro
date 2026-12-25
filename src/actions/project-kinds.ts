@@ -7,7 +7,7 @@ import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { db } from "@/lib/db";
 import { retryDeadlock } from "@/lib/deadlock";
-import { lockKindScope } from "@/lib/kind-lock";
+import { assertKindNamesSeen, lockKindScope } from "@/lib/kind-lock";
 import { AppError, notFound } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
 import * as v from "@/lib/validation";
@@ -16,9 +16,10 @@ import { sameText } from "@/lib/same-text";
 
 /**
  * Activa o desactiva un tipo general en un proyecto. Al desactivarlo, sus tareas del proyecto
- * pasan al tipo `replacementId` (obligatorio si hay alguna). Siempre debe quedar algún tipo usable.
+ * pasan al tipo `replacementId` (obligatorio si hay alguna). Siempre debe quedar algún tipo usable. `names`: cómo se llamaban
+ * los dos en la pantalla, por id (assertKindNamesSeen).
  */
-export async function setGeneralKindEnabled(projectId: string, kindId: string, enabled: boolean, replacementId: string | null) {
+export async function setGeneralKindEnabled(projectId: string, kindId: string, enabled: boolean, replacementId: string | null, names?: Record<string, string>) {
   return runAction({ name: "projectKinds.setGeneralKindEnabled", args: [projectId, kindId, enabled, replacementId] }, async () => {
     const user = await requireUser();
     const pid = v.id.parse(projectId);
@@ -59,6 +60,7 @@ export async function setGeneralKindEnabled(projectId: string, kindId: string, e
             const t = await getT();
             throw new AppError(inUse === 1 ? t("Hay 1 tarea de tipo «{kind}»: elige a qué tipo pasa.", { kind: kind.name }) : t("Hay {n} tareas de tipo «{kind}»: elige a qué tipo pasan.", { n: inUse, kind: kind.name }));
           }
+          await assertKindNamesSeen(tx, [kid, target], names);
           await tx.task.updateMany({ where: { projectId: pid, kindId: kid }, data: { kindId: target } });
         }
         await tx.projectHiddenKind.upsert({

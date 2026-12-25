@@ -17,7 +17,7 @@ import { MAX_KIND_SUBTASKS, parseSubtaskLines } from "@/lib/kinds-special";
 import { getT } from "@/i18n/server";
 import { onlySent } from "@/lib/changed-fields";
 import { assertFieldsSeen } from "@/lib/edit-conflict";
-import { lockKindScope } from "@/lib/kind-lock";
+import { assertKindNamesSeen, lockKindScope } from "@/lib/kind-lock";
 import { sameText } from "@/lib/same-text";
 
 const kindSchema = z.object({
@@ -202,8 +202,11 @@ async function assertKindsRemain(tx: Prisma.TransactionClient, kind: { id: strin
  * Borra un tipo pasando sus tareas a otro. El de destino de un tipo general debe ser general
  * (siempre queda al menos uno); el de un tipo de proyecto, general o de ese mismo proyecto.
  */
-/** `replacementId`: tipo al que pasan sus tareas; puede faltar si no tiene ninguna (si entretanto se creó alguna, se pide). */
-export async function deleteKind(kindId: string, replacementId: string | null) {
+/**
+ * `replacementId`: tipo al que pasan sus tareas; puede faltar si no tiene ninguna (si entretanto se creó alguna, se pide).
+ * `names`: cómo se llamaban los dos en la pantalla, por id (assertKindNamesSeen).
+ */
+export async function deleteKind(kindId: string, replacementId: string | null, names?: Record<string, string>) {
   return runAction({ name: "kinds.deleteKind", args: [kindId, replacementId] }, async () => {
     const kind = await loadKind(kindId);
     const general = kind.projectId === null;
@@ -216,6 +219,7 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     const moved = await retryDeadlock(() => db.$transaction(async (tx) => {
       const to = chosen ?? (await assertKindsRemain(tx, kind, null));
       if (chosen) await assertKindsRemain(tx, kind, target!.projectId === null ? chosen : null);
+      await assertKindNamesSeen(tx, [kind.id, chosen], names);
       // El tipo, bloqueado: quien crea a la vez una tarea con él espera.
       await tx.$queryRaw`SELECT "id" FROM "TaskKind" WHERE "id" = ${kind.id} FOR UPDATE`;
       const count = await tx.task.count({ where: { kindId: kind.id, project: seen } });
