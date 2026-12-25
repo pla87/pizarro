@@ -3,7 +3,7 @@
 // que falla antes de saber su proyecto.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
+import { db, expectFail, expectOk, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
 import { logsAfter, logSearchForms, logWhere, parseLogFilters } from "../../src/lib/log-query";
 import { flushLogs, logEvent } from "../../src/lib/log";
 import { logDetailsShown, logMessageText } from "../../src/lib/log-message";
@@ -410,5 +410,26 @@ describe("lo hecho en un proyecto privado sigue oculto en Logs", () => {
       assert.equal(rows.length, 2);
       for (const r of rows) assert.equal(r.privateProjectId, f.project.id, r.action);
     });
+  }
+});
+
+test("acciones sin sesión que fallan: se anotan diez por minuto y dirección, no una fila por intento", async () => {
+  const request = (globalThis as unknown as { __pzTestRequest: { headers?: Record<string, string> } }).__pzTestRequest;
+  logout();
+  request.headers = { "x-real-ip": "10.9.8.7" };
+  try {
+    for (let i = 0; i < 25; i++) assert.equal(expectFail(await updateTask(`anonima-${i}`, { title: "x" })), "Sesión caducada. Vuelve a iniciar sesión.");
+    // Otra dirección no se queda sin su aviso; quien tiene sesión, todos los suyos.
+    request.headers = { "x-real-ip": "10.9.8.8" };
+    expectFail(await updateTask("anonima", { title: "x" }));
+    const user = await makeUser();
+    await loginAs(user);
+    request.headers = { "x-real-ip": "10.9.8.7" };
+    for (let i = 0; i < 12; i++) expectFail(await updateTask(`con-sesion-${i}`, { title: "x" }));
+    await flushLogs();
+    const count = (ip: string, userId: string | null) => db.appLog.count({ where: { ip, userId, action: "tasks.updateTask" } });
+    assert.deepEqual([await count("10.9.8.7", null), await count("10.9.8.8", null), await count("10.9.8.7", user.id)], [10, 1, 12]);
+  } finally {
+    delete request.headers;
   }
 });
