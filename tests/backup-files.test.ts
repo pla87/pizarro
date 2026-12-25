@@ -309,6 +309,18 @@ test("copia mucho menor que la del destino: se detecta con mínimos (filas y fic
   const smaller = await checkShrink(dest, bad.manifest, newKey);
   assert.deepEqual(smaller.problem, { what: "size", local: bad.manifest.db.bytes, remote: 300_000, stem });
   assert.equal((await checkShrink(dest, { ...bad.manifest, db: { ...bad.manifest.db, bytes: 150_000 } }, newKey)).problem, null, "la mitad justa no bloquea");
+
+  // El destino deja de contestar justo al leer ese manifiesto: no es otra clave ni una copia menor, es la red.
+  for (const [err, cut] of [
+    [Object.assign(new Error("Sin respuesta de S3 en 60 s."), { code: "ETIMEDOUT" }), true],
+    [Object.assign(new Error("S3 GET: HTTP 503"), { status: 503, code: "SlowDown" }), true],
+    [Object.assign(new Error("S3 GET: HTTP 403"), { status: 403, code: "AccessDenied" }), false],
+  ] as const) {
+    const mute: BackupDestination = { id: "dir", label: "x", files: true, put: (k, b) => dest.put(k, b), get: () => Promise.reject(err), head: (k) => dest.head(k), delete: (k) => dest.delete(k), list: (p, o) => dest.list(p, o) };
+    if (cut) await assert.rejects(checkShrink(mute, bad.manifest, key), err);
+    else assert.equal((await checkShrink(mute, bad.manifest, key)).problem?.what, "size", "una clave sin permiso para leer se queda como estaba");
+    assert.equal((await checkShrink(mute, bad.manifest, key, { [stem]: known })).problem?.what, "files", "lo que se sabe de esa copia sigue valiendo");
+  }
 });
 
 test("última copia buena: una copia mucho menor que la última buena no la sustituye; aceptar la reducción vuelve a empezar", () => {
