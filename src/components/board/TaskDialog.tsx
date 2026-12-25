@@ -2630,6 +2630,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
       {editing ? (
         <input
           className="input min-w-0 flex-1 py-0.5 text-sm"
+          aria-label={t("Editar subtarea")}
           value={draft}
           maxLength={MAX_TITLE}
           autoFocus

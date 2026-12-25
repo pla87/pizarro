@@ -16,9 +16,12 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 /** Opciones de un menú. */
 const MENU_ITEMS = '[role^="menuitem"]:not([disabled]):not([aria-disabled="true"])';
 
-/** Elementos con foco dentro de un panel, visibles. */
+/**
+ * A lo que llega Tab dentro de un panel, y lo que tiene ahora el foco. De una paleta de colores (se mueve con las flechas) solo
+ * cuenta el elegido: contando los demás, Tab no llegaba nunca al «último» y salía de la página con el panel abierto.
+ */
 function focusables(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => (el.offsetParent !== null && el.tabIndex >= 0) || el === document.activeElement);
 }
 
 /**

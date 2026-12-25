@@ -1401,6 +1401,20 @@ if (only.includes("focos")) {
   await blocker.getByRole("button", { name: "Quitar el bloqueo" }).focus();
   await p.keyboard.press("Enter");
   await L.eqEventually("FOCOS: quitada, en «Elegir tarea…»", focus, "Elegir tarea…");
+  // La paleta de «Color»: solo el color elegido está en el orden de Tab; al salir se cierra y se sigue desde su botón.
+  const color = dlg.getByRole("button", { name: /^Color: / });
+  await color.focus();
+  await p.keyboard.press("Enter");
+  await p.getByRole("dialog", { name: "Color", exact: true }).waitFor();
+  await L.eqEventually("FOCOS: la paleta se abre en el color elegido", focus, "Sin color");
+  await p.keyboard.press("Tab");
+  await L.checkEventually("FOCOS: Tab cierra la paleta y sigue dentro de la tarea", async () => (await p.getByRole("dialog", { name: "Color", exact: true }).count()) === 0 && (await dlg.evaluate((el) => el.contains(document.activeElement) && el !== document.activeElement)));
+  await color.focus();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Shift+Tab");
+  await p.keyboard.press("Shift+Tab");
+  await L.checkEventually("FOCOS: y Mayús+Tab, igual", async () => (await p.getByRole("dialog", { name: "Color", exact: true }).count()) === 0 && /^Color: /.test(await focus()));
   L.assertNoErrors("FOCOS", [s]);
   await s.ctx.close();
   await L.cleanBoard();
