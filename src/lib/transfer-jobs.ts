@@ -269,11 +269,14 @@ export async function executeJob(job: JobRow): Promise<void> {
   const beat = setInterval(() => progress.beat(), HEARTBEAT_MS);
   beat.unref?.();
   const started = performance.now();
-  const user = await db.user.findUnique({ where: { id: job.userId }, select: { id: true, name: true, email: true, role: true, active: true } }).catch(() => null);
+  const findUser = () => db.user.findUnique({ where: { id: job.userId }, select: { id: true, name: true, email: true, role: true, active: true } });
+  let user: Awaited<ReturnType<typeof findUser>> = null;
   let result: object | null = null;
   let projectId = job.projectId;
   let error: string | null = null;
   try {
+    // Dentro del try y sin tapar el fallo: con la base caída un momento, «No autorizado» no era la razón.
+    user = await findUser();
     if (!user || !user.active) throw new AppError("No autorizado", 401);
     if (job.kind === "EXPORT") result = await runExport(job, user, progress);
     else {

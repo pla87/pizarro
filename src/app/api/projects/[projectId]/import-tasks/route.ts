@@ -34,7 +34,11 @@ export const dynamic = "force-dynamic";
  * de la misma persona.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
-  return withUploadCapHeader(await handlePost(req, ctx));
+  return withUploadCapHeader(await handlePost(req, ctx).catch(async (err: unknown) => {
+    // P. ej. la base no responde al mirar la sesión: decir «sesión caducada» o «sin acceso» mandaba a buscar el fallo donde no era.
+    console.error("[import-tasks]", err);
+    return NextResponse.json({ ok: false, error: (await getT())("Error inesperado. Inténtalo de nuevo.") }, { status: 500 });
+  }));
 }
 
 async function handlePost(req: Request, ctx: { params: Promise<{ projectId: string }> }): Promise<Response> {
@@ -42,9 +46,9 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
   const fail = (status: number, error: string, headers?: Record<string, string>) => NextResponse.json({ ok: false, error: t(error) }, { status, headers });
   if (!isSameOrigin(req)) return fail(403, "Origen no permitido.");
   if (!rateLimit(`import-tasks:ip:${rateIp(clientIp(req.headers))}`, 60, 60_000)) return fail(429, "Demasiadas importaciones seguidas. Espera un momento.", { "Retry-After": "60" });
-  const user = await getCurrentUser().catch(() => null);
+  const user = await getCurrentUser();
   if (!user) {
-    const pending = await getPendingUser().catch(() => null);
+    const pending = await getPendingUser();
     return pending ? fail(403, "Debes elegir una contraseña nueva antes de continuar.") : fail(401, "Sesión caducada. Vuelve a iniciar sesión.");
   }
   const tooBig = () => NextResponse.json({ ok: false, error: t("El texto es demasiado largo para importarlo (máximo {mb} MB).", { mb: TASKS_TEXT_MAX_CHARS / 1_000_000 }) }, { status: 413 });
@@ -55,7 +59,10 @@ async function handlePost(req: Request, ctx: { params: Promise<{ projectId: stri
   // huecos de todos enviando el texto despacio.
   const { projectId } = await ctx.params;
   const pid = v.id.safeParse(projectId);
-  const visible = pid.success && (await assertProjectAccess(user, pid.data).then(() => true, () => false));
+  const visible = pid.success && (await assertProjectAccess(user, pid.data).then(() => true, (err: unknown) => {
+    if (err instanceof AppError) return false;
+    throw err;
+  }));
   if (!visible) return fail(404, "No encontrado o sin acceso.");
   if (!rateLimit(`import-tasks:body:${user.id}`, 10, 60_000)) return fail(429, "Demasiadas importaciones seguidas. Espera un momento.", { "Retry-After": "60" });
   const release = await acquireUploadSlot(user.id, undefined, { declaredBytes: declared, signal: req.signal });

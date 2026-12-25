@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import type { Prisma } from "../../src/generated/prisma/client";
-import { db, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter } from "./helpers";
+import { db, loginAs, makeProject, makeTask, makeUser, waitForLockWaiter, withBrokenQuery } from "./helpers";
 import { POST as attachRoute } from "../../src/app/api/tasks/[taskId]/attachments/route";
 import { POST as importProjectRoute } from "../../src/app/api/projects/import/route";
 import { POST as importTasksRoute } from "../../src/app/api/projects/[projectId]/import-tasks/route";
@@ -20,6 +20,7 @@ import { createDocumentWithinLimit } from "../../src/lib/documents";
 import { AppError } from "../../src/lib/errors";
 import { flushLogs } from "../../src/lib/log";
 import { resetRateLimit } from "../../src/lib/rate-limit";
+import { createExportJob, runNextTransferJob } from "../../src/lib/transfer-jobs";
 
 const ORIGIN = "http://localhost";
 
@@ -290,4 +291,22 @@ test("el acceso se vuelve a mirar al guardar el archivo, con el turno de las sub
   }
   assert.equal(await db.taskAttachment.count({ where: { taskId: task.id } }), 0);
   assert.equal(await db.projectDocument.count({ where: { projectId: f.project.id } }), 0);
+});
+
+test("con la base caída un momento, importar no dice «Sesión caducada» ni exportar «No autorizado»", async () => {
+  const { m, f } = await setup();
+  const send = () => importTasksRoute(
+    new Request(`${ORIGIN}/api/projects/${f.project.id}/import-tasks`, { method: "POST", body: JSON.stringify([{ title: "Una" }]), headers: { origin: ORIGIN, host: "localhost", "content-type": "text/plain" } }),
+    { params: Promise.resolve({ projectId: f.project.id }) },
+  );
+  for (const query of [`s."expiresAt"`, `"Project"."isPrivate" FROM`]) {
+    const res = await withBrokenQuery(query, send);
+    assert.deepEqual([res.status >= 401 && res.status <= 404, ((await res.json()) as { error: string }).error], [false, "Error inesperado. Inténtalo de nuevo."], query);
+  }
+  assert.equal(((await (await send()).json()) as { ok: boolean }).ok, true, "y después funciona");
+
+  await db.projectTransferJob.deleteMany({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
+  const job = await createExportJob(m.id, f.project.id, { attachments: false, scope: "all" });
+  await withBrokenQuery(`"User"."email", "User"."role"::text, "User"."active" FROM "User"`, () => runNextTransferJob());
+  assert.equal((await db.projectTransferJob.findUniqueOrThrow({ where: { id: job.id } })).error, "No se pudo exportar el proyecto.");
 });
