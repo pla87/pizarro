@@ -9,6 +9,8 @@
 //   columna     status, section/column, column, list, stage, state, estado, columna…     (Asana «Section/Column», Notion/GitHub «Status», Wekan «Stage», Kanboard «Column»)
 //   etiquetas   labels, tags, category, categories, etiquetas…                           (Asana/Notion «Tags», GitHub/Wekan «Labels», Kanboard «Category»)
 //   fecha límite due date, due, deadline, date due, fecha límite, vencimiento…           (Asana/Wekan «Due Date», Kanboard «Date Due»)
+//   inicio      start date, start, fecha de inicio…                                      (Asana, ClickUp y Planner «Start date»)
+//   cliente     cliente, client, customer
 //   responsable assignee, assignees, assigned to, owner, members, responsable…, y su email («Assignee Email» de Asana)
 //   prioridad   priority, prioridad                                                      (Urgent/High/Medium/Low, P0-P4, Kanboard 0-3)
 //   coste       coste, cost, importe, precio, price, presupuesto, budget; en euros («1.234,56 €», «$1,200»: numbers.ts)
@@ -23,7 +25,7 @@ import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import { labelKey } from "../name-spaces";
 import { decimalMark, isBlankNumber, parseAmount, parseHours } from "./numbers";
-import { priorityByName, type TaskPriorityValue } from "../task-fields";
+import { MAX_CLIENT, priorityByName, startAfterDue, type TaskPriorityValue } from "../task-fields";
 import { FOREIGN_LIMITS, type ForeignBoard, type ForeignPerson, type ForeignTask } from "./types";
 import { cleanMarkdown, cleanName, cleanTitle, decideDayOrder, fold, isDoneName, mixedDayOrderWarning, parseDay, parseInstant } from "./text";
 
@@ -142,7 +144,7 @@ export function parseCsv(input: string, delimiter?: string, maxRows = Infinity, 
   return rows;
 }
 
-type Field = "title" | "description" | "column" | "labels" | "due" | "assignee" | "assigneeEmail" | "priority" | "archived" | "key" | "parent" | "completed" | "cost" | "estimatedHours" | "actualHours";
+type Field = "title" | "description" | "column" | "labels" | "due" | "assignee" | "assigneeEmail" | "priority" | "archived" | "key" | "parent" | "completed" | "cost" | "estimatedHours" | "actualHours" | "start" | "client";
 
 /** Cabeceras (ya sin acentos ni mayúsculas) de cada campo, en orden de preferencia. */
 const HEADERS: Record<Field, string[]> = {
@@ -151,6 +153,8 @@ const HEADERS: Record<Field, string[]> = {
   column: ["columna", "estado", "status", "list", "lista", "section column", "section", "seccion", "column", "column name", "stage", "etapa", "state", "fase", "board column", "board list", "kanban column", "nombre de la columna"],
   labels: ["etiquetas", "etiqueta", "labels", "label", "tags", "tag", "categorias", "categoria", "categories", "category"],
   due: ["fecha limite", "fecha de vencimiento", "vencimiento", "fecha de entrega", "fecha fin", "fecha de fin", "due date", "due", "deadline", "date due", "target date", "end date", "finish date"],
+  start: ["fecha de inicio", "fecha inicio", "inicio", "start date", "start", "date started"],
+  client: ["cliente", "client", "customer"],
   assignee: ["responsable", "asignado", "asignado a", "asignada a", "asignados", "asignadas", "assignee", "assignees", "assigned to", "assign", "owner", "persona", "person", "members", "miembros"],
   assigneeEmail: [
     "assignee email", "assignee e mail", "email del responsable", "responsable email", "correo del responsable", "asignado email", "owner email", "assigned to email", "email", "e mail", "correo",
@@ -229,7 +233,7 @@ export function foreignPriority(raw: string): TaskPriorityValue | null {
 }
 
 /** Lo que tiene una fila y no cabe en una subtarea (solo título y si está hecha). */
-const SUBTASK_LOSES: Field[] = ["due", "description", "assignee", "assigneeEmail", "labels", "priority", "cost", "estimatedHours", "actualHours"];
+const SUBTASK_LOSES: Field[] = ["due", "description", "assignee", "assigneeEmail", "labels", "priority", "cost", "estimatedHours", "actualHours", "start", "client"];
 
 const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
 /** ¿Está archivada la fila? «Sí», «true»… o la fecha en que se archivó (Linear). */
@@ -307,6 +311,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const warnings: string[] = [];
   const clipped = { n: 0 };
   let badDates = 0;
+  let badStarts = 0;
   let badCosts = 0;
   let badHours = 0;
   let foreignCosts = 0;
@@ -368,7 +373,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   };
 
   // Un solo orden día/mes para toda la columna de fechas (decideDayOrder): no «03/04» de una manera y «03/21» de otra.
-  const dates = decideDayOrder(columns.due ? data.filter((_, i) => !subOf.has(i)).map((r) => cell(r.row, "due")) : [], opts.locale);
+  const dates = decideDayOrder(data.filter((_, i) => !subOf.has(i)).flatMap((r) => [cell(r.row, "due"), cell(r.row, "start")]).filter(Boolean), opts.locale);
 
   // Lo mismo con los decimales de cada columna de cifras («1.234» y «12,5»).
   const marks = Object.fromEntries((["cost", "estimatedHours", "actualHours"] as const).map((f) => [f, columns[f] ? decimalMark(data.map((r) => cell(r.row, f))) : null]));
@@ -419,6 +424,12 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     let due: string | null = null;
     const dueCell = cell(row, "due");
     if (dueCell) { due = parseDay(dueCell, opts.timeZone, dates.order); if (!due) badDates++; }
+    const startCell = cell(row, "start");
+    let start = startCell ? parseDay(startCell, opts.timeZone, dates.order) : null;
+    if (startCell && (!start || startAfterDue(start, due))) {
+      start = null;
+      badStarts++;
+    }
 
     let priority: TaskPriorityValue | null = null;
     const prCell = cell(row, "priority");
@@ -426,7 +437,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
 
     const task: ForeignTask = {
       title: r.title, description, column: columnFor(row), archived: isArchivedCell(cell(row, "archived")),
-      due, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
+      due, start, client: cleanName(cell(row, "client"), MAX_CLIENT) || null, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
       cost: numberCell(row, "cost"), estimatedHours: numberCell(row, "estimatedHours"), actualHours: numberCell(row, "actualHours"),
     };
     if (opts.warnCompleted && !task.archived && isDoneCell(cell(row, "completed"), "") && !isDoneName(cell(row, "column"))) completed++;
@@ -447,10 +458,12 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const dateWarning = dates.mixed ? mixedDayOrderWarning(t, dates.order) : undefined;
   if (dateWarning) warnings.push(dateWarning);
   if (badDates) warnings.push(badDates === 1 ? t("1 fecha límite no se pudo interpretar y se ha ignorado.") : t("{n} fechas límite no se pudieron interpretar y se han ignorado.", { n: badDates }));
+  if (badStarts) warnings.push(badStarts === 1 ? t("1 fecha de inicio no se pudo interpretar (o iba después de la fecha límite) y se ha ignorado.") : t("{n} fechas de inicio no se pudieron interpretar (o iban después de la fecha límite) y se han ignorado.", { n: badStarts }));
   if (subLosses) {
     const names: Partial<Record<Field, string>> = {
       due: t("fecha límite"), description: t("descripción"), assignee: t("responsable"), assigneeEmail: t("responsable"), labels: t("etiquetas"), priority: t("prioridad"),
       cost: t("coste"), estimatedHours: t("horas estimadas"), actualHours: t("horas reales"),
+      start: t("fecha de inicio"), client: t("cliente"),
     };
     const fields = [...new Set(SUBTASK_LOSES.filter((f) => lostFields.has(f)).map((f) => names[f]!))].join(", ");
     warnings.push(subLosses === 1 ? t("1 subtarea traía datos que las subtareas no guardan y no se han importado: {fields}.", { fields }) : t("{n} subtareas traían datos que las subtareas no guardan y no se han importado: {fields}.", { n: subLosses, fields }));

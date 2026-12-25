@@ -25,6 +25,9 @@ export interface ForeignTask {
   archived: boolean;
   /** Fecha límite (día, YYYY-MM-DD). */
   due: string | null;
+  /** Fecha de inicio (nunca después de la límite) y cliente: solo los trae un CSV que tenga esas columnas. */
+  start?: string | null;
+  client?: string | null;
   labels: ForeignLabel[];
   subtasks: { title: string; done: boolean }[];
   /** Comentarios con el autor original ya citado en el texto; la fecha original se conserva si se conoce. */

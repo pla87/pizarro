@@ -152,7 +152,7 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
 
     taskRows.push({
       id, projectId, columnId: columnIds[col]!, title: task.title, description, kindId, position: pos, assigneeId, createdById: user.id,
-      dueDate: task.due ? isoToDate(task.due) : null, priority: task.priority, cost: task.cost ?? null, estimatedHours: task.estimatedHours ?? null, actualHours: task.actualHours ?? null,
+      dueDate: task.due ? isoToDate(task.due) : null, startDate: task.start ? isoToDate(task.start) : null, client: task.client ?? null, priority: task.priority, cost: task.cost ?? null, estimatedHours: task.estimatedHours ?? null, actualHours: task.actualHours ?? null,
       archivedAt: task.archived ? now : null, archivedFromColumnId: task.archived ? columnIds[col]! : null,
     });
     // Una tarea con más etiquetas de las que admite el editor (updateTask: 20) no se podría volver a guardar.
@@ -172,6 +172,8 @@ export async function createProjectFromBoard(board: ForeignBoard, source: Foreig
     ...(board.tasks.some((x) => x.priority) ? ["priority"] : []),
     ...(board.tasks.some((x) => x.cost) ? ["cost"] : []),
     ...(board.tasks.some((x) => x.estimatedHours || x.actualHours) ? ["hours"] : []),
+    ...(board.tasks.some((x) => x.client) ? ["client"] : []),
+    ...(board.tasks.some((x) => x.start) ? ["startDate"] : []),
   ]);
   let projectName = await freeProjectName(user, board.name, t("(importado)"));
   const last = await db.project.findFirst({ orderBy: { position: "desc" }, select: { position: true } });

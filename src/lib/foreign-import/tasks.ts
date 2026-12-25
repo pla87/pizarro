@@ -105,6 +105,8 @@ function fromBoard(board: ForeignBoard, t: T, opts: { skipArchived: boolean }): 
       column: x.column !== null ? board.columns[x.column] : undefined,
       labels: x.labels.map((l) => l.name),
       dueDate: x.due ?? undefined,
+      startDate: x.start ?? undefined,
+      client: x.client ?? undefined,
       priority: x.priority ?? undefined,
       cost: x.cost ?? undefined,
       estimatedHours: x.estimatedHours ?? undefined,
@@ -522,7 +524,7 @@ function normalizeCsv(input: string[][], t: T, opts: { isDoneColumn?: ReadOption
  */
 const JIRA_UNRESOLVED = new Set(["", "unresolved", "sin resolver", "sin resolucion", "no resuelta", "none", "-"]);
 /** Columnas de Jira y de ClickUp que se usan aquí y no llegan a la tarea: no se avisa de que no se han leído. */
-const READ_HEADERS = new Set(["due date text", "status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
+const READ_HEADERS = new Set(["due date text", "start date text", "status category", "categoria de estado", "resolution", "resolucion", "parent summary", "issue id", "id de la incidencia"]);
 /** «Status Category» de una incidencia terminada (en inglés y como la traduce Jira al español). */
 const JIRA_DONE_CATEGORY = new Set(["done", "listo", "hecho", "finalizado", "finalizada", "terminado", "terminada"]);
 

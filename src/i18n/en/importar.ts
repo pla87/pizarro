@@ -63,6 +63,8 @@ export const importar: Record<string, string> = {
   "{n} tarjetas tenían la fecha marcada como cumplida en Trello: aquí pueden salir como vencidas. Revísalas.": "{n} cards had their dates marked as complete in Trello: they may show as overdue here. Check them.",
   "1 texto era más largo de lo permitido y se ha recortado.": "1 text was longer than allowed and has been shortened.",
   "1 archivo adjunto subido a Trello no se ha importado (solo se importan los enlaces).": "1 file uploaded to Trello was not imported (only links are imported).",
+  "1 fecha de inicio no se pudo interpretar (o iba después de la fecha límite) y se ha ignorado.": "1 start date could not be understood (or was after the due date) and was ignored.",
+  "{n} fechas de inicio no se pudieron interpretar (o iban después de la fecha límite) y se han ignorado.": "{n} start dates could not be understood (or were after the due date) and were ignored.",
   "1 fecha límite no se pudo interpretar y se ha ignorado.": "1 due date could not be understood and was ignored.",
   "1 etiqueta de tarea sobraba (máximo {max} por tarea) y no se ha importado.": "1 task label was over the limit ({max} per task) and was not imported.",
   "1 etiqueta tenía un nombre de más de {max} letras y se ha recortado.": "1 label had a name longer than {max} letters and was shortened.",

@@ -171,6 +171,15 @@ describe("CSV", () => {
     assert.deepEqual([of("Maquetar"), of("Revisar")], [[1234.5, 7.5, 2.25], [null, null, null]]);
   });
 
+  test("cliente y fecha de inicio: se guardan y activan sus campos", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const s = await importForeignFile(await file("clientes.csv", "Título;Cliente;Fecha de inicio;Fecha límite\nMaquetar;ACME;2027-01-13;2027-01-20\nRevisar;;;\n"), "csv", asImporter(admin), { isPrivate: false, t, fileName: "clientes" });
+    const p = await load(s.projectId);
+    assert.deepEqual([...p.taskFields].sort(), ["client", "startDate"]);
+    const x = p.tasks.find((y) => y.title === "Maquetar")!;
+    assert.deepEqual([x.client, x.startDate?.toISOString().slice(0, 10), x.dueDate?.toISOString().slice(0, 10)], ["ACME", "2027-01-13", "2027-01-20"]);
+  });
+
   test("una columna terminada que aparece primero («Hecho») queda al final, marcada como terminada, con sus tareas", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const text = "título,estado\nPublicar,Hecho\nRedactar,Por hacer\nRevisar,En curso\nMaquetar,Por hacer\nCerrar contrato,Cerrado\n";
