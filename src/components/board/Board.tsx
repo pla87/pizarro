@@ -57,7 +57,7 @@ import { focusCard, restoreCardFocus } from "./shortcuts";
 import { extendRange, rangeTo, type SelectionRange } from "./rangeSelect";
 import { createMoveTurns } from "./moveTurns";
 import { useReviewGuard } from "./reviewGuard";
-import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
+import { activeFilterCount, EMPTY_FILTERS, filtersKey, parseStoredFilters, readBoardSearch, sanitizeFilters, saveBoardSearch, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "./filters";
 import { Presence, setLivePresence, setLiveProject } from "./Presence";
 import { setLiveStream } from "./taskPresence";
 import { ListView } from "./ListView";
@@ -412,7 +412,16 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const [dropNew, setDropNew] = useState(false);
   const dropNewDepth = useRef(0);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQueryState] = useState("");
+  const setQuery = (next: string) => {
+    setQueryState(next);
+    saveBoardSearch(data.currentUserId, data.project.id, next);
+  };
+  useEffect(() => {
+    // Lo que ya se haya escrito mientras cargaba la página se queda.
+    const frame = requestAnimationFrame(() => setQueryState((now) => now || readBoardSearch(data.currentUserId, data.project.id)));
+    return () => cancelAnimationFrame(frame);
+  }, [data.currentUserId, data.project.id]);
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
   const tabsEdgeRef = useCallback((el: HTMLDivElement | null) => scrollEdges(el), []);
