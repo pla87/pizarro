@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { advanceCursor, announceOnArrival, missedByPing, missedWhileClosed, removalOf, settleIncoming, touchesSubtasks, type IncomingChange, type LiveCursor } from "../src/components/board/remoteChange";
-import { accessDenied } from "../src/lib/project-access-check";
+import { sessionEnded, whatIsLost } from "../src/lib/project-access-check";
 import { mergeSubtasks, rebaseSubtasks, sameSubtasks } from "../src/components/board/subtask-merge";
 
 describe("canal en vivo con acciones propias en vuelo (una subida larga)", () => {
@@ -149,9 +149,9 @@ describe("subtareas del detalle abierto al día con las demás personas", () => 
   });
 });
 
-describe("canal cortado o rechazado: ¿ya no hay acceso al proyecto?", () => {
-  /** Contesta a cada pregunta con lo siguiente de `answers` y devuelve lo decidido y cuántas se hicieron. */
-  async function ask(...answers: (() => Response)[]) {
+describe("canal cortado o rechazado: ¿ya no hay acceso al proyecto, o sesión?", () => {
+  /** Contesta a cada pregunta con lo siguiente de `answers` y devuelve lo decidido y lo que se pidió. */
+  async function ask<T>(decide: () => Promise<T>, answers: (() => Response)[]) {
     const real = globalThis.fetch;
     const urls: string[] = [];
     globalThis.fetch = (async (url: unknown) => {
@@ -159,29 +159,43 @@ describe("canal cortado o rechazado: ¿ya no hay acceso al proyecto?", () => {
       return answers[urls.length - 1]!();
     }) as typeof fetch;
     try {
-      return { denied: await accessDenied("p1", 0), urls };
+      return { decided: await decide(), urls };
     } finally {
       globalThis.fetch = real;
     }
   }
+  const lost = async (...answers: (() => Response)[]) => (await ask(() => whatIsLost("p1", 0), answers)).decided;
   const no = () => Response.json({ access: false });
   const yes = () => Response.json({ access: true });
+  const out = () => new Response("No autorizado", { status: 401 });
   const offline = () => {
     throw new TypeError("Failed to fetch");
   };
 
   test("solo si el servidor lo dice dos veces seguidas", async () => {
-    assert.deepEqual(await ask(no, no), { denied: true, urls: ["/api/projects/p1/access", "/api/projects/p1/access"] });
-    assert.equal((await ask(no, yes)).denied, false, "se lo han devuelto entretanto");
-    assert.deepEqual([(await ask(yes)).denied, (await ask(yes)).urls.length], [false, 1]);
+    assert.deepEqual(await ask(() => whatIsLost("p1", 0), [no, no]), { decided: "access", urls: ["/api/projects/p1/access", "/api/projects/p1/access"] });
+    assert.equal(await lost(no, yes), null, "se lo han devuelto entretanto");
+    const { decided, urls } = await ask(() => whatIsLost("p1", 0), [yes]);
+    assert.deepEqual([decided, urls.length], [null, 1]);
   });
 
-  test("un corte de red, un reinicio, la sesión caducada o un 404 pasajero no cuentan", async () => {
+  test("con la sesión cerrada en otro sitio, o la cuenta desactivada o borrada, se sabe que es la sesión", async () => {
+    assert.equal(await lost(out, out), "session");
+    assert.equal(await lost(out, yes), null, "ha vuelto a entrar entretanto");
+    assert.equal(await lost(out, no), null, "ni una cosa ni la otra, sin confirmar");
+    assert.equal(await lost(no, out), null);
+    // «Mis tareas» y «Avisos» no tienen proyecto: solo miran la sesión.
+    const ended = (...answers: (() => Response)[]) => ask(() => sessionEnded(0), answers).then((r) => r.decided);
+    assert.deepEqual([await ended(out, out), await ended(out, no), await ended(no, no), await ended(offline)], [true, false, false, false]);
+  });
+
+  test("un corte de red, un reinicio o un 404 pasajero no cuentan", async () => {
     const html = () => new Response("<html></html>", { status: 200, headers: { "Content-Type": "text/html" } });
     const status = (n: number) => () => new Response(JSON.stringify({ access: false }), { status: n });
-    for (const answer of [offline, html, status(404), status(401), status(502), status(503), () => Response.json(null), () => Response.json({})]) {
-      assert.equal((await ask(answer)).denied, false);
-      assert.equal((await ask(no, answer)).denied, false, "ni en la segunda");
+    for (const answer of [offline, html, status(404), status(502), status(503), () => Response.json(null), () => Response.json({})]) {
+      assert.equal(await lost(answer), null);
+      assert.equal(await lost(no, answer), null, "ni en la segunda");
+      assert.equal(await lost(out, answer), null, "ni con la sesión");
     }
   });
 });
