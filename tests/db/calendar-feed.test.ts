@@ -620,6 +620,12 @@ describe("calendario suscrito", () => {
       assert.equal(all.filter((r) => r.ip === "203.0.113.7").length, 10);
       assert.equal(all.filter((r) => r.ip === "203.0.113.8").length, 1, "el aluvión de una IP no tapa el error de otra");
       assert.equal((await rows("system.uncaughtErrorLimit")).length, 1);
+      // Una pantalla que falla para todo el mundo gasta el cupo del minuto: los errores de las demás se siguen anotando (hasta 3).
+      for (let i = 0; i < 80; i++) await send(new Error("x"), `198.51.100.${i}`);
+      for (let i = 0; i < 5; i++) await onRequestError(new Error("de otra pantalla"), { path: "/calendar", method: "GET", headers: { "x-forwarded-for": `198.51.100.${100 + i}` } }, { routerKind: "App Router", routePath: "/calendar", routeType: "render" });
+      await flushLogs();
+      assert.equal(await db.appLog.count({ where: { action: "system.uncaughtError", path: "/login" } }), 63);
+      assert.equal(await db.appLog.count({ where: { action: "system.uncaughtError", path: "/calendar" } }), 3);
     } finally {
       if (before === undefined) delete process.env.TRUST_PROXY;
       else process.env.TRUST_PROXY = before;

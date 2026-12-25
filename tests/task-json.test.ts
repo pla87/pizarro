@@ -66,9 +66,9 @@ test("ida y vuelta: lo copiado se lee con los mismos valores; adjuntos no se lee
 });
 
 test("subtareas con casillas dibujadas («☐», «☑») o viñetas de Notas de Apple: sin ellas y con su estado", () => {
-  const parsed = parseTaskJson(JSON.stringify({ title: "Lista", subtasks: "☐ Uno\n☑ Dos\n⁃ Tres\n● ☒ Cuatro" }));
+  const parsed = parseTaskJson(JSON.stringify({ title: "Lista", subtasks: "☐ Uno\n☑ Dos\n⁃ Tres\n● ☒ Cuatro\n❏ Cinco\n☑\ufe0f Seis" }));
   assert.deepEqual(parsed.kind === "task" && parsed.task.subtasks, [
-    { text: "Uno", done: false }, { text: "Dos", done: true }, { text: "Tres", done: false }, { text: "Cuatro", done: true },
+    { text: "Uno", done: false }, { text: "Dos", done: true }, { text: "Tres", done: false }, { text: "Cuatro", done: true }, { text: "Cinco", done: false }, { text: "Seis", done: true },
   ]);
 });
 
@@ -116,6 +116,11 @@ test("JSON de una IA: solo algunos campos, envuelto en { task }, o en una lista 
   assert.deepEqual(parseTaskJson('{"task":{"title":"Dentro","assignee":"ana@example.com"}}'), { kind: "task", task: { title: "Dentro", assignee: { email: "ana@example.com" } }, problems: [] });
   assert.deepEqual(parseTaskJson('[{"title":"En lista","priority":null,"recurrence":"daily"}]'), { kind: "task", task: { title: "En lista", priority: null, recurrence: { rule: "DAILY" } }, problems: [] });
   assert.deepEqual(parseTaskJson('{"title":"T","assignee":"Ana","type":null,"column":null}'), { kind: "task", task: { title: "T", assignee: { name: "Ana" } }, problems: [] });
+});
+
+test("importes de una IA: el símbolo del euro delante o detrás; en otra moneda no se adivina y se dice", () => {
+  const cost = (v: string) => { const p = parseTaskJson(JSON.stringify({ title: "Vale", cost: v })); return p.kind === "task" && (p.task.cost ?? p.problems); };
+  assert.deepEqual(["99,90 €", "1.234,56 €", "€1,234.56", "€ 99,90", "$1,234.56"].map(cost), ["99.90", "1234.56", "1234.56", "99.90", ["cost"]]);
 });
 
 test("valores que no se entienden: el campo se omite y se anota, el resto se lee", () => {

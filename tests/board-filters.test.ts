@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeFilterCount, EMPTY_FILTERS, NO_ASSIGNEE, parseStoredFilters, sanitizeFilters, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "../src/components/board/filters";
+import { activeFilterCount, EMPTY_FILTERS, NO_ASSIGNEE, parseStoredFilters, readBoardSearch, sanitizeFilters, saveBoardSearch, searchTerms, taskMatchesFilters, taskSearchText, type BoardFilters, type SearchNames } from "../src/components/board/filters";
 import type { BoardTask } from "../src/lib/types";
 
 // 2026-10-22 es jueves: la semana va del 19 al 25.
@@ -115,4 +115,22 @@ test("buscador: cada tarea se normaliza una vez por versión; otra versión u ot
   // Otros nombres (p. ej. una etiqueta renombrada): se calcula de nuevo con ellos.
   taskSearchText(a.t, names({ labelName: new Map([["l1", "Maquetación"]]) }));
   assert.equal(a.reads(), 2);
+});
+
+test("lo escrito en el buscador vuelve al recargar: por persona y proyecto, y sin almacenamiento no rompe nada", () => {
+  const store = new Map<string, string>();
+  const g = globalThis as unknown as { window?: unknown };
+  const before = g.window;
+  g.window = { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } };
+  try {
+    saveBoardSearch("u1", "p1", "factura acme");
+    assert.deepEqual([readBoardSearch("u1", "p1"), readBoardSearch("u2", "p1"), readBoardSearch("u1", "p2")], ["factura acme", "", ""]);
+    saveBoardSearch("u1", "p1", " ");
+    assert.equal(store.size, 0, "vacío, se borra");
+    g.window = { get sessionStorage(): never { throw new Error("bloqueado"); } };
+    saveBoardSearch("u1", "p1", "algo");
+    assert.equal(readBoardSearch("u1", "p1"), "");
+  } finally {
+    g.window = before;
+  }
 });

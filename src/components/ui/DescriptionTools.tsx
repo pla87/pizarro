@@ -60,7 +60,7 @@ export function DescriptionTools({ value, onClear, className, max }: { value: st
           {charCount(value).toLocaleString(locale)} / {max!.toLocaleString(locale)}
         </span>
       )}
-      <span role="status" aria-live="polite" className="text-xs text-slate-400">{copied ? t("Copiado") : ""}</span>
+      <span role="status" aria-live="polite" className="text-xs text-slate-500">{copied ? t("Copiado") : ""}</span>
       <span className={cn("flex items-center gap-0.5", !has && "invisible")} aria-hidden={!has}>
           <button
             type="button"

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Prisma } from "../../src/generated/prisma/client";
 import { releaseSearchSql, searchReleaseIds } from "../../src/lib/release-search";
+import { foldedPattern } from "../../src/lib/search-accents";
 import { db, makeProject } from "./helpers";
 
 describe("búsqueda de releases", () => {
@@ -34,6 +35,9 @@ describe("búsqueda de releases", () => {
     assert.deepEqual(await find("nandu desplegable"), [r2.id]);
     assert.deepEqual(await find("listo_ya otra"), [r2.id]);
     assert.deepEqual(await find("menu nandu"), []);
+    // Letras de otras lenguas, sin su signo o con él.
+    const r4 = await mk(f.project.id, 4, "Tienda de Łódź", "- **R4F1** · Envíos a Malmö y Tromsø");
+    for (const q of ["lodz", "Łódź", "tromso", "malmo TROMSØ"]) assert.deepEqual(await find(q), [r4.id], q);
   });
 
   test("con miles de releases (2.000 en el proyecto) el plan usa los índices trigram (no recorre el texto de todas)", async () => {
@@ -60,5 +64,13 @@ describe("búsqueda de releases", () => {
     assert.doesNotMatch(plan, /"Node Type":"Seq Scan"/, plan);
     assert.doesNotMatch(plan, /Release_projectId_deployedAt_idx/, plan);
     assert.deepEqual(await searchReleaseIds(f.project.id, "DESPLEGABLE", 201), [`${f.project.id}_r10`, `${f.project.id}_r1500`]);
+    // Con las variantes de cada letra (foldedPattern) el índice sigue sirviendo, también con tres letras.
+    for (const q of ["ese", "uso", "eso", "estrategias", "strasse", "soren"]) {
+      const lines = await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+        return tx.$queryRaw<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT 1 FROM "Release" WHERE search_fold("title") ~ ${foldedPattern(q)}`;
+      });
+      assert.match(lines.map((r) => r["QUERY PLAN"]).join("\n"), /Index Scan on "Release_title_search_idx"/, q);
+    }
   });
 });

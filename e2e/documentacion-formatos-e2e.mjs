@@ -152,6 +152,25 @@ if (only.includes("relclose")) {
     await dlg.getByRole("button", { name: "Cancelar", exact: true }).click();
     await L.eqEventually(`${M}: de vuelta en el paso 1, «Cancelar» cierra sin preguntar`, () => releaseOpen(page), false, { timeout: 5000 });
     L.eq(`${M}: …sin la pregunta`, await askClose(page).count(), 0);
+
+    // Recargar con el texto retocado: el tablero vuelve a abrir la release en el paso 2, con lo escrito; descartada, ya no vuelve.
+    page.on("dialog", (d) => d.accept().catch(() => {}));
+    dlg = await generate(page);
+    await edit(dlg);
+    const kept = await shown(dlg);
+    await page.reload();
+    await L.liveOpen(page);
+    await L.checkEventually(`${M}: al recargar vuelve el paso 2`, async () => (await releaseOpen(page)) && (await dlg.getByText("Paso 2 de 2").count()) === 1, { timeout: 10000 });
+    if (mode === "WYSIWYG") await dlg.locator("[data-release-editor=rich] .ProseMirror").waitFor({ timeout: 10000 });
+    L.eq(`${M}: …con el texto retocado`, await shown(dlg), kept);
+    L.check(`${M}: …y se puede desplegar`, await dlg.getByRole("button", { name: "Marcar como desplegado" }).isEnabled());
+    await dlg.getByRole("button", { name: "Cerrar", exact: true }).click();
+    await askClose(page).getByRole("button", { name: "Descartar cambios" }).click();
+    await L.eqEventually(`${M}: se descarta como siempre`, () => releaseOpen(page), false, { timeout: 5000 });
+    await page.reload();
+    await L.liveOpen(page);
+    await sleep(500);
+    L.eq(`${M}: …y al recargar ya no vuelve`, await releaseOpen(page), false);
     L.assertNoErrors(M, [s]);
     await s.ctx.close();
   }

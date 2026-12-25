@@ -11,6 +11,7 @@ import { deleteDocument, renameDocument } from "../../src/actions/documents";
 import { DOCUMENTS_MAX_PER_PROJECT } from "../../src/lib/document-kind";
 import { createDocumentWithinLimit, findDocumentForUser, listProjectDocumentsOf, listTrashedDocumentsOf } from "../../src/lib/documents";
 import { createAttachmentWithinLimit } from "../../src/lib/attachment-limit";
+import { classifyHtmlLink } from "../../src/lib/html-doc-links";
 import { purgeProject } from "../../src/lib/project-delete";
 import { storageUsage } from "../../src/lib/storage-usage";
 import { documentPath, saveDocumentFile } from "../../src/lib/uploads";
@@ -321,6 +322,25 @@ describe("documentación: borrar y renombrar", () => {
     // Borrar envía a la papelera: la fila y el fichero siguen hasta la purga (ver documents-trash.test.ts).
     assert.ok((await db.projectDocument.findUniqueOrThrow({ where: { id: doc.id } })).deletedAt);
     await stat(documentPath(doc.id));
+  });
+
+  test("renombrar guarda el nombre anterior, y los enlaces que lo citan siguen llevando a él", async () => {
+    const m = await makeUser();
+    const f = await makeProject({ members: [m] });
+    const doc = await db.projectDocument.create({ data: row(f.project.id, m.id, 4, "paso-2.md") });
+    const link = async () => classifyHtmlLink("paso-2.md#instalar", await listProjectDocumentsOf(f.project.id));
+    await asUser(m, async () => {
+      expectOk(await renameDocument(doc.id, "Instalación.md"));
+      assert.deepEqual(await link(), { type: "document", id: doc.id, hash: "#instalar" });
+      expectOk(await renameDocument(doc.id, "Manual.md"));
+      assert.deepEqual((await listProjectDocumentsOf(f.project.id))[0]!.previousNames, ["Instalación.md", "paso-2.md"]);
+      assert.deepEqual(await link(), { type: "document", id: doc.id, hash: "#instalar" });
+      // Otro que se llame ahora así tiene preferencia; en la papelera, vuelve a valer el renombrado.
+      const newer = await db.projectDocument.create({ data: row(f.project.id, m.id, 4, "paso-2.md") });
+      assert.deepEqual(await link(), { type: "document", id: newer.id, hash: "#instalar" });
+      expectOk(await deleteDocument(newer.id));
+      assert.deepEqual(await link(), { type: "document", id: doc.id, hash: "#instalar" });
+    });
   });
 
   // Antes, «   » o «...» se guardaban como «documento» sin avisar (el saneado ponía el nombre por defecto).

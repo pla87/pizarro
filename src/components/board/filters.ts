@@ -37,6 +37,29 @@ export function filtersKey(userId: string, projectId: string): string {
   return `pz:board-filters:${userId}:${projectId}`;
 }
 
+const searchKey = (userId: string, projectId: string): string => `pz:board-search:${userId}:${projectId}`;
+
+/**
+ * Lo escrito en el buscador del tablero: vuelve al recargar, como los filtros, por persona y proyecto. A diferencia de ellos,
+ * solo en esta pestaña (sessionStorage): una búsqueda de otro día no esconde tarjetas al volver.
+ */
+export function readBoardSearch(userId: string, projectId: string): string {
+  try {
+    return window.sessionStorage.getItem(searchKey(userId, projectId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveBoardSearch(userId: string, projectId: string, text: string): void {
+  try {
+    if (text.trim()) window.sessionStorage.setItem(searchKey(userId, projectId), text);
+    else window.sessionStorage.removeItem(searchKey(userId, projectId));
+  } catch {
+    // Sin almacenamiento: la búsqueda vale igualmente hasta recargar.
+  }
+}
+
 const strings = (v: unknown, max = 100): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string"))].slice(0, max) : []);
 
 /** Lee lo guardado en localStorage; cualquier cosa rara da «sin filtros». */

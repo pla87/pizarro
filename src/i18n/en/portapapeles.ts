@@ -159,4 +159,7 @@ export const portapapeles: Record<string, string> = {
   // Importar de Jira: incidencias resueltas
   "1 incidencia resuelta no se importa.": "1 resolved issue is not imported.",
   "{n} incidencias resueltas no se importan.": "{n} resolved issues are not imported.",
+  // Por qué está apagado «Importar tareas»
+  "Para importar, pega antes las tareas o elige un fichero.": "To import, paste the tasks or choose a file first.",
+  "Aquí no se ve ninguna tarea: tiene que ser un JSON de tareas o un CSV con cabecera.": "No tasks found here: it has to be a JSON of tasks or a CSV with a header row.",
 };

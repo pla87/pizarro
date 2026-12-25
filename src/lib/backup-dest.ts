@@ -453,10 +453,18 @@ export interface DestShrink {
   stem: string;
 }
 
+/** ¿El destino no ha contestado (un corte de red, un 5xx, demasiadas peticiones)? Más tarde puede ir bien: no dice nada de la copia. */
+function isNoAnswer(err: unknown): boolean {
+  const { code, status } = (err ?? {}) as { code?: string | null; status?: number };
+  if (status !== undefined) return status >= 500 || status === 429;
+  return /^(ETIMEDOUT|ECONN|EPIPE|EAI_AGAIN|ENOTFOUND|EHOST|ENET|ESTALE|ERR_STREAM)/.test(code ?? "");
+}
+
 /**
  * Compara `manifest` con la copia más reciente del destino (si es otra): el problema si es mucho menor, o null. Si el
  * manifiesto del destino no se puede leer (al cambiar BACKUP_KEY, el de la clave anterior), vale lo que se sabía de esa
- * copia (`known`, de status.json) y, si no se sabía nada, lo que ocupa su volcado; `unreadable` lo explica.
+ * copia (`known`, de status.json) y, si no se sabía nada, lo que ocupa su volcado; `unreadable` lo explica. Si lo que pasa
+ * es que el destino no contesta, lanza ese error: comparar por lo que ocupa daría un aviso de datos perdidos sin motivo.
  */
 export async function checkShrink(
   dest: BackupDestination, manifest: FullManifest, key: Buffer, known: Readonly<Record<string, Omit<CopySummary, "stem">>> = {},
@@ -469,6 +477,7 @@ export async function checkShrink(
   } catch (err) {
     const before = known[latest.stem];
     if (!before) {
+      if (isNoAnswer(err)) throw err;
       const [local, bytes] = [manifest.db.bytes, latest.dumpBytes];
       const smaller = bytes >= SHRINK_MIN_DUMP_BYTES && local < bytes / 2;
       return { problem: smaller ? { what: "size", local, remote: bytes, stem: latest.stem } : null, unreadable: `${latest.stem}: ${err instanceof Error ? err.message : err}` };

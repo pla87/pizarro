@@ -1,7 +1,8 @@
 // Pegar en las tareas (R43C2 y tablas): una imagen pegada se adjunta una sola vez y sin avisos, esté el foco en el título,
 // la descripción, una subtarea o fuera de cualquier caja (nueva tarea y detalle); una imagen que el evento da vacía se
 // recupera del portapapeles; el texto de Office no adjunta su «foto»; y las tablas HTML (Word, Google Docs, una web)
-// entran como tabla Markdown sin cambiar el resto del pegado ni el pegado de Markdown en texto plano.
+// entran como tabla Markdown sin cambiar el resto del pegado ni el pegado de Markdown en texto plano. Y soltar un archivo fuera de
+// las zonas que los aceptan (ronda 95): no lo abre el navegador y un aviso dice dónde se puede.
 //
 // Con la base pz_qa preparada por la suite y un servidor arrancado:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node pegar-e2e.mjs
@@ -311,6 +312,42 @@ try {
   await p.keyboard.press("Alt+s");
   await L.eqEventually("MARKDOWN: se guarda", () => desc("Hoja en Markdown"), "Ventas:\n\n| Mes | Total |\n| --- | --- |\n| Enero | 1.200 |");
   await L.q(`UPDATE "User" SET "editorMode"='WYSIWYG'`);
+
+  // Soltar un archivo donde nadie lo recoge: el navegador no lo abre (se salía de la aplicación) y un aviso dice dónde se puede.
+  const STRAY = "Aquí no se pueden soltar archivos. Suéltalos en una tarea del tablero o en Documentación.";
+  const { id: pid } = await L.project();
+  /** Suelta un archivo sobre `selector`; `own`: arrastrado desde la propia página (una imagen). Devuelve si se ha frenado al navegador. */
+  const dropOn = (selector, own = false) =>
+    p.evaluate(([selector, own]) => {
+      const el = document.querySelector(selector);
+      const dt = new DataTransfer();
+      dt.items.add(new File(["hola"], "nota.txt", { type: "text/plain" }));
+      const fire = (type) => el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+      if (own) fire("dragstart");
+      const stopped = ["dragenter", "dragover", "drop"].map((type) => !fire(type)).slice(1);
+      if (own) fire("dragend");
+      return stopped;
+    }, [selector, own]);
+  const stray = () => p.locator("[data-toasts]").getByText(STRAY, { exact: true }).count();
+  for (const [where, url, selector] of [["Avisos", "/notifications", "main"], ["un día del Calendario", "/calendar", "[data-day]"], ["el menú del tablero", `/p/${pid}`, "aside"]]) {
+    await L.goto(p, `${L.BASE}${url}`);
+    await p.locator(selector).first().waitFor();
+    await sleep(500);
+    L.eq(`SOLTAR en ${where}: el navegador no abre el archivo`, await dropOn(selector), [true, true]);
+    await L.eqEventually(`SOLTAR en ${where}: se avisa de dónde se puede`, stray, 1);
+  }
+  await L.goto(p, `${L.BASE}/notifications`);
+  await sleep(500);
+  await dropOn("main", true);
+  await sleep(300);
+  L.eq("SOLTAR: una imagen de la propia página no da aviso", await stray(), 0);
+  // Las zonas que sí los aceptan siguen igual: Documentación los sube, y el campo de «Importar desde un archivo» los recibe él.
+  await L.goto(p, `${L.BASE}/p/${pid}/docs`);
+  await sleep(500);
+  await dropOn("main");
+  await L.eqEventually("SOLTAR en Documentación: se sube", async () => (await L.q(`SELECT count(*)::int n FROM "ProjectDocument" WHERE "projectId"=$1 AND name='nota.txt'`, [pid]))[0].n, 1, { timeout: 10000 });
+  L.eq("SOLTAR en Documentación: sin el aviso", await stray(), 0);
+  await L.q(`DELETE FROM "ProjectDocument" WHERE "projectId"=$1 AND name='nota.txt'`, [pid]);
 
   L.assertNoErrors("PEGADO", [s]);
 } finally {

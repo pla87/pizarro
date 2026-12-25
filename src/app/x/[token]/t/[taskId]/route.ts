@@ -5,7 +5,7 @@ import { clientIp } from "@/lib/request";
 import { isRowId } from "@/lib/row-id";
 import { SHARE_PAGE_CSP, shareFormAllowed, type ShareNotice, shareResponseHeaders } from "@/lib/share-out-core";
 import { applyShareChange, noteShareUse, resolveShareToken, shareIpAllowed, shareLocaleOrDefault } from "@/lib/share-out";
-import { shareDownHtml, shareUnsentHtml } from "@/lib/share-out-page";
+import { SHARE_NOTICE_HASH, shareDownHtml, shareUnsentHtml } from "@/lib/share-out-page";
 import { readBodyLimited } from "@/lib/upload-slots";
 
 export const runtime = "nodejs";
@@ -19,8 +19,9 @@ export const dynamic = "force-dynamic";
 /** Un comentario de 2.000 caracteres (en un formulario, hasta 9 bytes cada uno: «汉» viaja como «%E6%B1%89») y los demás campos, con margen. */
 const MAX_BODY = 32 * 1024;
 
-const back = (token: string, query = "", hash = "") =>
-  new Response(null, { status: 303, headers: { ...shareResponseHeaders(), Location: `/x/${encodeURIComponent(token)}${query}${hash}` } });
+/** De vuelta a la página. Con aviso (`?m=…`), hasta él: está en la tarjeta de su tarea y recibe el foco (SHARE_NOTICE_HASH). */
+const back = (token: string, query = "") =>
+  new Response(null, { status: 303, headers: { ...shareResponseHeaders(), Location: `/x/${encodeURIComponent(token)}${query}${query && SHARE_NOTICE_HASH}` } });
 const plain = (text: string, status: number) => new Response(text, { status, headers: { ...shareResponseHeaders(), "Content-Type": "text/plain; charset=utf-8" } });
 
 async function readForm(req: Request): Promise<FormData | URLSearchParams> {
@@ -77,7 +78,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   }
   if (!isRowId(taskId)) return back(token, "?m=gone");
   const start = performance.now();
-  const hash = `#t-${encodeURIComponent(taskId)}`;
   // `t`: la tarea a la que se refiere el aviso, para pintarlo en su tarjeta (el servidor no ve el `#`).
   const msg = (m: string) => `?m=${m}&t=${encodeURIComponent(taskId)}`;
   // El cuerpo: demasiado grande, demasiado lento o mal formado (un multipart roto hace que formData() lance un
@@ -86,7 +86,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   try {
     form = await readForm(req);
   } catch {
-    return back(token, msg("invalid"), hash);
+    return back(token, msg("invalid"));
   }
   const field = (name: string) => {
     const v = form.get(name);
@@ -105,5 +105,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string;
   // Hacer algo en la página también es usarla (si no se puede apuntar, el cambio ya está hecho: no es un 500).
   await noteShareUse(resolved.share).catch((err) => console.error("[share-out] uso", err));
   const comment = notice === "comment" ? null : commentOf(form);
-  return comment === null ? back(token, msg(notice), hash) : unsent(`/x/${encodeURIComponent(token)}${hash}`, comment, notice);
+  return comment === null ? back(token, msg(notice)) : unsent(`/x/${encodeURIComponent(token)}#t-${encodeURIComponent(taskId)}`, comment, notice);
 }

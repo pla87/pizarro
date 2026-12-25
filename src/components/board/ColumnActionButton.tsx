@@ -25,7 +25,7 @@ export const OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
  */
 function OffReason({ id, text }: { id: string; text?: string }) {
   if (!text) return null;
-  return <p id={id} data-column-action-reason className="mt-1 text-center text-xs text-slate-500 dark:text-slate-400">{text}</p>;
+  return <p id={id} data-column-action-reason className="mt-1 text-center text-xs text-slate-600 dark:text-slate-400">{text}</p>;
 }
 
 /**

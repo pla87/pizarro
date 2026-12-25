@@ -651,6 +651,21 @@ describe("WhatsApp: código de verificación y topes", () => {
     assert.equal(view.active, true);
     assert.match(view.authError?.message ?? "", /^WhatsApp 401 \(190\): Error validating access token/);
     assert.equal(JSON.stringify(view).includes(WA_TOKEN), false);
+    // Tras reiniciar el servidor (sin nada en memoria) lo sigue diciendo; con otro token en WHATSAPP_TOKEN, ya no.
+    delete (globalThis as unknown as Record<string, unknown>).__pizarroMessagingConfig;
+    delete (globalThis as unknown as Record<string, unknown>).__pizarroWhatsappAuth;
+    assert.deepEqual((await getMessagingAdminView()).whatsapp.authError, view.authError);
+    const stored = await db.appState.findMany({ where: { key: { startsWith: "whatsapp." } } });
+    await db.appState.deleteMany({ where: { key: { in: ["whatsapp.tokenEnc", "whatsapp.tokenLast4"] } } });
+    process.env.WHATSAPP_TOKEN = `${WA_TOKEN}DelServidor`;
+    try {
+      const other = (await getMessagingAdminView()).whatsapp;
+      assert.deepEqual([other.active, other.authError], [true, null]);
+    } finally {
+      delete process.env.WHATSAPP_TOKEN;
+      await db.appState.createMany({ data: stored, skipDuplicates: true });
+      await reloadMessagingConfig();
+    }
     // Otro fallo (un 5xx) no lo borra; un envío bien, sí.
     replies.graph = () => new Response(JSON.stringify({ error: { message: "Service Unavailable", code: 1 } }), { status: 503 });
     await mention();

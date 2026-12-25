@@ -257,6 +257,17 @@
     outline: 3px solid var(--color-focus);
     outline-offset: 2px;
   }
+  /* El texto de ejemplo de los campos se lee igual que el secundario (4,5:1 o más; con slate-400, 2,6:1 en claro). */
+  input, textarea {
+    &::placeholder {
+      color: var(--color-slate-500);
+    }
+    @variant dark {
+      &::placeholder {
+        color: var(--color-slate-400);
+      }
+    }
+  }
   /*
    * Solo con ratón o panel táctil (puntero principal fino). En pantallas táctiles se deja la del sistema: con estilo
    * propio, Chrome de Android dibuja una barra fija al lado de cada lista que se desplaza (las columnas del tablero);
@@ -328,7 +339,7 @@ body {
   @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100;
 }
 @utility input {
-  @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-focus focus:ring-3 focus:ring-focus/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400 dark:disabled:placeholder:text-slate-400;
+  @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-focus focus:ring-3 focus:ring-focus/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400;
 }
 @utility label {
   @apply mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400;
@@ -710,6 +721,11 @@ body:has(> [data-pz-modal] ~ [data-pz-modal][data-pz-side="center"]) > button[da
   :is([aria-pressed="true"], [role="radio"][aria-checked="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"]):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+  /* Los botones que solo se distinguen por su fondo de color (los principales, los de borrar y los flotantes): sin él
+     quedaban como un texto suelto. Más grueso que el borde de los secundarios. */
+  .btn-primary, .btn-danger, :is(a, button):is(.bg-brand-600, .bg-red-600) {
+    border: 2px solid ButtonText;
   }
 }
 

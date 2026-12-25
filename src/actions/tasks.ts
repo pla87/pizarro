@@ -37,7 +37,7 @@ import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
-import { ACCENTED, foldAccents, foldedContains, searchWords, UNACCENTED } from "@/lib/search-accents";
+import { ACCENTED, foldAccents, foldedPattern, searchWords, UNACCENTED } from "@/lib/search-accents";
 import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
@@ -1251,7 +1251,7 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
   // ACCENTED y UNACCENTED son constantes del código sin comillas: van como literales para que la expresión sea la del índice.
   const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${Prisma.raw(`'${ACCENTED}'`)}, ${Prisma.raw(`'${UNACCENTED}'`)})`;
   /** Con todas las palabras de lo buscado, en cualquier orden. */
-  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} LIKE ${foldedContains(w)}`), " AND ");
+  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} ~ ${foldedPattern(w)}`), " AND ");
   const after = cursor ? Prisma.sql`AND (t."archivedAt" < ${cursor.archivedAt} OR (t."archivedAt" = ${cursor.archivedAt} AND t."id" < ${cursor.id}))` : Prisma.empty;
   const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
     WHERE rt."taskId" = ${taskId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1}))`;
@@ -2149,10 +2149,11 @@ export async function addComment(taskId: string, body: string, parentId?: string
       if (found.authorId !== user.id || found.taskId !== taskId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
       return found;
     };
-    // Quien comenta sigue la tarea. Avisos: menciones, respuesta al autor del comentario y a quien la sigue (sin repetir a nadie).
-    const announce = async (comment: { id: string; body: string }, answered: string | null | undefined) => {
+    // Quien comenta sigue la tarea (devuelve si ha empezado ahora). Avisos: menciones, respuesta al autor del comentario y a
+    // quien la sigue (sin repetir a nadie).
+    const announce = async (comment: { id: string; body: string }, answered: string | null | undefined): Promise<boolean> => {
       const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(comment.body), text: comment.body, commentId: comment.id });
-      await followTask(taskId, [user.id]);
+      const began = (await followTask(taskId, [user.id])) > 0;
       const notified = [user.id, ...mentioned];
       if (answered && !notified.includes(answered)) {
         const { recipients } = await notifyTask({ type: "REPLY", actorId: user.id, taskId, projectId, recipientIds: [answered], excerpt: makeExcerpt(comment.body), commentId: comment.id });
@@ -2160,6 +2161,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
       }
       const followers = await taskFollowerIds(taskId, notified);
       if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(comment.body), commentId: comment.id });
+      return began;
     };
     const answeredId = (id: string) => db.taskComment.findFirst({ where: { id, taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } });
     // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
@@ -2198,8 +2200,9 @@ export async function addComment(taskId: string, body: string, parentId?: string
       }
       throw err;
     }
-    addUndo({ t: "comment.remove", id: comment.id });
-    await announce(comment, parent?.authorId);
+    const undo: UndoOp = { t: "comment.remove", id: comment.id };
+    addUndo(undo);
+    if (await announce(comment, parent?.authorId)) undo.follow = true;
     describeAction(parent ? "Respondió a un comentario en «{title}»" : "Comentó en «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
     return toCommentInfo(comment);
   });

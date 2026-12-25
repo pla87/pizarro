@@ -12,7 +12,7 @@ export async function onRequestError(
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers ?? {})) if (value !== undefined) headers.set(name, String(value));
   const ip = clientIpOrNull(headers);
-  const row = requestErrorRow(err, ip ?? "unknown");
+  const row = requestErrorRow(err, ip ?? "unknown", context.routePath);
   if (row === "no") return;
   if (row === "last") {
     logEvent({ level: "warn", category: "system", action: "system.uncaughtErrorLimit", label: { k: "Demasiados errores seguidos en las peticiones: durante un minuto, los siguientes solo salen en la consola del servidor." }, ip });

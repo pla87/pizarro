@@ -2,9 +2,10 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { describeAction } from "./action-context";
-import { APP_SHORT_NAME_KEY, getAppIcon, getAppShortName, setAppIcon, setAppShortName } from "./app-icon";
-import { APP_ICON_ACCENTS, APP_ICON_LABEL, cleanAppShortName } from "./app-icon-core";
-import { appStateVersion, assertVersion } from "./edit-conflict";
+import { APP_ICON_KEY, APP_SHORT_NAME_KEY, getAppShortName, setAppIcon, setAppShortName } from "./app-icon";
+import { APP_ICON_ACCENTS, APP_ICON_LABEL, cleanAppShortName, DEFAULT_APP_ICON, parseAppIcon } from "./app-icon-core";
+import { db } from "./db";
+import { appStateVersion, assertFieldsSeen, assertVersion } from "./edit-conflict";
 import { AppError } from "./errors";
 import { inTurn } from "./in-turn";
 import { requireAdmin } from "./session";
@@ -14,16 +15,22 @@ import { requireAdmin } from "./session";
  * y la ruta /api/admin/app-icon (el guardado con sendBeacon al cerrar la pestaña), las dos dentro de
  * runAction({ name: "settings.saveAppIcon" }). La ruta no importa la acción: si un módulo "use server" entra en una ruta,
  * Next puede reenviar a esa ruta las llamadas a la acción hechas desde una página que no la incluye, y no se ejecutan.
+ * `seen`: el color que había al elegirlo (seenFields); si otro administrador ha puesto otro entretanto, no se pisa y se avisa.
  */
-export async function changeAppIcon(accent: string) {
+export async function changeAppIcon(accent: string, seen?: unknown) {
   await requireAdmin();
   const next = z.enum(APP_ICON_ACCENTS, { error: "Color no válido." }).parse(accent);
-  const prev = await getAppIcon();
-  await setAppIcon(next);
-  describeAction("Cambió el color del icono de la app de {from} a {to}", { from: { k: APP_ICON_LABEL[prev] }, to: { k: APP_ICON_LABEL[next] } });
-  // El favicon y el apple-touch-icon van en el <head> de todas las páginas.
-  revalidatePath("/", "layout");
-  return { accent: next };
+  return inTurn("settings", async () => {
+    // Leído ahora, sin la memoria de 30 s: es con lo que se compara.
+    const row = await db.appState.findUnique({ where: { key: APP_ICON_KEY }, select: { value: true } });
+    const prev = parseAppIcon(row?.value) ?? DEFAULT_APP_ICON;
+    assertFieldsSeen(seen, { accent: next }, { accent: prev });
+    await setAppIcon(next);
+    describeAction("Cambió el color del icono de la app de {from} a {to}", { from: { k: APP_ICON_LABEL[prev] }, to: { k: APP_ICON_LABEL[next] } });
+    // El favicon y el apple-touch-icon van en el <head> de todas las páginas.
+    revalidatePath("/", "layout");
+    return { accent: next };
+  });
 }
 
 /**

@@ -241,6 +241,9 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
     setBusyId(null);
     if (!res.ok) return failed(d.id, res);
     toast(d.pinnedAt ? t("Quitado de «Notas generales»") : t("Fijado en «Notas generales»"));
+    // Su fila pasa a la otra lista: el foco va con ella, al mismo «⋯» (antes se perdía o caía en el documento de al lado).
+    const more = () => document.querySelector<HTMLElement>(`[data-doc-menu="${d.id}"]`);
+    focusWhenGone(more(), more);
     safeRefresh();
   }
 
@@ -453,7 +456,7 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
           label={t("Más acciones de «{name}»", { name: d.name })}
           panelClassName="w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-slate-200 bg-white p-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"
           trigger={({ props }) => (
-            <button type="button" className="btn-icon" aria-label={t("Más acciones de «{name}»", { name: d.name })} title={t("Más acciones")} data-testid="doc-menu-btn" {...props}>
+            <button type="button" className="btn-icon" aria-label={t("Más acciones de «{name}»", { name: d.name })} title={t("Más acciones")} data-testid="doc-menu-btn" data-doc-menu={d.id} {...props}>
               <MoreHorizontal size={18} aria-hidden />
             </button>
           )}
@@ -662,7 +665,13 @@ export function DocsManager({ projectId, projectName, documents: listed, trashed
       {open && !showTrash && (
         <DocViewer
           key={open.id} doc={open} docs={documents} fromLink={open.id === initialOpenId} projectId={projectId} currentUserId={currentUserId} editorMode={editorMode}
-          second={second} users={users} fileMaxMb={fileMaxMb} isNew={open.id === freshId} onPin={() => void togglePin(open)} pinBusy={busyId === open.id} onClose={() => { setOpenId(null); setFreshId(null); }}
+          second={second} users={users} fileMaxMb={fileMaxMb} isNew={open.id === freshId} onPin={() => void togglePin(open)} pinBusy={busyId === open.id}
+          onClose={() => {
+            // Fijada (o desfijada) desde aquí, la fila que lo abrió ya no es la misma: el foco vuelve a la de ahora.
+            focusWhenGone(document.activeElement, () => document.querySelector<HTMLElement>(`[data-doc-open="${open.id}"]`));
+            setOpenId(null);
+            setFreshId(null);
+          }}
           onDiscarded={(id) => { setCreated((c) => (c?.id === id ? null : c)); safeRefresh(); }}
           onMoved={(id) => { movedId.current = id; }}
         />
@@ -806,7 +815,7 @@ function DocViewer({ doc, docs, fromLink, projectId, currentUserId, editorMode, 
           <span className="flex flex-wrap gap-2">
             <button
               // Sin aria-pressed: la etiqueta ya dice lo que hará (con las dos cosas el lector anunciaba el estado dos veces).
-              type="button" className="btn-secondary" onClick={onPin} disabled={pinBusy} data-testid="doc-viewer-pin"
+              type="button" className="btn-secondary" onClick={pinBusy ? undefined : onPin} aria-disabled={pinBusy || undefined} data-testid="doc-viewer-pin"
               title={doc.pinnedAt ? t("Quitar de «Notas generales»") : t("Fijar en «Notas generales»")}
               aria-label={doc.pinnedAt ? t("Quitar de «Notas generales»") : t("Fijar en «Notas generales»")}
             >

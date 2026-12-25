@@ -1345,19 +1345,27 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
       // Escritorio: la altura se adapta al contenido (tope = viewport); con mucho contenido hace scroll la columna principal
       // (o, si la de campos no cabe, el cuerpo entero: ver `flow`).
       header={
-        <div className="relative flex flex-wrap items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
-          {/* Con la letra grande los botones pasan a otra línea: el título (al menos 8rem) no se queda en «T…». */}
-          {backTask ? (
-            <div className="flex min-w-32 flex-1 flex-col">
-              <button type="button" className="mb-1 flex max-w-full items-center gap-1 self-start text-xs text-brand-600 hover:underline dark:text-brand-300" onClick={() => goToTask(backTask.id, false)} data-task-back>
-                <ArrowLeft size={13} className="shrink-0" aria-hidden />
-                <span className="truncate">{t("Volver a «{title}»", { title: mentionsToPlain(backTask.title) })}</span>
-              </button>
+        <div className="relative flex items-start gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+          {/* Con la letra grande o en una pantalla muy estrecha los botones pasan a otra línea: el título (al menos 8rem) no se
+              queda en «T…». La X va aparte: sigue siempre arriba a la derecha, en la fila del título. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2 max-[22rem]:gap-1">
+            {backTask ? (
+              <div className="flex min-w-32 flex-1 flex-col">
+                <button type="button" className="mb-1 flex max-w-full items-center gap-1 self-start text-xs text-brand-600 hover:underline dark:text-brand-300" onClick={() => goToTask(backTask.id, false)} data-task-back>
+                  <ArrowLeft size={13} className="shrink-0" aria-hidden />
+                  <span className="truncate">{t("Volver a «{title}»", { title: mentionsToPlain(backTask.title) })}</span>
+                </button>
+                <TitleField value={title} onChange={setTitle} onCommit={commitTitle} users={board.users} />
+              </div>
+            ) : (
               <TitleField value={title} onChange={setTitle} onCommit={commitTitle} users={board.users} />
-            </div>
-          ) : (
-            <TitleField value={title} onChange={setTitle} onCommit={commitTitle} users={board.users} />
-          )}
+            )}
+            {/* Móvil: el detalle ocupa la pantalla y tapa la cabecera; deshacer y rehacer (de esta tarea) van aquí. */}
+            {mobile && <UndoButton projectId={board.project.id} inDialog className="ml-auto shrink-0" />}
+            {/* Copiar e importar la tarea como JSON (también para quien no usa el teclado: en el móvil no hay Ctrl+C / Ctrl+V).
+                Por debajo de `sm`, juntos en un botón «⋯» para dejar sitio al título. */}
+            <TaskJsonButtons onCopy={() => void copyTask()} onImport={pasteTask} shortcuts={{ copy: !mobile, paste: !mobile }} compactOnMobile className="ml-auto flex shrink-0 items-center" />
+          </div>
           {/* «Guardando… / Guardado»: aviso flotante sobre la línea inferior de la cabecera, a la derecha. Absoluto: no quita
               ancho al título ni tapa el micrófono, y su mitad inferior cae en el margen superior del cuerpo (sin texto). */}
           <span
@@ -1376,15 +1384,10 @@ export function TaskDialog({ task, onClose: close, side, onAddSecond, onAddSecon
               <><Check size={12} /> {notice ?? t("Guardado")}</>
             )}
           </span>
-          {/* Móvil: el detalle ocupa la pantalla y tapa la cabecera; deshacer y rehacer (de esta tarea) van aquí. */}
-          {mobile && <UndoButton projectId={board.project.id} inDialog className="ml-auto shrink-0" />}
-          {/* Copiar e importar la tarea como JSON (también para quien no usa el teclado: en el móvil no hay Ctrl+C / Ctrl+V).
-              Por debajo de `sm`, juntos en un botón «⋯» para dejar sitio al título. */}
-          <TaskJsonButtons onCopy={() => void copyTask()} onImport={pasteTask} shortcuts={{ copy: !mobile, paste: !mobile }} compactOnMobile />
           {/* Fuera del orden de Tab (Título → descripción directo); Escape también cierra. */}
           {/* Sin quitar el foco al pulsarla: así el campo en edición sigue abierto mientras se pregunta (si hace falta) y se
               decide entonces si guardarlo o descartarlo, igual que con Escape, clic fuera o atrás. */}
-          <button type="button" className="btn-icon" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => void requestClose()} aria-label={t("Cerrar")}>
+          <button type="button" className="btn-icon shrink-0" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => void requestClose()} aria-label={t("Cerrar")}>
             <X size={18} />
           </button>
         </div>
@@ -2284,7 +2287,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
                     : t("Tipo cambiado; falta guardar la descripción")}
               </span>
             ) : (
-              <span className="ml-auto self-center text-xs text-slate-400 max-sm:hidden">{t("Ctrl+Enter para guardar")}</span>
+              <span className="ml-auto self-center text-xs text-slate-500 max-sm:hidden">{t("Ctrl+Enter para guardar")}</span>
             )}
           </div>
         </div>
@@ -2667,7 +2670,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         />
       ) : (
         <span
-          className={cn("min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-400 line-through")}
+          className={cn("min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-500 line-through")}
           tabIndex={0}
           aria-label={t("{title} (Enter o F2 para editar)", { title: s.title })}
           onDoubleClick={startEdit}
@@ -2728,7 +2731,7 @@ function GoogleLinks({ detail, setDetail, onCreate, taskId, canCreate }: {
         )}
       </div>
       {links.length === 0 ? (
-        <p className="truncate text-xs text-slate-400">
+        <p className="truncate text-xs text-slate-500">
           {t("Sin documentos · escribe")} <code>@docs</code>, <code>@sheets</code> {t("o")} <code>@slides</code>
         </p>
       ) : (

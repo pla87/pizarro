@@ -6,6 +6,7 @@ import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
 import { logsAfter, logSearchForms, logWhere, parseLogFilters } from "../../src/lib/log-query";
 import { flushLogs, logEvent } from "../../src/lib/log";
+import { accentPattern } from "../../src/lib/search-accents";
 import { logDetailsShown, logMessageText } from "../../src/lib/log-message";
 import { updateAccent, updateLocale, updateTheme } from "../../src/actions/profile";
 import { makeT } from "../../src/i18n/core";
@@ -79,6 +80,7 @@ describe("búsqueda sin tildes", () => {
         { action: "d", message: "Otra persona", messageEn: null },
         { action: "e", category: "client", message: "Error en el navegador", messageEn: null, details: { error: "No está el botón de Zoë" } },
         { action: "f", message: "zap y zip", messageEn: null },
+        { action: "g", message: "Łukasz Sørensen, de Åre, creó «Straße»", messageEn: null },
       ].map((r) => ({ level: "warn", category: tag, ...r, action: `${tag}.${r.action}` })),
     });
     const found = async (q: string, locale: "es" | "en" = "es") => {
@@ -91,6 +93,7 @@ describe("búsqueda sin tildes", () => {
     assert.equal(await found("zoe", "en"), "abce");
     assert.equal(await found("nunez ha iniciado sesion"), "a");
     assert.equal(await found("nunez ha iniciado sesion", "en"), "", "en inglés se busca en el inglés");
+    for (const q of ["lukasz", "ŁUKASZ sorensen", "sørensen", "are,", "strasse", "straße"]) assert.equal(await found(q), "g", q);
     // Los signos siguen siendo literales (también los de una expresión regular).
     for (const [q, hits] of [["zoe (50%)", "c"], ["z.e", ""], ["zoe (", "c"], ["[zoe]", ""], ["zoe|persona", ""], ["\\", ""], ["***", ""]] as const) assert.equal(await found(q), hits, q);
     assert.equal(await logSearchForms(parseLogFilters({})), undefined);
@@ -102,7 +105,7 @@ describe("búsqueda sin tildes", () => {
     // Usa el índice trigram, como la búsqueda de siempre: con muchos registros no se lee toda la tabla.
     const plan = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
-      return tx.$queryRaw<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT 1 FROM "AppLog" WHERE "message" ~* 'z[oóòöôõ][eéèëê] n[uúùüû][nñ]'`;
+      return tx.$queryRaw<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT 1 FROM "AppLog" WHERE "message" ~* ${accentPattern("zoe nun")}`;
     });
     assert.match(plan.map((r) => r["QUERY PLAN"]).join("\n"), /AppLog_search_idx/);
   });

@@ -2,7 +2,7 @@
 // (sin distinguir mayúsculas ni tildes, search-accents.ts), con las posiciones del texto original para envolverlas en
 // <mark>. Funciones puras, sin dependencias: valen en el navegador y en las pruebas.
 
-import { searchWords } from "./search-accents";
+import { normalizeSearch, searchWords } from "./search-accents";
 
 /** Clase de cada coincidencia resaltada (globals.css: se lee en claro y en oscuro). */
 export const SEARCH_HIT_CLASS = "search-hit";
@@ -15,7 +15,7 @@ const foldCache = new Map<string, string>();
 function foldChar(ch: string): string {
   let folded = foldCache.get(ch);
   if (folded === undefined) {
-    folded = ch.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    folded = normalizeSearch(ch);
     if (foldCache.size < 4096) foldCache.set(ch, folded);
   }
   return folded;

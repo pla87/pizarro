@@ -1,6 +1,8 @@
 // Diagnóstico para soporte (lib/doctor-core.ts): nunca valores de variables, emails ni nombres.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 
 const {
@@ -132,6 +134,13 @@ describe("limpieza de textos", () => {
     assert.ok(!s.includes("abcdefghijklmnopqrstuvwxyz012345"));
   });
 
+  test("los nombres de las copias se leen (solo llevan la fecha); lo que vaya pegado a ellos, no", () => {
+    const stem = "pizarro-backup-20261022T031500Z";
+    assert.deepEqual(scrubDeep({ lastBackup: { file: `${stem}.pzbak` }, copies: { [stem]: { rows: 3 } } }, ctx), { lastBackup: { file: `${stem}.pzbak` }, copies: { [stem]: { rows: 3 } } });
+    assert.equal(scrubText(`Falta /srv/backups/${stem}.pzbak y ${stem}.pzman`, ctx), `Falta /srv/backups/${stem}.pzbak y ${stem}.pzman`);
+    assert.doesNotMatch(scrubText(`${stem}-${SECRET.slice(0, 30)} ${"a1B2".repeat(8)}`, { literals: [] }), /Zx9|a1B2/);
+  });
+
   test("recorta los textos largos", () => {
     assert.ok(scrubText("x ".repeat(1000), ctx).length <= 301);
   });
@@ -257,4 +266,14 @@ describe("tareas de fondo en el diagnóstico (jobRunView, lib/job-run.ts)", asyn
   test("doctor.ts lee las tareas con jobRunView", () => {
     assert.match(readFileSync("src/lib/doctor.ts", "utf8"), /jobRun\.findMany\([^)]*\)\)\.map\(jobRunView\)/);
   });
+});
+
+test("npm run doctor sin DATABASE_URL: dice qué falta y dónde ponerlo, sin el error técnico", () => {
+  const { DATABASE_URL: _, ...rest } = process.env;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "scripts/doctor.ts"], { encoding: "utf8", env: { ...rest, NODE_OPTIONS: "" }, timeout: 60_000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /Falta DATABASE_URL, la dirección de la base de datos/);
+  assert.ok(r.stderr.includes(path.resolve(".env")), r.stderr);
+  assert.doesNotMatch(r.stderr, /\bat .*:\d+:\d+|Node\.js v/, "sin la pila del error");
 });

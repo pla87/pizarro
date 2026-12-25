@@ -5,7 +5,7 @@ producto: [`mapa.md`](mapa.md). Los fallos de seguridad no se describen aquí ha
 «seguridad, en privado» y se le cuentan al propietario.
 
 Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), **alta** (bloquea algo principal o se pierde trabajo),
-**media** (estorba o engaña), **baja** (detalle). En total, 159: ninguna crítica, 7 altas, 76 medias y 76 bajas, todas arregladas; lo que queda abierto, más abajo. Estado: arreglado, abierto, decisión (la toma el propietario) o sospecha (sin reproducir).
+**media** (estorba o engaña), **baja** (detalle). En total, 159: ninguna crítica, 7 altas, 76 medias y 76 bajas, todas arregladas; los detalles que quedaron apuntados, en la v1.88.1 (más abajo). Estado: arreglado, abierto, decisión (la toma el propietario) o sospecha (sin reproducir).
 
 | Nº | Papel | Pasos | Qué pasa | Qué debería pasar | Gravedad | Estado | Commit |
 |---|---|---|---|---|---|---|---|
@@ -169,51 +169,51 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 158 | 3. Usuario habitual | Descargar el PDF de la planificación semanal «Por día» con tareas de otras semanas | La sección «Otras fechas» no decía la fecha de cada tarea: no se distinguía una vencida de una de la semana que viene | Una columna con la fecha | baja | arreglado | 3e75e7e7 |
 | 159 | 3. Usuario habitual | Arrastrar una tarjeta al título de otra columna pasando por encima de sus tarjetas | Quedaba la primera de la columna en vez de la última, según el recorrido del ratón | Al soltar en el título de otra columna, siempre la última | baja | arreglado | 58456d51 |
 
-## Abierto: detalles vistos y sin arreglar
+## Lo que quedó abierto, arreglado en la v1.88.1
 
-Ninguno pierde datos ni impide trabajar; se dejan apuntados para otra ronda.
+La búsqueda dejó apuntados unos 30 detalles sin arreglar (tres sospechas, fallos pequeños y mejoras posibles) y los textos legales. Todo
+está hecho en la ronda 95, cada cosa en su commit y con su prueba:
 
-**Sospechas (sin reproducir):**
+| Qué | Commit |
+|---|---|
+| Política de privacidad de fábrica: código disponible, avisos por Telegram, WhatsApp y el navegador, y todas las cookies | 1ddfd9fb |
+| Borrar o dejar de usar un tipo que otra persona acaba de renombrar (era una sospecha: pasaba) | 970c0bf3 |
+| Copia externa sin respuesta un momento: el aviso de «mucho más pequeña» (sospecha: pasaba) | 3642a571 |
+| Lo escrito antes de que cargue el JavaScript, con una red muy lenta (sospecha: pasaba) | 16e8c4b5 |
+| Lector de pantalla: borrar un entregable o una etiqueta | ac305e89 |
+| Web de una tarea compartida: el resultado de comentar se lee, y los campos dicen de qué tarea son | 8579cfc5 |
+| Contraste del texto pequeño en gris | 8f389e52 |
+| Alto contraste del sistema: botones principales | 6ace20b6 |
+| La X del detalle a 320 px | cd63992c |
+| El foco tras «Fijar en Notas generales» | 1028f746 |
+| Al recargar: el texto de «Generar release», el de «Generar plan de trabajo», el buscador y el asistente de instalación | 45af1b78, af5a161e, 573093b4, 088e1cbc |
+| `/setup` en una instalación ya hecha | 430259d1 |
+| `npm run doctor` sin `DATABASE_URL` | 4a5ebcac |
+| Deshacer la creación de una tarea que otra persona puso como «Bloqueada por» | 5981e995 |
+| Dos administradores a la vez: icono de la app y espacio de un proyecto | 762f9a69 |
+| Logs con la base de datos caída, y el aviso de asignación a varias personas | 2f5cd854, 0bfbc787 |
+| El rechazo del token de WhatsApp, tras reiniciar | 3a0cf568 |
+| Buscar å, ø, š, ł… sin su signo | 997662af |
+| Calendario con más de 1000 tareas en un mes | d252feb3 |
+| Cuenta borrada: las pestañas abiertas y el nombre en el historial importado | 8b81797c, 2ae6f328 |
+| Importar: «Nombre» y «Tarea», Planner, casillas de Google Docs y «99,90 €» | b268d6d5, 40f1d191, 2f426d35, 0ae3b118 |
+| Quien no es administrador y tiene la copia de un proyecto; exportar antes de borrar la cuenta | 623dd7a2, a6c3b871 |
+| «Importar» apagado sin decir por qué; soltar un archivo donde no se puede | b9534153, 80f70e7f |
+| «Esperando», un email por tarea | 533de2c1 |
+| Pedir dos veces el cambio de contraseña | c8ba86db |
+| Renombrar un documento y los enlaces que lo citan | 8230267d |
+| El informe y las tareas archivadas | e8c38af8 |
+| Deshacer un comentario y seguir la tarea | 17108cec |
+| Dos detalles de Logs | seguridad, en privado |
 
-- Borrar un tipo con la página sin actualizar: podría pasar las tareas a otro tipo distinto del que se veía.
-- En los formularios de dentro de la app, lo escrito antes de que cargue el JavaScript (red muy lenta) podría perderse.
-- Con la copia externa sin respuesta un momento, el aviso de «copia mucho más pequeña» podría salir sin motivo.
+## Límites conocidos
 
-**Fallos pequeños:**
+No son fallos: se dejan así a propósito o piden una decisión.
 
-- Lector de pantalla: no se anuncia que se ha borrado un entregable o una etiqueta, ni el resultado al comentar en la web pública de una
-  tarea; allí los campos «Comentario» y «Fecha» se llaman poco claro.
-- Contraste: en el modo de alto contraste del sistema, los botones principales; y algún texto pequeño en gris.
-- A 320 px, la X del detalle queda debajo del título. En Documentación, tras «Fijar en Notas generales» se pierde el foco.
-- Al recargar se pierden el texto retocado de «Generar release», los pasos del asistente de instalación y lo escrito en el buscador.
-- `/setup` en una instalación ya hecha dice que no existe, sin enlace para entrar; y no propone la zona horaria del navegador.
-- `npm run doctor` sin `DATABASE_URL` enseña el error técnico; y tapa los nombres de las copias.
-- Si otra persona ha puesto una tarea recién creada como «Bloqueada por» de la suya, deshacer la creación le quita ese bloqueo.
-- Con dos administradores a la vez, en el icono de la app y en el espacio de un proyecto gana el último que guarda, sin decirlo.
-- Si la base de datos está caída, los apuntes de Logs de ese rato se pierden; y un aviso de asignación a varias personas puede salir a medias.
-- Tras reiniciar el servidor, *Integraciones* olvida que Meta había rechazado el token de WhatsApp hasta el siguiente envío.
-- En «Buscar», las letras å, ø, š y ł no se encuentran escribiéndolas sin su signo.
-- El calendario enseña como mucho 1000 tareas de un mes.
-- Al borrar la cuenta, otro dispositivo con el tablero abierto lo sigue enseñando hasta que se toca; y las copias importadas conservan el nombre.
-
-**Mejoras posibles:**
-
-- Importar: hojas de cálculo caseras con «Nombre» y «Tarea», el «Completed» de Planner, las casillas de Google Docs y los importes «99,90 €».
-- Quien deja un proyecto no puede volver a importar su copia; y al borrar la cuenta se podría ofrecer antes exportar.
-- El botón «Importar» apagado no dice por qué. Soltar un archivo fuera del tablero no hace nada ni lo dice.
-- «Esperando» manda un email por tarea en vez de uno con todas.
-- Pedir dos veces a la misma persona que cambie la contraseña anula el primer enlace sin decirlo.
-- Renombrar un documento rompe los enlaces que lo citan por su nombre.
-- El progreso y los costes del informe no cuentan las tareas archivadas, y no lo dicen.
-- Al deshacer un comentario se sigue «siguiendo» la tarea.
-
-## Textos que conviene revisar (no se tocan: los decide el propietario)
-
-- **Política de privacidad de fábrica** (`src/lib/legal-defaults.ts`, español e inglés):
-  - Dice «Pizarro es software libre». No lo es: la licencia y la web lo llaman «software de código disponible», gratis solo para uso
-    personal y educativo.
-  - Entre los destinatarios faltan Telegram, WhatsApp (Meta) y los servicios de avisos del navegador (Google, Apple y Mozilla), que
-    reciben datos si se activan. En las finalidades solo se habla de avisos por email.
-  - Entre los datos pone «foto de perfil», que Pizarro no tiene.
-  - En las cookies faltan dos técnicas: `tablon_last_project` (el último proyecto abierto) y `tablon_google_state` (al conectar Google
-    Docs, unos minutos).
+- Solo un administrador puede importar un proyecto entero: el archivo puede decir quién hizo cada cosa.
+- En un proyecto importado, los comentarios de quien no tenía cuenta aquí se guardan como texto, con su nombre; al borrar una cuenta, ahí
+  se queda.
+- Los avisos de «Esperando» por Telegram, WhatsApp y el navegador siguen siendo uno por tarea; por email van juntos.
+- Si el servidor se apaga con la base de datos caída, lo apuntado en Logs en ese rato se pierde.
+- Pegar en la descripción una lista de casillas copiada de Google Docs la deja como lista normal.
+- Los nombres antiguos de un documento se guardan (hasta 20) para que sus enlaces funcionen: renombrarlo no los borra.

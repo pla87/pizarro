@@ -18,6 +18,8 @@ import {
   setupPending,
   verifySetupCode,
 } from "../src/lib/setup-core";
+import { browserTimeZone, parseSetupDraft, setupDraftJson, type SetupDraft } from "../src/lib/setup-draft";
+import { timeZoneOptions } from "../src/lib/time-zones";
 
 describe("setupPending", () => {
   test("pendiente solo sin usuarios y sin SEED_ADMIN_*", () => {
@@ -191,5 +193,37 @@ describe("idioma del asistente de instalación", () => {
     };
     assert.equal(await marked("/setup"), "/setup");
     assert.equal(await marked("/login", { [AUTH_LINK_HEADER]: "/setup" }), null);
+  });
+});
+
+describe("recargar el asistente a medias", () => {
+  const zones = timeZoneOptions(Intl.supportedValuesOf("timeZone"));
+  const draft: SetupDraft = { step: 3, lang: "en", orgName: "Acme", timeZone: "Europe/Lisbon", adminName: "Ada", adminEmail: "ada@example.com" };
+
+  test("se recupera lo escrito y el paso; con la contraseña ya escrita se vuelve al 3, donde se pide", () => {
+    assert.deepEqual(parseSetupDraft(setupDraftJson(draft), zones), draft);
+    assert.equal(parseSetupDraft(setupDraftJson({ ...draft, step: 4 }), zones)?.step, 3);
+    assert.equal(parseSetupDraft(setupDraftJson({ ...draft, timeZone: null }), zones)?.timeZone, null, "sin elegir: la propuesta");
+  });
+
+  test("ni el código ni la contraseña se guardan, aunque se pasen", () => {
+    const json = setupDraftJson({ ...draft, code: "ABCD-EFGH", adminPassword: "una-clave-larga" } as SetupDraft);
+    assert.deepEqual(Object.keys(JSON.parse(json)).sort(), ["adminEmail", "adminName", "lang", "orgName", "step", "timeZone"]);
+    assert.doesNotMatch(json, /ABCD|clave/);
+  });
+
+  test("nada, algo roto o el paso 1 no recuperan nada; una zona que no existe no vale", () => {
+    for (const raw of [null, "", "{", "null", "3", "{}", '{"step":1}', '{"step":"3"}']) assert.equal(parseSetupDraft(raw, zones), null, String(raw));
+    assert.deepEqual(parseSetupDraft('{"step":2,"orgName":7,"timeZone":"Marte/Olimpo"}', zones), { step: 2, lang: "es", orgName: "", timeZone: null, adminName: "", adminEmail: "" });
+  });
+
+  test("la zona propuesta es la del navegador, con su nombre actual y solo si está en la lista", (t) => {
+    let timeZone = "America/Bogota";
+    t.mock.method(Intl, "DateTimeFormat", () => ({ resolvedOptions: () => ({ timeZone }) }) as unknown as Intl.DateTimeFormat);
+    assert.equal(browserTimeZone(zones), "America/Bogota");
+    timeZone = "Asia/Calcutta";
+    assert.equal(browserTimeZone(zones), "Asia/Kolkata");
+    timeZone = "Etc/Unknown";
+    assert.equal(browserTimeZone(zones), null);
   });
 });

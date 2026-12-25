@@ -2,17 +2,17 @@
 // Administración no pisan lo que otro administrador guardó después de abrir el formulario (edit-conflict.ts).
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
-import { db, expectOk, loginAs, makeUser } from "./helpers";
+import { db, expectOk, loginAs, makeProject, makeUser } from "./helpers";
 import { saveLegalIdentity, saveLegalPage } from "../../src/actions/legal";
-import { saveInstallationSettings, saveMaxCommentsPerTask } from "../../src/actions/settings";
-import { saveStorageQuotas } from "../../src/actions/storage";
+import { saveAppIcon, saveInstallationSettings, saveMaxCommentsPerTask } from "../../src/actions/settings";
+import { saveStorageQuotas, setProjectStorageQuota } from "../../src/actions/storage";
 import { resetTemplate, saveTemplate } from "../../src/actions/templates";
 import { listTemplatesSorted } from "../../src/lib/template-store";
 import { getLegalSettings } from "../../src/lib/legal";
 import { invalidateInstance } from "../../src/lib/instance";
 import { invalidateAppSettings } from "../../src/lib/app-settings";
 import { settingsVersions } from "../../src/lib/settings-versions";
-import { editVersion, EDIT_CONFLICT_CODE } from "../../src/lib/edit-conflict-core";
+import { editVersion, EDIT_CONFLICT_CODE, seenFields } from "../../src/lib/edit-conflict-core";
 
 const SETTING_KEYS = ["google.publicContactEmail", "maxCommentsPerTask", "uploadQuotaMbPerProject", "uploadQuotaMbTotal"];
 
@@ -82,6 +82,38 @@ describe("ajustes de Administración", () => {
     const q = expectOk(await saveStorageQuotas({ project: { mode: "custom", mb: 100 }, total: { mode: "default" } }, opened.storage));
     expectConflict(await saveStorageQuotas({ project: { mode: "custom", mb: 200 }, total: { mode: "default" } }, opened.storage));
     expectOk(await saveStorageQuotas({ project: { mode: "default" }, total: { mode: "default" } }, q.version));
+  });
+});
+
+describe("dos administradores a la vez", () => {
+  test("el color del icono de la app: el segundo no pisa al primero, salvo que elija el mismo", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const icon = async () => (await db.appState.findUnique({ where: { key: "instance.appIcon" } }))?.value;
+    const from = (accent: string, next: string) => seenFields({ accent: next }, { accent });
+    // Los dos con la página abierta en azul (el de siempre, sin guardar).
+    expectOk(await saveAppIcon("forest", from("blue", "forest")));
+    expectConflict(await saveAppIcon("eva", from("blue", "eva")));
+    assert.equal(await icon(), "forest");
+    expectOk(await saveAppIcon("forest", from("blue", "forest")));
+    // Quien ve el verde sí lo cambia; a la vez, solo uno.
+    const both = await Promise.all([saveAppIcon("mono", from("forest", "mono")), saveAppIcon("sienna", from("forest", "sienna"))]);
+    assert.equal(both.filter((r) => r.ok).length, 1, JSON.stringify(both));
+    expectConflict(both.find((r) => !r.ok)!);
+    expectOk(await saveAppIcon("blue")); // una pestaña de antes de este cambio
+  });
+
+  test("el espacio de un proyecto: el segundo no pisa al primero", async () => {
+    await loginAs(await makeUser({ role: "ADMIN" }));
+    const { project } = await makeProject();
+    const quota = async () => (await db.project.findUniqueOrThrow({ where: { id: project.id } })).storageQuotaMb;
+    const from = (storageQuotaMb: number | null, next: number | null) => seenFields({ storageQuotaMb: next }, { storageQuotaMb });
+    expectOk(await setProjectStorageQuota(project.id, 500, from(null, 500)));
+    expectConflict(await setProjectStorageQuota(project.id, 100, from(null, 100)));
+    assert.equal(await quota(), 500);
+    expectOk(await setProjectStorageQuota(project.id, 100, from(500, 100)));
+    const both = await Promise.all([setProjectStorageQuota(project.id, null, from(100, null)), setProjectStorageQuota(project.id, 200, from(100, 200))]);
+    assert.equal(both.filter((r) => r.ok).length, 1, JSON.stringify(both));
+    expectConflict(both.find((r) => !r.ok)!);
   });
 });
 

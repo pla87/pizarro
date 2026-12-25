@@ -346,23 +346,3 @@ export function useFileDrop(onFiles: (files: File[]) => void, anchor?: RefObject
   }, []);
   return over;
 }
-
-/**
- * El tablero ignora los archivos soltados fuera de una tarjeta o de un diálogo: sin esto el navegador
- * abriría el archivo y saldría de la aplicación. Las tarjetas (y los diálogos) los gestionan antes.
- */
-export function useBlockStrayFileDrops(): void {
-  useEffect(() => {
-    const block = (e: DragEvent) => {
-      if (e.defaultPrevented || !cardsAcceptFiles() || !Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
-    };
-    document.addEventListener("dragover", block);
-    document.addEventListener("drop", block);
-    return () => {
-      document.removeEventListener("dragover", block);
-      document.removeEventListener("drop", block);
-    };
-  }, []);
-}

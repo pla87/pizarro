@@ -1,6 +1,77 @@
 {
   "versions": [
     {
+      "version": "1.88.1",
+      "date": "2026-12-25",
+      "releasedAt": "2026-12-25T08:06:29+01:00",
+      "summary": "La política de privacidad al día, lo retocado vuelve al recargar, buscar con cualquier letra europea e importar hojas de cálculo caseras",
+      "changes": {
+        "nuevas": [
+          "Antes de borrar tu cuenta, Mi perfil te ofrece exportar tus proyectos privados.",
+          "El asistente de instalación propone la zona horaria del navegador y, si recargas, sigue por donde ibas."
+        ],
+        "mejoras": [
+          "Al recargar vuelven el texto retocado de «Generar release» y de «Generar plan de trabajo» y lo escrito en el buscador del tablero. Con una red muy lenta, lo que escribes antes de que la página termine de cargar tampoco se pierde.",
+          "Buscar encuentra å, ø, š, ł, æ o ß aunque se escriban sin su signo.",
+          "Importar: valen las hojas hechas a mano con «Nombre» y «Tarea», los importes como «99,90 €» y las casillas de Google Docs, y lo completado en Planner ya no entra como pendiente. Si el botón está apagado, dice qué falta.",
+          "Renombrar un documento ya no rompe los enlaces de otros que lo citan por el nombre que tenía.",
+          "«Esperando»: si te toca recordar varias tareas a la vez, llegan en un solo email.",
+          "Soltar un archivo donde no se puede ya no lo abre en el navegador: un aviso dice dónde soltarlo.",
+          "El calendario dice desde qué día faltan tareas cuando un mes tiene más de 1000, y el informe PDF, cuántas archivadas hay y que no las cuenta.",
+          "Se lee mejor: el texto pequeño en gris tiene más contraste, los botones principales llevan borde con el alto contraste del sistema y el lector de pantalla anuncia lo que se borra en los ajustes del proyecto.",
+          "Dos administradores a la vez: el icono de la app, el espacio de un proyecto y borrar un tipo de tarea avisan antes de pisar lo del otro."
+        ],
+        "correcciones": [
+          "Política de privacidad de fábrica: ya dice que Pizarro es de código disponible, y figuran los avisos por Telegram, WhatsApp y el navegador y todas las cookies. Si editaste ese texto, el tuyo no cambia: revísalo en Administración → Textos legales.",
+          "Al borrar o desactivar una cuenta, las pestañas que tuviera abiertas van solas a la pantalla de acceso, y su nombre se quita también del historial de los proyectos importados.",
+          "Deshacer la creación de una tarea pregunta antes si otra persona la había puesto en «Bloqueada por» de la suya. Deshacer un comentario recién enviado deja también de seguir la tarea.",
+          "WhatsApp: si Meta rechaza el token, Integraciones lo sigue diciendo después de reiniciar el servidor.",
+          "Copias: ya no se avisa de una copia «mucho más pequeña» solo porque el destino externo no contestó un momento.",
+          "Pedir otra vez a alguien que cambie la contraseña avisa de que el enlace que ya tenía deja de valer.",
+          "Móvil muy estrecho: la X de la tarea se queda arriba, junto al título."
+        ],
+        "tecnicos": [
+          "Refuerzos de seguridad en Logs. Lo que se apunta con la base de datos caída se guarda en cuanto vuelve.",
+          "`npm run doctor` dice qué falta y dónde ponerlo si no hay `DATABASE_URL`.",
+          "Una migración que no borra nada: la columna ProjectDocument.previousNames."
+        ]
+      },
+      "en": {
+        "summary": "The privacy policy brought up to date, edited text comes back after reloading, searching works with any European letter, and homemade spreadsheets can be imported",
+        "changes": {
+          "nuevas": [
+            "Before you delete your account, My profile offers to export your private projects.",
+            "The setup wizard suggests the browser's time zone and, if you reload, carries on where you were."
+          ],
+          "mejoras": [
+            "After reloading, the text you edited in “Generate release” and “Generate work plan” and what you typed in the board search come back. On a very slow network, what you type before the page finishes loading is not lost either.",
+            "Search finds å, ø, š, ł, æ or ß even if you type them without their mark.",
+            "Importing: handmade sheets with “Name” and “Task”, amounts such as “€99.90” and Google Docs checkboxes now work, and what was completed in Planner no longer comes in as pending. If the button is off, it says what is missing.",
+            "Renaming a document no longer breaks the links from other documents that use its old name.",
+            "“Waiting”: if several tasks need a reminder at once, they arrive in a single email.",
+            "Dropping a file where it can't go no longer opens it in the browser: a notice says where to drop it.",
+            "The calendar says from which day tasks are missing when a month has more than 1000, and the PDF report says how many archived tasks there are and that it does not count them.",
+            "Easier to read: small grey text has more contrast, main buttons have a border in the system's high contrast mode, and screen readers announce what is deleted in the project settings.",
+            "Two administrators at once: the app icon, a project's storage and deleting a task type warn you before overwriting the other person's change."
+          ],
+          "correcciones": [
+            "Built-in privacy policy: it now says Pizarro is source-available, and lists notifications by Telegram, WhatsApp and the browser and every cookie. If you edited that text, yours does not change: review it in Administration → Legal texts.",
+            "When an account is deleted or deactivated, any tabs it had open go to the sign-in page on their own, and its name is also removed from the history of imported projects.",
+            "Undoing the creation of a task asks first if someone else had set it as “Blocked by” on theirs. Undoing a comment you just sent also stops following the task.",
+            "WhatsApp: if Meta rejects the token, Integrations still says so after the server restarts.",
+            "Backups: there is no longer a “much smaller backup” warning just because the external destination did not answer for a moment.",
+            "Asking someone again to change their password warns you that the link they already had stops working.",
+            "Very narrow phones: the task's X stays at the top, next to the title."
+          ],
+          "tecnicos": [
+            "Security hardening in Logs. What is logged while the database is down is saved as soon as it is back.",
+            "`npm run doctor` says what is missing and where to set it if there is no `DATABASE_URL`.",
+            "One migration that deletes nothing: the ProjectDocument.previousNames column."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.88.0",
       "date": "2026-12-25",
       "releasedAt": "2026-12-25T05:36:35+01:00",

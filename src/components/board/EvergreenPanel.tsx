@@ -199,7 +199,7 @@ export function EvergreenPanel({ columnId, taskIds, kind = "release" }: { column
             data-file-zone
             className={cn("space-y-1.5 rounded-md transition-colors", fileZone.over && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-500/10")}
           >
-            {taskIds.length === 0 && <p className="py-2 text-center text-xs text-slate-500">{t("Sin tareas fijas")}</p>}
+            {taskIds.length === 0 && <p className="py-2 text-center text-xs text-slate-600 dark:text-slate-400">{t("Sin tareas fijas")}</p>}
             <button
               type="button"
               onClick={() => openNewTask(columnId, true)}
@@ -222,7 +222,7 @@ export function EvergreenPanel({ columnId, taskIds, kind = "release" }: { column
         className={cn("flex items-center gap-1.5 rounded-b-xl px-3 py-2 max-md:w-[calc(100%-4rem)] max-md:rounded-br-md md:w-full md:max-lg:pr-20 text-xs font-medium text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800/60", !open && fileZone.over && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-500/10")}
       >
         <span>{kind === "plan" ? t("Siempre en el plan") : t("Siempre en la release")}</span>
-        <span className="rounded-full bg-slate-200 px-1.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">{taskIds.length}</span>
+        <span className="rounded-full bg-slate-200 px-1.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{taskIds.length}</span>
         <ChevronUp size={14} className={cn("lg:ml-auto transition-transform", open && "rotate-180")} />
       </button>
     </div>
@@ -311,7 +311,7 @@ function EvergreenCard({ id, plan }: { id: string; plan: boolean }) {
         }}
         className={cn(
           "inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-progress px-1.5 text-[10px] leading-none text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-progress dark:text-slate-300",
-          every > 1 ? "bg-progress/20 font-semibold" : "bg-transparent opacity-70 hover:opacity-100",
+          every > 1 ? "bg-progress/20 font-semibold" : "bg-transparent",
         )}
       >
         <span className="h-1.5 w-1.5 rounded-full bg-progress" aria-hidden />

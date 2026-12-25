@@ -1,13 +1,13 @@
 // Alta en bloque: convierte un texto pegado en títulos de tarea (una por línea).
 import { MAX_TITLE } from "./constants";
-import { BOXES, BULLETS } from "./list-marker";
+import { BOX, BULLETS } from "./list-marker";
 import { cleanTitle } from "./name-spaces";
 import { clampTitle } from "./title-clamp";
 
 export const MAX_BULK_TASKS = 100;
 
 // Viñetas y casillas habituales al principio de la línea: "-", "*", "•", "1.", "2)", "[ ]", "- [x]", "☐". Una viñeta sola no es una tarea.
-const BULLET_RE = new RegExp(`^\\s*(?:[${BULLETS}](?:\\s+|$)|\\d{1,3}[.)]\\s+)?(?:(?:\\[[ xX]?\\]|[${BOXES}])\\s*)?`);
+const BULLET_RE = new RegExp(`^\\s*(?:[${BULLETS}](?:\\s+|$)|\\d{1,3}[.)]\\s+)?(?:(?:\\[[ xX]?\\]|${BOX})\\s*)?`);
 
 /**
  * Líneas del texto pegado como títulos; las que superan el máximo se recortan (sin partir emojis) y se cuentan en

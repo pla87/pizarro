@@ -101,16 +101,23 @@ function conflictDialog(c: UndoConflicts, redo: boolean, t: T): { title: string;
   const missing = !c.missing ? "" : ` ${c.missing === 1 ? t("1 de ellas ya no existe y no volverá.") : t("{n} de ellas ya no existen y no volverán.", { n: c.missing })}`;
   const what = c.generic
     ? t("Esto ha cambiado después.")
+    : !c.tasks ? "" // Solo hay bloqueos de otras tareas (`block`): esta nadie la ha cambiado.
     : c.names.length === 1
       ? several ? t("{name} cambió {n} de estas tareas después.", { name: names, n: c.tasks }) : t("{name} cambió esta tarea después.", { name: names })
       : several ? t("Otras personas ({names}) cambiaron {n} de estas tareas después.", { names, n: c.tasks }) : t("Otras personas ({names}) cambiaron esta tarea después.", { names });
   const items = addedItems(c.added, t);
   // Quitar la tarea entera (deshacer su creación, rehacer su borrado) se lleva también lo que otros le añadieron.
   const loses = items ? ` ${t("También se borrará lo que añadieron: {items}.", { items })}` : "";
+  const b = c.blocked;
+  const who = b ? b.names.slice(0, 3).join(", ") || t("Usuario eliminado") : "";
+  // Otra persona hizo que la suya dependiera de esta: al quitarla, la base le quita el bloqueo sin decir nada.
+  const block = !b ? "" : ` ${b.tasks === 1
+    ? t("{name} puso después «{task}» como bloqueada por lo que se va a quitar: perderá ese bloqueo.", { name: who, task: short(b.title, 80) })
+    : t("Hay {n} tareas que otras personas pusieron después como bloqueadas por lo que se va a quitar ({names}): perderán ese bloqueo.", { n: b.tasks, names: who })}`;
   const link = c.shareLink ? ` ${t("El enlace de «Compartir fuera» que se generó dejará de funcionar.")}` : "";
   const role = c.roleFrom ? ` ${t("La columna «{name}» dejará de ser «{role}».", { name: c.roleFrom.column, role: t(COLUMN_ROLE_LABEL[c.roleFrom.role]) })}` : "";
   const cost = c.costTasks ? ` ${c.costTasks === 1 ? t("El campo Coste se apagará en todo el proyecto, y 1 tarea ya lo usa.") : t("El campo Coste se apagará en todo el proyecto, y {n} tareas ya lo usan.", { n: c.costTasks })}` : "";
-  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${last}${missing}${loses}${role}${cost}${link} ${question}`, confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || c.shareLink };
+  return { title: c.generic ? t("Ha cambiado después") : t("Cambios de otras personas"), message: `${what}${last}${missing}${loses}${block}${role}${cost}${link} ${question}`.trim(), confirmLabel: redo ? t("Rehacer igualmente") : t("Deshacer igualmente"), danger: !!items || !!b || c.shareLink };
 }
 
 /** Por qué no ha vuelto todo, en el idioma de quien deshace; null si no hay un motivo propio («parte ya no existía»). */

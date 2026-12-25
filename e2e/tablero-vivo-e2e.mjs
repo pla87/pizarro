@@ -206,6 +206,8 @@ if (only.includes("vacio")) {
   await L.checkEventually("VACIO: «Limpiar filtros» del aviso quita la búsqueda", async () => (await boardSearch(page).inputValue()) === "" && (await notice.count()) === 0);
   L.check("VACIO: las tarjetas vuelven", await L.cardLoc(page, "Alfa r56").isVisible());
   await boardSearch(page).fill("Salto uno");
+  await L.reload(page);
+  await L.eqEventually("BUSCADOR: al recargar vuelve lo escrito, y filtra", async () => [await boardSearch(page).inputValue(), await L.cardLoc(page, "Salto uno").count(), await L.cardLoc(page, "Alfa r56").count()], ["Salto uno", 1, 0]);
   await sleep(300);
   await L.colLoc(page, COL.next).getByRole("button", { name: "Generar release" }).click();
   const note = U.dialog(page).locator("[data-release-filter-note]");
@@ -224,6 +226,8 @@ if (only.includes("vacio")) {
   const [fixed] = await L.seedTasks(COL.next, ["Fija r56"]);
   await L.q(`UPDATE "Task" SET evergreen=true WHERE id=$1`, [fixed]);
   await L.reload(page);
+  await sleep(300);
+  L.eq("BUSCADOR: borrado, al recargar sigue vacío", await boardSearch(page).inputValue(), "");
   await boardSearch(page).fill("Fija r56");
   await L.checkEventually("VACIO: la búsqueda se aplica (el backlog no tiene resultados)", () => backlog.getByText("Ninguna tarjeta coincide").isVisible());
   L.check("VACIO: la columna cuya única coincidencia es una fija del panel no dice «Ninguna tarjeta coincide»", !(await L.colLoc(page, COL.next).getByText("Ninguna tarjeta coincide").isVisible()));

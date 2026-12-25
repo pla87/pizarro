@@ -7,7 +7,7 @@ import { logEvent, logText } from "./log";
 import { excerpt as makeExcerpt } from "./mentions";
 import { assignedBatchExcerpt } from "./notification-text";
 import { noticeTimer } from "./notice-timer";
-import { notifyTask } from "./notify";
+import { deliver, notifyTask } from "./notify";
 import { publishUnread } from "./realtime";
 import { isShuttingDown } from "./shutdown";
 
@@ -66,13 +66,20 @@ type Notify = typeof notifyTask;
 
 /**
  * Crea y envía los avisos cuya espera ha terminado (`now` y `notify`, inyectables para los tests); devuelve cuántos ha
- * creado. Los lotes se reclaman enteros, de uno en uno, y sus filas se borran al terminar con ellos. Solo se avisa de las
- * tareas que siguen existiendo y sin archivar; los permisos de la persona los vuelve a comprobar notifyTask.
+ * creado. Los lotes se reclaman enteros, de uno en uno, y las filas de cada persona se borran en cuanto se le ha avisado: si
+ * falla el aviso de otra, solo se reintenta el suyo. Solo se avisa de las tareas que siguen existiendo y sin archivar; los
+ * permisos de la persona los vuelve a comprobar notifyTask.
  */
 export async function deliverAssignedNotices(now: Date = new Date(), notify: Notify = notifyTask): Promise<number> {
   let sent = 0;
   let failed = 0;
   let lastError = "";
+  const fail = (err: unknown) => {
+    // Se quedan reclamadas: se reintentan pasado CLAIM_MS.
+    console.error("[assigned-notices]", err);
+    failed++;
+    lastError = err instanceof Error ? err.message : String(err);
+  };
   const started = Date.now();
   while (!isShuttingDown()) {
     const claimUntil = new Date(now.getTime() + (Date.now() - started) + CLAIM_MS);
@@ -84,17 +91,11 @@ export async function deliverAssignedNotices(now: Date = new Date(), notify: Not
         WHERE "sendAfter" <= ${now} AND "batchId" = (SELECT "batchId" FROM "PendingAssignedNotice" WHERE "sendAfter" <= ${now} ORDER BY "sendAfter", "batchId" LIMIT 1)
         ORDER BY "taskId" FOR UPDATE
       ) RETURNING "taskId", "batchId", "position", "fromId", "actorId", "bucketKey", "bucketLimit", "sendAfter", "claimedAt"`;
-    const batch = rows[0];
-    if (!batch) break;
+    if (!rows.length) break;
     try {
-      sent += await notifyBatch(rows, now, notify);
-      // Solo las que nadie ha vuelto a cambiar mientras: esas tienen otra espera y otro lote.
-      await db.pendingAssignedNotice.deleteMany({ where: { taskId: { in: rows.map((r) => r.taskId) }, batchId: batch.batchId } });
+      sent += await notifyBatch(rows, now, notify, fail);
     } catch (err) {
-      // Se quedan reclamadas: se reintentan pasado CLAIM_MS.
-      console.error("[assigned-notices]", err);
-      failed++;
-      lastError = err instanceof Error ? err.message : String(err);
+      fail(err);
     }
   }
   if (failed) {
@@ -103,11 +104,17 @@ export async function deliverAssignedNotices(now: Date = new Date(), notify: Not
   return sent;
 }
 
-/** Los avisos de un lote: uno por persona que tenga ahora alguna de sus tareas sin haberla tenido antes. */
-async function notifyBatch(rows: ClaimedRow[], now: Date, notify: Notify): Promise<number> {
-  const { actorId, bucketKey, bucketLimit, claimedAt } = rows[0]!;
+/**
+ * Los avisos de un lote: uno por persona que tenga ahora alguna de sus tareas sin haberla tenido antes. Con el de una persona
+ * que falla (`onFail`) se sigue con las demás.
+ */
+async function notifyBatch(rows: ClaimedRow[], now: Date, notify: Notify, onFail: (err: unknown) => void): Promise<number> {
+  const { batchId, actorId, bucketKey, bucketLimit, claimedAt } = rows[0]!;
+  // Solo las que nadie ha vuelto a cambiar mientras: esas tienen otra espera y otro lote.
+  const settle = (taskIds: string[]) => db.pendingAssignedNotice.deleteMany({ where: { taskId: { in: taskIds }, batchId } });
   if (now.getTime() - claimedAt.getTime() > GIVE_UP_MS) {
     logEvent({ level: "warn", category: "notify", action: "notify.assignedGaveUp", label: { k: "Aviso de asignación descartado: su envío lleva más de un día fallando desde el primer intento" }, details: { taskIds: rows.map((r) => r.taskId), firstAttemptAt: claimedAt.toISOString() } });
+    await settle(rows.map((r) => r.taskId));
     return 0;
   }
   const tasks = new Map((await db.task.findMany({ where: { id: { in: rows.map((r) => r.taskId) }, archivedAt: null }, select: { id: true, title: true, projectId: true, assigneeId: true } })).map((t) => [t.id, t]));
@@ -118,18 +125,46 @@ async function notifyBatch(rows: ClaimedRow[], now: Date, notify: Notify): Promi
     const key = `${task.projectId} ${task.assigneeId}`;
     (byPerson.get(key) ?? byPerson.set(key, []).get(key)!).push(task);
   }
+  // Las que no avisan a nadie.
+  const notifying = new Set([...byPerson.values()].flat().map((t) => t.id));
+  await settle(rows.map((r) => r.taskId).filter((id) => !notifying.has(id)));
+  const retrying = claimedAt < now;
   let sent = 0;
   for (const [key, list] of byPerson) {
     const first = list[0]!;
-    const { recipients } = await notify({
-      type: "ASSIGNED", actorId, taskId: first.id, projectId: first.projectId, recipientIds: [key.slice(first.projectId.length + 1)],
-      excerpt: list.length === 1 ? makeExcerpt(first.title) : assignedBatchExcerpt(list.length),
-      bucket: bucketKey && bucketLimit ? { key: bucketKey, limit: bucketLimit } : null,
-      immediate: true,
-    });
-    sent += recipients.length;
+    const userId = key.slice(first.projectId.length + 1);
+    const taskIds = list.map((t) => t.id);
+    try {
+      if (!(retrying && (await alreadyNotified(userId, taskIds, actorId, claimedAt)))) {
+        const { recipients } = await notify({
+          type: "ASSIGNED", actorId, taskId: first.id, projectId: first.projectId, recipientIds: [userId],
+          excerpt: list.length === 1 ? makeExcerpt(first.title) : assignedBatchExcerpt(list.length),
+          bucket: bucketKey && bucketLimit ? { key: bucketKey, limit: bucketLimit } : null,
+          immediate: true,
+        });
+        sent += recipients.length;
+      }
+      await settle(taskIds);
+    } catch (err) {
+      onFail(err);
+    }
   }
   return sent;
+}
+
+/**
+ * En un reintento: ¿el intento anterior llegó a dejarle el aviso en la campana (se cortó después, al enviarlo o al borrar la
+ * fila)? Entonces no se crea otro; si no consta que saliera nada por fuera, sale ahora.
+ */
+async function alreadyNotified(userId: string, taskIds: string[], actorId: string | null, since: Date): Promise<boolean> {
+  const n = await db.notification.findFirst({
+    where: { type: "ASSIGNED", userId, actorId, taskId: { in: taskIds }, createdAt: { gte: since } },
+    select: { id: true, readAt: true, emailSentAt: true, emailRetryAt: true, whatsappSentAt: true, telegramSentAt: true, pushSentAt: true, deliveryError: true },
+  });
+  if (!n) return false;
+  const { id, ...tried } = n;
+  if (Object.values(tried).every((v) => v === null)) await deliver([id]);
+  return true;
 }
 
 /** Responsable de cada una de esas tareas ahora (antes de deshacer, para settleUndoneAssignees). */

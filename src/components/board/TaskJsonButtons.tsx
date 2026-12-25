@@ -30,6 +30,11 @@ export async function readTasksFile(file: File, onError: (message: string) => vo
     onError(t("«{name}» es demasiado grande para importarlo (máximo {mb} MB).", { name: file.name, mb: TASKS_TEXT_MAX_CHARS / 1_000_000 }));
     return null;
   };
+  // El .pizarro.zip de un proyecto entero no va aquí (se leía como texto y llenaba el cuadro de símbolos): se dice dónde.
+  if (/\.zip$/i.test(file.name)) {
+    onError(t("«{name}» no es una lista de tareas. Si es la copia de un proyecto entero, un administrador puede importarla en Nuevo proyecto → «Importar desde un archivo…».", { name: file.name }));
+    return null;
+  }
   if (file.size > FOREIGN_LIMITS.maxBytes) return tooBig();
   let text: string;
   try {
@@ -99,7 +104,7 @@ export function TaskJsonButtons({ onCopy, onImport, shortcuts = {}, compactOnMob
       >
         <MenuItem icon={ClipboardPaste} onClick={() => void fromClipboard()}>
           <span className="flex-1">{t("Desde el portapapeles")}</span>
-          {shortcuts.paste && <kbd className="text-xs text-slate-400 max-md:hidden">{sc("Ctrl+V")}</kbd>}
+          {shortcuts.paste && <kbd className="text-xs text-slate-500 max-md:hidden">{sc("Ctrl+V")}</kbd>}
         </MenuItem>
         <MenuItem icon={FileUp} onClick={() => fileRef.current?.click()}>
           {t("Desde un fichero")}

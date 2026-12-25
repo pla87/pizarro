@@ -17,6 +17,7 @@ export const calendar: Record<string, string> = {
   "1 persona": "1 person",
   "{n} personas": "{n} people",
   "Ocultar terminadas": "Hide finished",
+  "Hay demasiadas tareas este mes para enseñarlas todas: desde el {date} faltan tareas. Filtra por proyecto o persona, o usa «Ocultar terminadas», para verlas.": "There are too many tasks this month to show them all: from {date} on, some are missing. Filter by project or person, or use “Hide finished”, to see them.",
   "Hay muchas tareas este mes: se muestran solo las primeras. Filtra por proyecto o persona.": "There are many tasks this month: only the first ones are shown. Filter by project or person.",
   "No hay tareas ni entregables con fecha en este mes.": "There are no tasks or deliverables with a date this month.",
   "{done} de 1 tarea": "{done} of 1 task",

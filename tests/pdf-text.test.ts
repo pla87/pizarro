@@ -113,6 +113,37 @@ describe("informe con más tareas de las que se listan", () => {
   });
 });
 
+describe("informe con tareas archivadas", () => {
+  // Ni el avance ni los costes las cuentan (el de los entregables, sí): el informe no lo decía.
+  const report = (archived: number, extra: Partial<ReportInput> = {}): ReportInput => ({
+    project: { name: "P", description: "" },
+    generatedBy: "Test",
+    today: "2026-10-18",
+    columns: [{ id: "todo", name: "Backlog", isDone: false }],
+    kinds: ["Funcionalidad"],
+    tasks: [{ id: "a", title: "Una", kind: "Funcionalidad", columnId: "todo", assigneeName: "Ana", dueDate: null, deliverableId: null, subtaskTotal: 0, subtaskDone: 0, fields: { cost: "10.00", costPaid: false, estimatedHours: null, actualHours: null, priority: null, client: null, startDate: null } }],
+    deliverables: [],
+    releases: [],
+    counts: { rows: [{ columnId: "todo", assigneeName: "Ana", kind: "Funcionalidad", count: 1, overdue: 0, dueSoon: 0, withoutDue: 1 }], fixed: 0, archived, totals: { cost: "10.00", paid: "0", estimatedHours: "0", actualHours: "0" } },
+    ...extra,
+  });
+  const text = async (input: ReportInput, locale: "es" | "en" = "es") => pdfRuns(await renderInWorker({ kind: "report", locale, input: buildReport(input) })).join(" ").replace(/\s+/g, " ");
+
+  test("dice cuántas son y que no cuentan en el avance ni en los totales de coste", async () => {
+    const es = await text(report(12345, { taskFields: ["cost"] }));
+    assert.match(es, /Tareas archivadas: 12\.345 \(no cuentan en este avance ni en las pendientes\)/, es);
+    assert.match(es, /Estos totales no incluyen las tareas archivadas\./, es);
+    const en = await text(report(2, { deliverables: [{ id: "d1", name: "Beta", description: "", dueDate: null, progress: { total: 3, done: 2 } }] }), "en");
+    assert.match(en, /Archived tasks: 2 \(not counted in this progress or in pending; they do count in the deliverables' progress\)/, en);
+    // Sin costes ni horas no hay totales que explicar.
+    assert.doesNotMatch(en, /These totals/, en);
+  });
+
+  test("sin archivadas, nada", async () => {
+    assert.doesNotMatch(await text(report(0, { taskFields: ["cost"] })), /archivadas/);
+  });
+});
+
 describe("informe: números con el separador de miles del idioma", () => {
   // Como «… y 12.330 más» y el aviso de las primeras N: los indicadores, el avance y las cabeceras de columna también.
   const input: ReportInput = {

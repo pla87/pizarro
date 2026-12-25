@@ -137,6 +137,42 @@ describe("deshacer con cambios ajenos posteriores", () => {
     assert.equal(res.conflict.danger, true);
   });
 
+  test("deshacer la creación: avisa si otra persona la puso como «Bloqueada por» de la suya; los bloqueos propios no cuentan", async () => {
+    const { me, ana, luis, f } = await team();
+    const [paint, move, mine] = [await makeTask(f, { title: "Pintar" }), await makeTask(f, { title: "Mudanza" }), await makeTask(f, { title: "Mía" })];
+    await loginAs(me);
+    const created = expectOk(await createTask({ projectId: f.project.id, columnId: f.columns.todo, title: "Lijar", kindId: f.kindId }));
+    expectOk(await updateTask(mine.id, { blockedById: created.id }));
+    await db.undoEntry.deleteMany({ where: { projectId: f.project.id, taskId: mine.id } });
+    const [entry] = await db.undoEntry.findMany({ where: { projectId: f.project.id, userId: me.id } });
+    const ask = async () => {
+      await loginAs(me);
+      return expectOk(await undoEntry(entry!.id)).conflict;
+    };
+    await loginAs(ana);
+    expectOk(await updateTask(paint.id, { blockedById: created.id }));
+    const one = await ask();
+    assert.equal(one?.message, "Ana Pruebas puso después «Pintar» como bloqueada por lo que se va a quitar: perderá ese bloqueo. ¿Deshacer igualmente?");
+    assert.equal(one?.danger, true);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: paint.id } })).blockedById, created.id, "no se ha tocado nada");
+    await loginAs(luis);
+    expectOk(await updateTask(move.id, { blockedById: created.id }));
+    assert.match((await ask())?.message ?? "", /^Hay 2 tareas que otras personas pusieron después .* \((Ana Pruebas, Luis Pruebas|Luis Pruebas, Ana Pruebas)\)/);
+    // Al aceptar se quita, y rehacer se lo devuelve.
+    expectOk(await undoEntry(entry!.id, true));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: paint.id } })).blockedById, null);
+    expectOk(await redoChecked(f.project.id));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: paint.id } })).blockedById, created.id);
+    // Solo quedan bloqueos míos: se deshace sin preguntar.
+    await loginAs(ana);
+    expectOk(await updateTask(paint.id, { blockedById: null }));
+    await loginAs(luis);
+    expectOk(await updateTask(move.id, { blockedById: null }));
+    await loginAs(me);
+    assert.equal(expectOk(await undoChecked(f.project.id)).conflict, undefined);
+    assert.equal(await db.task.count({ where: { id: created.id } }), 0);
+  });
+
   test("un comentario de «Compartir fuera» (sin usuario) en una tarea que se borraría también avisa, con su nombre", async () => {
     const { me, f } = await team();
     await loginAs(me);

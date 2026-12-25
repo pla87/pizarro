@@ -8,9 +8,10 @@ import { useUnsavedChangesGuard } from "./useUnsavedChangesGuard";
 /**
  * «Cambios sin guardar» de un diálogo con texto o formulario: devuelve la pregunta de descartarlos (`true` si no hay nada
  * que perder o se acepta) y, mientras `active`, avisa también al recargar, cerrar la pestaña o salir por un enlace
- * (useUnsavedChangesGuard). `message`: qué se ha cambiado, ya traducido.
+ * (useUnsavedChangesGuard). `message`: qué se ha cambiado, ya traducido. `onDiscard`: al aceptar, también por un enlace (borrar
+ * el borrador).
  */
-export function useConfirmDiscard(active: boolean, dirty: () => boolean, message: string): () => Promise<boolean> {
+export function useConfirmDiscard(active: boolean, dirty: () => boolean, message: string, onDiscard?: () => void): () => Promise<boolean> {
   const t = useT();
   const confirm = useConfirm();
   // Una sola pregunta a la vez (Escape o clics repetidos no las apilan).
@@ -27,6 +28,7 @@ export function useConfirmDiscard(active: boolean, dirty: () => boolean, message
       danger: true,
     }).catch(() => false);
     asking.current = false;
+    if (ok) onDiscard?.();
     return ok;
   };
   useUnsavedChangesGuard(active, dirty, confirmDiscard);

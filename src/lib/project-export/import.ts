@@ -13,7 +13,7 @@ import { db } from "../db";
 import { confirmDocumentKind, documentMime, looksLikeText, NOTE_MAX_CHARS, noteBytes, sanitizeDocumentName } from "../document-kind";
 import { assertDiskRoom, releaseDisk, reserveDisk } from "../disk-space";
 import { cleanFileName } from "../file-name";
-import { AppError, forbidden } from "../errors";
+import { AppError, onlyAdminsImport } from "../errors";
 import { googleWorkspaceDomain } from "../google-config";
 import { appTimeZone } from "../format";
 import { isDomainMode } from "../google-share";
@@ -43,6 +43,7 @@ import { mapMentions } from "./mentions";
 import { openProjectArchive, type ProjectArchive } from "./read";
 import type { ProjectExportData } from "./types";
 import { cutText } from "../graphemes";
+import { withPerson } from "../undo-label";
 import { fitImportLimits, IMPORT_MAX_COLUMNS, IMPORT_MAX_NAME, IMPORT_MAX_TEMPLATE_NAME } from "./fit-limits";
 
 export interface ImportUser {
@@ -175,7 +176,7 @@ export async function settleProjectName(tx: Prisma.TransactionClient, user: Impo
  * en una sola transacción. Si algo falla se borran los ficheros escritos y no queda nada en la base de datos.
  */
 export async function importProjectFile(file: string, user: ImportUser, opts: ImportOptions): Promise<ImportSummary> {
-  if (user.role !== "ADMIN") throw forbidden();
+  if (user.role !== "ADMIN") throw onlyAdminsImport();
   opts.onProgress?.({ phase: "validar" });
   const archive = await openProjectArchive(file, (done, total) => opts.onProgress?.({ phase: "validar", done, total }));
   try {
@@ -228,14 +229,18 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
   // quedan sin responsable y sus menciones como texto.
   const wantedEmails = [...new Set(data.users.map((u) => u.email.trim().toLowerCase()).filter(Boolean))];
   const found = wantedEmails.length
-    ? await db.user.findMany({ where: { active: true, email: { in: wantedEmails } }, select: { id: true, email: true, role: true } })
+    ? await db.user.findMany({ where: { email: { in: wantedEmails } }, select: { id: true, email: true, role: true, active: true } })
     : [];
   const byEmail = new Map(found.map((u) => [u.email.toLowerCase(), u]));
   const userMap = new Map<string, { id: string; role: "ADMIN" | "MEMBER" } | null>();
+  // La cuenta de cada persona aquí, aunque no se la empareje (desactivada, o ajena a un proyecto privado). Solo para el
+  // historial, que guarda los nombres en texto: con su id, al borrar la cuenta se quitan también de aquí (eraseUser).
+  const accounts = new Map<string, string>();
   for (const u of data.users) {
     const email = u.email.trim().toLowerCase();
     const match = email ? byEmail.get(email) : undefined;
-    userMap.set(u.ref, match && (!opts.isPrivate || match.id === user.id) ? { id: match.id, role: match.role } : null);
+    if (match) accounts.set(u.ref, match.id);
+    userMap.set(u.ref, match?.active && (!opts.isPrivate || match.id === user.id) ? { id: match.id, role: match.role } : null);
   }
   const uid = (ref: string | null): string | null => (ref ? (userMap.get(ref)?.id ?? null) : null);
   const nameOf = new Map(data.users.map((u) => [u.ref, u.name]));
@@ -405,6 +410,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       const name = sanitizeDocumentName(d.name);
       const common = {
         id, projectId, name, createdById: uid(d.createdBy), createdAt: date(d.createdAt), updatedAt: date(d.updatedAt),
+        previousNames: (d.previousNames ?? []).map((n) => sanitizeDocumentName(n)),
         // En la papelera: conserva cuándo se borró (se purga a los mismos días que en el origen) y quién.
         ...(d.deletedAt ? { deletedAt: date(d.deletedAt), deletedById: uid(d.deletedBy ?? null) } : { pinnedAt: d.pinnedAt ? date(d.pinnedAt) : null }),
       };
@@ -745,7 +751,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           await tx.$executeRaw`UPDATE "ProjectDocument" AS t SET "updatedAt" = d.u::timestamp FROM unnest(${documentRows.map((r) => r.id!)}::text[], ${documentRows.map((r) => (r.updatedAt as Date).toISOString())}::text[]) AS d(id, u) WHERE t."id" = d.id`;
         }
         await insertChunks(
-          data.events.map((e) => ({ taskId: taskIds.get(e.taskRef)!, projectId, userId: uid(e.user), userName: e.userName, code: e.code, label: e.label, createdAt: date(e.createdAt) })),
+          data.events.map((e) => ({ taskId: taskIds.get(e.taskRef)!, projectId, userId: (e.user && accounts.get(e.user)) || null, userName: e.userName, code: e.code, label: withPerson(e.label, (ref) => accounts.get(ref) ?? null), createdAt: date(e.createdAt) })),
           (rows) => tx.taskEvent.createMany({ data: rows }),
         );
 

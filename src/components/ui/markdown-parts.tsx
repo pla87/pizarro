@@ -33,7 +33,7 @@ export function markdownComponents(t: T): Components {
         // eslint-disable-next-line @next/next/no-img-element
         <img alt={alt ?? ""} src={src} loading="lazy" decoding="async" className="max-w-full rounded" />
       ) : (
-        <span className="text-slate-400">{t("[imagen: {alt}]", { alt: alt ?? "" })}</span>
+        <span className="text-slate-500">{t("[imagen: {alt}]", { alt: alt ?? "" })}</span>
       ),
   };
 }

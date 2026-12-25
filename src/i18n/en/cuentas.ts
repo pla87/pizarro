@@ -26,6 +26,10 @@ export const cuentas: Record<string, string> = {
   "Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email":
     "Change forced: their password no longer works, their sessions were closed and we've emailed them a link",
   "Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones": "Change forced: their password no longer works and their sessions were closed",
+  "Le hemos enviado otro enlace por email: el que ya tenía ha dejado de valer": "We've emailed them another link: the one they had no longer works",
+  "El que ya tenía ha dejado de valer: solo sirve este.": "The one they had no longer works: only this one does.",
+  "Ya se le pidió antes y aún tiene un enlace que vale. Si sigues, ese dejará de valer y solo servirá el nuevo.":
+    "They were already asked to change it and still have a working link. If you continue, that one will stop working and only the new one will.",
   "Su contraseña dejará de valer al momento y se cerrarán sus sesiones.": "Their password will stop working right away and their sessions will be closed.",
   "Le llegará un enlace por email (válido 30 minutos) para elegir otra.": "They will get an email link (valid for 30 minutes) to choose another one.",
   "Sin email configurado: tendrás un enlace de un solo uso (válido 30 minutos) para pasárselo tú.": "Email is not set up: you will get a single-use link (valid for 30 minutes) to pass on to them.",

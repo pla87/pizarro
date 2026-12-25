@@ -340,7 +340,7 @@ describe("notas: descarga, papelera y búsqueda", () => {
     // Texto con las tildes descompuestas (pegado desde un Mac): se encuentra igual, y lo buscado también puede venir así.
     const nfd = expectOk(await createNote(f.project.id));
     expectOk(await saveNote(nfd.id, "Acta de la reunio\u0301n con Mun\u0303oz", 0));
-    for (const q of ["acta de la reunión", "acta reunion", "muñoz", "munoz", "reunio\u0301n acta"]) assert.deepEqual(expectOk(await searchNotes(f.project.id, q)), [nfd.id], q);
+    for (const q of ["acta de la reunión", "acta reunion", "muñoz", "munoz", "ACTA de la REUNIÓN", "reunio\u0301n acta"]) assert.deepEqual(expectOk(await searchNotes(f.project.id, q)), [nfd.id], q);
     assert.deepEqual(expectOk(await searchNotes(f.project.id, "cliente")), [a.id]);
     assert.deepEqual(expectOk(await searchNotes(f.project.id, "  ")), []);
     // Con una sola letra no se busca en el texto (casi todo coincidiría).

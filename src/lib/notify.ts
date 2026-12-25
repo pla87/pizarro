@@ -16,9 +16,10 @@ import { ACCESS_APPROVED_EXCERPT, EXTERNAL_EXCERPT_PREFIX, externalExcerpt, exte
 import { loadMessagingConfig, type MessagingConfig } from "./messaging-config";
 import {
   CHANNEL_LIMIT_PER_HOUR, channelUsable, channelWants, classifyFailure, maskPhone, noticeBody, noticeLinkLabel, quoteIntro, scrubSecrets, telegramNoticeText, type ChannelPrefs, type NoticeMessage,
+  whatsappLocale,
 } from "./messaging-core";
 import { disconnectTelegramChat, sendTelegramMessage } from "./telegram";
-import { sendWhatsappNotice, whatsappLocale } from "./whatsapp";
+import { sendWhatsappNotice } from "./whatsapp";
 import { followerIds } from "./followers";
 import { noticeTimer } from "./notice-timer";
 import { rateLimit, releaseRateLimit } from "./rate-limit";
@@ -29,6 +30,7 @@ import { unsubscribeLinks } from "./unsubscribe-links";
 import { pushIcon, pushWanted, PUSH_USER_SELECT, sendPushToUser } from "./web-push";
 import { PUSH_LIMIT_PER_HOUR } from "./web-push-core";
 import { pushNoticeMessage } from "./web-push-text";
+import { waitingEmail } from "./waiting-email";
 
 // Avisos (menciones, asignaciones, cambios de fecha, comentarios y respuestas): en la app (tabla Notification), por
 // email (SMTP), por los canales que cada persona conecta en Mi perfil → Avisos (Telegram y WhatsApp, si el
@@ -185,6 +187,10 @@ export async function deliver(notificationIds: string[], { emailRetry = false }:
     const ok = await db.user.findMany({ where: mentionRecipientsWhere({ isPrivate }, userIds, projectId), select: { id: true } });
     for (const u of ok) allowed.add(`${projectId}:${u.id}`);
   }
+  // Los recordatorios de «Esperando» de una persona van en un solo email, el mismo resultado para todos (los demás canales,
+  // uno por aviso).
+  const waiting = Map.groupBy(emailEnabled() ? rows.filter((n) => n.type === "WAITING" && n.task && n.user.active && allowed.has(`${n.task.project.id}:${n.user.id}`) && emailWanted(n.type, n.user)) : [], (n) => n.user.id);
+  const waitingSent = new Map<string, { update: { emailSentAt?: Date; emailRetryAt?: Date }; errors: string[] }>();
   // Los avisos push salen en paralelo con el resto (un servicio push lento no retrasa el email ni el Telegram de los
   // demás destinatarios); al final se espera a todos y cada aviso guarda su resultado.
   const finishing: Promise<void>[] = [];
@@ -223,7 +229,28 @@ export async function deliver(notificationIds: string[], { emailRetry = false }:
       errors.push(`push: ${(err as Error).message}`);
     });
     // «Te han dado acceso» solo sale en la app y por push: el email de «te han añadido» ya lo manda addMemberToProject.
-    if (emailEnabled() && emailWanted(n.type, n.user) && !isAccessApproved(n.type, n.excerpt)) {
+    const group = waiting.get(n.user.id) ?? [];
+    if (n.type === "WAITING" && group.length > 1) {
+      let result = waitingSent.get(n.user.id);
+      if (!result) {
+        waitingSent.set(n.user.id, (result = { update: {}, errors: [] }));
+        await sendNoticeEmail({
+          user: n.user,
+          project,
+          message: () => {
+            const unsub = unsubscribeLinks(noticeEmailKind(n.type), n.user.id, n.user.email);
+            const items = group.map((g) => ({ title: ellipsize(mentionsToPlain(g.task!.title), 120), projectId: g.task!.project.id, projectName: g.task!.project.name, url: `${appUrl()}/p/${g.task!.project.id}?task=${g.task!.id}`, days: Number.parseInt(g.excerpt, 10) || 0 }));
+            return { to: n.user.email, ...waitingEmail(items, { baseUrl: appUrl(), unsubscribeUrl: unsub.page }, t), headers: unsub.headers };
+          },
+          sent: { k: "Email de aviso ({type}) enviado a {name}", p: { type: n.type, name: n.user.name } },
+          details: { notificationIds: group.map((g) => g.id), to: maskEmail(n.user.email) },
+          retry: emailRetry,
+          ...result,
+        });
+      }
+      Object.assign(update, result.update);
+      errors.push(...result.errors);
+    } else if (emailEnabled() && emailWanted(n.type, n.user) && !isAccessApproved(n.type, n.excerpt)) {
       // Con su enlace de baja (solo este grupo de avisos) y las cabeceras de la baja en un clic.
       await sendNoticeEmail({
         user: n.user,
@@ -358,9 +385,13 @@ export async function retryNoticeEmails(now: Date = new Date()): Promise<number>
   while (!isShuttingDown()) {
     const claimUntil = new Date(now.getTime() + (Date.now() - started) + RETRY_CLAIM_MS);
     const rows = await db.$queryRaw<{ id: string; createdAt: Date }[]>`
-      UPDATE "Notification" SET "emailRetryAt" = ${claimUntil} WHERE "id" IN (
-        SELECT "id" FROM "Notification" WHERE "emailRetryAt" <= ${now} ORDER BY "emailRetryAt" LIMIT ${RETRY_BATCH} FOR UPDATE SKIP LOCKED
-      ) RETURNING "id", "createdAt"`;
+      WITH due AS (
+        SELECT "id", "userId", "type" FROM "Notification" WHERE "emailRetryAt" <= ${now} ORDER BY "emailRetryAt" LIMIT ${RETRY_BATCH} FOR UPDATE SKIP LOCKED
+      )
+      UPDATE "Notification" SET "emailRetryAt" = ${claimUntil} WHERE "id" IN (SELECT "id" FROM due)
+        -- Los de «Esperando» de una persona iban en un solo email: se reintentan juntos.
+        OR ("type" = 'WAITING' AND "emailRetryAt" <= ${now} AND "userId" IN (SELECT "userId" FROM due WHERE "type" = 'WAITING'))
+      RETURNING "id", "createdAt"`;
     if (!rows.length) break;
     const fresh = rows.filter((r) => now.getTime() - r.createdAt.getTime() <= RETRY_GIVE_UP_MS).map((r) => r.id);
     await deliver(fresh, { emailRetry: true });
@@ -507,11 +538,14 @@ export function mentionRecipientsWhere(project: { isPrivate: boolean }, ids: str
   };
 }
 
-/** Añade a la gente al seguimiento de la tarea sin tocar a quien ya figura (si dejó de seguirla, sigue sin seguirla). */
-export async function followTask(taskId: string, userIds: string[]): Promise<void> {
+/**
+ * Añade a la gente al seguimiento de la tarea sin tocar a quien ya figura (si dejó de seguirla, sigue sin seguirla).
+ * Devuelve a cuántos ha añadido.
+ */
+export async function followTask(taskId: string, userIds: string[]): Promise<number> {
   const ids = [...new Set(userIds)];
-  if (!ids.length) return;
-  await db.taskFollower.createMany({ data: ids.map((userId) => ({ taskId, userId })), skipDuplicates: true });
+  if (!ids.length) return 0;
+  return (await db.taskFollower.createMany({ data: ids.map((userId) => ({ taskId, userId })), skipDuplicates: true })).count;
 }
 
 /** Quién sigue la tarea ahora mismo (creador, asignado y filas de seguimiento), sin los excluidos. */
@@ -594,6 +628,11 @@ export async function notifyTask(opts: {
   bucket?: { key: string; limit: number } | null;
   /** Fuera de una petición (planificador): el envío externo se hace aquí mismo, sin `after`. */
   immediate?: boolean;
+  /**
+   * En vez de enviarlo por fuera, lo apunta aquí: quien llama manda juntos (deliver) los avisos de una misma persona. Del tope
+   * por hora gastan uno entre todos.
+   */
+  collect?: string[];
 }): Promise<{ recipients: string[] }> {
   const ids = [...new Set(opts.recipientIds.filter((id) => id !== opts.actorId))];
   if (!ids.length) return { recipients: [] };
@@ -611,14 +650,15 @@ export async function notifyTask(opts: {
   publishUnread(created.map((c) => c.userId));
   const createdIds = created.map((c) => c.id);
   // Por email, Telegram o WhatsApp solo si la persona lo quiere para este tipo (lo decide deliver).
-  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds, opts.bucket);
+  const external = await externalAllowed(opts.actorId, opts.type, opts.taskId, opts.projectId, opts.excerpt, created.map((c) => c.userId), createdIds, opts.bucket, !!opts.collect?.length);
   logEvent({
     category: "notify", action: `notify.${opts.type.toLowerCase()}`, label: { k: "{n} aviso(s) {type} creados ({external} con envío externo)", p: { n: createdIds.length, type: opts.type, external: external.size } },
     userId: opts.actorId ?? undefined, projectId: opts.projectId,
     details: { taskId: opts.taskId, recipients: created.map((c) => c.userId), externalRecipients: [...external] },
   });
   const toDeliver = created.filter((c) => external.has(c.userId)).map((c) => c.id);
-  if (toDeliver.length) {
+  if (opts.collect) opts.collect.push(...toDeliver);
+  else if (toDeliver.length) {
     const send = () => deliver(toDeliver).catch((err) => console.error("[notify] envío", err));
     if (opts.immediate) await send();
     else after(() => trackInFlight(send));
@@ -664,9 +704,10 @@ async function withinHourly<R extends { userId: string }>(rows: R[], by: string 
 /**
  * Los avisos en la app se crean siempre; el email, Telegram y WhatsApp (que puede costar dinero)
  * se limitan: uno por persona y tarea cada 10 minutos (con otra fecha límite, sale siempre) y un tope por hora: por autor o, en los avisos del sistema,
- * por destinatario; lo hecho desde «Compartir fuera», por enlace (el cubo de la acción, ActionContext.notifyBucket).
+ * por destinatario; lo hecho desde «Compartir fuera», por enlace (el cubo de la acción, ActionContext.notifyBucket). `counted`:
+ * va con otros que ya han gastado el suyo (notifyTask, `collect`).
  */
-async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, projectId: string, excerpt: string, recipientIds: string[], newIds: string[], ownBucket?: { key: string; limit: number } | null): Promise<Set<string>> {
+async function externalAllowed(actorId: string | null, type: NotificationKind, taskId: string, projectId: string, excerpt: string, recipientIds: string[], newIds: string[], ownBucket?: { key: string; limit: number } | null, counted = false): Promise<Set<string>> {
   const since = new Date(Date.now() - DEDUPE_MINUTES * 60_000);
   const recent = await db.notification.findMany({
     where: {
@@ -700,7 +741,7 @@ async function externalAllowed(actorId: string | null, type: NotificationKind, t
     // Los de una persona, con tope por autor (nadie inunda a los demás). Los del sistema (recordatorios de «Esperando»),
     // por destinatario: con uno solo para todos, a partir del 40.º de la hora nadie más recibía el email.
     // Con un cubo propio (lo hecho desde «Compartir fuera»: uno por enlace), el suyo, con su tope, para todos los destinatarios.
-    if (!(await externalRoom(bucket ? { bucket } : actorId ? { by: actorId } : { to: id }, projectId))) {
+    if (!counted && !(await externalRoom(bucket ? { bucket } : actorId ? { by: actorId } : { to: id }, projectId))) {
       if (bucket || actorId) break;
       continue;
     }

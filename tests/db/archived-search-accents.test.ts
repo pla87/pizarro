@@ -33,6 +33,21 @@ describe("búsqueda de archivadas", () => {
     assert.deepEqual(await titles("reparto pinguino"), []);
   });
 
+  test("las letras de otras lenguas se encuentran sin su signo (y con él), también más allá de las recientes", async () => {
+    const user = await makeUser();
+    const f = await makeProject({ members: [user] });
+    await loginAs(user);
+    const base = { projectId: f.project.id, columnId: f.columns.todo, kindId: f.kindId };
+    const now = Date.now();
+    const near = await db.task.create({ data: { ...base, title: "Llamar a Søren Łukasz de Åre", position: 1, archivedAt: new Date(now) } });
+    const ids = async (query: string) => expectOk(await getArchivedTasks(f.project.id, { query })).items.map((i) => i.id);
+    for (const q of ["soren", "SØREN", "lukasz soren", "łukasz", "are"]) assert.deepEqual(await ids(q), [near.id], q);
+    await db.task.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ ...base, title: `Relleno ${i}`, position: 10 + i, archivedAt: new Date(now - 2000 - i * 1000) })) });
+    const far = await db.task.create({ data: { ...base, title: "Škoda en la Hauptstraße de Søren", position: 9000, archivedAt: new Date(now - 900_000) } });
+    assert.deepEqual(await ids("soren"), [near.id, far.id]);
+    for (const q of ["skoda", "hauptstrasse", "hauptstraße", "skoda soren", "stras"]) assert.deepEqual(await ids(q), [far.id], q);
+  });
+
   test("con búsqueda pagina igual por claves", async () => {
     const user = await makeUser();
     const f = await makeProject({ members: [user] });

@@ -170,7 +170,7 @@ interface Lookups {
 
 /** Fecha límite con los mismos avisos de la tarjeta (vencida, hoy, próxima, terminada). */
 function DueBadge({ task, done, today, locale, t }: { task: BoardTask; done: boolean; today: string; locale: string; t: Translate }) {
-  if (!task.dueDate) return <span className="text-slate-400" aria-label={t("Sin fecha límite")}>—</span>;
+  if (!task.dueDate) return <span className="text-slate-500" aria-label={t("Sin fecha límite")}>—</span>;
   const due = dueStatus(task.dueDate, done, today);
   return (
     <span
@@ -236,7 +236,7 @@ const TableRow = memo(function TableRow({ task, lookups, today, locale, t, prior
         {assignee ? (
           <span className="inline-flex items-center gap-1.5"><Avatar id={assignee.id} name={assignee.name} title={assignee.name} /> <span dir="auto" className="max-w-32 truncate">{assignee.name}</span></span>
         ) : (
-          <span className="text-slate-400" aria-label={t("Sin responsable")}>—</span>
+          <span className="text-slate-500" aria-label={t("Sin responsable")}>—</span>
         )}
       </td>
       <td className="px-2 py-1.5"><DueBadge task={task} done={column?.isDone ?? false} today={today} locale={locale} t={t} /></td>
@@ -248,7 +248,7 @@ const TableRow = memo(function TableRow({ task, lookups, today, locale, t, prior
             ))}
           </div>
         ) : (
-          <span className="text-slate-400" aria-label={t("Sin etiquetas")}>—</span>
+          <span className="text-slate-500" aria-label={t("Sin etiquetas")}>—</span>
         )}
       </td>
       {priorityEnabled && (
@@ -256,7 +256,7 @@ const TableRow = memo(function TableRow({ task, lookups, today, locale, t, prior
           {task.priority ? (
             <span className="rounded px-1.5 py-px text-[10px] font-semibold text-white" style={{ backgroundColor: PRIORITY_COLOR[task.priority] }}>{t(PRIORITY_LABEL[task.priority])}</span>
           ) : (
-            <span className="text-slate-400" aria-label={t("Sin prioridad")}>—</span>
+            <span className="text-slate-500" aria-label={t("Sin prioridad")}>—</span>
           )}
         </td>
       )}
@@ -266,7 +266,7 @@ const TableRow = memo(function TableRow({ task, lookups, today, locale, t, prior
             <CheckSquare size={13} aria-hidden /> {task.subtaskDone}/{task.subtaskTotal}
           </span>
         ) : (
-          <span className="text-slate-400" aria-label={t("Sin subtareas")}>—</span>
+          <span className="text-slate-500" aria-label={t("Sin subtareas")}>—</span>
         )}
       </td>
     </tr>

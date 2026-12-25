@@ -13,6 +13,7 @@ import { addDaysIso, daysBetween, formatDay } from "@/lib/dates";
 import { deliverableStatus, progressPct, type DeliverableStatus } from "@/lib/report";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { isTypingTarget } from "@/components/board/shortcuts";
+import { hasFiles } from "@/components/board/upload";
 import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { Popover } from "@/components/ui/Popover";
@@ -145,7 +146,9 @@ interface Props {
   /** Usuario actual: aparece una sola vez en el selector de personas, como «Nombre (yo)». */
   meId: string;
   filters: Filters;
-  /** Se alcanzó el tope de tareas cargadas. */
+  /** Se alcanzó el tope de tareas cargadas (van por fecha): el primer día al que le faltan; null si están todas. */
+  missingFrom?: string | null;
+  /** Se alcanzó el tope de entregables o de repeticiones previstas. */
   truncated: boolean;
   /** Suscripción viva (.ics) de la persona: si la tiene activa y qué incluye (null sin suscripción: la opción que se
    * propone se pide al abrir «Suscribirse»). */
@@ -218,7 +221,7 @@ const isOverdue = (task: { done: boolean; due: string }, today: string) => !task
 /** Marca de vencida en los chips y filas del calendario (borde izquierdo rojo, como las filas vencidas de «Mis tareas»). */
 const OVERDUE_MARK = "border-l-[3px] border-l-red-600 dark:border-l-red-500";
 
-export function CalendarView({ month, today, weeks, tasks, overdue, repeats, deliverables, projects, people, meId, filters, truncated, feed }: Props) {
+export function CalendarView({ month, today, weeks, tasks, overdue, repeats, deliverables, projects, people, meId, filters, missingFrom, truncated, feed }: Props) {
   const t = useT();
   const locale = useIntlLocale();
   const router = useRouter();
@@ -927,7 +930,13 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         {navigating && <Loader2 size={16} className="animate-spin text-slate-400" aria-label={t("Cargando")} />}
       </div>
 
-      {truncated && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">{t("Hay muchas tareas este mes: se muestran solo las primeras. Filtra por proyecto o persona.")}</p>}
+      {(missingFrom || truncated) && (
+        <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+          {missingFrom && missingFrom <= weeks.at(-1)!.at(-1)!.iso
+            ? t("Hay demasiadas tareas este mes para enseñarlas todas: desde el {date} faltan tareas. Filtra por proyecto o persona, o usa «Ocultar terminadas», para verlas.", { date: dayLabel(missingFrom) })
+            : t("Hay muchas tareas este mes: se muestran solo las primeras. Filtra por proyecto o persona.")}
+        </p>
+      )}
 
       {empty && (
         <div className="card mb-3 flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
@@ -1094,6 +1103,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver((d) => (d === day.iso ? null : d));
                         }}
                         onDrop={(e) => {
+                          // Un archivo del ordenador no es una tarea: lo dice el aviso general (installStrayFileDrops).
+                          if (!dragging && hasFiles(e)) return;
                           e.preventDefault();
                           const id = e.dataTransfer.getData("text/plain") || dragging;
                           setDragging(null);

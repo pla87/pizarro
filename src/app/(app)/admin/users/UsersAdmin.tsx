@@ -32,6 +32,8 @@ interface UserRow {
   role: Role;
   active: boolean;
   mustChangePassword: boolean;
+  /** Ya se le forzó el cambio de contraseña y ese enlace aún vale (forzarlo otra vez lo anula). */
+  resetPending: boolean;
   twoFactor: boolean;
   googleLinked: boolean;
   googleRelinkBlocked: boolean;
@@ -181,10 +183,11 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
             ...(u.id !== meId ? [{ key: "delete", icon: Trash2, label: t("Borrar {name}", { name: u.name }), title: t("Borrar"), onClick: () => setDeleting(u), danger: true }] : []),
           ];
           return (
-          <li key={u.id} data-user-row={u.id} className={cn("flex items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1.5", !u.active && "opacity-50")}>
+          <li key={u.id} data-user-row={u.id} className="flex items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1.5">
             <Avatar id={u.id} name={u.name} size="md" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">
+              {/* Inactiva: el nombre en gris y su insignia (con toda la fila a media opacidad, no se leía y sus botones parecían apagados). */}
+              <div className={cn("truncate text-sm font-medium", !u.active && "text-slate-500")}>
                 {u.name} {u.id === meId && <span className="text-xs text-slate-500">{t("(tú)")}</span>}
               </div>
               <div className="truncate text-xs text-slate-500"><EmailSafe text={u.email} /></div>
@@ -194,7 +197,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
               <span className={cn("badge", u.role === "ADMIN" ? "bg-brand-50 text-brand-700 ring-brand-500/20 dark:bg-brand-500/15 dark:text-brand-100" : "bg-slate-100 text-slate-600 ring-slate-500/20")}>
                 {u.role === "ADMIN" ? t("Admin") : t("Miembro")}
               </span>
-              {!u.active && <span className="badge bg-slate-100 text-slate-500 ring-slate-400/20">{t("Inactivo")}</span>}
+              {!u.active && <span className="badge bg-slate-100 text-slate-600 ring-slate-500/20">{t("Inactivo")}</span>}
               {u.invitePending ? (
                 <span className="badge bg-amber-50 text-amber-700 ring-amber-500/20" title={t("Aún no ha entrado ni ha elegido su contraseña")}>{t("Invitación pendiente")}</span>
               ) : (
@@ -359,27 +362,27 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useActionTransition();
-  const [link, setLink] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; replaced: boolean } | null>(null);
   const run = (copyLink: boolean) =>
     start(async () => {
       const res = await forcePasswordChange(user.id, { copyLink });
       if (!res.ok) return toast(res.error, "error");
       router.refresh();
       if (res.data.mailFailed) toast(t("No se pudo enviar el email: pásale el enlace."), "error");
-      if (res.data.link) return setLink(res.data.link);
-      toast(res.data.emailed ? t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email") : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
+      if (res.data.link) return setLink({ url: res.data.link, replaced: res.data.replaced });
+      toast(res.data.emailed ? (res.data.replaced ? t("Le hemos enviado otro enlace por email: el que ya tenía ha dejado de valer") : t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email")) : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
       onClose();
     });
   if (link) {
     return (
       <Modal open onClose={onClose} title={t("Enlace para {name}", { name: user.name })} size="sm">
         <div className="space-y-3 text-sm">
-          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}</p>
-          <input className="input font-mono text-xs" value={link} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
+          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}{link.replaced && <> {t("El que ya tenía ha dejado de valer: solo sirve este.")}</>}</p>
+          <input className="input font-mono text-xs" value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
           <p className="text-amber-700 dark:text-amber-300">{t("Envíaselo por un canal de confianza; caduca en 30 minutos y sirve una sola vez. No volverá a mostrarse.")}</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={onClose}>{t("Cerrar")}</button>
-            <button type="button" className="btn-primary" onClick={async () => ((await copyText(link)) ? toast(t("Enlace copiado")) : toast(t("No se pudo copiar"), "error"))}>{t("Copiar enlace")}</button>
+            <button type="button" className="btn-primary" onClick={async () => ((await copyText(link.url)) ? toast(t("Enlace copiado")) : toast(t("No se pudo copiar"), "error"))}>{t("Copiar enlace")}</button>
           </div>
         </div>
       </Modal>
@@ -399,6 +402,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
           {t("Su contraseña dejará de valer al momento y se cerrarán sus sesiones.")}{" "}
           <InfoTip topic={t("Forzar cambio de contraseña")}>{t("También se anulan los enlaces que tuviera pendientes. Tú no escribes ninguna contraseña.")}</InfoTip>
         </p>
+        {user.resetPending && <p className="text-amber-700 dark:text-amber-300">{t("Ya se le pidió antes y aún tiene un enlace que vale. Si sigues, ese dejará de valer y solo servirá el nuevo.")}</p>}
         <p className="text-slate-500">
           {emailAvailable
             ? t("Le llegará un enlace por email (válido 30 minutos) para elegir otra.")

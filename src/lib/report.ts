@@ -92,6 +92,8 @@ export interface ReportCounts {
   rows: ReportCountRow[];
   /** Tareas fijas activas. */
   fixed: number;
+  /** Tareas archivadas: no cuentan en nada de lo de arriba ni en los totales, y el informe lo dice. */
+  archived?: number;
   /** Coste (y lo pagado) y horas de todas las tareas activas, sumados en la BD: `tasks` puede ser solo las primeras. */
   totals?: { cost: string; paid: string; estimatedHours: string; actualHours: string };
 }
@@ -149,6 +151,8 @@ export interface Report {
     withoutDueOpen: number;
     /** Tareas fijas (fuera de todos los recuentos anteriores). */
     fixed: number;
+    /** Tareas archivadas (también fuera de todos). */
+    archived: number;
   };
   /** `more`: tareas de la columna que no salen en `tasks` (por `listLimit`; 0 sin él). */
   columns: { name: string; isDone: boolean; count: number; tasks: ReportTask[]; more: number; share: string | null }[];
@@ -313,6 +317,7 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
       unassignedOpen: sum(openRows.filter((r) => !r.assigneeName), (r) => r.count),
       withoutDueOpen: sum(openRows, (r) => r.withoutDue),
       fixed: counts.fixed,
+      archived: counts.archived ?? 0,
     },
     columns,
     deliverables,

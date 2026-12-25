@@ -3,6 +3,7 @@ import { StaticMarkdown } from "@/components/ui/StaticMarkdown";
 import { intlLocale } from "@/i18n/core";
 import { getLocale, getT } from "@/i18n/server";
 import { getPublicLegalSettings } from "@/lib/legal";
+import { LEGAL_DEFAULTS_UPDATED } from "@/lib/legal-defaults";
 import { defaultLegalMarkdown, fillLegalPlaceholders, pickLegalText } from "@/lib/legal-core";
 
 /**
@@ -17,7 +18,9 @@ export async function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const picked = pickLegalText(s.texts[kind], locale);
   const raw = picked.source === "default" ? defaultLegalMarkdown(kind, locale) : picked.text;
   const body = fillLegalPlaceholders(raw, picked.locale, s.responsible, s.email);
-  const updated = picked.source !== "default" && s.updatedAt[kind] ? new Date(s.updatedAt[kind]!) : null;
+  // Con el texto genérico, la fecha de su última revisión: la propia política dice que lleva la suya.
+  const updatedAt = picked.source === "default" ? LEGAL_DEFAULTS_UPDATED : s.updatedAt[kind];
+  const updated = updatedAt ? new Date(updatedAt) : null;
   return (
     <AuthCard wide title={kind === "privacy" ? t("Política de privacidad") : t("Condiciones del servicio")}>
       <div className="space-y-4 text-sm" data-testid={`legal-${kind}`} translate="yes">

@@ -403,10 +403,17 @@ test("página: quién la comparte, imágenes como bloque, miniaturas de los adju
   const doneTask = { ...pageData().tasks[0]!, done: true };
   const here = sharePageHtml(pageData({ notice: "done", noticeTaskId: "t1", tasks: [doneTask] }), t);
   const card = here.slice(here.indexOf('<section class="card" id="t-t1">'));
-  assert.ok(card.startsWith('<section class="card" id="t-t1"><p class="notice"') && card.includes("Tarea marcada como hecha."));
+  assert.ok(card.startsWith('<section class="card" id="t-t1"><p class="notice" id="aviso" tabindex="-1" role="status">') && card.includes("Tarea marcada como hecha."));
   assert.equal(here.split("Tarea marcada como hecha.").length - 1, 1, "una sola vez");
   const top = sharePageHtml(pageData({ notice: "done" }), t);
   assert.ok(top.indexOf("Tarea marcada como hecha.") < top.indexOf('<section class="card"'));
+});
+
+test("página: el campo de la fecha y el del comentario dicen de qué tarea son", () => {
+  const html = sharePageHtml(pageData({ tasks: [{ ...pageData().tasks[0]!, title: 'Pedir "muestras" a @[Bea](user:u1)' }] }), t);
+  const name = (field: string) => new RegExp(`name="${field}"[^>]*aria-label="([^"]*)"`).exec(html)?.[1];
+  assert.equal(name("body"), "Escribe un comentario en «Pedir &quot;muestras&quot; a @Bea»");
+  assert.equal(name("due"), "Fecha límite de «Pedir &quot;muestras&quot; a @Bea»");
 });
 
 test("comentario que no se ha guardado: la página dice por qué y devuelve el texto escrito, escapado", () => {

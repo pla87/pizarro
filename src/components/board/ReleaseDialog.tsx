@@ -18,6 +18,7 @@ import { mbNumber } from "@/lib/quota-message";
 import { isNetworkError, loadWhenOnline, reportOffline } from "@/lib/connection";
 import { useSafeRefresh } from "../useSafeRefresh";
 import { downloadAttachmentsZip } from "./attachments-zip";
+import { releaseDraftKey, useDraftAutosave, type ReleaseDraft } from "./drafts";
 import { DraftTextEditor, TaskPickList, TemplatePickers, TemplateSourceNote, useDraftStep, useDraftText } from "./DraftText";
 
 interface DeployResult {
@@ -39,9 +40,11 @@ interface Props {
   onDeployed: (result: DeployResult) => void;
   /** Tareas de la lista que el filtro o la búsqueda del tablero ocultan (la release es de la columna entera). */
   hiddenByFilter?: number;
+  /** El texto que se quedó a medias (se recargó o se cerró la página): se abre en el paso 2. */
+  saved?: ReleaseDraft;
 }
 
-export function ReleaseDialog({ tasks, preselected, templates, projectTemplates, onClose, onDeployed, hiddenByFilter = 0 }: Props) {
+export function ReleaseDialog({ tasks, preselected, templates, projectTemplates, onClose, onDeployed, hiddenByFilter = 0, saved }: Props) {
   const board = useBoard();
   const now = useMemo(() => new Date(), []);
   const toast = useToast();
@@ -50,27 +53,28 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   const t = useT();
   const uiLocale = useLocale();
   const intlLocale = useIntlLocale();
-  const [step, setStep] = useState<"select" | "edit">("select");
+  const [step, setStep] = useState<"select" | "edit">(saved ? "edit" : "select");
   const [chosen, setChosen] = useState<Set<string>>(new Set(preselected));
   /** Si la persona ya marcó o desmarcó alguna tarea, la cadencia de las fijas no vuelve a tocar la selección. */
-  const selectionTouched = useRef(false);
+  const selectionTouched = useRef(!!saved);
   const [initialTasks] = useState(tasks);
-  const [title, setTitle] = useState(() => defaultReleaseTitle(board.today, board.project.name, 0, intlLocale));
+  const [title, setTitle] = useState(() => saved?.title ?? defaultReleaseTitle(board.today, board.project.name, 0, intlLocale));
   /** Si el usuario ya tocó el título, no se sustituye por el ordinal del día. */
-  const titleEdited = useRef(false);
+  const titleEdited = useRef(saved?.titleEdited ?? false);
+  // Uno recuperado no coincide con esto («»): cuenta como cambiado, que es por lo que se guardó.
   const [generated, setGenerated] = useState("");
   // Texto del paso 2, con el editor de la preferencia de Mi perfil (barra de formato o Markdown): ver DraftText.tsx.
-  const draft = useDraftText(board.editorMode);
+  const draft = useDraftText(board.editorMode, saved?.text);
   const { currentText, loadText, setTab } = draft;
   const inProduction = board.columns.find((c) => c.role === "IN_PRODUCTION");
-  const [destination, setDestination] = useState<"IN_PRODUCTION" | "ARCHIVE">(inProduction ? "IN_PRODUCTION" : "ARCHIVE");
+  const [destination, setDestination] = useState<"IN_PRODUCTION" | "ARCHIVE">(!inProduction ? "ARCHIVE" : (saved?.destination ?? "IN_PRODUCTION"));
   const [busy, setBusy] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [zipping, setZipping] = useState(false);
   /** Tareas con adjuntos de la release generada, con su código (para el ZIP). */
-  const [zipItems, setZipItems] = useState<{ taskId: string; code: string; count: number }[]>([]);
+  const [zipItems, setZipItems] = useState<{ taskId: string; code: string; count: number }[]>(saved?.zipItems ?? []);
   /** Nombre en el ZIP de cada adjunto (por su id): las imágenes de la descripción se descargan enlazadas a su fichero. */
-  const [zipFiles, setZipFiles] = useState<ReadonlyMap<string, string>>(new Map());
+  const [zipFiles, setZipFiles] = useState<ReadonlyMap<string, string>>(() => new Map(saved?.zipFiles));
   /** Número que tendrá la release (prefijo R32 de los códigos) y con cuál se generó el texto. */
   const [releaseNumber, setReleaseNumber] = useState<number | null>(null);
   /**
@@ -81,21 +85,21 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
   const [numberTry, setNumberTry] = useState(0);
   /** Cuándo le toca a una tarea fija respecto a la release que se genera: «ahora», «en la siguiente», «dentro de 2»… */
   const dueHint = (n: number) => (n === 0 ? t("ahora") : n === 1 ? t("en la siguiente") : t("dentro de {n}", { n }));
-  const [generatedNumber, setGeneratedNumber] = useState<number | null>(null);
+  const [generatedNumber, setGeneratedNumber] = useState<number | null>(saved?.number ?? null);
   /** Código de cada tarea en el texto generado (el servidor comprueba que sean los que pondrá en las tarjetas). */
-  const [codesSent, setCodesSent] = useState<{ taskId: string; code: string }[]>([]);
+  const [codesSent, setCodesSent] = useState<{ taskId: string; code: string }[]>(saved?.codes ?? []);
   /**
    * Tareas del texto generado con la columna en la que estaban y su título: se despliegan esas (no la selección viva, de
    * la que desaparece una tarea que otra persona archiva o borra) y el servidor rechaza el despliegue si alguna ha
    * cambiado de columna, de título o de tipo entretanto.
    */
-  const [generatedTasks, setGeneratedTasks] = useState<{ taskId: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>([]);
+  const [generatedTasks, setGeneratedTasks] = useState<ReleaseDraft["tasks"]>(saved?.tasks ?? []);
   const selectedTasks = useMemo(() => tasks.filter((t) => chosen.has(t.id)), [tasks, chosen]);
   // Topes de la release (los mismos que el servidor): con más, «Generar» o «Marcar como desplegado» se desactivan con su
   // motivo (antes llegaba el error de zod en inglés).
   const tooMany = selectedTasks.length > RELEASE_MAX_TASKS;
-  const [headerId, setHeaderId] = useState(templates.headers[0]?.id ?? "");
-  const [footerId, setFooterId] = useState(templates.footers[0]?.id ?? "");
+  const [headerId, setHeaderId] = useState(saved?.headerId ?? templates.headers[0]?.id ?? "");
+  const [footerId, setFooterId] = useState(saved?.footerId ?? templates.footers[0]?.id ?? "");
   /** Del usuario primero y luego los del proyecto: así se buscan por id. */
   const allTemplates = (which: "header" | "footer") =>
     which === "header" ? [...templates.headers, ...projectTemplates.headers] : [...templates.footers, ...projectTemplates.footers];
@@ -198,8 +202,24 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     setStep("edit");
   };
 
+  // Borrador del texto retocado (como «Varias tareas»): si caduca la sesión, se recarga o se cierra la página, vuelve. Sin
+  // retocar no se guarda (se genera otra vez); desplegarla o descartarla lo borra.
+  const discardDraft = useDraftAutosave(releaseDraftKey(board.currentUserId, board.project.id), saved, () => {
+    if (step !== "edit" || generatedNumber == null) return null;
+    if (draft.closing()) return undefined;
+    const text = currentText();
+    if (text === generated || !text.trim()) return null;
+    return {
+      text, title, titleEdited: titleEdited.current, headerId, footerId, destination, number: generatedNumber,
+      taskIds: initialTasks.map((x) => x.id), tasks: generatedTasks, codes: codesSent, zipItems, zipFiles: [...zipFiles],
+    } satisfies ReleaseDraft;
+  });
   const { copied, requestClose, back, copy } = useDraftStep({
-    step, currentText, generated, onClose,
+    step, currentText, generated, onDiscard: discardDraft,
+    onClose: () => {
+      discardDraft();
+      onClose();
+    },
     message: t("Has cambiado el texto de la release. ¿Cerrar y descartar los cambios?"),
     onBack: () => setStep("select"),
   });
@@ -262,6 +282,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
       safeRefresh();
       return toast(res.error, "error");
     }
+    discardDraft();
     toast(t("Release registrada como desplegada"));
     if (res.data.spawnNotice) toast(res.data.spawnNotice, "error");
     if (res.data.storageWarning) {

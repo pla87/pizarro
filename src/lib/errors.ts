@@ -17,3 +17,5 @@ export function zodIssueMessage(message: string | undefined): string {
 
 export const notFound = () => new AppError("No encontrado o sin acceso.", 404);
 export const forbidden = () => new AppError("No tienes permiso para esta acción.", 403);
+/** Importar un proyecto entero es de administradores: a quien trae su copia se le dice qué puede hacer con ella. */
+export const onlyAdminsImport = () => new AppError("Solo un administrador puede importar un proyecto entero. Envíale el archivo: creará con él un proyecto nuevo y podrá añadirte como miembro.", 403);

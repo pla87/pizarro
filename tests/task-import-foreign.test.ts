@@ -119,6 +119,28 @@ describe("CSV", () => {
     ]);
   });
 
+  test("hoja hecha a mano con «Nombre» y «Tarea»: la tarea es el título y el nombre, su responsable", () => {
+    const pairs = (raw: string) => tasks(raw).map((x) => [x.title, x.assignee]);
+    for (const head of ["Nombre\tTarea", "Name\tTask", "NOMBRE\tNombre de la tarea"]) {
+      assert.deepEqual(pairs(`${head}\tFecha límite\nAna\tPintar la valla\t15/01/2027\n\tLijar\t\n`), [["Pintar la valla", { name: "Ana" }], ["Lijar", undefined]], head);
+    }
+    assert.deepEqual(read("Nombre\tTarea\nAna\tPintar\n").warnings, []);
+    assert.deepEqual(pairs("Nombre,Email,Tarea\nAna,ana@example.com,Pintar\n"), [["Pintar", { name: "Ana", email: "ana@example.com" }]]);
+    // Con la persona en su propia columna, o con «Título», como siempre.
+    assert.deepEqual(pairs("Nombre,Tarea,Responsable\nPintar,Obra,Ana\n"), [["Pintar", { name: "Ana" }]]);
+    assert.deepEqual(pairs("Título,Nombre,Tarea\nPintar,Ana,Obra\n"), [["Pintar", undefined]]);
+    assert.deepEqual(pairs("Nombre,Estado\nPintar,Hecho\n"), [["Pintar", undefined]]);
+  });
+
+  test("casillas de una lista de Google Docs pegada en la hoja: no se quedan en el título", () => {
+    assert.deepEqual(titles("Tarea,Notas\n☐ Pintar,a\n☑️ Lijar,b\n❏ Barnizar,c\n☐,d\n"), ["Pintar", "Lijar", "Barnizar", "☐"]);
+    const subs = tasks("Título,Tarea principal\nObra,\n☐ Pintar,Obra\n☑ Lijar,Obra\n")[0]!.subtasks;
+    assert.deepEqual(subs, [{ text: "Pintar", done: false }, { text: "Lijar", done: true }]);
+    // Y como valor de la columna de completada («☐» contaba como hecha).
+    const cells = tasks("Título,Completada,Tarea principal\nObra,,\nPintar,☐,Obra\nLijar,☑,Obra\n")[0]!.subtasks;
+    assert.deepEqual(cells, subs);
+  });
+
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
     const r = read("title,dueDate,type,cost,estimatedHours,sprint,vacía\nMaquetar,2027-01-15,Mejora,120,3,Uno,\n");
     assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);
@@ -239,6 +261,18 @@ describe("CSV", () => {
     const planner = read("Task ID,Task Name,Bucket Name,Priority,Assigned To,Due date,Description,Labels\np1,Pedir sala,Pendiente,Important,,20/01/2027,,\n");
     assert.equal(planner.source, "CSV de Microsoft Planner");
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
+  });
+
+  test("Planner: las que su progreso da por completadas no se importan, también con la hoja en español", () => {
+    const isDoneColumn = isDoneColumnOf([{ name: "Por hacer", isDone: false }, { name: "Hecho", isDone: true }]);
+    const from = (raw: string) => { const r = parseTasksText(raw, { t, isDoneColumn }); return [r.source, r.tasks.map((x) => [x.task.title, x.task.column]), r.warnings]; };
+    const kept = [["Lijar", "Obra"], ["Barnizar", "Obra"], ["Entregar", "Hecho"]];
+    const english = "Task ID,Task Name,Bucket Name,Progress,Priority,Completed Date\n" +
+      "a,Pintar,Obra,Completed,Medium,01/02/2026\nb,Lijar,Obra,Not started,Medium,\nc,Barnizar,Obra,In progress,Medium,\nd,Entregar,Hecho,Completed,Medium,\n";
+    assert.deepEqual(from(english), ["CSV de Microsoft Planner", kept, ["1 tarea completada no se importa."]]);
+    const spanish = "Id. de tarea;Nombre de la tarea;Nombre del depósito;Progreso;Prioridad\n" +
+      "a;Pintar;Obra;Completado;Media\nb;Lijar;Obra;No iniciado;Media\nc;Barnizar;Obra;En curso;Media\nd;Entregar;Hecho;Completada;Media\n";
+    assert.deepEqual(from(spanish), ["CSV de Microsoft Planner", kept, ["1 tarea completada no se importa."]]);
   });
 
   test("Asana y Linear: las que ya venían completadas no se importan (como en el JSON de Asana), salvo las de una columna que aquí cuenta como terminada", () => {

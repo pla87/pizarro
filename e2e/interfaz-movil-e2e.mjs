@@ -491,6 +491,16 @@ if (only.includes("letra")) {
   L.check("letra al 150 %: el título tiene al menos media pantalla", title.width >= 190, `${Math.round(title.width)} px`);
   const wide = await U.dialog(p).evaluate((d) => [...d.querySelectorAll("*")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.scrollWidth}>${e.clientWidth}`));
   L.eq("letra al 150 %: el detalle no se desplaza de lado", wide, []);
+  // La X, en la fila del título (arriba a la derecha) también cuando los botones no caben: con la letra grande y a 320 px.
+  const closeInTitleRow = () => U.dialog(p).evaluate((d) => {
+    const box = (name) => d.querySelector(`button[aria-label="${name}"]`).getBoundingClientRect();
+    const [t, x] = [box("Título"), box("Cerrar")];
+    return [Math.abs(x.top - t.top) < 10, x.left >= t.right, x.right <= innerWidth];
+  });
+  L.eq("letra al 150 %: la X sigue en la fila del título", await closeInTitleRow(), [true, true, true]);
+  await p.addStyleTag({ content: "html{font-size:100% !important}" });
+  await p.setViewportSize({ width: 320, height: 568 }); await sleep(400);
+  L.eq("a 320 px: la X, en la fila del título", await closeInTitleRow(), [true, true, true]);
   await s.ctx.close();
 }
 
@@ -647,6 +657,9 @@ if (only.includes("contraste")) {
   await L.goto(p, `${L.BASE}/p/${project.id}`);
   await p.getByRole("button", { name: /^Nueva tarea/ }).first().click();
   await U.dialog(p).waitFor();
+  // Sin su fondo, el botón principal era un texto suelto: lleva borde, más grueso que el de «Cancelar».
+  const border = (name) => U.dialog(p).getByRole("button", { name, exact: true }).first().evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopStyle].join(" "));
+  L.eq("alto contraste: «Crear tarea» lleva borde", [await border("Crear tarea"), await border("Cancelar")], ["2px solid", "1px solid"]);
   const palette = U.dialog(p).getByRole("button", { name: /Sin color/ });
   if (await palette.count()) await palette.first().click();
   await p.locator("[role=radio][aria-label^='Color ']").first().waitFor();

@@ -20,7 +20,7 @@ export default async function UsersPage() {
     orderBy: [{ active: "desc" }, { name: "asc" }],
     select: {
       id: true, name: true, email: true, role: true, active: true, locale: true, mustChangePassword: true, twoFactorMethod: true, googleSub: true, googleRelinkBlocked: true,
-      _count: { select: { sessions: true, knownDevices: true } },
+      _count: { select: { sessions: true, knownDevices: true, authTokens: { where: { purpose: "PASSWORD_RESET", usedAt: null, expiresAt: { gt: new Date() } } } } },
     },
   });
   // De los proyectos privados en los que cada usuario es el único miembro activo solo se pasan los ids (los
@@ -30,6 +30,7 @@ export default async function UsersPage() {
     ...u,
     twoFactor: twoFactorMethod !== null,
     googleLinked: googleSub !== null,
+    resetPending: u.mustChangePassword && _count.authTokens > 0,
     privateProjects: sole.get(u.id) ?? [],
     // Invitación pendiente: debe elegir contraseña y nunca ha entrado (cada acceso deja una sesión y un dispositivo conocido).
     invitePending: invitePendingFrom({ mustChangePassword: u.mustChangePassword, googleSub, _count }),

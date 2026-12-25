@@ -201,7 +201,7 @@ const MarkdownImage = Node.create({
     const link = LINKED_IMAGE.exec(raw)?.[1];
     const data = { "data-md-image": raw, "data-src": src, "data-alt": alt, ...(link ? { title: link } : {}) };
     if (isAttachmentSrc(src)) return ["img", mergeAttributes(HTMLAttributes, data, { src, alt, class: "max-w-full rounded" })];
-    return ["span", mergeAttributes(HTMLAttributes, data, { class: "text-slate-400" }), `[${pageIsEnglish() ? "image" : "imagen"}: ${alt}]`];
+    return ["span", mergeAttributes(HTMLAttributes, data, { class: "text-slate-500" }), `[${pageIsEnglish() ? "image" : "imagen"}: ${alt}]`];
   },
   markdownTokenName: "image",
   parseMarkdown: (token, helpers) =>

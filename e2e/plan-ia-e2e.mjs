@@ -205,6 +205,13 @@ if (only.includes("plan")) {
   await ask.waitFor({ state: "detached", timeout: 5000 });
   L.eq("PLAN: «Seguir editando» conserva el texto", await planText(dlg), edited);
 
+  // Recargar con el texto retocado (ronda 95): el tablero vuelve a abrir el plan en el paso 2, con lo escrito, y se puede guardar.
+  page.on("dialog", (d) => d.accept().catch(() => {}));
+  await page.reload();
+  await L.liveOpen(page);
+  await dlg.locator("[data-plan-step=edit]").waitFor({ timeout: 15000 });
+  L.eq("PLAN: al recargar vuelve el paso 2 con el texto retocado", await planText(dlg), edited);
+
   await dlg.getByRole("button", { name: "Guardar en Documentación" }).click();
   await dlg.waitFor({ state: "detached", timeout: 15000 });
   const saved = await docs();
@@ -219,6 +226,9 @@ if (only.includes("plan")) {
   await page.getByRole("button", { name: "Abrir Documentación" }).first().click();
   await page.waitForURL(new RegExp(`/p/${PID}/docs\\?doc=${firstSaved.id}`), { timeout: 10000 });
   L.check("PLAN: «Abrir Documentación» abre el plan guardado", page.url().includes(firstSaved.id));
+  await openBoard(page);
+  await L.sleep(500);
+  L.eq("PLAN: guardado, al volver al tablero ya no se abre", await dlg.count(), 0);
   L.assertNoErrors("PLAN", [s]);
   await s.ctx.close();
 }

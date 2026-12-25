@@ -106,6 +106,7 @@ export const board: Record<string, string> = {
   "Cámara": "Camera",
   "Suelta para adjuntar": "Drop to attach",
   "Suelta para crear tarea": "Drop to create a task",
+  "Aquí no se pueden soltar archivos. Suéltalos en una tarea del tablero o en Documentación.": "Files can't be dropped here. Drop them on a task on the board or in Documentation.",
   // BulkTaskDialog
   "1 tarea creada": "1 task created",
   "{n} tareas creadas": "{n} tasks created",
@@ -347,6 +348,8 @@ export const board: Record<string, string> = {
   "Otras personas ({names}) cambiaron esta tarea después.": "Other people ({names}) changed this task afterwards.",
   "Otras personas ({names}) cambiaron {n} de estas tareas después.": "Other people ({names}) changed {n} of these tasks afterwards.",
   "También se borrará lo que añadieron: {items}.": "What they added will also be deleted: {items}.",
+  "{name} puso después «{task}» como bloqueada por lo que se va a quitar: perderá ese bloqueo.": "{name} later set “{task}” as blocked by what is about to be removed: it will lose that block.",
+  "Hay {n} tareas que otras personas pusieron después como bloqueadas por lo que se va a quitar ({names}): perderán ese bloqueo.": "There are {n} tasks that other people later set as blocked by what is about to be removed ({names}): they will lose that block.",
   "1 comentario": "1 comment",
   "1 enlace": "1 link",
   "{n} enlaces": "{n} links",

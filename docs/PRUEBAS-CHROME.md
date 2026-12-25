@@ -125,6 +125,12 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras la ronda 95 (v1.88.1; sesión en la nube, sin Claude in Chrome, 25 de diciembre):
+
+- **Para la próxima sesión local**, por este orden: los prompts 5 (dirección de contacto) y 6 (Stripe), con el propietario delante;
+  comprobar que la instalación de prueba despliega la v1.88.1 desde `stable`; y pasar en ella `docs/PRUEBAS.md` §44, antes que lo de abajo.
+- **A mano, el propietario:** §44, paso 6, con un teléfono de verdad.
+
 Estado tras la ronda 94 (v1.88.0; sesión en la nube, sin Claude in Chrome, 25 de diciembre):
 
 - **Para la próxima sesión local**: comprobar que la instalación de prueba despliega la v1.88.0 desde `stable` y pasar en ella
@@ -331,3 +337,32 @@ Quiero que hello@getpizarro.com llegue a mi buzón de trabajo. Trabaja en una pe
 ```
 
 Después, en Claude Code: `SALES_EMAIL = "hello@getpizarro.com"` en `src/lib/product.ts`, comprobar la web generada y fusionar.
+
+## 6. Stripe y el enlace de pago (contigo delante)
+
+La guía completa, con el porqué de cada opción, es `docs/VENTA.md` (§1 a §5). Aquí, el orden de la sesión. Antes de empezar conviene tener
+la respuesta del gestor a las preguntas de «Antes de empezar» de esa guía: sin ella se puede dejar todo hecho en modo de prueba, pero no
+publicar el enlace real.
+
+```text
+Quiero vender la licencia de Pizarro (100 € + IVA, pago único por servidor) con un enlace de pago de Stripe, siguiendo docs/VENTA.md del repositorio pla87/pizarro. Estoy delante: trabaja en una pestaña nueva y ve paso a paso. Reglas: (1) Los datos de mi identidad, mi NIF, mi dirección, la cuenta bancaria, las contraseñas y los códigos los escribo yo: cuando toque, para y dímelo. (2) No abras la sección de claves de API ni copies ninguna clave: para esto no hacen falta. (3) Todo primero en modo de prueba. Antes de activar pagos reales, de aceptar condiciones o de contratar algo que cueste dinero (Stripe Tax cobra por uso), para, dime cuánto cuesta y pregúntame. (4) Si un menú no coincide con la guía, para, dime lo que ves y pregúntame. (5) No escribas mis datos en ningún fichero ni en el informe.
+
+1. dashboard.stripe.com: mira si ya hay cuenta, a nombre de quién está y si los pagos están activados. Dime solo «sí» o «no» de cada cosa.
+2. En modo de prueba, crea el producto «Licencia comercial Pizarro»: 100 €, pago único, euros, comportamiento fiscal EXCLUSIVO (VENTA.md §2).
+3. IVA (VENTA.md §3): pregúntame si uso Stripe Tax o la tasa manual del 21 % exclusiva, según lo que me haya dicho el gestor. Configura la que diga.
+4. Crea el Payment Link (VENTA.md §4): cantidad fija 1, impuestos, factura después del pago, dirección de facturación, nombre de empresa y NIF/IVA (opcional para quien compra), y el mensaje de confirmación de la guía.
+5. Compra de prueba con la tarjeta 4242 4242 4242 4242, un nombre inventado y un email @example.com. Comprueba en Pagos y en Facturas: 121 € en total, 100 € de base y 21 € de IVA, y que la factura lleva mis datos de emisor (dime si falta alguno, sin copiarlos). Repite con una dirección de otro país de la UE y dime qué IVA pone.
+6. Para. Enséñame el resumen y pregúntame si pasamos a modo real. Si digo que sí: repite el producto, el IVA y el enlace en modo real, con las mismas opciones, y dame la dirección https://buy.stripe.com/… No hagas ninguna compra real.
+7. Abre la dirección real en otra pestaña sin pagar: debe decir 100 € más IVA, pedir los datos de empresa y no enseñar «modo de prueba» ni ningún dato personal mío que no quiera (el nombre comercial y el email de soporte se cambian en Configuración → Datos públicos).
+```
+
+Después, en Claude Code: `BUY_URL = "https://buy.stripe.com/…"` (la del modo real, nunca la de prueba, que empieza por
+`https://buy.stripe.com/test_`) en `src/lib/product.ts`, comprobar la web generada (`node scripts/build-site.mjs`: el botón
+pasa de «Próximamente» a «Comprar licencia», en los dos idiomas) y publicar versión, porque el botón de la app también la usa.
+
+**Antes de poner el enlace real, dos textos que hoy no están y que decide el propietario con su gestor o abogado:**
+
+- **Aviso legal de getpizarro.com.** Una web que vende tiene que decir quién vende (nombre o razón social, NIF, dirección y email de
+  contacto; Ley 34/2002, art. 10). La web solo tiene la licencia. Son datos personales: se ponen cuando el propietario los dé y diga dónde,
+  nunca antes.
+- **Qué pasa si alguien quiere devolver la licencia** (plazo y cómo pedirlo). `LICENSE.md` no dice nada de devoluciones.

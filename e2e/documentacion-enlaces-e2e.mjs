@@ -184,6 +184,16 @@ if (only.includes("enlaces")) {
   await L.checkEventually("ENL md: «#apartado» se desplaza en el propio visor", async () => await md.getByRole("heading", { name: "El final" }).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top > 0 && r.top < window.innerHeight; }));
   L.eq("ENL md: …sin abrir otra pestaña", page.context().pages().length, pagesBefore);
 
+  // Renombrar un documento no rompe los enlaces que lo citan por el nombre que tenía.
+  const renamed = await openDoc(page, p.id, "tema tres.html");
+  await renamed.getByRole("button", { name: "Renombrar" }).click();
+  await renamed.getByLabel("Nombre del documento").fill("Tema final.html");
+  await renamed.getByRole("button", { name: "Guardar", exact: true }).click();
+  await L.eqEventually("ENL: renombrado", async () => (await L.q(`SELECT name FROM "ProjectDocument" WHERE id=$1`, [dTres.id]))[0].name, "Tema final.html");
+  await openDoc(page, p.id, "tema1.html");
+  await page.frameLocator("iframe[data-testid=doc-html]").getByRole("heading", { name: "Tema 1 del curso" }).waitFor({ timeout: 10000 });
+  L.eq("ENL: el enlace con el nombre de antes sigue llevando a él", await page.frameLocator("iframe[data-testid=doc-html]").locator("#espacios").getAttribute("href"), `/p/${p.id}/docs?doc=${dTres.id}`);
+
   // Un documento borrado (papelera) deja de resolverse: el enlace queda desactivado.
   await L.q(`UPDATE "ProjectDocument" SET "deletedAt"=NOW() WHERE id=$1`, [dTres.id]);
   const v2 = await openDoc(page, p.id, "tema1.html");

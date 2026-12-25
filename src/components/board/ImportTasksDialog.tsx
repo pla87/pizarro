@@ -169,6 +169,11 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
         ? t("Importar {n} tareas", { n: ready.length })
         : t("Importar tareas");
 
+  // Sin nada que importar el botón está apagado: qué falta (los demás casos ya los dicen el error, los avisos o la vista previa).
+  const missing = read.total || read.tooLong || read.error || read.warnings.length
+    ? null
+    : text.trim() ? t("Aquí no se ve ninguna tarea: tiene que ser un JSON de tareas o un CSV con cabecera.") : t("Para importar, pega antes las tareas o elige un fichero.");
+
   return (
     <Modal
       open
@@ -179,7 +184,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={() => void requestClose()}>{t("Cancelar")}</button>
-          <button type="button" className="btn-primary" onClick={() => void submit()} disabled={busy || !ready.length || read.tooMany || read.tooLong || !!read.error} data-import-submit>
+          <button type="button" className="btn-primary" onClick={() => void submit()} disabled={busy || !ready.length || read.tooMany || read.tooLong || !!read.error} aria-describedby={missing ? `${uid}-missing` : undefined} data-import-submit>
             {busy && <Loader2 size={16} className="animate-spin" />} {label}
           </button>
         </>
@@ -212,6 +217,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
           />
         </div>
 
+        <p id={`${uid}-missing`} className="text-xs text-slate-500 empty:hidden" role="status" data-import-missing>{missing}</p>
         {read.source && (
           <div className="text-xs text-slate-500" data-import-source>{t("Formato detectado: {name}", { name: read.source })}</div>
         )}
@@ -244,7 +250,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
               {rows.slice(0, PREVIEW_ROWS).map((r) => (
                 <li key={r.n} className="px-2 py-1">
                   <div className="flex items-center gap-2">
-                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-400 italic")}>{r.title ? mentionsToPlain(r.title) : t("(sin título: no se importa)")}</span>
+                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-500 italic")}>{r.title ? mentionsToPlain(r.title) : t("(sin título: no se importa)")}</span>
                     {r.title && <span className="max-w-[40%] shrink-0 truncate text-xs text-slate-500">→ {columnName(r.columnId)}</span>}
                   </div>
                   {r.title && r.notices.length > 0 && (

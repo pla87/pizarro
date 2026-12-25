@@ -64,7 +64,7 @@ import { esT, type Locale, type T } from "@/i18n/shared";
 import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
-import { BOXES, BULLETS } from "./list-marker";
+import { BOX, boxChecked, BULLETS } from "./list-marker";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
 import { slugify } from "./search-accents";
 import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
@@ -310,7 +310,7 @@ function decimal(v: unknown): string | null | undefined {
   if (v === null) return null;
   if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? String(Math.round(v * 100) / 100) : undefined;
   if (typeof v !== "string" || v.length > SHORT_TEXT_MAX) return undefined;
-  const s = plainDecimal(v.trim().replace(/\s*(€|eur|h|horas?|hours?)$/i, ""));
+  const s = plainDecimal(v.trim().replace(/^€\s*|\s*(€|eur|h|horas?|hours?)$/gi, ""));
   if (s === "") return null;
   return /^\d+(\.\d+)?$/.test(s) ? s : undefined;
 }
@@ -394,7 +394,7 @@ function assignee(v: unknown): TaskJsonInput["assignee"] | undefined {
 }
 
 /** «- [x] Texto», «[ ] Texto», «☑ Texto», «* Texto»: [1] lo de dentro de la casilla, [2] la casilla dibujada, [3] el texto. */
-const SUBTASK_MARK = new RegExp(`^\\s*(?:[${BULLETS}]\\s+)?(?:(?:\\[([ xX✓✔]?)\\]|([${BOXES}]))\\s*)?(.*)$`, "s");
+const SUBTASK_MARK = new RegExp(`^\\s*(?:[${BULLETS}]\\s+)?(?:(?:\\[([ xX✓✔]?)\\]|(${BOX}))\\s*)?(.*)$`, "s");
 
 function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
   if (v === null) return [];
@@ -417,7 +417,7 @@ function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
     }
     // La casilla marca si está hecha y la viñeta se quita.
     const m = SUBTASK_MARK.exec(raw)!;
-    if (m[1] !== undefined || m[2] !== undefined) done = m[1] !== undefined ? m[1].trim() !== "" : m[2] !== "☐";
+    if (m[1] !== undefined || m[2] !== undefined) done = m[1] !== undefined ? m[1].trim() !== "" : boxChecked(m[2]!)!;
     const t = m[3]!.replace(/\s+/g, " ").trim();
     if (t) out.push({ text: t, done: done ?? false });
   }

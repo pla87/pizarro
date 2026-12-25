@@ -206,6 +206,9 @@ try {
     await card.locator('textarea[name="body"]').fill("Listo para revisar, F68");
     await card.getByRole("button", { name: "Comentar" }).click();
     await op.waitForURL(/\?m=comment/);
+    // Sin JavaScript, el resultado se lee porque el foco cae en él (la dirección acaba en «#aviso»).
+    await L.eqEventually("FUERA: tras comentar, el foco está en «Comentario publicado.»", () => op.evaluate(() => document.activeElement?.textContent), "Comentario publicado.");
+    L.eq("FUERA: los campos de la tarea dicen de cuál son", [await card.getByRole("textbox", { name: `Escribe un comentario en «${T.a}»` }).count(), await card.getByLabel(`Fecha límite de «${T.a}»`).count()], [1, 1]);
     const [c] = await L.q(`SELECT "authorId","authorName",body FROM "TaskComment" WHERE "taskId"=$1`, [taskA]);
     L.eq("FUERA: comentario firmado «<columna> (fuera)»", [c?.authorId ?? null, c?.authorName, c?.body], [null, `${SHARE_COL} (fuera)`, "Listo para revisar, F68"]);
     L.check("FUERA: el comentario sale en la página", (await op.content()).includes("Listo para revisar, F68"));

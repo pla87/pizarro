@@ -68,4 +68,9 @@ export const setup: Record<string, string> = {
   "Escribe el código de configuración que aparece en los logs de Fly.io (en tu terminal: fly logs).": "Enter the setup code shown in the Fly.io logs (in your terminal: fly logs).",
   "Sin APP_URL: es la dirección pública que da Render (RENDER_EXTERNAL_URL). Si usas un dominio propio, define APP_URL en Environment y vuelve a desplegar.": "No APP_URL: this is the public address Render provides (RENDER_EXTERNAL_URL). If you use your own domain, set APP_URL under Environment and redeploy.",
   "Sin APP_URL: es la dirección pública que da Fly.io (https://<app>.fly.dev). Si usas un dominio propio, define APP_URL con fly secrets set.": "No APP_URL: this is the public address Fly.io provides (https://<app>.fly.dev). If you use your own domain, set APP_URL with fly secrets set.",
+  // Recargar con el asistente a medias
+  "Tenías la instalación a medias: con el código seguirás por donde ibas. Ni el código ni la contraseña se guardan.": "You were halfway through the setup: enter the code to pick up where you left off. Neither the code nor the password is saved.",
+  // /setup en una instalación ya hecha
+  "Pizarro ya está instalado": "Pizarro is already installed",
+  "Aquí ya no hay nada que configurar: entra con tu cuenta.": "There's nothing left to set up here: sign in with your account.",
 };

@@ -81,14 +81,14 @@ export function ArchivedTaskView({ task, onClose, onRestore, restoring }: {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2 text-xs">
           {!c.deleted && <span className="font-semibold">{c.authorName ?? t("Usuario eliminado")}</span>}
-          <time className="text-slate-400">{formatDate(c.createdAt, "dateTime", locale)}</time>
+          <time className="text-slate-500">{formatDate(c.createdAt, "dateTime", locale)}</time>
           {c.editedAt && !c.deleted && (
-            <span className="text-slate-400" title={t("Editado el {date}", { date: formatDate(c.editedAt, "dateTime", locale) })}>{t("(editado)")}</span>
+            <span className="text-slate-500" title={t("Editado el {date}", { date: formatDate(c.editedAt, "dateTime", locale) })}>{t("(editado)")}</span>
           )}
         </div>
-        {c.parentId && !ids.has(c.parentId) && <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400"><Reply size={11} /> {t("En respuesta a un comentario anterior")}</p>}
+        {c.parentId && !ids.has(c.parentId) && <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500"><Reply size={11} /> {t("En respuesta a un comentario anterior")}</p>}
         {c.deleted ? (
-          <p className="mt-0.5 rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm italic text-slate-400 dark:border-slate-700">{t("Comentario borrado")}</p>
+          <p className="mt-0.5 rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm italic text-slate-500 dark:border-slate-700">{t("Comentario borrado")}</p>
         ) : (
           <div className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60"><Markdown keepBreaks>{c.body}</Markdown></div>
         )}
@@ -171,7 +171,7 @@ export function ArchivedTaskView({ task, onClose, onRestore, restoring }: {
                         <FileText size={16} className="shrink-0 text-slate-400" />
                       )}
                       <a href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">{a.originalName}</a>
-                      <span className="shrink-0 text-xs text-slate-400">{formatSize(a.size, locale)}</span>
+                      <span className="shrink-0 text-xs text-slate-500">{formatSize(a.size, locale)}</span>
                       <a href={`/api/attachments/${a.id}?download=1`} download={a.originalName} className="btn-icon h-7 w-7 shrink-0" aria-label={t("Descargar {name}", { name: a.originalName })} title={t("Descargar")}>
                         <Download size={14} />
                       </a>

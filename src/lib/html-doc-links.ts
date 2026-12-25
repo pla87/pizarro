@@ -25,12 +25,27 @@ function linkFileName(path: string): string | null {
   return sanitizeDocumentName(decoded).toLowerCase();
 }
 
+/** Lo que hace falta de un documento para encontrarlo por su nombre, el de ahora o uno de los que tuvo. */
+interface NamedDoc { id: string; name: string; previousNames?: readonly string[] }
+
+const nameKey = (name: string) => name.trim().toLowerCase();
+
+/** Cuántos nombres anteriores se guardan de un documento. */
+const PREVIOUS_NAMES_MAX = 20;
+
+/** Los nombres anteriores de un documento que pasa a llamarse `next`: el último primero, sin repetir y sin el que toma ahora. */
+export function previousNamesAfter(doc: { name: string; previousNames: readonly string[] }, next: string): string[] {
+  const seen = new Set([nameKey(next)]);
+  return [doc.name, ...doc.previousNames].filter((n) => !seen.has(nameKey(n)) && seen.add(nameKey(n))).slice(0, PREVIOUS_NAMES_MAX);
+}
+
 /**
  * Qué hacer con el `href` de un enlace de un documento HTML. `docs` son SOLO los documentos (no borrados) del proyecto que
  * se está viendo: un documento de otro proyecto nunca puede salir de aquí, aunque tenga el mismo nombre. Si hay varios con
- * el mismo nombre gana el primero de la lista (la más reciente). `selfId`: el documento que se está viendo.
+ * el mismo nombre gana el primero de la lista (la más reciente). Si ninguno se llama así, vale el que se llamó así antes de
+ * renombrarlo (el enlace dejaba de funcionar). `selfId`: el documento que se está viendo.
  */
-export function classifyHtmlLink(href: string, docs: readonly { id: string; name: string }[], selfId?: string): HtmlLink {
+export function classifyHtmlLink(href: string, docs: readonly NamedDoc[], selfId?: string): HtmlLink {
   const value = href.trim();
   if (value.startsWith("#")) return { type: "internal", hash: value };
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("//") || value.startsWith("\\\\")) return { type: "external" };
@@ -41,7 +56,7 @@ export function classifyHtmlLink(href: string, docs: readonly { id: string; name
   if (!path) return { type: "internal", hash };
   const wanted = linkFileName(path);
   if (!wanted) return { type: "missing" };
-  const found = docs.find((d) => d.name.trim().toLowerCase() === wanted);
+  const found = docs.find((d) => nameKey(d.name) === wanted) ?? docs.find((d) => d.previousNames?.some((n) => nameKey(n) === wanted));
   if (!found) return { type: "missing" };
   // El propio documento por su nombre (el índice de «guia.html» con «guia.html#tema»): se queda en el marco, sin otra pestaña.
   if (found.id === selfId) return { type: "internal", hash };
@@ -67,7 +82,7 @@ export function htmlLinkTarget(link: HtmlLink): "_blank" | "_self" | null {
  * documento, el visor de la app (y una imagen, su fichero); el propio documento, su «#apartado»; un archivo que no está,
  * MISSING_DOC_HREF. Lo externo y lo que es una ruta de la app («/p/…») se queda como está.
  */
-export function resolveMarkdownUrl(url: string, kind: "href" | "src", ctx: { projectId: string; docs: readonly { id: string; name: string; kind: string }[]; selfId: string }): string {
+export function resolveMarkdownUrl(url: string, kind: "href" | "src", ctx: { projectId: string; docs: readonly (NamedDoc & { kind: string })[]; selfId: string }): string {
   if (url.startsWith("#")) return url;
   const link = classifyHtmlLink(url, kind === "src" ? ctx.docs.filter((d) => d.kind === "IMAGE") : ctx.docs, ctx.selfId);
   if (link.type === "document") return kind === "src" ? `/api/documents/${link.id}` : `/p/${encodeURIComponent(ctx.projectId)}/docs?doc=${encodeURIComponent(link.id)}${link.hash}`;

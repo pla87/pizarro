@@ -32,11 +32,11 @@ import type { ReleaseEditorApi, ReleaseRichEditor as RichEditorComponent } from 
 /** Pausa al teclear tras la que se vuelve a contar el texto del editor con barra. */
 const LENGTH_DELAY_MS = 400;
 
-export function useDraftText(editorMode: EditorModeValue) {
+export function useDraftText(editorMode: EditorModeValue, initial = "") {
   /** Un texto demasiado cargado colgaría el editor con barra al abrirlo: ese se edita como texto (como en DescriptionField). */
-  const [heavy, setHeavy] = useState(false);
+  const [heavy, setHeavy] = useState(() => tooHeavyMarkdown(initial));
   const rich = editorMode === "WYSIWYG" && !heavy;
-  const [content, setContent] = useState("");
+  const [content, setContent] = useState(initial);
   const [tab, setTab] = useState<"edit" | "preview">("edit");
   const [RichEditor, setRichEditor] = useState<typeof RichEditorComponent | null>(null);
   const richApi = useRef<ReleaseEditorApi>(null);
@@ -60,6 +60,8 @@ export function useDraftText(editorMode: EditorModeValue) {
     rich, content, setContent, tab, setTab, RichEditor, richApi, richEmpty,
     /** Markdown actual (lo que se copia, se descarga y se guarda). */
     currentText,
+    /** El editor con barra ya se ha ido (el diálogo se cierra): `currentText` daría el texto de antes de editarlo. */
+    closing: () => rich && !!RichEditor && !richApi.current,
     /** Cada cambio en el editor con barra: si ha quedado vacío y, al rato, cuánto mide el texto. */
     onRichEdited: (isEmpty: boolean) => {
       setRichEmpty(isEmpty);
@@ -94,13 +96,15 @@ type DraftText = ReturnType<typeof useDraftText>;
  * con el texto cambiado pregunta antes de descartarlo (`message`), como el detalle de una tarea; sin cambios se cierra
  * directamente. `requestClose` da `false` si no se cerró (el botón atrás del móvil vuelve entonces a poder cerrarlo).
  * `generated`: el texto tal como se generó; cambiar la cabecera o el pie no cuenta como cambio (también lo cambia).
+ * `onDiscard`: se aceptó descartar los cambios (con borrador: borrarlo).
  */
-export function useDraftStep({ step, currentText, generated, message, onClose, onBack }: {
+export function useDraftStep({ step, currentText, generated, message, onClose, onDiscard, onBack }: {
   step: "select" | "edit";
   currentText: () => string;
   generated: string;
   message: string;
   onClose: () => void;
+  onDiscard?: () => void;
   /** Vuelve al paso 1. */
   onBack: () => void;
 }) {
@@ -109,7 +113,7 @@ export function useDraftStep({ step, currentText, generated, message, onClose, o
   const confirm = useConfirm();
   const [copied, setCopied] = useState(false);
   const textEdited = () => step === "edit" && currentText() !== generated;
-  const confirmDiscard = useConfirmDiscard(step === "edit", textEdited, message);
+  const confirmDiscard = useConfirmDiscard(step === "edit", textEdited, message, onDiscard);
   useTypedText(() => [textEdited() && currentText()]);
   return {
     copied,

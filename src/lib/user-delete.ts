@@ -62,6 +62,14 @@ export async function soloPrivateProjectIdsByUser(): Promise<Map<string, string[
 }
 
 /**
+ * Sus proyectos privados, por nombre: los que puede exportar antes de borrar la cuenta (findManageableProject). Los de equipo
+ * solo los exportan los administradores, y se quedan donde están.
+ */
+export async function exportablePrivateProjects(userId: string): Promise<{ id: string; name: string }[]> {
+  return db.project.findMany({ where: { isPrivate: true, members: { some: { userId } } }, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } });
+}
+
+/**
  * ¿Se puede borrar esta cuenta? null si sí. Como administrador activo solo cuenta quien ya ha entrado alguna vez
  * (HAS_ENTERED, el criterio de «Invitación pendiente»): si los demás aún no han entrado, nadie podría administrar.
  */

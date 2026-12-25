@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { assign, db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser, NOT_FOUND, expectApplied } from "./helpers";
-import { addComment, archiveTask, createTask, deleteComment, deleteTask, deleteTaskLink, deleteTasks, moveTask, updateTask } from "../../src/actions/tasks";
+import { addComment, archiveTask, createTask, deleteComment, deleteTask, deleteTaskLink, deleteTasks, moveTask, setTaskFollowing, updateTask } from "../../src/actions/tasks";
 import { redoChecked, undoChecked, undoLast } from "../../src/actions/undo";
 import { removeProjectMember } from "../../src/actions/projects";
 import { applyUndo, fingerprintsOf, snapshotTasks, taskUpdateData, type UndoOp } from "../../src/lib/undo";
@@ -257,6 +257,56 @@ describe("deshacer acciones propias", () => {
     assert.equal(await db.taskComment.count({ where: { id: c2.id } }), 0);
     expectOk(await undoLast(f.project.id));
     assert.equal((await db.taskComment.findUniqueOrThrow({ where: { id: c2.id } })).body, "adiós");
+  });
+
+  test("deshacer un comentario recién enviado: quien empezó a seguir la tarea solo por él deja de seguirla, y rehacer lo devuelve", async () => {
+    const { user, f } = await setup();
+    const other = await makeUser();
+    await assign(f, other);
+    const task = await makeTask(f);
+    const mine = { taskId: task.id, userId: user.id };
+    const following = async () => (await db.taskFollower.findMany({ where: mine })).map((x) => !x.muted)[0] ?? null;
+    expectOk(await addComment(task.id, "hola"));
+    assert.equal(await following(), true);
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await following(), null);
+    expectApplied(await redoChecked(f.project.id));
+    assert.equal(await following(), true);
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await following(), null);
+
+    // Si ya la seguía (o había dejado de seguirla), se queda como estaba.
+    for (const muted of [false, true]) {
+      await db.taskFollower.create({ data: { ...mine, muted } });
+      expectOk(await addComment(task.id, "otra vez"));
+      expectOk(await undoLast(f.project.id));
+      assert.equal(await following(), !muted);
+      await db.taskFollower.deleteMany({ where: mine });
+    }
+
+    // Si entretanto hay otro motivo para seguirla (otro comentario suyo, una mención) o pulsó «Dejar de seguir», no se toca.
+    const first = expectOk(await addComment(task.id, "uno"));
+    const [entry] = await db.undoEntry.findMany({ where: { userId: user.id, kind: "UNDO" }, orderBy: { createdAt: "desc" }, take: 1 });
+    const second = await db.taskComment.create({ data: { taskId: task.id, authorId: user.id, body: "dos" } });
+    const undoFirst = () => applyUndo(f.project.id, entry!.ops as unknown as UndoOp[]);
+    await undoFirst();
+    assert.deepEqual([await db.taskComment.count({ where: { id: first.id } }), await following()], [0, true]);
+    await db.taskComment.delete({ where: { id: second.id } });
+
+    await db.taskFollower.deleteMany({ where: mine });
+    expectOk(await addComment(task.id, "tres"));
+    await loginAs(other);
+    expectOk(await addComment(task.id, `¿Lo ves, @[Yo](user:${user.id})?`));
+    await loginAs(user);
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await following(), true);
+    await db.notification.deleteMany({ where: { userId: user.id } });
+
+    await db.taskFollower.deleteMany({ where: mine });
+    expectOk(await addComment(task.id, "cuatro"));
+    expectOk(await setTaskFollowing(task.id, false));
+    expectOk(await undoLast(f.project.id));
+    assert.equal(await following(), false);
   });
 
   test("deshacer en orden inverso y con el contexto de una tarea", async () => {

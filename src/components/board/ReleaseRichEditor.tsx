@@ -38,6 +38,8 @@ export function ReleaseRichEditor({ value, label, onEdited, onEscape, apiRef }: 
 }) {
   const editor = useRef<Editor | null>(null);
   const dirty = useRef(false);
+  /** Lo último leído, hasta el siguiente cambio (el borrador lo pide cada pocos segundos). */
+  const lastRead = useRef<string | null>(null);
   // Un `value` nuevo recarga el editor (RichTextEditor, en su efecto, que va antes que este): vuelve a estar sin tocar.
   useLayoutEffect(() => {
     dirty.current = false;
@@ -46,7 +48,7 @@ export function ReleaseRichEditor({ value, label, onEdited, onEscape, apiRef }: 
     read: () => {
       const ed = editor.current;
       if (!dirty.current || !ed) return value;
-      return releaseFromEditor(value, ed.getMarkdown());
+      return (lastRead.current ??= releaseFromEditor(value, ed.getMarkdown()));
     },
   }), [value]);
   // En ratos libres se prepara cómo escribe el editor cada bloque del texto: la primera lectura tras editar una release
@@ -70,6 +72,7 @@ export function ReleaseRichEditor({ value, label, onEdited, onEscape, apiRef }: 
       onChange={noop}
       onEdit={(ed) => {
         dirty.current = true;
+        lastRead.current = null;
         onEdited(ed.isEmpty);
       }}
       onReady={(ed) => {

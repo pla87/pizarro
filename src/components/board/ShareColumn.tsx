@@ -176,7 +176,7 @@ export function ShareFooter({ column }: { column: BoardColumn }) {
           </button>
         )}
       </div>
-      {off && <p id={reasonId} className="text-center text-xs text-slate-500 dark:text-slate-400" data-share-empty>{noTasks}</p>}
+      {off && <p id={reasonId} className="text-center text-xs text-slate-600 dark:text-slate-400" data-share-empty>{noTasks}</p>}
       {unpublished && <p className="text-xs leading-snug font-medium text-amber-700 dark:text-amber-400" role="status" data-share-unpublished>{t("Hay cambios sin publicar: pulsa «Actualizar web»")}</p>}
       {!active && revokedLine && <p className="text-xs leading-snug text-slate-600 dark:text-slate-400" data-share-revoked>{revokedLine}</p>}
       <p

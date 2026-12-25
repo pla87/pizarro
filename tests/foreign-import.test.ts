@@ -339,6 +339,8 @@ describe("CSV: tablero", () => {
     assert.deepEqual([clickup.tasks[0]!.description.split("\n")[0], clickup.tasks[0]!.labels.map((l) => l.name), clickup.tasks[0]!.assignees.map((p) => p.name)], ["Texto", ["marketing", "q1"], ["Ana Pérez", "Luis"]]);
     assert.deepEqual([clickup.tasks[1]!.labels, clickup.tasks[1]!.assignees], [[], []]);
     assert.deepEqual(csv("Task Name,Bucket Name\nUna,Cubo 1\nDos,Cubo 2\n").columns, ["Cubo 1", "Cubo 2"]);
+    const planner = csv("Task Name,Bucket Name,Progress\nUna,Cubo 1,Completed\nDos,Cubo 1,Not started\n");
+    assert.deepEqual([names(planner), planner.warnings], [["Una", "Dos"], ["1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala."]]);
     const jira = csv("Summary,Issue key,Status,Labels,Labels,Resolution\nUna,P-1,En curso,a,b,\nDos,P-2,Listo,,,Done\n");
     assert.deepEqual([names(jira), jira.tasks[0]!.labels.map((l) => l.name)], [["Una", "Dos"], ["a", "b"]], "las resueltas también");
     const todoist = csv("TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE\nsection,Casa,,,,,,\ntask,Pintar @hogar,,1,1,,,\ntask,Comprar pintura,,4,2,,,\n");
@@ -445,6 +447,16 @@ describe("CSV: tablero", () => {
     const plain = csv("título,horas\nA,3\n");
     assert.equal(plain.tasks[0]!.estimatedHours ?? null, null);
     assert.match(plain.warnings.join(), /«horas»/);
+  });
+
+  test("un importe con coma escrito a mano sin comillas en un CSV con comas no se queda en 99 €", () => {
+    const costs = (text: string) => csv(text).tasks.map((x) => [x.title, x.cost, x.client]);
+    assert.deepEqual(costs("tarea,coste,cliente\nA,99,90 €,Acme\nB,1.234,56 €,Acme\nC,$1,234.56,Acme\nD,5 €,Acme\nE,\"99,90 €\",Acme\n"), [
+      ["A", "99.90", "Acme"], ["B", "1234.56", "Acme"], ["C", "1234.56", "Acme"], ["D", "5.00", "Acme"], ["E", "99.90", "Acme"],
+    ]);
+    // Sin moneda no se sabe si es un importe partido u otra columna de más, y con otro separador la coma no parte nada.
+    assert.deepEqual(costs("tarea,coste,cliente\nA,99,90,Acme\n"), [["A", "99.00", "90"]]);
+    assert.deepEqual(costs("tarea;coste\nA;5 €;10\nB;99,90 €\n"), [["A", "5.00", null], ["B", "99.90", null]]);
   });
 
   test("coste u horas que no se entienden: vacíos y con aviso; en otra moneda, entran y se dice", () => {

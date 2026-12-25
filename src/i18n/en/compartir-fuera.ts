@@ -62,7 +62,6 @@ export const compartirFuera: Record<string, string> = {
   "Marcar como hecha": "Mark as done",
   "Cambiar fecha": "Change date",
   "Aún no hay comentarios.": "No comments yet.",
-  "Comentario": "Comment",
   "Escribe un comentario…": "Write a comment…",
   "No hay tareas en esta lista.": "There are no tasks on this list.",
   "No se ha publicado ninguna tarea.": "No task has been published.",
@@ -146,4 +145,7 @@ export const compartirFuera: Record<string, string> = {
   // Ronda 72: aviso de enlace revocado (registro)
   "Aviso a quien generó la web: otra persona ha revocado su enlace": "Notice to whoever generated the web page: someone else revoked its link",
   "Aviso a quien generó la web: otra persona ha revocado su enlace (con envío externo)": "Notice to whoever generated the web page: someone else revoked its link (with external delivery)",
+  // Nombres de los campos de la web de fuera para un lector de pantalla
+  "Escribe un comentario en «{title}»": "Write a comment on “{title}”",
+  "Fecha límite de «{title}»": "Due date of “{title}”",
 };

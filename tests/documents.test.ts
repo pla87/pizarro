@@ -7,7 +7,7 @@ import { test } from "node:test";
 import {
   attachmentDownloadName, confirmDocumentKind, decodeDocumentText, detectDocumentKind, documentDownloadName, documentMime, isPreviewable, isUntypedImage, looksLikePdf, looksLikeText, sanitizeDocumentName,
 } from "../src/lib/document-kind";
-import { classifyHtmlLink, htmlLinkTarget, resolveMarkdownUrl } from "../src/lib/html-doc-links";
+import { classifyHtmlLink, htmlLinkTarget, previousNamesAfter, resolveMarkdownUrl } from "../src/lib/html-doc-links";
 import { cleanOrphanFiles, parseUploadName } from "../src/lib/orphan-files";
 import { documentPath } from "../src/lib/uploads";
 import { documentFailuresMessage, notInTextMessage } from "../src/components/docs/uploadDocuments";
@@ -305,6 +305,24 @@ test("resolveMarkdownUrl: enlaces e imágenes de un .md a otros documentos, como
   assert.equal(to("guía.md"), "#");
   assert.equal(to("no-está.md"), "#pz-missing");
   for (const same of ["#fin", "#u", "https://example.com/plano.png", "mailto:a@example.com", "/p/p1/docs?doc=d2", "/api/attachments/x"]) assert.equal(to(same), same);
+});
+
+test("un enlace con el nombre que tenía un documento antes de renombrarlo sigue llevando a él", () => {
+  const docs = [{ id: "d1", name: "guía.md", kind: "MARKDOWN" }, { id: "d2", name: "Manual.md", kind: "MARKDOWN", previousNames: ["paso 2.md", "Paso2.md"] }, { id: "i1", name: "plano.png", kind: "IMAGE", previousNames: ["esquema.png"] }];
+  const to = (url: string, kind: "href" | "src" = "href", selfId = "d1") => resolveMarkdownUrl(url, kind, { projectId: "p1", docs, selfId });
+  assert.equal(to("paso%202.md#instalar"), "/p/p1/docs?doc=d2#instalar");
+  assert.equal(to("./PASO2.md"), "/p/p1/docs?doc=d2");
+  assert.equal(to("esquema.png", "src"), "/api/documents/i1");
+  assert.equal(to("paso2.md#instalar", "href", "d2"), "#instalar");
+  // Si otro documento se llama ahora así, el enlace es para ese, esté donde esté en la lista.
+  assert.deepEqual(classifyHtmlLink("paso2.md", [...docs, { id: "d3", name: "paso2.md" }]), { type: "document", id: "d3", hash: "" });
+});
+
+test("previousNamesAfter: el último nombre primero, sin repetir ni guardar el que toma ahora", () => {
+  assert.deepEqual(previousNamesAfter({ name: "b.md", previousNames: ["a.md"] }, "c.md"), ["b.md", "a.md"]);
+  assert.deepEqual(previousNamesAfter({ name: "b.md", previousNames: ["a.md"] }, "A.md"), ["b.md"]);
+  assert.deepEqual(previousNamesAfter({ name: "Acta.md", previousNames: [] }, "acta.md"), []);
+  assert.equal(previousNamesAfter({ name: "x.md", previousNames: Array.from({ length: 20 }, (_, i) => `${i}.md`) }, "y.md").length, 20);
 });
 
 test("classifyHtmlLink: enlaces entre documentos de la misma Documentación", () => {

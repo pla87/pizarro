@@ -501,6 +501,7 @@ export const admin: Record<string, string> = {
   "Inicio de «Iniciar sesión con Google»": "“Sign in with Google” started",
   "Fallo al servir el calendario suscrito: {error}": "Failed to serve the subscribed calendar: {error}",
   "Calendario suscrito: demasiadas consultas seguidas (límite de ritmo)": "Subscribed calendar: too many requests in a row (rate limit)",
+  "Calendario suscrito: {n} consultas con enlaces no válidos desde la misma dirección": "Calendar subscription: {n} requests with invalid links from the same address",
   "Calendario suscrito: enlace no válido (regenerado, desactivado o de un usuario inactivo)":
     "Subscribed calendar: invalid link (regenerated, turned off, or belonging to an inactive user)",
   "Calendario suscrito consultado ({tasks} tareas, {deliverables} entregables)": "Subscribed calendar fetched ({tasks} tasks, {deliverables} deliverables)",

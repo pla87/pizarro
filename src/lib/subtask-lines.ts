@@ -1,11 +1,11 @@
 // Texto pegado en «Añadir subtarea» con varias líneas: una subtarea por línea no vacía, sin la viñeta o casilla del
 // principio («- », «* », «• », «1. », «2) », «[ ] », «[x] », «- [ ] »…).
 import { cutText } from "./graphemes";
-import { BOXES, BULLETS } from "./list-marker";
+import { BOX, BULLETS } from "./list-marker";
 import { cleanTitle } from "./name-spaces";
 
 /** Viñeta de lista y/o casilla de tarea al principio de una línea. */
-const MARKER = new RegExp(`^(?:(?:[${BULLETS}]|\\d{1,4}[.)])\\s+)?(?:\\[[ xX]?\\](?:\\s+|$)|[${BOXES}]\\s*)?`);
+const MARKER = new RegExp(`^(?:(?:[${BULLETS}]|\\d{1,4}[.)])\\s+)?(?:\\[[ xX]?\\](?:\\s+|$)|${BOX}\\s*)?`);
 /** Una viñeta o una casilla sin nada detrás. */
 const BARE = new RegExp(`^(?:[${BULLETS}]|\\[[ xX]?\\])$`);
 

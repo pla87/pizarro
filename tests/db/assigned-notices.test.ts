@@ -106,6 +106,35 @@ describe("el aviso de asignación espera unos segundos", () => {
     assert.equal((await noticesOf(f.project.id)).length, 1);
   });
 
+  test("si falla el aviso de una persona del lote, las demás lo reciben, y al reintentarlo solo le llega a quien faltaba", async () => {
+    const { me, ana, luis, f, task } = await setup();
+    const third = await makeUser();
+    await db.projectMember.create({ data: { projectId: f.project.id, userId: third.id } });
+    for (const [i, who] of [ana, luis, third].entries()) {
+      const t = i ? await makeTask(f, { title: `Tarea ${i}` }) : task;
+      await db.task.update({ where: { id: t.id }, data: { assigneeId: who.id } });
+      await db.pendingAssignedNotice.create({ data: { taskId: t.id, batchId: "a-medias", position: i, actorId: me.id, sendAfter: later(-1000) } });
+    }
+    const failing = (o: Parameters<typeof notifyTask>[0]) => (o.recipientIds[0] === luis.id ? Promise.reject(new Error("corte")) : notifyTask(o));
+    assert.equal(await deliverAssignedNotices(new Date(), failing), 2);
+    assert.deepEqual((await noticesOf(f.project.id)).map((n) => n.userId).sort(), [ana.id, third.id].sort());
+    assert.equal(await pending(f.project.id), 1);
+    assert.equal(await deliverAssignedNotices(later(11 * 60_000)), 1);
+    assert.deepEqual((await noticesOf(f.project.id)).map((n) => n.userId).sort(), [ana.id, luis.id, third.id].sort());
+    assert.equal(await pending(f.project.id), 0);
+  });
+
+  test("si se corta con el aviso ya en la campana, el reintento no crea otro", async () => {
+    const { me, ana, f, task } = await setup();
+    await db.task.update({ where: { id: task.id }, data: { assigneeId: ana.id } });
+    await db.pendingAssignedNotice.create({ data: { taskId: task.id, batchId: "cortado", actorId: me.id, sendAfter: later(-1000) } });
+    await deliverAssignedNotices(new Date(), async (o) => { await notifyTask(o); throw new Error("corte"); });
+    assert.equal(await pending(f.project.id), 1);
+    assert.equal(await deliverAssignedNotices(later(11 * 60_000)), 0);
+    assert.equal((await noticesOf(f.project.id)).length, 1);
+    assert.equal(await pending(f.project.id), 0);
+  });
+
   test("lo que un reinicio dejó a medias sale con la primera pasada; lo que lleva un día fallando, no", async () => {
     const { me, ana, f, task } = await setup();
     await db.task.update({ where: { id: task.id }, data: { assigneeId: ana.id } });

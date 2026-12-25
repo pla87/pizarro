@@ -7,6 +7,7 @@
 // Ronda 93: soltar una barra de varios días fuera de la cuadrícula no la mueve (ratón y dedo).
 // Mover algo que otra persona ha borrado lo quita de la vista sin perder el foco.
 // Releases, Mis tareas y Calendario se ponen al día al volver a la pestaña.
+// Ronda 95: si en un mes hay más tareas de las que se enseñan (1000), un aviso dice desde qué día faltan.
 // Misma base y servidor que tablero-e2e.mjs:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs
 import os from "node:os";
@@ -14,7 +15,7 @@ import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "new,cal,ics,mobile,undo,suelta,borrada,volver").split(",");
+const only = (process.env.PART || "new,cal,ics,mobile,undo,suelta,borrada,volver,tope").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -555,6 +556,29 @@ if (only.includes("volver")) {
   L.assertNoErrors("VOLVER", [s]);
   await s.ctx.close();
   await L.q(`DELETE FROM "Release" WHERE id='qa_rel_r93'`);
+}
+
+// --- Más tareas en un mes de las que se enseñan (ronda 95) ---------------------------------------------------------------
+if (only.includes("tope")) {
+  L.scenario("tope: con más de 1000 tareas en el mes, se dice desde qué día faltan");
+  await L.cleanBoard();
+  const ids = await L.seedTasks(L.COL.backlog, Array.from({ length: 1001 }, (_, i) => `Muchas ${i + 1} r95`));
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-05-04' WHERE id = ANY($1)`, [ids.slice(0, 1000)]);
+  await L.q(`UPDATE "Task" SET "dueDate"='2027-05-20' WHERE id=$1`, [ids[1000]]);
+  const s = await L.session();
+  const { page } = s;
+  await L.goto(page, `${L.BASE}/calendar?month=2027-05`);
+  const notice = page.getByText("faltan tareas");
+  await notice.waitFor({ timeout: 20000 }).catch(() => {});
+  L.check("TOPE: dice el día desde el que faltan", /desde el jueves,? 20 de mayo faltan tareas/.test((await notice.textContent().catch(() => "")) ?? ""), await notice.textContent().catch(() => "sin aviso"));
+  // Con las justas, están todas y no hay aviso.
+  await L.q(`DELETE FROM "Task" WHERE id=$1`, [ids[0]]);
+  await L.goto(page, `${L.BASE}/calendar?month=2027-05`);
+  await page.locator('[data-day="2027-05-20"] [data-chip]').first().waitFor({ timeout: 20000 });
+  L.eq("TOPE: con 1000 justas, ningún aviso", await notice.count(), 0);
+  L.assertNoErrors("TOPE", [s]);
+  await s.ctx.close();
+  await L.cleanBoard();
 }
 
 await L.closeBrowser(); await L.closeDb();

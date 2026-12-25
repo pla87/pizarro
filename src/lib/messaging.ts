@@ -1,10 +1,9 @@
 import "server-only";
 import { db } from "./db";
 import { appUrl } from "./mail";
-import { loadMessagingConfig, whatsappSettingsVersion, type MessagingConfig } from "./messaging-config";
+import { loadMessagingConfig, whatsappAuthError, whatsappSettingsVersion, type MessagingConfig } from "./messaging-config";
 import { DEFAULT_CHANNEL_PREFS, DEFAULT_WHATSAPP_CODE_TEMPLATE, DEFAULT_WHATSAPP_DAILY_LIMIT, DEFAULT_WHATSAPP_TEMPLATE, telegramMode, WHATSAPP_CODE_ATTEMPTS, WHATSAPP_PRICING_URL, WHATSAPP_TEMPLATE_BODY, type ChannelPrefs, type Source } from "./messaging-core";
 import { telegramStatus, webhookInfo } from "./telegram";
-import { whatsappAuthError } from "./whatsapp";
 import { whatsappNoticesToday } from "./whatsapp-quota";
 import { codeTemplateProblem, type CodeTemplateProblem } from "./whatsapp-code-text";
 
@@ -126,7 +125,7 @@ export async function getMessagingAdminView(): Promise<MessagingAdminView> {
       codeTemplateLangEn: ws.codeTemplateLangEn,
       defaultCodeTemplate: DEFAULT_WHATSAPP_CODE_TEMPLATE,
       codeTemplateError: codeError(ws.codeTemplateError),
-      authError: w.active ? whatsappAuthError() : null,
+      authError: whatsappAuthError(cfg),
       dailyLimit: ws.dailyLimit === null ? "" : String(ws.dailyLimit),
       effectiveDailyLimit: w.dailyLimit,
       defaultDailyLimit: DEFAULT_WHATSAPP_DAILY_LIMIT,

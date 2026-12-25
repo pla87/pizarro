@@ -179,6 +179,30 @@ describe("a la vez", () => {
     expectOk(await deleteKind(last, null));
   });
 
+  test("borrar o dejar de usar un tipo con la página vieja: si otra persona ha renombrado el de destino, no se mueve ninguna tarea y se dice", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject();
+    const [from, to] = [await makeKind(), await makeKind()];
+    const task = await makeTask(f);
+    await db.task.update({ where: { id: task.id }, data: { kindId: from.id } });
+    const kindOf = async () => (await db.task.findUniqueOrThrow({ where: { id: task.id } })).kindId;
+    await loginAs(admin);
+    // En la pantalla, «to» todavía se llama como antes: ahora es otro tipo para quien lo lee.
+    const seen = { [from.id]: from.name, [to.id]: to.name };
+    const renamed = `Otro ${uniq()}`;
+    expectOk(await updateKind(to.id, { name: renamed }));
+    expectFail(await deleteKind(from.id, to.id, seen), `ahora se llama «${renamed}»`);
+    expectFail(await setGeneralKindEnabled(f.project.id, from.id, false, to.id, seen), `ahora se llama «${renamed}»`);
+    assert.equal(await kindOf(), from.id);
+    // También si el renombrado es el que se quita.
+    const now = { ...seen, [to.id]: renamed };
+    expectFail(await deleteKind(from.id, to.id, { ...now, [from.id]: "Otro nombre" }), `ahora se llama «${from.name}»`);
+    // Con los nombres de ahora, se hace.
+    expectOk(await setGeneralKindEnabled(f.project.id, from.id, false, to.id, now));
+    assert.equal(await kindOf(), to.id);
+    expectOk(await deleteKind(from.id, null, { [from.id]: from.name }));
+  });
+
   test("quien pierde el acceso justo entonces no se queda con la tarjeta (editar, crear, proyecto que pasa a privado)", async () => {
     const [admin, x] = [await makeUser({ role: "ADMIN" }), await makeUser()];
     const f = await makeProject({ members: [x] });

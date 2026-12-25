@@ -3,24 +3,34 @@
 /** Espera entre las dos preguntas. */
 const CONFIRM_MS = 1000;
 
-/** ¿Dice el servidor, claramente, que no hay acceso? Sin red, un error o una respuesta que no es la suya: no se sabe, y es no. */
-async function denied(projectId: string): Promise<boolean> {
+/** Lo que se ha perdido: el acceso al proyecto o la sesión entera (cerrada desde otro sitio, cuenta desactivada o borrada). */
+type Lost = "access" | "session";
+
+/** ¿Dice el servidor, claramente, que no hay acceso o que no hay sesión? Sin red, un error o una respuesta que no es la suya: no se sabe, y es null. */
+async function ask(projectId: string): Promise<Lost | null> {
   try {
     const res = await fetch(`/api/projects/${projectId}/access`, { cache: "no-store" });
-    if (!res.ok) return false;
+    if (res.status === 401) return "session";
+    if (!res.ok) return null;
     const body = (await res.json()) as { access?: unknown } | null;
-    return body?.access === false;
+    return body?.access === false ? "access" : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
- * ¿Ha perdido la persona el acceso al proyecto? Solo si el servidor lo dice dos veces seguidas: un corte de red, un
- * reinicio o un 404 o 5xx pasajero no cuentan, y tampoco un cambio de miembros a medias (quitar y volver a poner).
+ * ¿Ha perdido la persona el acceso al proyecto, o la sesión? Solo si el servidor lo dice dos veces seguidas: un corte de
+ * red, un reinicio o un 404 o 5xx pasajero no cuentan, y tampoco un cambio de miembros a medias (quitar y volver a poner).
  */
-export async function accessDenied(projectId: string, waitMs = CONFIRM_MS): Promise<boolean> {
-  if (!(await denied(projectId))) return false;
+export async function whatIsLost(projectId: string, waitMs = CONFIRM_MS): Promise<Lost | null> {
+  const lost = await ask(projectId);
+  if (!lost) return null;
   await new Promise((resolve) => setTimeout(resolve, waitMs));
-  return denied(projectId);
+  return (await ask(projectId)) === lost ? lost : null;
+}
+
+/** ¿Ha terminado la sesión? Para las páginas sin proyecto («Mis tareas»): sin sesión se contesta 401 antes de mirar cuál es. */
+export async function sessionEnded(waitMs = CONFIRM_MS): Promise<boolean> {
+  return (await whatIsLost("-", waitMs)) === "session";
 }

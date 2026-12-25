@@ -1244,6 +1244,7 @@ if (only.includes("r46")) {
     await sleep(300);
     const importer = p.locator("[role=dialog]").filter({ has: p.locator("input[type=file]") });
     L.check("R46M1: «Importar desde un archivo…» abre la importación", (await importer.count()) === 1 && (await importer.getByLabel("Crear como proyecto privado inicialmente").count()) === 1);
+    L.eq("R46M1: sin archivo, «Importar» está apagado y dice qué falta", await importer.getByRole("button", { name: "Importar", exact: true }).evaluate((b) => [b.disabled, document.getElementById(b.getAttribute("aria-describedby") ?? "")?.innerText]), [true, "Para importar, elige antes un archivo."]);
     await importer.getByRole("button", { name: "Volver" }).click();
     L.check("R46M1: «Volver» regresa al formulario", await p.locator("#project-start").waitFor({ timeout: 3000 }).then(() => true, () => false));
     await p.emulateMedia({ colorScheme: "dark" });

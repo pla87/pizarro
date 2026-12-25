@@ -229,14 +229,14 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
             data-session-badge
             className={cn(
               "shrink-0 rounded-full px-1.5 text-xs font-medium",
-              sessionsFull ? "bg-amber-100 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+              sessionsFull ? "bg-amber-100 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
             )}
             title={t("Sesiones: {n} de {max} como mucho", { n: cardCount, max: PROGRAM_MAX_SESSIONS })}
           >
             {cardCount}/{PROGRAM_MAX_SESSIONS}
           </span>
         ) : column.wipLimit == null ? (
-          <span className="rounded-full bg-slate-200 px-1.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+          <span className="rounded-full bg-slate-200 px-1.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
             {taskIds.length}
           </span>
         ) : (
@@ -245,7 +245,7 @@ export const ColumnView = memo(function ColumnView({ column, taskIds, evergreenI
             data-wip-badge
             className={cn(
               "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 text-xs font-medium",
-              wipOver ? "bg-red-100 font-semibold text-red-700 dark:bg-red-500/20 dark:text-red-300" : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+              wipOver ? "bg-red-100 font-semibold text-red-700 dark:bg-red-500/20 dark:text-red-300" : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
             )}
             title={wipOver ? t("Límite superado: {n} tarjetas de {limit}", { n: cardCount, limit: column.wipLimit }) : t("Límite de tarjetas: {limit}", { limit: column.wipLimit })}
           >

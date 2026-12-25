@@ -1,11 +1,17 @@
 // Textos legales por defecto (Markdown) de /privacy y /terms, orientados al RGPD y la LOPDGDD (España/UE), en español e inglés.
 // Llevan los marcadores {responsable} y {email}. Son plantillas: el responsable debe completarlas (proveedores, plazos) y
-// revisarlas con un profesional jurídico. Plazos que reflejan la aplicación: sesión 14 días, dispositivo recordado 400 días,
-// logs técnicos LOG_RETENTION_DAYS (7 por defecto, máx. 90), historial de tareas 365 días, copias 14 diarias + 6 mensuales.
+// revisarlas con un profesional jurídico. Plazos que reflejan la aplicación: sesión 14 días, sin pedir el segundo factor
+// TRUST_DEVICE_DAYS (14), dispositivo conocido 400 días, logs técnicos LOG_RETENTION_DAYS (7 por defecto, máx. 90),
+// historial de tareas 365 días, copias 14 diarias + 6 mensuales, borradores del navegador 7 días.
+// Al añadir una cookie, un canal de avisos o un servicio de fuera, hay que contarlo aquí en los dos idiomas:
+// tests/legal.test.ts compara las cookies y los servicios de avisos con los del código.
+
+/** Fecha de la última revisión de estos textos: la enseñan /privacy y /terms mientras no haya texto propio. */
+export const LEGAL_DEFAULTS_UPDATED = "2026-12-25";
 
 const PRIVACY_ES = `## 1. Responsable del tratamiento
 
-El responsable del tratamiento de tus datos personales en esta instalación de Pizarro es {responsable}. Puedes contactar para cualquier asunto de protección de datos en {email}. Pizarro es software libre; sus desarrolladores no tienen acceso a los datos de esta instalación.
+El responsable del tratamiento de tus datos personales en esta instalación de Pizarro es {responsable}. Puedes contactar para cualquier asunto de protección de datos en {email}. Pizarro es un programa de código disponible que se instala en un servidor propio; quienes lo desarrollan no tienen acceso a los datos de esta instalación.
 
 ## 2. Finalidades del tratamiento
 
@@ -13,7 +19,8 @@ Tratamos tus datos para:
 
 - Gestionar tu cuenta de usuario y permitirte acceder al servicio.
 - Gestionar proyectos, tareas, comentarios, archivos y notas de versión, y la colaboración con otras personas de tu equipo.
-- Enviarte avisos por email relacionados con el servicio (asignaciones, menciones, recordatorios, restablecimiento de contraseña, códigos de verificación). No enviamos comunicaciones comerciales.
+- Enviarte por email los mensajes de tu cuenta (invitación, restablecimiento de contraseña, códigos de verificación, avisos de seguridad) y los avisos del servicio (asignaciones, menciones, comentarios, fechas).
+- Enviarte esos mismos avisos del servicio por Telegram, WhatsApp o notificaciones del navegador, solo si tú los activas (opcional). No enviamos comunicaciones comerciales por ningún medio.
 - Permitir el inicio de sesión con Google y la creación de documentos de Google Docs, hojas de Google Sheets y presentaciones de Google Slides, si el administrador lo ha activado y tú decides usarlo (opcional).
 - Garantizar la seguridad del servicio (registros técnicos, detección de accesos indebidos) y realizar copias de seguridad.
 
@@ -21,14 +28,15 @@ Tratamos tus datos para:
 
 - La ejecución del servicio que has solicitado o del que formas parte por tu relación con {responsable} (art. 6.1.b RGPD): cuenta, proyectos, tareas y avisos del servicio.
 - El interés legítimo de {responsable} en la seguridad de la información y la continuidad del servicio (art. 6.1.f RGPD): registros de seguridad y copias de seguridad.
-- Tu consentimiento (art. 6.1.a RGPD) para el inicio de sesión con Google y la integración con Google Docs, Sheets y Slides; puedes retirarlo en cualquier momento desvinculando tu cuenta de Google, sin que ello afecte a la licitud del tratamiento anterior.
+- Tu consentimiento (art. 6.1.a RGPD) para el inicio de sesión con Google, la integración con Google Docs, Sheets y Slides y los avisos por Telegram, WhatsApp o notificaciones del navegador; puedes retirarlo en cualquier momento desvinculando tu cuenta de Google o desactivando esos avisos en tu perfil, sin que ello afecte a la licitud del tratamiento anterior.
 - El cumplimiento de obligaciones legales cuando corresponda (art. 6.1.c RGPD).
 
 ## 4. Datos que tratamos
 
-- Identificación y contacto: nombre, dirección de email y, si la has indicado, tu teléfono o foto de perfil. La contraseña se guarda solo cifrada con hash, nunca en claro.
+- Identificación y contacto: nombre y dirección de email. De la contraseña solo se guarda una huella (hash), nunca la contraseña en claro.
+- Si activas otros avisos: tu número de WhatsApp, el identificador y el nombre de tu chat de Telegram, o la dirección de notificaciones que tu navegador da a cada dispositivo.
 - Contenido que subes o escribes: proyectos, tareas, descripciones, comentarios, archivos adjuntos y enlaces. Eres responsable de no incluir datos innecesarios o de categorías especiales.
-- Datos de uso, técnicos y de seguridad: dirección IP, navegador, fechas de acceso, dispositivos recordados, intentos de inicio de sesión y eventos de actividad.
+- Datos de uso, técnicos y de seguridad: dirección IP, navegador, fechas de acceso, dispositivos recordados, intentos de inicio de sesión y eventos de actividad. De quien abre sin cuenta una página compartida, solo los datos técnicos de la visita, lo que cambie en las tareas y lo que escriba.
 - Si usas Google: tu nombre, email y perfil básico para reconocer tu cuenta, y acceso solo a los archivos que crea la propia aplicación; no vemos el resto de tu Drive.
 
 No usamos analítica de terceros ni publicidad, ni elaboramos perfiles con efectos jurídicos sobre ti.
@@ -42,11 +50,21 @@ No vendemos ni cedemos tus datos a terceros con fines propios. Pueden acceder a 
 - El proveedor de almacenamiento de las copias de seguridad, si se usa uno externo.
 - Google, solo si se usa el inicio de sesión con Google o la integración con Docs, Sheets y Slides.
 
-El responsable debe indicar aquí los proveedores concretos que utiliza. Dentro de tu organización, el resto de miembros de un proyecto ven el contenido y tu nombre en ese proyecto, y los administradores pueden gestionar cuentas y proyectos.
+El responsable debe indicar aquí los proveedores concretos que utiliza.
+
+Además, estos servicios reciben datos solo si tú los activas o los usas, y los tratan según sus propias condiciones:
+
+- Telegram: el texto de tus avisos (quién te avisa, el título de la tarea, el proyecto y un extracto de lo escrito).
+- WhatsApp (Meta): tu número de teléfono, el código para confirmarlo y el texto de tus avisos (quién te avisa, el título de la tarea y el proyecto).
+- El servicio de notificaciones de tu navegador (Google, Apple, Mozilla o Microsoft): la dirección de tu dispositivo y el aviso, que viaja cifrado y ese servicio no puede leer.
+- El dictado por voz lo hace tu navegador, y algunos envían el audio al servicio de voz de su fabricante; Pizarro no lo recibe ni lo guarda.
+- El equipo que desarrolla Pizarro, si le envías un informe de error o una sugerencia desde la aplicación: lo que escribas, los datos técnicos que se muestran antes de enviar y, si decides incluirlos, una captura y tu email.
+
+Dentro de tu organización, el resto de miembros de un proyecto ven el contenido y tu nombre en ese proyecto, y los administradores pueden gestionar cuentas y proyectos. Si en un proyecto se comparte una columna con alguien de fuera, quien tenga ese enlace ve sin cuenta sus tareas: el contenido, los adjuntos, los comentarios y el nombre de pila de las personas.
 
 ## 6. Transferencias internacionales
 
-Si alguno de los proveedores anteriores trata datos fuera del Espacio Económico Europeo, la transferencia se ampara en una decisión de adecuación de la Comisión Europea, en cláusulas contractuales tipo u otra garantía adecuada del capítulo V del RGPD. Puedes pedir información sobre estas garantías escribiendo a {email}.
+Si alguno de los proveedores anteriores trata datos fuera del Espacio Económico Europeo, la transferencia se ampara en una decisión de adecuación de la Comisión Europea, en cláusulas contractuales tipo u otra garantía adecuada del capítulo V del RGPD. Los servicios opcionales del apartado anterior (Telegram, WhatsApp, las notificaciones del navegador y Google) pueden tratar datos fuera de ese espacio: si no quieres, no los actives; el resto de Pizarro funciona igual. Puedes pedir información sobre estas garantías escribiendo a {email}.
 
 ## 7. Plazos de conservación
 
@@ -54,7 +72,8 @@ Si alguno de los proveedores anteriores trata datos fuera del Espacio Económico
 - Registros técnicos y de seguridad (con IP): 7 días por defecto (el administrador puede ampliarlo hasta 90 días).
 - Historial de actividad de las tareas: hasta 365 días.
 - Copias de seguridad: se conservan las diarias de las últimas dos semanas y las mensuales de los últimos seis meses; los datos suprimidos desaparecen de las copias al rotar.
-- Sesión iniciada: 14 días; dispositivo recordado: hasta 400 días.
+- Sesión iniciada: 14 días desde el último uso; dispositivo conocido: hasta 400 días desde la última entrada.
+- Datos de Telegram, WhatsApp y notificaciones del navegador: hasta que desactives esos avisos o borres tu cuenta. Las notificaciones del navegador se desactivan también al cerrar la sesión.
 
 ## 8. Tus derechos
 
@@ -68,13 +87,15 @@ Aplicamos medidas técnicas y organizativas adecuadas: conexiones cifradas en tr
 
 Solo usamos cookies técnicas estrictamente necesarias, que no requieren consentimiento. No usamos cookies de analítica ni de publicidad.
 
-- Sesión (\`tablon_session\`, o \`__Host-tablon_session\` con HTTPS): mantiene tu inicio de sesión; caduca a los 14 días.
-- Verificación en dos pasos (\`pz_2fa\`): recuerda brevemente que estás completando el segundo factor.
-- Dispositivo recordado (\`pz_device\`, o \`__Host-pz_device\` con HTTPS): evita pedir el segundo factor en un dispositivo de confianza; guarda una marca aleatoria por cada cuenta que entra desde ese navegador; hasta 400 días.
-- Cambio de contraseña (\`pz_pwchange\`): indica que debes cambiar la contraseña antes de continuar.
-- Inicio de sesión con Google (\`pz_glogin\`): protege el proceso de acceso con Google; dura unos minutos.
+- Sesión (\`tablon_session\`, o \`__Host-tablon_session\` con HTTPS): mantiene tu inicio de sesión; caduca a los 14 días sin usarla.
+- Verificación en dos pasos (\`pz_2fa\`): recuerda que estás completando el segundo factor; dura como mucho 30 minutos.
+- Dispositivo conocido (\`pz_device\`, o \`__Host-pz_device\` con HTTPS): reconoce este navegador para avisarte si alguien entra desde otro y, si marcas «Recordar este dispositivo», no pedir el segundo factor durante 14 días; guarda una marca aleatoria por cada cuenta que entra desde él; dura hasta 400 días.
+- Cambio de contraseña (\`pz_pwchange\`): indica que debes cambiar la contraseña antes de continuar; se borra al cambiarla y dura como mucho 14 días.
+- Inicio de sesión con Google (\`pz_glogin\`): protege el proceso de acceso con Google; dura 10 minutos.
+- Conexión con Google Docs (\`tablon_google_state\`): protege el proceso de conectar tu cuenta de Google; dura 10 minutos.
+- Último proyecto (\`tablon_last_project\`): recuerda qué proyecto tenías abierto para volver a él; dura un año.
 
-Tu preferencia de idioma se guarda en tu cuenta, no en una cookie.
+Tu preferencia de idioma se guarda en tu cuenta, no en una cookie. Además, tu navegador guarda en tu propio dispositivo algunas preferencias (los filtros y la vista del tablero, el dictado) y los borradores de lo que estás escribiendo, estos durante 7 días como mucho; en tu perfil puedes elegir que se borren al cerrar la sesión.
 
 ## 11. Cambios en esta política
 
@@ -82,7 +103,7 @@ Podemos actualizar esta política; la versión vigente es siempre la publicada a
 
 const PRIVACY_EN = `## 1. Data controller
 
-The controller of your personal data in this Pizarro installation is {responsable}. For any data protection matter, contact {email}. Pizarro is free software; its developers have no access to the data of this installation.
+The controller of your personal data in this Pizarro installation is {responsable}. For any data protection matter, contact {email}. Pizarro is source-available software installed on a self-hosted server; the people who develop it have no access to the data of this installation.
 
 ## 2. Purposes of processing
 
@@ -90,7 +111,8 @@ We process your data to:
 
 - Manage your user account and let you access the service.
 - Manage projects, tasks, comments, files and release notes, and collaboration with others on your team.
-- Send you service-related emails (assignments, mentions, reminders, password reset, verification codes). We send no marketing.
+- Send you account emails (invitation, password reset, verification codes, security notices) and service notices (assignments, mentions, comments, dates) by email.
+- Send you those same service notices by Telegram, WhatsApp or browser notifications, only if you turn them on (optional). We send no marketing by any means.
 - Allow sign-in with Google and the creation of Google Docs, Google Sheets and Google Slides presentations, if the administrator has enabled it and you choose to use it (optional).
 - Keep the service secure (technical logs, detection of improper access) and make backups.
 
@@ -98,14 +120,15 @@ We process your data to:
 
 - Performance of the service you requested or are part of through your relationship with {responsable} (Art. 6(1)(b) GDPR): account, projects, tasks and service notices.
 - The legitimate interest of {responsable} in information security and service continuity (Art. 6(1)(f) GDPR): security logs and backups.
-- Your consent (Art. 6(1)(a) GDPR) for sign-in with Google and the Google Docs, Sheets and Slides integration; you can withdraw it at any time by unlinking your Google account, without affecting the lawfulness of earlier processing.
+- Your consent (Art. 6(1)(a) GDPR) for sign-in with Google, the Google Docs, Sheets and Slides integration and notices by Telegram, WhatsApp or browser notifications; you can withdraw it at any time by unlinking your Google account or turning those notices off in your profile, without affecting the lawfulness of earlier processing.
 - Compliance with legal obligations where applicable (Art. 6(1)(c) GDPR).
 
 ## 4. Data we process
 
-- Identification and contact: name, email address and, if you provided them, your phone number or profile picture. Your password is stored only as a hash, never in clear text.
+- Identification and contact: name and email address. Only a hash of your password is stored, never the password in clear text.
+- If you turn on other notices: your WhatsApp number, the identifier and name of your Telegram chat, or the notification address your browser gives each device.
 - Content you upload or write: projects, tasks, descriptions, comments, attachments and links. You are responsible for not including unnecessary data or special-category data.
-- Usage, technical and security data: IP address, browser, access dates, remembered devices, sign-in attempts and activity events.
+- Usage, technical and security data: IP address, browser, access dates, remembered devices, sign-in attempts and activity events. For anyone who opens a shared page without an account, only the technical data of the visit, what they change in the tasks and what they write.
 - If you use Google: your name, email and basic profile to recognize your account, and access only to files created by the app itself; we cannot see the rest of your Drive.
 
 We use no third-party analytics or advertising, and we do not profile you in ways that produce legal effects.
@@ -119,11 +142,21 @@ We do not sell or give your data to third parties for their own purposes. The fo
 - The backup storage provider, if an external one is used.
 - Google, only if sign-in with Google or the Docs, Sheets and Slides integration is used.
 
-The controller should name the specific providers it uses here. Within your organization, other members of a project see the content and your name in that project, and administrators can manage accounts and projects.
+The controller should name the specific providers it uses here.
+
+In addition, these services receive data only if you turn them on or use them, and they process it under their own terms:
+
+- Telegram: the text of your notices (who is notifying you, the task title, the project and an excerpt of what was written).
+- WhatsApp (Meta): your phone number, the code to confirm it and the text of your notices (who is notifying you, the task title and the project).
+- Your browser's notification service (Google, Apple, Mozilla or Microsoft): your device's address and the notice, which travels encrypted and which that service cannot read.
+- Voice dictation is done by your browser, and some browsers send the audio to their maker's speech service; Pizarro neither receives nor stores it.
+- The team that develops Pizarro, if you send it an error report or a suggestion from the app: what you write, the technical details shown before sending and, if you choose to include them, a screenshot and your email.
+
+Within your organization, other members of a project see the content and your name in that project, and administrators can manage accounts and projects. If a column of a project is shared with someone outside, whoever has that link sees its tasks without an account: the content, attachments, comments and people's first names.
 
 ## 6. International transfers
 
-If any of the providers above processes data outside the European Economic Area, the transfer relies on a European Commission adequacy decision, standard contractual clauses or another appropriate safeguard under Chapter V GDPR. You can request information about these safeguards by writing to {email}.
+If any of the providers above processes data outside the European Economic Area, the transfer relies on a European Commission adequacy decision, standard contractual clauses or another appropriate safeguard under Chapter V GDPR. The optional services in the previous section (Telegram, WhatsApp, browser notifications and Google) may process data outside that area: if you do not want that, do not turn them on; the rest of Pizarro works the same. You can request information about these safeguards by writing to {email}.
 
 ## 7. Retention periods
 
@@ -131,7 +164,8 @@ If any of the providers above processes data outside the European Economic Area,
 - Technical and security logs (with IP): 7 days by default (the administrator may extend this up to 90 days).
 - Task activity history: up to 365 days.
 - Backups: daily backups of the last two weeks and monthly backups of the last six months are kept; deleted data disappears from backups as they rotate.
-- Signed-in session: 14 days; remembered device: up to 400 days.
+- Signed-in session: 14 days since last use; known device: up to 400 days since the last sign-in.
+- Telegram, WhatsApp and browser notification data: until you turn those notices off or delete your account. Browser notifications are also turned off when you sign out.
 
 ## 8. Your rights
 
@@ -145,13 +179,15 @@ We apply appropriate technical and organizational measures: encrypted connection
 
 We only use strictly necessary technical cookies, which do not require consent. We use no analytics or advertising cookies.
 
-- Session (\`tablon_session\`, or \`__Host-tablon_session\` over HTTPS): keeps you signed in; expires after 14 days.
-- Two-factor verification (\`pz_2fa\`): briefly remembers that you are completing the second factor.
-- Remembered device (\`pz_device\`, or \`__Host-pz_device\` over HTTPS): avoids asking for the second factor on a trusted device; holds one random marker per account that signs in from that browser; up to 400 days.
-- Password change (\`pz_pwchange\`): indicates that you must change your password before continuing.
-- Google sign-in (\`pz_glogin\`): protects the Google sign-in flow; lasts a few minutes.
+- Session (\`tablon_session\`, or \`__Host-tablon_session\` over HTTPS): keeps you signed in; expires after 14 days without use.
+- Two-factor verification (\`pz_2fa\`): remembers that you are completing the second factor; lasts 30 minutes at most.
+- Known device (\`pz_device\`, or \`__Host-pz_device\` over HTTPS): recognizes this browser so we can warn you if someone signs in from another one and, if you tick “Remember this device”, not ask for the second factor for 14 days; holds one random marker per account that signs in from it; lasts up to 400 days.
+- Password change (\`pz_pwchange\`): indicates that you must change your password before continuing; it is deleted when you change it and lasts 14 days at most.
+- Google sign-in (\`pz_glogin\`): protects the Google sign-in flow; lasts 10 minutes.
+- Google Docs connection (\`tablon_google_state\`): protects the process of connecting your Google account; lasts 10 minutes.
+- Last project (\`tablon_last_project\`): remembers which project you had open so you return to it; lasts one year.
 
-Your language preference is stored in your account, not in a cookie.
+Your language preference is stored in your account, not in a cookie. In addition, your browser keeps some preferences on your own device (board filters and view, dictation) and drafts of what you are writing, the latter for 7 days at most; in your profile you can choose to have them deleted when you sign out.
 
 ## 11. Changes to this policy
 

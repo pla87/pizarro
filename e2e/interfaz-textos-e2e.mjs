@@ -44,6 +44,33 @@ if (only.includes("admin")) {
     await page.keyboard.press("Escape");
     await L.eqEventually("USERS: un segundo Escape cierra el diálogo", () => dlg.count(), 0);
 
+    // Forzar el cambio de contraseña otra vez, con el primer enlace aún válido: se dice antes y después que ese deja de valer.
+    const [second] = await L.q(`SELECT id, "passwordHash", "mustChangePassword" FROM "User" WHERE email=$1`, [L.USER2]);
+    const again = page.getByText("Ya se le pidió antes y aún tiene un enlace que vale.", { exact: false });
+    const replaced = page.getByText("El que ya tenía ha dejado de valer: solo sirve este.", { exact: false });
+    const force = async (noticeBefore, noticeAfter, name) => {
+      await page.reload();
+      await page.getByRole("button", { name: "Forzar cambio de contraseña de Segunda Persona" }).click();
+      const ask = page.getByRole("dialog", { name: "Forzar cambio de contraseña de Segunda Persona" });
+      await ask.waitFor({ timeout: 10000 });
+      L.eq(`USERS: forzar el cambio ${name}: aviso antes de seguir`, await again.count(), noticeBefore);
+      // Con email configurado, el botón que enseña el enlace es otro.
+      await ask.getByRole("button", { name: /^(Generar enlace|Copiar enlace en lugar de enviarlo)$/ }).click();
+      await page.getByTestId("reset-link").waitFor({ timeout: 10000 });
+      L.eq(`USERS: … y con el enlace`, await replaced.count(), noticeAfter);
+      await page.getByRole("button", { name: "Cerrar", exact: true }).last().click();
+      await L.eqEventually("USERS: … que se cierra", () => page.getByTestId("reset-link").count(), 0);
+    };
+    try {
+      await L.q(`INSERT INTO "KnownDevice"(id, "userId", "deviceHash") VALUES ('e2e-r95', $1, 'e2e-r95')`, [second.id]);
+      await force(0, 0, "la primera vez");
+      await force(1, 1, "la segunda");
+    } finally {
+      await L.q(`DELETE FROM "KnownDevice" WHERE id='e2e-r95'`);
+      await L.q(`DELETE FROM "AuthToken" WHERE "userId"=$1`, [second.id]);
+      await L.q(`UPDATE "User" SET "passwordHash"=$2, "mustChangePassword"=$3 WHERE id=$1`, [second.id, second.passwordHash, second.mustChangePassword]);
+    }
+
     // Logs: «Limpiar» sin filtros no es un enlace (atenuado); con un filtro, sí.
     await page.goto(`${L.BASE}/admin/logs`);
     const clear = page.getByText("Limpiar", { exact: true });
@@ -315,6 +342,8 @@ if (only.includes("traductor")) {
   for (const path of ["/privacy", "/terms", "/licencia", "/presentacion"]) {
     await page.goto(`${L.BASE}${path}`);
     await page.locator("[translate=yes]").first().waitFor({ timeout: 20000 });
+    // Con el texto de fábrica, las dos páginas legales también dicen de cuándo es (la política promete su fecha).
+    if (path === "/privacy" || path === "/terms") L.eq(`LEGAL: ${path} enseña la fecha del texto de fábrica`, /^Última actualización: \d{1,2} de \p{L}+ de \d{4}$/u.test((await page.getByTestId("legal-updated").innerText()).trim()), true);
     const n = await translate();
     L.check(`TRADUCTOR: ${path} sí se puede traducir`, n > 5, String(n));
   }

@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { db } from "./db";
 import { assertVersion } from "./edit-conflict";
 import { editVersion } from "./edit-conflict-core";
@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret } from "./keyring";
 import {
   last4, NO_TELEGRAM, parseTelegramSettings, parseWhatsappSettings, resolveTelegramConfig, resolveWhatsappConfig,
   TELEGRAM_BOT_ID_KEY, TELEGRAM_BOT_KEY, TELEGRAM_ENABLED_KEY, TELEGRAM_KEYS, TELEGRAM_LAST4_KEY, TELEGRAM_SECRET_KEY, TELEGRAM_TOKEN_KEY,
-  WHATSAPP_CODE_ERROR_KEY, WHATSAPP_CODE_LANG_EN_KEY, WHATSAPP_CODE_LANG_KEY, WHATSAPP_CODE_TEMPLATE_KEY, WHATSAPP_DAILY_LIMIT_KEY, WHATSAPP_ENABLED_KEY, WHATSAPP_KEYS, WHATSAPP_LANG_EN_KEY, WHATSAPP_LANG_KEY, WHATSAPP_LAST4_KEY, WHATSAPP_PHONE_ID_KEY, WHATSAPP_TEMPLATE_KEY, WHATSAPP_TOKEN_KEY,
+  WHATSAPP_AUTH_ERROR_KEY, WHATSAPP_CODE_ERROR_KEY, WHATSAPP_CODE_LANG_EN_KEY, WHATSAPP_CODE_LANG_KEY, WHATSAPP_CODE_TEMPLATE_KEY, WHATSAPP_DAILY_LIMIT_KEY, WHATSAPP_ENABLED_KEY, WHATSAPP_KEYS, WHATSAPP_LANG_EN_KEY, WHATSAPP_LANG_KEY, WHATSAPP_LAST4_KEY, WHATSAPP_PHONE_ID_KEY, WHATSAPP_TEMPLATE_KEY, WHATSAPP_TOKEN_KEY,
   type CodeTemplateError, type TelegramConfig, type TelegramSettings, type WhatsappConfig, type WhatsappSettings, type WhatsappSettingsInput,
 } from "./messaging-core";
 
@@ -179,6 +179,8 @@ export async function saveWhatsappSettings(input: Required<WhatsappSettingsInput
   // Al guardar se olvida el último rechazo de la plantilla de verificación: el administrador puede haberla arreglado
   // (el siguiente código, o «Probar», lo vuelve a comprobar).
   const remove: string[] = [WHATSAPP_CODE_ERROR_KEY];
+  // Otro token: el rechazo del anterior ya no vale (si el nuevo tampoco sirve, lo dirá el próximo envío).
+  if (opts.token || opts.clearToken) remove.push(WHATSAPP_AUTH_ERROR_KEY);
   let change: "set" | "cleared" | "unchanged" = "unchanged";
   if (opts.clearToken) {
     remove.push(WHATSAPP_TOKEN_KEY, WHATSAPP_LAST4_KEY);
@@ -206,4 +208,24 @@ export async function setWhatsappCodeTemplateError(err: CodeTemplateError | null
   if (!err && !cur) return;
   await upsert(err ? [[WHATSAPP_CODE_ERROR_KEY, JSON.stringify(err)]] : [], err ? [] : [WHATSAPP_CODE_ERROR_KEY]);
   await reloadMessagingConfig();
+}
+
+const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex").slice(0, 16);
+
+/**
+ * Apunta que Meta ha rechazado este token (`message`, sin el token) o, con null, que lo ha aceptado. Guardado, y no en
+ * memoria: con un token caducado, tras reiniciar el servidor Integraciones volvía a decir «Activo» hasta el siguiente envío.
+ * Se llama tras cada envío: mira la configuración en memoria y solo escribe si cambia algo.
+ */
+export async function noteWhatsappAuth(token: string, message: string | null): Promise<void> {
+  const cur = (await loadMessagingConfig()).whatsappSettings.authError;
+  const same = cur?.tokenHash === tokenHash(token);
+  if (message === null ? !same : same && cur.message === message) return;
+  await upsert(message === null ? [] : [[WHATSAPP_AUTH_ERROR_KEY, JSON.stringify({ message, at: new Date().toISOString(), tokenHash: tokenHash(token) })]], message === null ? [WHATSAPP_AUTH_ERROR_KEY] : []);
+  await reloadMessagingConfig();
+}
+
+/** Lo que dijo Meta al rechazar el token en uso, si lo rechazó. Con otro token (también el de WHATSAPP_TOKEN), lo apuntado no vale. */
+export function whatsappAuthError({ whatsapp, whatsappSettings: { authError } }: MessagingConfig): { message: string; at: string } | null {
+  return whatsapp.active && authError?.tokenHash === tokenHash(whatsapp.token) ? { message: authError.message, at: authError.at } : null;
 }

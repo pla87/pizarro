@@ -27,6 +27,9 @@ import { openProjectArchive } from "../../src/lib/project-export/read";
 import { nextReleaseNumber, releaseFloorFromImport } from "../../src/lib/release-number";
 import { POST as importRoute } from "../../src/app/api/projects/import/route";
 import { assertFast } from "../timing";
+import { loadTaskHistory } from "../../src/lib/task-events";
+import { assignedLabel, encodeLabel } from "../../src/lib/undo-label";
+import { eraseUser } from "../../src/lib/user-delete";
 
 process.env.UPLOAD_DIR = await mkdtemp(path.join(tmpdir(), "pz-pexport-"));
 const work = await mkdtemp(path.join(tmpdir(), "pz-pexport-zip-"));
@@ -509,7 +512,7 @@ describe("exportar e importar: notas de Documentación", () => {
     await saveDocumentFile(image.id, img);
     const text = `# Acta\n\nHabla @[Carla Notas](user:${member.id}).\n\n![captura](/api/documents/${image.id})`;
     await db.projectDocument.create({
-      data: { projectId: f.project.id, name: "Acta", mimeType: "text/markdown", size: Buffer.byteLength(text), kind: "MARKDOWN", createdById: admin.id, noteContent: text, noteVersion: 7, pinnedAt: new Date("2026-03-04T05:06:07Z") },
+      data: { projectId: f.project.id, name: "Acta", mimeType: "text/markdown", size: Buffer.byteLength(text), kind: "MARKDOWN", createdById: admin.id, noteContent: text, noteVersion: 7, pinnedAt: new Date("2026-03-04T05:06:07Z"), previousNames: ["Borrador del acta"] },
     });
     await db.projectDocument.create({
       data: { projectId: f.project.id, name: "Borrador", mimeType: "text/markdown", size: 3, kind: "MARKDOWN", createdById: admin.id, noteContent: "old", deletedAt: new Date(), deletedById: admin.id },
@@ -538,6 +541,8 @@ describe("exportar e importar: notas de Documentación", () => {
     assert.equal(imported.size, Buffer.byteLength(imported.noteContent!));
     assert.equal(imported.pinnedAt?.toISOString(), "2026-03-04T05:06:07.000Z");
     assert.equal(imported.noteVersion, 0);
+    // Los enlaces que la citan por el nombre que tuvo siguen valiendo en la copia.
+    assert.deepEqual([imported.previousNames, importedImage.previousNames], [["Borrador del acta"], []]);
     // Sin fichero en el disco para las notas; la imagen sí.
     await assert.rejects(stat(documentPath(imported.id)));
     assert.ok((await stat(documentPath(importedImage.id))).size > 0);
@@ -926,6 +931,40 @@ describe("importar: personas", () => {
     assert.equal(await db.projectMember.count({ where: { projectId: s.projectId } }), 1);
   });
 
+  test("al borrar una cuenta, su nombre se quita también del historial de los proyectos importados, aunque se llame igual que otra o no se emparejara", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const old = await makeUser({ name: "Nombre De Antes" });
+    await makeUser({ name: "Nombre De Antes" });
+    const f = await makeProject({ members: [old] });
+    const task = await makeTask(f);
+    await db.taskComment.create({ data: { taskId: task.id, authorId: old.id, body: "suyo" } });
+    await db.taskEvent.createMany({
+      data: [
+        { taskId: task.id, projectId: f.project.id, userId: old.id, userName: old.name, code: "comment", label: encodeLabel({ k: "Comentó" }) },
+        { taskId: task.id, projectId: f.project.id, userId: admin.id, userName: admin.name, code: "update", label: encodeLabel(assignedLabel(old.name, old.id)) },
+        // De alguien que no sale en nada más: su nombre viaja como texto, sin añadirlo a las personas del archivo.
+        { taskId: task.id, projectId: f.project.id, userId: admin.id, userName: admin.name, code: "update", label: encodeLabel(assignedLabel("Solo Citada", "cpersonaajena")) },
+      ],
+    });
+    const e = await buildProjectExport(f.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT);
+    const file = projectJsonOf(e);
+    assert.ok(!JSON.stringify(file.events).includes(old.id), "el id interno no sale de la instalación");
+    assert.equal(file.users.length, 2);
+    const zip = await craft(file);
+    // En el de equipo se la empareja; en el privado, con la cuenta ya desactivada, no.
+    const team = await importProjectFile(zip, asImporter(admin), { isPrivate: false });
+    await db.user.update({ where: { id: old.id }, data: { active: false, name: "Nombre De Ahora" } });
+    const priv = await importProjectFile(zip, asImporter(admin), { isPrivate: true });
+    const history = async (projectId: string) => {
+      const t = await db.task.findFirstOrThrow({ where: { projectId } });
+      return (await loadTaskHistory(t.id, makeT("es"))).map((h) => `${h.userName}: ${h.text}`).sort();
+    };
+    const [a, by] = [admin.name, (name: string) => [`${admin.name}: Asignó la tarea a ${name}`, `${name}: Comentó`]];
+    for (const p of [team, priv]) assert.deepEqual(await history(p.projectId), [`${a}: Asignó la tarea a Solo Citada`, ...by("Nombre De Antes")].sort());
+    await eraseUser(old.id, { self: false });
+    for (const p of [team, priv]) assert.deepEqual(await history(p.projectId), [`${a}: Asignó la tarea a Solo Citada`, ...by("Usuario eliminado")].sort());
+  });
+
   test("los tipos generales se emparejan por nombre y, si no existen aquí, se crean como del proyecto", async () => {
     const admin = await makeUser({ role: "ADMIN" });
     const existing = await makeKind(null);
@@ -977,14 +1016,17 @@ describe("permisos", () => {
     const member = await makeUser();
     const admin = await makeUser({ role: "ADMIN" });
     const file = await craft(minimal([{}]));
-    await assert.rejects(importProjectFile(file, asImporter(member), { isPrivate: true }), /No tienes permiso/);
+    await assert.rejects(importProjectFile(file, asImporter(member), { isPrivate: true }), /Solo un administrador puede importar/);
 
     const body = await readFile(file);
     const req = () => new Request("http://localhost/api/projects/import?private=1", { method: "POST", body, headers: { origin: "http://localhost", host: "localhost", "content-length": String(body.length) } });
     logout();
     assert.equal((await importRoute(req())).status, 401);
     await loginAs(member);
-    assert.equal((await importRoute(req())).status, 403);
+    // A quien dejó un proyecto y trae su copia se le dice qué hacer con ella.
+    const refused = await importRoute(req());
+    assert.equal(refused.status, 403);
+    assert.match((await refused.json()).error, /Solo un administrador puede importar un proyecto entero\. Envíale el archivo/);
     // Sin Origin (CSRF) tampoco.
     await loginAs(admin);
     assert.equal((await importRoute(new Request("http://localhost/api/projects/import", { method: "POST", body, headers: { host: "localhost" } }))).status, 403);

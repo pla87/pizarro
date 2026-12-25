@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { T } from "../i18n/shared";
+import type { Locale, T } from "../i18n/shared";
 import { markdownToPlain } from "./ics";
 import { assignedBatchCount, externalNotice, isAccessApproved, isProjectNotice, notificationBody, notificationHeadline, quotesWriting, type NotificationKind } from "./notification-text";
 import { codeTemplateProblem, type CodeTemplateProblem } from "./whatsapp-code-text";
@@ -44,11 +44,13 @@ export const WHATSAPP_CODE_LANG_KEY = "whatsapp.codeTemplateLang";
 export const WHATSAPP_CODE_LANG_EN_KEY = "whatsapp.codeTemplateLangEn";
 /** Último rechazo de Meta a la plantilla de verificación (JSON: código de error, plantilla, idioma y fecha); se borra al enviar bien un código o al guardar. */
 export const WHATSAPP_CODE_ERROR_KEY = "whatsapp.codeTemplateError";
+/** Último rechazo de Meta al token (JSON, ver WhatsappAuthError); se borra al enviar bien algo o al guardar otro token. */
+export const WHATSAPP_AUTH_ERROR_KEY = "whatsapp.authError";
 /** Tope de avisos por WhatsApp al día para toda la instalación (vacío = DEFAULT_WHATSAPP_DAILY_LIMIT). */
 export const WHATSAPP_DAILY_LIMIT_KEY = "whatsapp.dailyLimit";
 export const WHATSAPP_KEYS = [
   WHATSAPP_TOKEN_KEY, WHATSAPP_LAST4_KEY, WHATSAPP_PHONE_ID_KEY, WHATSAPP_TEMPLATE_KEY, WHATSAPP_LANG_KEY, WHATSAPP_LANG_EN_KEY, WHATSAPP_ENABLED_KEY,
-  WHATSAPP_CODE_TEMPLATE_KEY, WHATSAPP_CODE_LANG_KEY, WHATSAPP_CODE_LANG_EN_KEY, WHATSAPP_CODE_ERROR_KEY, WHATSAPP_DAILY_LIMIT_KEY,
+  WHATSAPP_CODE_TEMPLATE_KEY, WHATSAPP_CODE_LANG_KEY, WHATSAPP_CODE_LANG_EN_KEY, WHATSAPP_CODE_ERROR_KEY, WHATSAPP_AUTH_ERROR_KEY, WHATSAPP_DAILY_LIMIT_KEY,
 ] as const;
 
 /**
@@ -287,6 +289,8 @@ export interface WhatsappSettings {
   codeTemplateLangEn: string;
   /** Último rechazo de Meta a la plantilla de verificación, o null. */
   codeTemplateError: CodeTemplateError | null;
+  /** Último rechazo de Meta al token, o null. */
+  authError: WhatsappAuthError | null;
   /** null = no se ha guardado: activo si la configuración está completa. */
   enabled: boolean | null;
   /** Tope diario guardado; null = el valor por defecto. */
@@ -312,6 +316,24 @@ function parseCodeTemplateError(raw: string): CodeTemplateError | null {
   }
 }
 
+/** Meta rechazó el token (caducado, revocado o sin permiso): qué dijo, cuándo (ISO) y a qué token (huella, nunca el token). */
+export interface WhatsappAuthError {
+  message: string;
+  at: string;
+  tokenHash: string;
+}
+
+function parseAuthError(raw: string): WhatsappAuthError | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<WhatsappAuthError>;
+    if (typeof v.message !== "string" || typeof v.at !== "string" || typeof v.tokenHash !== "string") return null;
+    return { message: v.message, at: v.at, tokenHash: v.tokenHash };
+  } catch {
+    return null;
+  }
+}
+
 export function parseWhatsappSettings(rows: Rows): WhatsappSettings {
   const get = getter(rows);
   const enabled = get(WHATSAPP_ENABLED_KEY);
@@ -326,6 +348,7 @@ export function parseWhatsappSettings(rows: Rows): WhatsappSettings {
     codeTemplateLang: get(WHATSAPP_CODE_LANG_KEY).trim(),
     codeTemplateLangEn: get(WHATSAPP_CODE_LANG_EN_KEY).trim(),
     codeTemplateError: parseCodeTemplateError(get(WHATSAPP_CODE_ERROR_KEY)),
+    authError: parseAuthError(get(WHATSAPP_AUTH_ERROR_KEY)),
     enabled: enabled === "" ? null : enabled === "true",
     dailyLimit: parseWhatsappDailyLimit(get(WHATSAPP_DAILY_LIMIT_KEY)),
   };
@@ -434,6 +457,15 @@ export function validateWhatsappSettings(input: WhatsappSettingsInput): { ok: tr
 
 /** Texto de una variable de plantilla: Meta no admite saltos de línea, tabuladores ni más de 4 espacios seguidos. */
 const param = (text: string, max = 300) => ({ type: "text", text: ellipsize(oneLine(text), max) || "-" });
+
+/**
+ * Idioma en que se escribe un WhatsApp: el inglés solo si la plantilla tiene su traducción configurada («Idioma en
+ * inglés»). Sin ella se envía la plantilla en español, y sus variables deben ir también en español: antes salía el texto
+ * en español con el aviso en inglés dentro.
+ */
+export function whatsappLocale(cfg: Pick<WhatsappConfig, "templateLangEn">, locale: Locale): Locale {
+  return locale === "en" && cfg.templateLangEn ? "en" : "es";
+}
 
 /**
  * Cuerpo de la petición a la Cloud API. Plantilla actual (aviso_pizarro): {{1}} el aviso con la tarea, {{2}} el

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useT } from "@/i18n/client";
-import { accessDenied } from "@/lib/project-access-check";
+import { sessionEnded, whatIsLost } from "@/lib/project-access-check";
 import { announceUnreadCount } from "@/lib/unread-core";
 import { copyTypedAction, typedNow } from "../board/typedText";
 import { useToast } from "../ui/Toast";
@@ -33,7 +33,8 @@ export async function whileLeaving<R extends { ok: boolean }>(projectId: string,
  * acceso a uno de los proyectos que está viendo (o lo borran), se le dice al momento, con lo que tuviera escrito sin
  * guardar para copiarlo, y se pide la página otra vez, como en el tablero (board/useLostAccess.ts). `name`: solo en el
  * calendario, que junta varios. Por el mismo canal llega el número de avisos sin leer de la cabecera («Mis tareas» y «Avisos»
- * lo abren solo para eso, sin proyectos). No pinta nada.
+ * lo abren solo para eso, sin proyectos). Si lo que ha terminado es la sesión (cerrada en otro sitio, cuenta desactivada o
+ * borrada), se pide la página otra vez, que lleva al acceso, como en el tablero. No pinta nada.
  */
 export function AccessWatch({ projects }: { projects: { id: string; name?: string }[] }): null {
   const t = useT();
@@ -63,8 +64,8 @@ export function AccessWatch({ projects }: { projects: { id: string; name?: strin
       const lost = latest.current.projects.filter((p) => !ids.has(p.id) && !told.current.has(p.id) && !leaving.has(p.id));
       if (!lost.length) return;
       for (const p of lost) told.current.add(p.id);
-      const denied = await Promise.all(lost.map((p) => accessDenied(p.id)));
-      const gone = lost.filter((_, i) => denied[i]);
+      const answers = await Promise.all(lost.map((p) => whatIsLost(p.id)));
+      const gone = lost.filter((_, i) => answers[i] === "access");
       for (const p of lost) if (!gone.includes(p)) told.current.delete(p.id);
       if (over || !gone.length) return;
       const { t, toast, refresh } = latest.current;
@@ -104,7 +105,11 @@ export function AccessWatch({ projects }: { projects: { id: string; name?: strin
       es.addEventListener("busy", () => reopenIn(60_000));
       // Un corte lo reabre el navegador solo; si el servidor lo ha rechazado, aquí.
       es.addEventListener("error", () => {
-        if (es.readyState === EventSource.CLOSED) reopenIn(REOPEN_MS[Math.min(rejected++, REOPEN_MS.length - 1)]!);
+        if (es.readyState !== EventSource.CLOSED) return;
+        reopenIn(REOPEN_MS[Math.min(rejected++, REOPEN_MS.length - 1)]!);
+        void sessionEnded().then((ended) => {
+          if (ended && !over) latest.current.refresh();
+        });
       });
     };
     open();
