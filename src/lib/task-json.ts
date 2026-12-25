@@ -64,6 +64,7 @@ import { esT, type Locale, type T } from "@/i18n/shared";
 import { readForeignTasks } from "./foreign-import/tasks";
 import { decideDayOrder, mixedDayOrderWarning, parseDay, type DayOrder } from "./foreign-import/text";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "./google-files";
+import { BOXES, BULLETS } from "./list-marker";
 import { RECURRENCES, type RecurrenceRule } from "./recurrence-date";
 import { slugify } from "./search-accents";
 import { plainDecimal, priorityByName, type TaskFieldKey, type TaskPriorityValue } from "./task-fields";
@@ -392,6 +393,9 @@ function assignee(v: unknown): TaskJsonInput["assignee"] | undefined {
   return { ...(id ? { id } : {}), ...(name ? { name } : {}), ...(email ? { email } : {}) };
 }
 
+/** «- [x] Texto», «[ ] Texto», «☑ Texto», «* Texto»: [1] lo de dentro de la casilla, [2] la casilla dibujada, [3] el texto. */
+const SUBTASK_MARK = new RegExp(`^\\s*(?:[${BULLETS}]\\s+)?(?:(?:\\[([ xX✓✔]?)\\]|([${BOXES}]))\\s*)?(.*)$`, "s");
+
 function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
   if (v === null) return [];
   const list = typeof v === "string" ? v.split(/\r?\n/) : Array.isArray(v) ? v : undefined;
@@ -411,10 +415,10 @@ function subtasks(v: unknown): TaskJsonInput["subtasks"] | undefined {
       if (own) out.push({ text: own, done });
       continue;
     }
-    // «- [x] Texto», «[ ] Texto», «* Texto»: la casilla marca si está hecha y la viñeta se quita.
-    const m = /^\s*(?:[-*•]\s+)?(?:\[([ xX✓✔]?)\]\s*)?(.*)$/s.exec(raw)!;
-    if (m[1] !== undefined) done = m[1].trim() !== "";
-    const t = m[2]!.replace(/\s+/g, " ").trim();
+    // La casilla marca si está hecha y la viñeta se quita.
+    const m = SUBTASK_MARK.exec(raw)!;
+    if (m[1] !== undefined || m[2] !== undefined) done = m[1] !== undefined ? m[1].trim() !== "" : m[2] !== "☐";
+    const t = m[3]!.replace(/\s+/g, " ").trim();
     if (t) out.push({ text: t, done: done ?? false });
   }
   return out;
