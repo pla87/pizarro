@@ -12,3 +12,11 @@ test("borrar un entregable o una etiqueta en Ajustes lo dice (antes la fila desa
   assert.match(after("await deleteLabel("), /toast\(t\("Etiqueta borrada"\)\)/);
   assert.match(after("await deleteDeliverable("), /toast\(t\("Entregable borrado"\)\)/);
 });
+
+test("detalle de la tarea: la X no entra en el reparto de los botones de la cabecera (a 320 px bajaba a otra línea)", () => {
+  const src = read("components/board/TaskDialog.tsx");
+  const header = src.slice(src.indexOf("header={\n"), src.indexOf("<div ref={rootRef}"));
+  // La fila de fuera no se parte; se parte la de dentro, con el título y los botones, que se cierra antes de la X.
+  assert.match(header, /^header=\{\s*<div className="relative flex items-start /);
+  assert.match(header, /flex-wrap[\s\S]*<TaskJsonButtons [^\n]*\n {10}<\/div>[\s\S]*aria-label=\{t\("Cerrar"\)\}/);
+});

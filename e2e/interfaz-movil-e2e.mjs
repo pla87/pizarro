@@ -491,6 +491,16 @@ if (only.includes("letra")) {
   L.check("letra al 150 %: el título tiene al menos media pantalla", title.width >= 190, `${Math.round(title.width)} px`);
   const wide = await U.dialog(p).evaluate((d) => [...d.querySelectorAll("*")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.scrollWidth}>${e.clientWidth}`));
   L.eq("letra al 150 %: el detalle no se desplaza de lado", wide, []);
+  // La X, en la fila del título (arriba a la derecha) también cuando los botones no caben: con la letra grande y a 320 px.
+  const closeInTitleRow = () => U.dialog(p).evaluate((d) => {
+    const box = (name) => d.querySelector(`button[aria-label="${name}"]`).getBoundingClientRect();
+    const [t, x] = [box("Título"), box("Cerrar")];
+    return [Math.abs(x.top - t.top) < 10, x.left >= t.right, x.right <= innerWidth];
+  });
+  L.eq("letra al 150 %: la X sigue en la fila del título", await closeInTitleRow(), [true, true, true]);
+  await p.addStyleTag({ content: "html{font-size:100% !important}" });
+  await p.setViewportSize({ width: 320, height: 568 }); await sleep(400);
+  L.eq("a 320 px: la X, en la fila del título", await closeInTitleRow(), [true, true, true]);
   await s.ctx.close();
 }
 
