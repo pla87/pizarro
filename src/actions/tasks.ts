@@ -37,7 +37,7 @@ import { createDriveFile } from "@/lib/google";
 import { GOOGLE_FILE_KINDS, type GoogleFileKind } from "@/lib/google-files";
 import { shareRule } from "@/lib/google-share";
 import { excerpt as makeExcerpt, extractMentionIds, mentionsToPlain, splitMentions } from "@/lib/mentions";
-import { ACCENTED, foldAccents, foldedContains, searchWords, UNACCENTED } from "@/lib/search-accents";
+import { ACCENTED, foldAccents, foldedPattern, searchWords, UNACCENTED } from "@/lib/search-accents";
 import { queueAssignedNotices, settleUndoneAssignees } from "@/lib/assigned-notices";
 import { dropPendingDueChanges, noticeUndoneDue, queueDueChange } from "@/lib/due-notices";
 import { followTask, setCommentNoticesText, notifyMentions, notifyTask, taskFollowerIds } from "@/lib/notify";
@@ -1251,7 +1251,7 @@ async function archivedMatchIds(projectId: string, q: string, releaseNumber: num
   // ACCENTED y UNACCENTED son constantes del código sin comillas: van como literales para que la expresión sea la del índice.
   const fold = (column: Prisma.Sql) => Prisma.sql`translate(lower(${column}), ${Prisma.raw(`'${ACCENTED}'`)}, ${Prisma.raw(`'${UNACCENTED}'`)})`;
   /** Con todas las palabras de lo buscado, en cualquier orden. */
-  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} LIKE ${foldedContains(w)}`), " AND ");
+  const matches = (column: Prisma.Sql) => Prisma.join(words.map((w) => Prisma.sql`${fold(column)} ~ ${foldedPattern(w)}`), " AND ");
   const after = cursor ? Prisma.sql`AND (t."archivedAt" < ${cursor.archivedAt} OR (t."archivedAt" = ${cursor.archivedAt} AND t."id" < ${cursor.id}))` : Prisma.empty;
   const inRelease = (taskId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ReleaseTask" rt JOIN "Release" r ON r."id" = rt."releaseId"
     WHERE rt."taskId" = ${taskId} AND ((${matches(Prisma.sql`r."title"`)}) OR r."number" = ${releaseNumber ?? -1}))`;

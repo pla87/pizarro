@@ -12,7 +12,7 @@ import type { QuotaExceeded } from "./quota";
 import { noteProject } from "./action-context";
 import { logEvent } from "./log";
 import { newFileId, removeDocumentFiles, saveDocumentFile } from "./uploads";
-import { foldedContains, searchWords } from "./search-accents";
+import { foldedPattern, searchWords } from "./search-accents";
 import { quotaError } from "./quota-message";
 import { isDefaultNoteName, noteAutoTitle } from "./note-title";
 import { notifyNoteMentions } from "./notify";
@@ -497,7 +497,7 @@ export async function searchNoteIds(projectId: string, q: string): Promise<strin
   if (needle.length < NOTE_SEARCH_MIN_CHARS) return [];
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT "id" FROM "ProjectDocument" WHERE "projectId" = ${projectId} AND "deletedAt" IS NULL AND "noteContent" IS NOT NULL
-      AND ${Prisma.join(searchWords(needle.normalize("NFC")).map((w) => Prisma.sql`search_fold(normalize("noteContent", NFC)) LIKE ${foldedContains(w)}`), " AND ")}
+      AND ${Prisma.join(searchWords(needle).map((w) => Prisma.sql`search_fold(normalize("noteContent", NFC)) ~ ${foldedPattern(w)}`), " AND ")}
     LIMIT ${DOCUMENTS_MAX_PER_PROJECT + 50}`);
   return rows.map((r) => r.id);
 }

@@ -1,9 +1,9 @@
 // Búsquedas sin distinguir mayúsculas ni tildes: la del navegador (normalizeSearch, buscadores del tablero, documentos,
-// changelog, menciones y «Bloqueada por») y la que se compara con translate() en PostgreSQL (foldAccents).
+// changelog, menciones y «Bloqueada por») y la que se compara con translate() en PostgreSQL (foldAccents, foldedPattern).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ACCENTED, foldAccents, foldedContains, normalizeSearch, slugify, UNACCENTED } from "../src/lib/search-accents";
+import { accentPattern, ACCENTED, foldAccents, foldedPattern, normalizeSearch, OTHER, OTHER_BASE, slugify, UNACCENTED } from "../src/lib/search-accents";
 
 test("normalizeSearch: minúsculas y sin marcas diacríticas", () => {
   assert.equal(normalizeSearch("Canción del PINGÜINO"), "cancion del pinguino");
@@ -15,7 +15,31 @@ test("normalizeSearch: minúsculas y sin marcas diacríticas", () => {
 
 test("normalizeSearch y foldAccents coinciden en el español", () => {
   for (const s of ["Revisar el CAMIÓN", "Pingüino", "Año nuevo", "Acción rápida"]) assert.equal(normalizeSearch(s), foldAccents(s), s);
-  assert.equal(foldedContains("50%_ya"), "%50\\%\\_ya%");
+});
+
+/** La columna como la deja translate(lower(…), ACCENTED, UNACCENTED) en la base. */
+const column = (s: string) => [...s.toLowerCase()].map((c) => (ACCENTED.includes(c) ? UNACCENTED[ACCENTED.indexOf(c)] : c)).join("");
+
+test("las letras de otras lenguas se encuentran sin su signo, y la búsqueda del navegador y la del servidor coinciden", () => {
+  assert.equal(normalizeSearch("Łukasz Sørensen, Åre, Škoda, Đorđe, Ħal, Ærø, Œuvre, Straße, ISPARTA ılık, İzmir, Þór"), "lukasz sorensen, are, skoda, dorde, hal, aero, oeuvre, strasse, isparta ilik, izmir, thor");
+  assert.equal(OTHER.length, OTHER_BASE.length);
+  [...OTHER].forEach((c, i) => assert.equal(normalizeSearch(c), OTHER_BASE[i], c));
+  const texts = ["Łukasz Sørensen", "Åre y Škoda", "Đorđe Ğül", "Ærø", "Grüße aus der Straße", "ırmak", "Œuvre", "Þórr", "Camión 50% a_b (x)", "cass", "mississippi", "żółć", "Ħamrun", "ąęė"];
+  const queries = ["lukasz", "Łukasz", "sorensen", "sørensen", "are", "åre", "skoda", "dorde", "đorđe", "gul", "aero", "ærø", "ero", "strasse", "straße", "stras", "gruse", "grusse", "ß", "s", "se", "irmak", "ırmak", "oeuvre", "œuvre", "uvre", "thorr", "horr", "camion", "50%", "a_b", "(x)", "x.", "cass", "ss", "issi", "zolc", "żółć", "hamrun", "aee", "nada", "é"];
+  for (const text of texts) {
+    for (const q of queries) assert.equal(new RegExp(foldedPattern(q)).test(column(text)), normalizeSearch(text).includes(normalizeSearch(q)), `«${q}» en «${text}»: ${foldedPattern(q)}`);
+  }
+  // Lo que no conoce la búsqueda del servidor se busca tal cual, como siempre.
+  assert.ok(new RegExp(foldedPattern("ŵй")).test(column("ŴЙ")));
+});
+
+test("foldedPattern y accentPattern: pocas letras por sitio, para que el índice trigram siga sirviendo (256 combinaciones como mucho)", () => {
+  const size = (pattern: string) => [...pattern.matchAll(/\[([^\]]+)\]|./g)].reduce((n, m) => n * (m[1]?.length ?? 1), 1);
+  const [vowels, consonants] = [[..."aeiou"], [..."bcdghklnrstyz"]];
+  for (const v1 of vowels) for (const v2 of vowels) for (const c of consonants) {
+    assert.ok(size(accentPattern(`x${v1}${c}${v2}x`)) <= 256, `x${v1}${c}${v2}x`);
+    assert.ok(size(foldedPattern(`${v1}${c}${v2}`)) <= 256, `${v1}${c}${v2}`);
+  }
 });
 
 test("slugify: sin tildes, minúsculas y con guiones; da lo mismo que las copias que sustituye", () => {
