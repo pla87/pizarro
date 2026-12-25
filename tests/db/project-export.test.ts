@@ -27,6 +27,9 @@ import { openProjectArchive } from "../../src/lib/project-export/read";
 import { nextReleaseNumber, releaseFloorFromImport } from "../../src/lib/release-number";
 import { POST as importRoute } from "../../src/app/api/projects/import/route";
 import { assertFast } from "../timing";
+import { loadTaskHistory } from "../../src/lib/task-events";
+import { assignedLabel, encodeLabel } from "../../src/lib/undo-label";
+import { eraseUser } from "../../src/lib/user-delete";
 
 process.env.UPLOAD_DIR = await mkdtemp(path.join(tmpdir(), "pz-pexport-"));
 const work = await mkdtemp(path.join(tmpdir(), "pz-pexport-zip-"));
@@ -924,6 +927,40 @@ describe("importar: personas", () => {
     assert.equal(t.assigneeId, null);
     assert.equal(t.createdById, admin.id);
     assert.equal(await db.projectMember.count({ where: { projectId: s.projectId } }), 1);
+  });
+
+  test("al borrar una cuenta, su nombre se quita también del historial de los proyectos importados, aunque se llame igual que otra o no se emparejara", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const old = await makeUser({ name: "Nombre De Antes" });
+    await makeUser({ name: "Nombre De Antes" });
+    const f = await makeProject({ members: [old] });
+    const task = await makeTask(f);
+    await db.taskComment.create({ data: { taskId: task.id, authorId: old.id, body: "suyo" } });
+    await db.taskEvent.createMany({
+      data: [
+        { taskId: task.id, projectId: f.project.id, userId: old.id, userName: old.name, code: "comment", label: encodeLabel({ k: "Comentó" }) },
+        { taskId: task.id, projectId: f.project.id, userId: admin.id, userName: admin.name, code: "update", label: encodeLabel(assignedLabel(old.name, old.id)) },
+        // De alguien que no sale en nada más: su nombre viaja como texto, sin añadirlo a las personas del archivo.
+        { taskId: task.id, projectId: f.project.id, userId: admin.id, userName: admin.name, code: "update", label: encodeLabel(assignedLabel("Solo Citada", "cpersonaajena")) },
+      ],
+    });
+    const e = await buildProjectExport(f.project.id, { attachments: false, scope: "all" }, ADMIN_EXPORT);
+    const file = projectJsonOf(e);
+    assert.ok(!JSON.stringify(file.events).includes(old.id), "el id interno no sale de la instalación");
+    assert.equal(file.users.length, 2);
+    const zip = await craft(file);
+    // En el de equipo se la empareja; en el privado, con la cuenta ya desactivada, no.
+    const team = await importProjectFile(zip, asImporter(admin), { isPrivate: false });
+    await db.user.update({ where: { id: old.id }, data: { active: false, name: "Nombre De Ahora" } });
+    const priv = await importProjectFile(zip, asImporter(admin), { isPrivate: true });
+    const history = async (projectId: string) => {
+      const t = await db.task.findFirstOrThrow({ where: { projectId } });
+      return (await loadTaskHistory(t.id, makeT("es"))).map((h) => `${h.userName}: ${h.text}`).sort();
+    };
+    const [a, by] = [admin.name, (name: string) => [`${admin.name}: Asignó la tarea a ${name}`, `${name}: Comentó`]];
+    for (const p of [team, priv]) assert.deepEqual(await history(p.projectId), [`${a}: Asignó la tarea a Solo Citada`, ...by("Nombre De Antes")].sort());
+    await eraseUser(old.id, { self: false });
+    for (const p of [team, priv]) assert.deepEqual(await history(p.projectId), [`${a}: Asignó la tarea a Solo Citada`, ...by("Usuario eliminado")].sort());
   });
 
   test("los tipos generales se emparejan por nombre y, si no existen aquí, se crean como del proyecto", async () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { assignedLabel, decodeLabel, deliverablesN, encodeLabel, filesN, quotedList, renderLabel, renderLabelEs, renderStoredLabel, tasksN, undoneLabel, withoutPersonId, LABEL_MAX } from "../src/lib/undo-label";
+import { assignedLabel, decodeLabel, deliverablesN, encodeLabel, filesN, quotedList, renderLabel, renderLabelEs, renderStoredLabel, tasksN, undoneLabel, withPerson, LABEL_MAX } from "../src/lib/undo-label";
 import { makeT } from "../src/i18n/core";
 
 const es = makeT("es");
@@ -115,11 +115,12 @@ test("un lote en inglés: los títulos, guardados con las comillas del español,
   assert.match(renderStoredLabel(raw, es), /«Uno», «Dice «hola», y ya»/);
 });
 
-test("«Asignó la tarea a…» lleva el id de la persona sin enseñarlo, y no sale en un archivo exportado", () => {
+test("«Asignó la tarea a…» lleva el id de la persona sin enseñarlo, y en un archivo exportado sale con su referencia o sin nada", () => {
   const raw = encodeLabel(assignedLabel("Ana «A» \"B\"", "cmabc123"));
   assert.equal(renderStoredLabel(raw, es), "Asignó la tarea a Ana «A» \"B\"");
-  assert.equal(withoutPersonId(raw), encodeLabel({ k: "Asignó la tarea a {name}", p: { name: "Ana «A» \"B\"" } }));
-  for (const other of [encodeLabel(sub), encodeLabel({ k: "Quitó el responsable" }), "texto plano de antes"]) assert.equal(withoutPersonId(other), other);
+  assert.equal(withPerson(raw, () => null), encodeLabel({ k: "Asignó la tarea a {name}", p: { name: "Ana «A» \"B\"" } }));
+  assert.equal(withPerson(raw, (id) => (id === "cmabc123" ? "u1" : null)), encodeLabel(assignedLabel("Ana «A» \"B\"", "u1")));
+  for (const other of [encodeLabel(sub), encodeLabel({ k: "Quitó el responsable" }), "texto plano de antes"]) assert.equal(withPerson(other, () => "u1"), other);
   // Con el nombre más largo posible, el id llega entero (es lo que permite quitar el nombre al borrar la cuenta).
   assert.ok(encodeLabel(assignedLabel("\"".repeat(120), "c".repeat(25))).startsWith(encodeLabel(assignedLabel("", "c".repeat(25))).slice(0, -4)));
 });

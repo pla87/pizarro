@@ -23,12 +23,16 @@ export const LABEL_MAX = 300;
  */
 export const assignedLabel = (name: string, personId: string): Label => ({ k: "Asignó la tarea a {name}", p: { person: personId, name } });
 
-/** La etiqueta para un archivo que sale de la instalación: sin el id interno de la persona (assignedLabel). */
-export function withoutPersonId(raw: string): string {
+/**
+ * Cambia la persona que lleva la etiqueta (assignedLabel) por la que diga `to`; con null se queda solo el nombre. Al exportar
+ * pasa del id interno a la referencia del archivo y, al importar, al id de su cuenta aquí.
+ */
+export function withPerson(raw: string, to: (person: string) => string | null): string {
   const label = decodeLabel(raw);
   if (!label?.p || !("person" in label.p)) return raw;
-  const { person: _person, ...p } = label.p;
-  return encodeLabel({ k: label.k, p });
+  const { person, ...p } = label.p;
+  const next = typeof person === "string" ? to(person) : null;
+  return encodeLabel({ k: label.k, p: next ? { person: next, ...p } : p });
 }
 
 const PLACEHOLDER = /\{(\w+)\}/g;

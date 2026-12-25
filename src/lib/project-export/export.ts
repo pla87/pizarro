@@ -13,7 +13,7 @@ import { appTimeZone } from "../format";
 import { slugify } from "../search-accents";
 import { attachmentPath, documentPath, releaseAttachmentStream } from "../uploads";
 import { deflatedEntry, streamZipSize, type StreamZipEntry } from "../zip-stream";
-import { withoutPersonId } from "../undo-label";
+import { withPerson } from "../undo-label";
 import { remapAppLinks, remapAttachmentRefs, remapDocumentRefs } from "../attachment-refs";
 import { mapMentions } from "./mentions";
 import {
@@ -424,11 +424,14 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
     });
   }
 
-  // Historial de cambios de las tareas (solo con el histórico completo).
-  const events: ProjectExportData["events"] = eventRows.map((e) => ({ taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: withoutPersonId(e.label), createdAt: iso(e.createdAt) }));
-
   // Personas citadas (las que ya no existen se omiten: sus refs quedan sin resolver y al importar salen como texto).
   const userById = new Map(userRows.map((u) => [u.id, u]));
+  // Historial de cambios de las tareas (solo con el histórico completo). «Asignó la tarea a…» señala a la persona con su ref, si
+  // ya va en el archivo por otra cosa (solo por esto no se añade a nadie).
+  const events: ProjectExportData["events"] = eventRows.map((e) => ({
+    taskRef: taskRef.get(e.taskId)!, user: users.ref(e.userId), userName: e.userName, code: e.code, label: withPerson(e.label, (id) => (userById.has(id) ? users.ref(id) : null)), createdAt: iso(e.createdAt),
+  }));
+
   // Menciones: la de una persona que existe lleva su ref; la de una que ya no, queda como texto.
   // Documentos exportados: id → ref (`x1`, `x2`…). Las imágenes de Documentación (`/api/documents/<id>`) de los textos
   // (notas, descripciones, comentarios) se escriben con la ref y al importar apuntan al documento importado.
