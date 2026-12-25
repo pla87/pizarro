@@ -270,19 +270,27 @@ if (only.includes("admin")) {
   for (const [id, email, name] of targets) {
     await person(id, email, name);
     await L.q(`DELETE FROM "Project" WHERE id=$1`, [`${id}_p`]);
+  }
+  const makePrivate = async ([id, , name]) => {
     await L.q(`INSERT INTO "Project"(id,name,"isPrivate","privateOwnerId","updatedAt") VALUES ($1,$2,true,$3,NOW())`, [`${id}_p`, `Privado de ${name}`, id]);
     await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ($1,$2)`, [`${id}_p`, id]);
-  }
+  };
+  await makePrivate(targets[0]);
   const s = await L.session({ email: L.USER2 });
   await L.q(`UPDATE "User" SET role='ADMIN' WHERE id='qa_user_2'`);
   const { page } = s;
   const remove = async (name, alsoProjects) => {
     await page.goto(`${L.BASE}/admin/users`);
+    await page.getByRole("button", { name: `Borrar ${name}` }).waitFor();
+    // Con la página ya abierta, la persona crea su proyecto privado: el diálogo tiene que saberlo (antes decía otra cosa).
+    if (alsoProjects) await makePrivate(targets[1]);
     await page.getByRole("button", { name: `Borrar ${name}` }).click();
     const dlg = page.getByRole("dialog", { name: `Borrar a ${name}` });
     await dlg.waitFor();
     const box = dlg.getByTestId("delete-user-private");
     const text = await box.innerText();
+    await dlg.getByRole("button", { name: "Borrar usuario", exact: true, disabled: false }).waitFor();
+    L.eq(`ADM ${name}: sin otro aviso que lo contradiga`, await dlg.getByTestId("delete-user-duties").count(), 0);
     L.check(`ADM ${name}: avisa de que su proyecto privado pasa a ser de equipo`, text.includes("Es el único miembro de 1 proyecto privado.") && text.includes("Pasará a ser un proyecto de equipo, sin miembros: lo verán los administradores."), text);
     L.check(`ADM ${name}: sin el nombre del proyecto (los administradores no lo ven)`, !text.includes("Privado de"), text);
     if (alsoProjects) {

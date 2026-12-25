@@ -3,7 +3,7 @@
 import { retryKeys } from "@/lib/retry-key";
 import { KeyRound, Link as LinkIcon, Link2, Link2Off, MailPlus, MoreHorizontal, Pencil, ShieldOff, Trash2, TriangleAlert, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { generateInviteLink, createUser, deleteUser, forcePasswordChange, resendInvite, resetUserTwoFactor, unlinkGoogle, updateUser, allowGoogleRelink } from "@/actions/users";
 import { focusOnMount } from "@/components/ui/focusOnMount";
 import { Avatar } from "@/components/ui/Avatar";
@@ -18,6 +18,7 @@ import { useT } from "@/i18n/client";
 import { useActionTransition } from "@/components/useActionTransition";
 import { useConfirmDiscard } from "@/components/useConfirmDiscard";
 import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { useDeletionWarning } from "@/components/useDeletionWarning";
 import { actionThrowResult } from "@/lib/stale-action";
 import type { MaxUsersSource } from "@/lib/limits";
 import { EmailSafe } from "@/components/ui/EmailSafe";
@@ -235,7 +236,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
       {editing && <UserForm user={editing} emailAvailable={emailAvailable} isMe={editing.id === meId} onClose={() => setEditing(null)} />}
       {resetting && <ForcePasswordChange user={resetting} emailAvailable={emailAvailable} onClose={() => setResetting(null)} />}
       {resetting2fa && <ResetTwoFactor user={resetting2fa} onClose={() => setResetting2fa(null)} />}
-      {deleting && <DeleteUser user={deleting} onClose={() => setDeleting(null)} />}
+      {deleting && <DeleteUser user={users.find((u) => u.id === deleting.id) ?? deleting} onClose={() => setDeleting(null)} />}
       {inviteLink && <InviteLinkDialog name={inviteLink.name} link={inviteLink.link} fresh={inviteLink.fresh} emailAvailable={emailAvailable} onClose={() => setInviteLink(null)} />}
     </div>
   );
@@ -480,14 +481,7 @@ function DeleteUser({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [deleteProjects, setDeleteProjects] = useState(false);
   const count = user.privateProjects.length;
   // undefined: aún se está mirando (el botón de borrar espera, para que dé tiempo a leerlo).
-  const [warning, setWarning] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    void personDutiesWarning(t, user.id, undefined, false, count).then((w) => alive && setWarning(w));
-    return () => {
-      alive = false;
-    };
-  }, [t, user.id, count]);
+  const warning = useDeletionWarning(t, user.id, count);
   return (
     <Modal open onClose={onClose} title={t("Borrar a {name}", { name: user.name })} size="sm">
       <form

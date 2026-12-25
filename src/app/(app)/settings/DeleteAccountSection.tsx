@@ -7,7 +7,7 @@ import { deleteMyAccount, sendAccountDeleteCode } from "@/actions/profile";
 import { clearDraftsOnLogout } from "@/components/board/drafts";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { personDutiesWarning } from "@/components/personDutiesWarning";
+import { useDeletionWarning } from "@/components/useDeletionWarning";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { ACCOUNT_DELETE_PURPOSE, type GoogleReauthResult } from "@/lib/google-reauth";
@@ -86,14 +86,7 @@ function DeleteAccountDialog({ userId, privateProjects, twoFactor, emailAvailabl
   const ready = proven && confirmWordMatches(word, confirmWord);
   const count = privateProjects.length;
   // Lo mismo que ve un administrador al borrar a alguien: columnas a su nombre, informes semanales, contacto público.
-  const [duties, setDuties] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void personDutiesWarning(t, userId, undefined, true, count).then((w) => alive && setDuties(w));
-    return () => {
-      alive = false;
-    };
-  }, [t, userId, count]);
+  const duties = useDeletionWarning(t, userId, count, true);
 
   const sendCode = () =>
     start(async () => {
@@ -140,7 +133,7 @@ function DeleteAccountDialog({ userId, privateProjects, twoFactor, emailAvailabl
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>{t("Cancelar")}</button>
-          <button type="submit" form="delete-account-form" className="btn-danger" disabled={pending || !ready}>{t("Borrar mi cuenta")}</button>
+          <button type="submit" form="delete-account-form" className="btn-danger" disabled={pending || !ready || duties === undefined}>{t("Borrar mi cuenta")}</button>
         </>
       }
     >
