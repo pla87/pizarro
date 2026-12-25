@@ -131,6 +131,7 @@ test("la tarjeta de la propia columna, soltada sobre el título: manda la primer
   // Ya pintada en la columna de destino (al pasar por encima), sigue siendo de otra.
   assert.equal(over("col:a", 20, "col:b"), "col:a", "sobre el título de otra, al final");
   assert.equal(over("col:a", 400, "col:b"), "t3");
+  assert.equal(over("col:a", 96, "col:b"), "t1", "justo encima de la primera, la primera");
 });
 
 test("cada medida se lee una vez por detección y solo las de la columna bajo el puntero", () => {
