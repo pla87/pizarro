@@ -89,3 +89,8 @@ test("ningún texto va en slate-400 o slate-300 en claro (2,6:1): solo iconos y 
   // El texto de ejemplo de los campos, igual.
   assert.match(css, /input, textarea \{\s*&::placeholder \{\s*color: var\(--color-slate-500\);\s*\}\s*@variant dark \{\s*&::placeholder \{\s*color: var\(--color-slate-400\);/);
 });
+
+test("alto contraste (forced-colors): los botones principales llevan borde, que sin su fondo parecían texto suelto", () => {
+  const block = css.slice(css.lastIndexOf("@media (forced-colors: active) {"));
+  assert.match(block, /\.btn-primary, \.btn-danger, :is\(a, button\):is\(\.bg-brand-600, \.bg-red-600\) \{\s*border: 2px solid ButtonText;/);
+});

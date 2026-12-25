@@ -722,6 +722,11 @@ body:has(> [data-pz-modal] ~ [data-pz-modal][data-pz-side="center"]) > button[da
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  /* Los botones que solo se distinguen por su fondo de color (los principales, los de borrar y los flotantes): sin él
+     quedaban como un texto suelto. Más grueso que el borde de los secundarios. */
+  .btn-primary, .btn-danger, :is(a, button):is(.bg-brand-600, .bg-red-600) {
+    border: 2px solid ButtonText;
+  }
 }
 
 /*
