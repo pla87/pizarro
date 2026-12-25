@@ -254,6 +254,18 @@ describe("CSV", () => {
     assert.deepEqual(planner.tasks[0]!.task, { title: "Pedir sala", description: "_Referencia original: p1_", column: "Pendiente", priority: "ALTA", dueDate: "2027-01-20" });
   });
 
+  test("Planner: las que su progreso da por completadas no se importan, también con la hoja en español", () => {
+    const isDoneColumn = isDoneColumnOf([{ name: "Por hacer", isDone: false }, { name: "Hecho", isDone: true }]);
+    const from = (raw: string) => { const r = parseTasksText(raw, { t, isDoneColumn }); return [r.source, r.tasks.map((x) => [x.task.title, x.task.column]), r.warnings]; };
+    const kept = [["Lijar", "Obra"], ["Barnizar", "Obra"], ["Entregar", "Hecho"]];
+    const english = "Task ID,Task Name,Bucket Name,Progress,Priority,Completed Date\n" +
+      "a,Pintar,Obra,Completed,Medium,01/02/2026\nb,Lijar,Obra,Not started,Medium,\nc,Barnizar,Obra,In progress,Medium,\nd,Entregar,Hecho,Completed,Medium,\n";
+    assert.deepEqual(from(english), ["CSV de Microsoft Planner", kept, ["1 tarea completada no se importa."]]);
+    const spanish = "Id. de tarea;Nombre de la tarea;Nombre del depósito;Progreso;Prioridad\n" +
+      "a;Pintar;Obra;Completado;Media\nb;Lijar;Obra;No iniciado;Media\nc;Barnizar;Obra;En curso;Media\nd;Entregar;Hecho;Completada;Media\n";
+    assert.deepEqual(from(spanish), ["CSV de Microsoft Planner", kept, ["1 tarea completada no se importa."]]);
+  });
+
   test("Asana y Linear: las que ya venían completadas no se importan (como en el JSON de Asana), salvo las de una columna que aquí cuenta como terminada", () => {
     const isDoneColumn = isDoneColumnOf([{ name: "Por hacer", isDone: false }, { name: "Hecho", isDone: true }]);
     const from = (raw: string) => { const r = parseTasksText(raw, { t, isDoneColumn }); return [r.source, r.tasks.map((x) => [x.task.title, x.task.column, x.task.subtasks?.map((s) => s.done)]), r.warnings]; };

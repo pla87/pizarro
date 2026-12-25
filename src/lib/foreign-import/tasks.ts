@@ -11,7 +11,7 @@
 //   - GitHub Issues: el JSON de la API (una incidencia o una lista) o de `gh issue list --json title,body,labels,state,…`.
 //     Las cerradas y las pull requests no se importan.
 //   - Asana: el JSON de la API (`{ "data": [ … ] }` con `gid` y `name`). Las completadas no se importan.
-//     También las del CSV de Asana y de Linear (withoutCompleted).
+//     También las del CSV de Asana, de Linear y de Microsoft Planner (withoutCompleted).
 //   - CSV (o separado por «;» o tabuladores, también lo copiado de una hoja de cálculo) con cabecera: el lector CSV de la
 //     importación de proyectos (lib/foreign-import/csv.ts), con unos retoques para lo que exporta cada herramienta
 //     (normalizeCsv). La primera línea debe tener una columna de título reconocible; si no, no es un CSV.
@@ -412,6 +412,10 @@ const JIRA_CSV_HEADERS = ["issue key", "issue id", "issue type", "clave de incid
 
 const isAsanaCsv = (h: Set<string>) => h.has("section column") || (h.has("task id") && h.has("assignee email"));
 const isClickUpCsv = (h: Set<string>) => h.has("task content") || (h.has("task id") && h.has("task name") && (h.has("date created") || h.has("parent id")));
+/** Microsoft Planner («Bucket Name» y «Progress»), y sus nombres en español. */
+const PLANNER_BUCKETS = ["bucket name", "nombre del deposito", "nombre del cubo"];
+const PLANNER_PROGRESS = ["progress", "progreso"];
+const isPlannerCsv = (h: Set<string>) => PLANNER_BUCKETS.some((n) => h.has(n));
 const isLinearCsv = (h: Set<string>) => h.has("team") && ["cycle name", "cycle number", "project milestone"].some((n) => h.has(n));
 
 /** Herramienta que ha exportado un CSV, por su cabecera (ya plegada con fold): solo para decir de dónde viene. */
@@ -424,7 +428,7 @@ function csvTool(h: Set<string>, t: T): string {
   if (isClickUpCsv(h)) return t("CSV de ClickUp");
   if (isLinearCsv(h)) return t("CSV de Linear");
   if (h.has("linked pull requests") || (h.has("title") && h.has("repository"))) return t("CSV de GitHub Projects");
-  if (h.has("bucket name")) return t("CSV de Microsoft Planner");
+  if (isPlannerCsv(h)) return t("CSV de Microsoft Planner");
   if (h.has("swimlane")) return t("CSV de Kanboard");
   if (h.has("subject") && h.has("ref")) return t("CSV de Taiga");
   return t("CSV");
@@ -436,7 +440,7 @@ function csvTool(h: Set<string>, t: T): string {
  */
 const CSV_RENAMES: [from: string, to: string][] = [
   ["issue key", "reference"], ["clave de incidencia", "reference"], ["parent summary", "parent task"], ["card description", "description"], ["list name", "list"],
-  ["bucket name", "section"], ["subject", "title"], ["ref", "reference"], ["task content", "description"],
+  ...PLANNER_BUCKETS.map((h): [string, string] => [h, "section"]), ["id de tarea", "task id"], ["subject", "title"], ["ref", "reference"], ["task content", "description"],
   ["due date text", "due date"],
   // ClickUp, en texto («1h 30m»); al lado va la misma cifra en milisegundos (`millis`, más abajo).
   ["time estimated text", "estimated hours"], ["time spent text", "actual hours"],
@@ -447,6 +451,8 @@ const JIRA_TIMES: [from: string, to: string][] = [
 ];
 /** Los de Kanboard, ya en horas. */
 const KANBOARD_TIMES: [from: string, to: string][] = [["time estimated", "estimated hours"], ["time spent", "actual hours"]];
+/** Planner: «Completed» o «Completado» en su progreso; «Not started» y «In progress», no. */
+const PLANNER_DONE: [from: string, to: string][] = PLANNER_PROGRESS.map((h) => [h, "completed"]);
 /** Columnas de etiquetas: si se repiten (Jira pone una «Labels» por etiqueta), se juntan en la primera. */
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
 const PEOPLE_HEADERS = new Set(["assignee", "assignees", "assigned to", "owner", "members", "responsable", "asignado", "asignados"]);
@@ -473,7 +479,7 @@ function normalizeCsv(input: string[][], t: T, opts: { isDoneColumn?: ReadOption
   const jira = JIRA_CSV_HEADERS.some((h) => header.includes(h));
   /** Columnas en segundos (Jira). */
   const seconds: number[] = [];
-  for (const [from, to] of [...CSV_RENAMES, ...(jira ? JIRA_TIMES : header.includes("swimlane") ? KANBOARD_TIMES : [])]) {
+  for (const [from, to] of [...CSV_RENAMES, ...(jira ? JIRA_TIMES : header.includes("swimlane") ? KANBOARD_TIMES : isPlannerCsv(present) ? PLANNER_DONE : [])]) {
     const i = header.indexOf(from);
     if (i >= 0 && !present.has(to)) {
       head[i] = to;
@@ -544,18 +550,20 @@ function dropDone(rows: string[][], title: number, parent: number, isDone: (row:
 }
 
 /**
- * CSV de Asana y de Linear: las completadas («Completed At», «Completed») y las canceladas de Linear no se importan, como
- * en el JSON de Asana (entraban como pendientes). Las de una columna que aquí cuenta como terminada, sí.
+ * CSV de Asana, de Linear y de Planner: las completadas («Completed At», «Completed», «Progress») y las canceladas de Linear no
+ * se importan, como en el JSON de Asana (entraban como pendientes). Las de una columna que aquí cuenta como terminada, sí.
  */
 function withoutCompleted(rows: string[][], header: string[], t: T, isDoneColumn?: ReadOptions["isDoneColumn"]): { rows: string[][]; warnings: string[] } {
   const h = new Set(header);
   const linear = !isAsanaCsv(h) && isLinearCsv(h);
-  const completed = header.indexOf(linear ? "completed" : "completed at");
+  const planner = !linear && !isAsanaCsv(h) && isPlannerCsv(h);
+  const at = (names: string[]) => header.findIndex((x) => names.includes(x));
+  const completed = planner ? at(PLANNER_PROGRESS) : header.indexOf(linear ? "completed" : "completed at");
   const canceled = linear ? header.findIndex((x) => x === "canceled" || x === "cancelled") : -1;
-  if ((!linear && !isAsanaCsv(h)) || (completed < 0 && canceled < 0)) return { rows, warnings: [] };
-  const state = header.indexOf(linear ? "status" : "section column");
+  if ((!linear && !planner && !isAsanaCsv(h)) || (completed < 0 && canceled < 0)) return { rows, warnings: [] };
+  const state = planner ? at(PLANNER_BUCKETS) : header.indexOf(linear ? "status" : "section column");
   const said = (row: string[], i: number) => i >= 0 && isDoneCell(row[i] ?? "", "");
-  const { rows: out, skipped } = dropDone(rows, header.indexOf(linear ? "title" : "name"), header.indexOf("parent task"),
+  const { rows: out, skipped } = dropDone(rows, planner ? at(["task name", "nombre de la tarea", "nombre de tarea"]) : header.indexOf(linear ? "title" : "name"), header.indexOf("parent task"),
     (row) => (said(row, completed) || said(row, canceled)) && !(state >= 0 && row[state]?.trim() && isDoneColumn?.(row[state])));
   const n = skipped.filter((row) => said(row, completed)).length;
   return {

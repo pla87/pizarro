@@ -339,6 +339,8 @@ describe("CSV: tablero", () => {
     assert.deepEqual([clickup.tasks[0]!.description.split("\n")[0], clickup.tasks[0]!.labels.map((l) => l.name), clickup.tasks[0]!.assignees.map((p) => p.name)], ["Texto", ["marketing", "q1"], ["Ana Pérez", "Luis"]]);
     assert.deepEqual([clickup.tasks[1]!.labels, clickup.tasks[1]!.assignees], [[], []]);
     assert.deepEqual(csv("Task Name,Bucket Name\nUna,Cubo 1\nDos,Cubo 2\n").columns, ["Cubo 1", "Cubo 2"]);
+    const planner = csv("Task Name,Bucket Name,Progress\nUna,Cubo 1,Completed\nDos,Cubo 1,Not started\n");
+    assert.deepEqual([names(planner), planner.warnings], [["Una", "Dos"], ["1 tarea ya estaba completada y ha entrado en una columna de pendientes. Revísala."]]);
     const jira = csv("Summary,Issue key,Status,Labels,Labels,Resolution\nUna,P-1,En curso,a,b,\nDos,P-2,Listo,,,Done\n");
     assert.deepEqual([names(jira), jira.tasks[0]!.labels.map((l) => l.name)], [["Una", "Dos"], ["a", "b"]], "las resueltas también");
     const todoist = csv("TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE\nsection,Casa,,,,,,\ntask,Pintar @hogar,,1,1,,,\ntask,Comprar pintura,,4,2,,,\n");
