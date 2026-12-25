@@ -127,6 +127,7 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 116 | 2 · Recién registrado, en el móvil con mala red | «Nueva contraseña» u «Olvidé mi contraseña»: pulsar antes de que cargue la página del todo | Se recargaba vacía, sin decir nada, y dejaba el email en la dirección | Se envía en cuanto carga | baja | arreglado | eb6e6c02 |
 | 117 | 2 · Directora de una academia | Poner el rol «Rutinas» a una columna que ya tiene tareas que se repiten y terminar una | La siguiente nacía en la primera columna del tablero | En la de rutinas, o en su destino | media | arreglado | 6d7e717d |
 | 118 | 10 · Hacker con cuenta normal | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | alta | arreglado | 68cb60e8 |
+| 119 | 9 · Hacker sin cuenta | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | baja | arreglado | 01694b2d |
 
 ## Textos que conviene revisar (no se tocan: los decide el propietario)
 
