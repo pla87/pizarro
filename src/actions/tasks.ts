@@ -153,16 +153,24 @@ export async function createTask(input: z.input<typeof createSchema>) {
     const retryKey = data.clientRequestId;
     const earlier = async () => {
       if (!retryKey) return null;
-      const found = await db.task.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, projectId: true, createdById: true } });
+      const found = await db.task.findUnique({ where: { clientRequestId: retryKey }, select: { id: true, projectId: true, createdById: true, assigneeId: true, createdAt: true } });
       if (!found) return null;
       if (found.createdById !== user.id || found.projectId !== data.projectId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
-      return withClip(await loadBoardTask(found.id), clipOf(input.title));
+      return found;
+    };
+    const announce = async (taskId: string, assigneeId: string | null) => {
+      const descMentions = extractMentionIds(data.description);
+      await notifyMentions({ actorId: user.id, taskId, projectId: data.projectId, recipientIds: descMentions, text: data.description });
+      await notifyMentions({ actorId: user.id, taskId, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
+      if (assigneeId) await queueAssignedNotices([{ taskId, from: null }], user.id);
     };
     // El primer envío ya dejó (o deja) su línea («Creó…»): esta solo dice que llegó repetido. También la que pierde la
     // carrera de la clave (si no, quedaría como «OK» en Logs).
-    const repeated = <T>(task: T) => {
+    const repeated = async (found: NonNullable<Awaited<ReturnType<typeof earlier>>>) => {
       describeAction("Envío repetido al crear «{title}»: la tarea ya estaba creada", { title: mentionsToPlain(data.title) });
-      return task;
+      // El primer envío la guardó y falló antes de avisar (la base de datos se cayó justo entonces): se avisa ahora.
+      if (cutShort(found.createdAt) && !(await db.notification.count({ where: { taskId: found.id, actorId: user.id } }))) await announce(found.id, found.assigneeId);
+      return withClip(await loadBoardTask(found.id), clipOf(input.title));
     };
     const already = await earlier();
     if (already) return repeated(already);
@@ -248,10 +256,7 @@ export async function createTask(input: z.input<typeof createSchema>) {
       { title: mentionsToPlain(data.title), col: await columnName(data.columnId), subs: subtasksN(data.subtasks.length) },
       { taskId: task.id },
     );
-    const descMentions = extractMentionIds(data.description);
-    await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: descMentions, text: data.description });
-    await notifyMentions({ actorId: user.id, taskId: task.id, projectId: data.projectId, recipientIds: extractMentionIds(data.title).filter((id) => !descMentions.includes(id)), text: data.title });
-    if (assigneeId) await queueAssignedNotices([{ taskId: task.id, from: null }], user.id);
+    await announce(task.id, assigneeId);
     return withClip(await loadBoardTask(task.id), clipOf(input.title));
   });
 }
@@ -2115,6 +2120,12 @@ export async function getRecentComments(taskId: string) {
   });
 }
 
+/** ¿Se guardó hace entre 3 s y 10 min? El envío que lo guardó ya ha terminado, bien o mal (no es otro a la vez con la misma clave), y avisar aún viene a cuento. */
+const cutShort = (createdAt: Date) => {
+  const age = Date.now() - createdAt.getTime();
+  return age > 3000 && age < 10 * 60_000;
+};
+
 const commentBody = z.string().trim().refine(hasVisibleChar, "El comentario está vacío.").max(10_000, "El comentario es demasiado largo.");
 
 /** `parentId`: comentario al que responde (un solo nivel: si es una respuesta, se cuelga del comentario raíz). */
@@ -2131,12 +2142,29 @@ export async function addComment(taskId: string, body: string, parentId?: string
       const found = await db.taskComment.findUnique({ where: { clientRequestId: retryKey }, select: { ...commentSelect, taskId: true } });
       if (!found) return null;
       if (found.authorId !== user.id || found.taskId !== taskId) throw new AppError("Error inesperado. Inténtalo de nuevo.");
-      return toCommentInfo(found);
+      return found;
     };
+    // Quien comenta sigue la tarea. Avisos: menciones, respuesta al autor del comentario y a quien la sigue (sin repetir a nadie).
+    const announce = async (comment: { id: string; body: string }, answered: string | null | undefined) => {
+      const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(comment.body), text: comment.body, commentId: comment.id });
+      await followTask(taskId, [user.id]);
+      const notified = [user.id, ...mentioned];
+      if (answered && !notified.includes(answered)) {
+        const { recipients } = await notifyTask({ type: "REPLY", actorId: user.id, taskId, projectId, recipientIds: [answered], excerpt: makeExcerpt(comment.body), commentId: comment.id });
+        notified.push(...recipients, answered);
+      }
+      const followers = await taskFollowerIds(taskId, notified);
+      if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(comment.body), commentId: comment.id });
+    };
+    const answeredId = (id: string) => db.taskComment.findFirst({ where: { id, taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } });
     // También la que pierde la carrera de la clave (si no, quedaría como «OK» en Logs).
-    const repeated = <T>(comment: T) => {
+    const repeated = async (found: NonNullable<Awaited<ReturnType<typeof earlier>>>) => {
       describeAction("Envío repetido de un comentario: ya estaba publicado");
-      return comment;
+      // El primer envío lo guardó y falló antes de avisar (la base de datos se cayó justo entonces): se avisa ahora.
+      if (cutShort(found.createdAt) && !(await db.notification.count({ where: { commentId: found.id } }))) {
+        await announce(found, parentId ? (await answeredId(v.id.parse(parentId)))?.authorId : null);
+      }
+      return toCommentInfo(found);
     };
     const already = await earlier();
     if (already) return repeated(already);
@@ -2144,7 +2172,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
     // Los comentarios borrados que conservan respuestas no cuentan para el máximo (ajuste de administración).
     const maxComments = await getMaxCommentsPerTask();
     if (!rateLimit(`comment:${user.id}`, 30, 60_000)) throw new AppError("Demasiados comentarios seguidos. Espera un momento.");
-    const parent = parentId ? await db.taskComment.findFirst({ where: { id: v.id.parse(parentId), taskId, deletedAt: null }, select: { id: true, parentId: true, authorId: true } }) : null;
+    const parent = parentId ? await answeredId(v.id.parse(parentId)) : null;
     if (parentId && !parent) throw new AppError("El comentario al que respondes ya no existe.");
     // Recuento y alta con la tarea bloqueada: dos comentarios a la vez no pueden pasarse del máximo.
     let comment;
@@ -2166,16 +2194,7 @@ export async function addComment(taskId: string, body: string, parentId?: string
       throw err;
     }
     addUndo({ t: "comment.remove", id: comment.id });
-    const mentioned = await notifyMentions({ actorId: user.id, taskId, projectId, recipientIds: extractMentionIds(text), text, commentId: comment.id });
-    // Quien comenta sigue la tarea. Avisos: respuesta al autor del comentario; comentario a quien la sigue (sin repetir a nadie).
-    await followTask(taskId, [user.id]);
-    const notified = [user.id, ...mentioned];
-    if (parent?.authorId && !notified.includes(parent.authorId)) {
-      const { recipients } = await notifyTask({ type: "REPLY", actorId: user.id, taskId, projectId, recipientIds: [parent.authorId], excerpt: makeExcerpt(text), commentId: comment.id });
-      notified.push(...recipients, parent.authorId);
-    }
-    const followers = await taskFollowerIds(taskId, notified);
-    if (followers.length) await notifyTask({ type: "COMMENT", actorId: user.id, taskId, projectId, recipientIds: followers, excerpt: makeExcerpt(text), commentId: comment.id });
+    await announce(comment, parent?.authorId);
     describeAction(parent ? "Respondió a un comentario en «{title}»" : "Comentó en «{title}»", { title: mentionsToPlain(task.title) }, { taskId });
     return toCommentInfo(comment);
   });
