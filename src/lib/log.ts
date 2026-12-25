@@ -38,6 +38,8 @@ interface LogEvent {
 }
 
 const FLUSH_MS = 3000;
+/** Con la base de datos caída, cada cuánto se vuelve a intentar (haya o no eventos nuevos). */
+const RETRY_MS = 15_000;
 const MAX_QUEUE = 200;
 const PURGE_EVERY_MS = 60 * 60 * 1000;
 
@@ -47,9 +49,9 @@ export function logRetentionDays(): number {
 }
 
 // En globalThis para sobrevivir a la recarga de módulos en desarrollo.
-// `writing`: la última escritura en curso o en espera (ver flushLogs).
+// `writing`: la última escritura en curso o en espera (ver flushLogs). `failing`: la última no se pudo hacer.
 const state = (globalThis as unknown as {
-  __pzLog?: { queue: Prisma.AppLogCreateManyInput[]; timer: ReturnType<typeof setTimeout> | null; lastPurge: number; writing?: Promise<void> };
+  __pzLog?: { queue: Prisma.AppLogCreateManyInput[]; timer: ReturnType<typeof setTimeout> | null; lastPurge: number; writing?: Promise<void>; failing?: boolean };
 }).__pzLog ??= { queue: [], timer: null, lastPurge: 0 };
 
 const SECRET_KEY = /pass(word)?|token|secret|authorization|cookie|phone/i;
@@ -169,7 +171,8 @@ export function logEvent(e: LogEvent): void {
     // Y con el nombre: un evento que solo lleva el id (los avisos que crea una acción) la dejaba como «?» para todos.
     if (projectId && e.userId && e.userName && e.category !== "page" && !store?.noPresence && !e.noPresence && (e.level ?? "info") === "info") notePresence(projectId, e.userId, e.userName);
     if (e.level === "error") console.error(`[${e.category}] ${e.action}: ${message.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")}`);
-    if (state.queue.length >= MAX_QUEUE) void flushLogs();
+    // Con la base de datos caída no se intenta por cada evento: espera al reintento.
+    if (state.queue.length >= MAX_QUEUE && !state.failing) void flushLogs();
     else state.timer ??= setTimeout(() => void flushLogs(), FLUSH_MS);
   } catch (err) {
     console.error("[log] no se pudo registrar el evento", err);
@@ -225,6 +228,7 @@ async function writeLogs(): Promise<void> {
         }
       }
       pending = [];
+      state.failing = false;
     }
     if (Date.now() - state.lastPurge > PURGE_EVERY_MS) {
       state.lastPurge = Date.now();
@@ -235,5 +239,10 @@ async function writeLogs(): Promise<void> {
     // Se devuelven a la cola para el siguiente intento (con tope, por si la BD sigue caída).
     state.queue.unshift(...pending.slice(-MAX_QUEUE * 5));
     if (state.queue.length > MAX_QUEUE * 10) state.queue.splice(0, state.queue.length - MAX_QUEUE * 10);
+    if (!pending.length) return;
+    // Sin este reintento, lo de la caída se quedaba en memoria hasta el siguiente evento, y con un reinicio se perdía.
+    // unref: no retiene a las tareas sueltas (dist/*.mjs) que ya han terminado.
+    state.failing = true;
+    if (!state.timer) (state.timer = setTimeout(() => void flushLogs(), RETRY_MS)).unref();
   }
 }

@@ -142,6 +142,37 @@ describe("guardado del lote", () => {
     assert.equal(state.queue.length, 0);
   });
 
+  // Lo anotado durante la caída esperaba en memoria al siguiente evento: sin nadie usando la aplicación no llegaba a
+  // guardarse, y un reinicio lo perdía. Y con la cola llena se intentaba (y fallaba) una vez por cada evento.
+  test("con la base caída se reintenta solo, sin eventos nuevos y sin un intento por cada evento", async (t) => {
+    const delegate = db.appLog as unknown as { createMany: (...a: unknown[]) => Promise<unknown> };
+    const original = delegate.createMany;
+    let tries = 0;
+    delegate.createMany = async () => { tries++; throw new Error("Connection terminated unexpectedly"); };
+    t.mock.method(console, "error", () => {});
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const written = () => (globalThis as unknown as { __pzLog: { writing?: Promise<void> } }).__pzLog.writing;
+    try {
+      logEvent({ category: "test", action: "logdown.1" });
+      t.mock.timers.tick(3000);
+      await written();
+      assert.deepEqual([tries, state.queue.length], [1, 1]);
+      for (let i = 0; i < 250; i++) logEvent({ category: "test", action: "logdown.2" });
+      await written();
+      assert.deepEqual([tries, state.queue.length], [1, 251], "la cola llena no intenta por cada evento");
+      t.mock.timers.tick(15_000);
+      await written();
+      assert.equal(tries, 2);
+    } finally {
+      delegate.createMany = original;
+    }
+    // La base vuelve y nadie anota nada más: el siguiente reintento lo guarda todo, una vez.
+    t.mock.timers.tick(15_000);
+    await written();
+    assert.equal((await rows("logdown.")).length, 251);
+    assert.equal(state.queue.length, 0);
+  });
+
   test("un fallo al purgar los antiguos no vuelve a encolar (ni duplica) lo ya guardado", async () => {
     const delegate = db.appLog as unknown as { deleteMany: (...a: unknown[]) => Promise<unknown> };
     const original = delegate.deleteMany;
