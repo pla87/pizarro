@@ -11,6 +11,8 @@ export interface FakeSmtp {
   subjects: string[];
   /** Cabeceras de cada email recibido. */
   heads: string[];
+  /** Cada email recibido entero, sin los cortes de línea de quoted-printable. */
+  bodies: string[];
   sockets: Set<Socket>;
   /** Fallos programados: cada email gasta el primero (ver SmtpFault). */
   faults: SmtpFault[];
@@ -25,7 +27,7 @@ export type SmtpFault = "451" | "550" | "data451" | "cutBefore" | "cutAfter";
 
 /** Servidor SMTP de pruebas: saluda, acepta cualquier remitente y destinatario y guarda el asunto de cada email. Con `tls`, ofrece STARTTLS con ese certificado. */
 export async function fakeSmtp(tls?: { key: string; cert: string }): Promise<FakeSmtp> {
-  const state = { connections: 0, subjects: [] as string[], heads: [] as string[], sockets: new Set<Socket>(), faults: [] as SmtpFault[], attempts: 0, encrypted: 0 } as FakeSmtp;
+  const state = { connections: 0, subjects: [] as string[], heads: [] as string[], bodies: [] as string[], sockets: new Set<Socket>(), faults: [] as SmtpFault[], attempts: 0, encrypted: 0 } as FakeSmtp;
   const spend = (f: SmtpFault) => state.faults[0] === f && Boolean(state.faults.shift());
   state.server = createServer((plain) => {
     let socket: Socket = plain;
@@ -47,6 +49,7 @@ export async function fakeSmtp(tls?: { key: string; cert: string }): Promise<Fak
           inData = false;
           state.subjects.push(/^Subject: (.*)$/m.exec(body)?.[1] ?? "");
           state.heads.push(body.split("\r\n\r\n")[0] ?? "");
+          state.bodies.push(body.replace(/=\r\n/g, ""));
           if (spend("cutAfter")) return void socket.destroy();
           socket.write(spend("data451") ? "451 4.3.0 Try again\r\n" : "250 OK\r\n");
           continue;

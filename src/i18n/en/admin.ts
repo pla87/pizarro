@@ -718,6 +718,7 @@ export const admin: Record<string, string> = {
   "aviso de verificación en dos pasos restablecida": "two-step verification reset notice",
   "aviso de Google desvinculado": "Google unlinked notice",
   "aviso de verificación en dos pasos": "two-step verification notice",
+  "código de la verificación en dos pasos": "two-step verification code",
   "aviso de proyecto añadido": "project added notice",
   "restablecer contraseña": "password reset",
   "aviso de email cambiado": "email change notice",
@@ -790,6 +791,8 @@ export const admin: Record<string, string> = {
   "Cambió la configuración del envío de emails": "Changed the email sending settings",
   "Consultó las tareas archivadas": "Viewed the archived tasks",
   // Informe semanal rechazado para siempre por el servidor de correo.
+  "Informe semanal a {to}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces":
+    "Weekly report to {to}: the mail server received the message but didn't confirm it was accepted ({error}). It isn't sent again, to avoid sending it twice",
   "Informe semanal no enviado a {to}: el servidor de correo lo rechaza ({error}). No se reintenta hasta el próximo envío":
     "Weekly report not sent to {to}: the mail server rejects it ({error}). Not retried until the next send",
   // Logs: copias pedidas a mano (antes solo «OK»)
@@ -909,6 +912,8 @@ export const admin: Record<string, string> = {
   // Ronda 71: prueba de restauración sin disco para la base temporal
   "Sin espacio para restaurar entera: se ha comprobado el archivo.": "Not enough space to restore it in full: the file was checked instead.",
   // Ronda 79: resumen diario rechazado para siempre por el servidor de correo.
+  "Resumen diario a {name}: el servidor de correo recibió el mensaje y no confirmó que lo aceptaba ({error}). No se repite, para no mandarlo dos veces":
+    "Daily digest to {name}: the mail server received the message but didn't confirm it was accepted ({error}). It isn't sent again, to avoid sending it twice",
   "Resumen diario no enviado a {name}: el servidor de correo rechaza la dirección ({error}). No se reintenta hasta mañana":
     "Daily digest not sent to {name}: the mail server rejects the address ({error}). Not retried until tomorrow",
   // Guardar una plantilla: qué sobra o qué se repite

@@ -7,7 +7,7 @@ import { stemDate } from "./backup-dest";
 import { db } from "./db";
 import { logEvent } from "./log";
 import { memo } from "./memo";
-import { emailEnabled } from "./mail";
+import { emailEnabled, mailUnconfirmed, withMailRetry } from "./mail";
 import { logMailError } from "./mask-email";
 
 const MAIL_STATE_KEY = "backupAlertMailAt";
@@ -74,15 +74,19 @@ export async function notifyBackupAlertIfDue(now: number = Date.now()): Promise<
     }
   }
   const admins = await db.user.findMany({ where: { role: "ADMIN", active: true }, select: { name: true, email: true, locale: true } });
-  let sent = 0;
-  for (const a of admins) {
-    try {
-      await sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink, test: alert.test, key: alert.key });
-      sent++;
-    } catch (err) {
-      logMailError("[backup-alert] email", err);
-    }
-  }
+  // A la vez, y con un reintento al minuto para quien tenga un fallo pasajero (su buzón ocupado): si a otra persona ya le ha
+  // salido, el turno no se devuelve y no le llegaría hasta mañana.
+  const results = await Promise.all(admins.map((a) =>
+    withMailRetry(() => sendBackupAlertMail(a, { lastAt: alert.lastAt, external: alert.reason === "externalNone" || alert.reason === "externalStale", shrink: alert.shrink, test: alert.test, key: alert.key })).then(
+      () => true,
+      (err) => {
+        logMailError("[backup-alert] email", err);
+        // Recibido y sin confirmar: lo normal es que llegue, y devolver el turno lo mandaría cada hora.
+        return mailUnconfirmed(err);
+      },
+    ),
+  ));
+  const sent = results.filter(Boolean).length;
   if (!sent && admins.length) {
     // No ha salido ninguno (el servidor de correo caído): el turno se devuelve y lo intenta la pasada siguiente.
     await db.appState.updateMany({ where: { key: MAIL_STATE_KEY, value: stamp }, data: { value: row?.value ?? new Date(0).toISOString() } });

@@ -189,19 +189,19 @@ export async function requestPasswordReset(email: string) {
       // El envío va tras la respuesta: así tampoco se nota por el tiempo que tarde.
       sendMailInBackground("restablecer contraseña", async () => {
         const user = await db.user.findUnique({ where: { email: address }, select: { id: true, name: true, email: true, locale: true, active: true } });
-        if (!user?.active) return;
+        if (!user?.active) return false;
         const day = `reset:email-day:${address}`;
         // El dispositivo solo se mira si ya ha salido alguno hoy (el primero sale de todas formas).
         const known = rateLimitReached(day, 1) && (await knownDevice(user.id));
         // Desde aquí, sin ningún await hasta anotar el envío: dos envíos a la vez no pueden ver el mismo contador.
         if (!known && rateLimitReached(day, 1)) {
-          if (rateLimitReached(day, RESET_MAILS_PER_ADDRESS_DAY)) return;
+          if (rateLimitReached(day, RESET_MAILS_PER_ADDRESS_DAY)) return false;
           if (!rateLimit("reset:repeat-day", RESET_REPEAT_MAILS_PER_DAY, DAY_MS)) {
             releaseRateLimit("reset:repeat-day");
             if (rateLimit("reset:repeat-day:logged", 1, DAY_MS)) {
               logEvent({ level: "warn", category: "auth", action: "auth.resetMailCapped", label: { k: "Tope de emails repetidos para restablecer la contraseña: {n} en 24 horas. Hasta que pase, solo sale el primero del día a cada dirección y los pedidos desde un dispositivo conocido de la cuenta.", p: { n: RESET_REPEAT_MAILS_PER_DAY } }, ip });
             }
-            return;
+            return false;
           }
         }
         rateLimit(day, RESET_MAILS_PER_ADDRESS_DAY, DAY_MS);

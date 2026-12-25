@@ -8,8 +8,9 @@ import { decryptSecretInfo, encryptSecret } from "./crypto";
 import { db } from "./db";
 import { isKnownDevice, isTrustedDevice, revokeTrustedDevices } from "./devices";
 import { AppError } from "./errors";
-import { emailEnabled } from "./mail";
-import { logMailError } from "./mask-email";
+import { emailEnabled, mailUnconfirmed } from "./mail";
+import { logEvent, logText } from "./log";
+import { logMailError, maskEmailsIn } from "./mask-email";
 import { rateLimit, rateLimitReached } from "./rate-limit";
 import { cookieSecure } from "./session-config";
 import { lockUserIf } from "./user-lock";
@@ -132,6 +133,9 @@ export async function sendEmailCode(ch: Pick<Challenge, "id" | "userId">, user: 
     await sendTwoFactorCodeMail(user, code);
   } catch (err) {
     logMailError("[2fa] envío del código", err);
+    // El servidor recibió el mensaje y no contestó a tiempo: el código llegará y tiene que valer.
+    if (mailUnconfirmed(err)) return;
+    logEvent({ level: "error", category: "auth", action: "auth.emailFailed", label: { k: "Fallo al enviar el email ({what}): {error}", p: { what: logText("código de la verificación en dos pasos"), error: logText(maskEmailsIn((err as Error).message)) } }, userId: ch.userId, userName: user.name });
     // No ha salido: la pantalla no debe decir «te hemos enviado un código».
     await db.loginChallenge.updateMany({ where: { id: ch.id, codeHash: hashEmailCode(ch.id, code) }, data: { codeHash: null, codeExpiresAt: null } }).catch(() => {});
     throw new AppError("No se pudo enviar el código por email.", 400, CODE_MAIL_FAILED);
