@@ -51,7 +51,7 @@ export function TaskHistory({ taskId }: { taskId: string }) {
               {items.map((e) => (
                 <li key={e.id}>
                   <span className="font-medium">{e.userName}</span> <span className="text-slate-600 dark:text-slate-300">{e.text}</span>
-                  <time className="ml-1.5 text-slate-400">{formatDate(e.createdAt, "dateTime", locale)}</time>
+                  <time className="ml-1.5 text-slate-500">{formatDate(e.createdAt, "dateTime", locale)}</time>
                 </li>
               ))}
               {items.length >= TASK_HISTORY_LIMIT && <li className="text-slate-500">{t("Solo se enseñan los {n} cambios más recientes.", { n: TASK_HISTORY_LIMIT })}</li>}

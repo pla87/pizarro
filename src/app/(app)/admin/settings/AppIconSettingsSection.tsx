@@ -242,7 +242,7 @@ export function AppIconSettingsSection({ initial, orgName, shortName: initialSho
           <button type="button" className="btn-primary py-1.5" onClick={saveShort} disabled={shortPending || !shortDirty}>
             {shortPending && <Loader2 size={15} className="animate-spin" />} {t("Guardar")}
           </button>
-          <span className="text-xs text-slate-400">{appShortNameLength(shortText)} / {SHORT_NAME_MAX}</span>
+          <span className="text-xs text-slate-500">{appShortNameLength(shortText)} / {SHORT_NAME_MAX}</span>
         </div>
         <p className="text-xs text-slate-500">{t("Hasta {max} caracteres, para que el móvil no lo corte. Vacío, se usa el nombre de la organización (recortado si no cabe).", { max: SHORT_NAME_MAX })}</p>
         {appShortNameLength(shortText) > SHORT_NAME_MAX && <p className="text-xs text-amber-700 dark:text-amber-300">{t("Se guardará «{name}».", { name: cleanAppShortName(shortText) })}</p>}

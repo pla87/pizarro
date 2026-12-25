@@ -244,7 +244,7 @@ export function ImportTasksDialog({ initialText = "", onClose }: Props) {
               {rows.slice(0, PREVIEW_ROWS).map((r) => (
                 <li key={r.n} className="px-2 py-1">
                   <div className="flex items-center gap-2">
-                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-400 italic")}>{r.title ? mentionsToPlain(r.title) : t("(sin título: no se importa)")}</span>
+                    <span className={cn("min-w-0 flex-1 truncate", !r.title && "text-slate-500 italic")}>{r.title ? mentionsToPlain(r.title) : t("(sin título: no se importa)")}</span>
                     {r.title && <span className="max-w-[40%] shrink-0 truncate text-xs text-slate-500">→ {columnName(r.columnId)}</span>}
                   </div>
                   {r.title && r.notices.length > 0 && (

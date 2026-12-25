@@ -149,7 +149,7 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
                 <li key={it.id}>
                   <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-1 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60">
                     <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={it.done} onChange={() => toggle(it)} />
-                    <span className={cn("min-w-0 text-sm [overflow-wrap:anywhere]", it.done && "text-slate-400 line-through")}>
+                    <span className={cn("min-w-0 text-sm [overflow-wrap:anywhere]", it.done && "text-slate-500 line-through")}>
                       {it.title}
                       {by === "kind" && <span className="block text-xs text-slate-500 no-underline">{it.taskTitle}</span>}
                     </span>

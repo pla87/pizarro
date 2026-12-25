@@ -183,10 +183,11 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
             ...(u.id !== meId ? [{ key: "delete", icon: Trash2, label: t("Borrar {name}", { name: u.name }), title: t("Borrar"), onClick: () => setDeleting(u), danger: true }] : []),
           ];
           return (
-          <li key={u.id} data-user-row={u.id} className={cn("flex items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1.5", !u.active && "opacity-50")}>
+          <li key={u.id} data-user-row={u.id} className="flex items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1.5">
             <Avatar id={u.id} name={u.name} size="md" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">
+              {/* Inactiva: el nombre en gris y su insignia (con toda la fila a media opacidad, no se leía y sus botones parecían apagados). */}
+              <div className={cn("truncate text-sm font-medium", !u.active && "text-slate-500")}>
                 {u.name} {u.id === meId && <span className="text-xs text-slate-500">{t("(tú)")}</span>}
               </div>
               <div className="truncate text-xs text-slate-500"><EmailSafe text={u.email} /></div>
@@ -196,7 +197,7 @@ export function UsersAdmin({ users, meId, maxUsers, maxUsersSource = "default", 
               <span className={cn("badge", u.role === "ADMIN" ? "bg-brand-50 text-brand-700 ring-brand-500/20 dark:bg-brand-500/15 dark:text-brand-100" : "bg-slate-100 text-slate-600 ring-slate-500/20")}>
                 {u.role === "ADMIN" ? t("Admin") : t("Miembro")}
               </span>
-              {!u.active && <span className="badge bg-slate-100 text-slate-500 ring-slate-400/20">{t("Inactivo")}</span>}
+              {!u.active && <span className="badge bg-slate-100 text-slate-600 ring-slate-500/20">{t("Inactivo")}</span>}
               {u.invitePending ? (
                 <span className="badge bg-amber-50 text-amber-700 ring-amber-500/20" title={t("Aún no ha entrado ni ha elegido su contraseña")}>{t("Invitación pendiente")}</span>
               ) : (

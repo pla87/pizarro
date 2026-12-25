@@ -99,7 +99,7 @@ export function TaskJsonButtons({ onCopy, onImport, shortcuts = {}, compactOnMob
       >
         <MenuItem icon={ClipboardPaste} onClick={() => void fromClipboard()}>
           <span className="flex-1">{t("Desde el portapapeles")}</span>
-          {shortcuts.paste && <kbd className="text-xs text-slate-400 max-md:hidden">{sc("Ctrl+V")}</kbd>}
+          {shortcuts.paste && <kbd className="text-xs text-slate-500 max-md:hidden">{sc("Ctrl+V")}</kbd>}
         </MenuItem>
         <MenuItem icon={FileUp} onClick={() => fileRef.current?.click()}>
           {t("Desde un fichero")}

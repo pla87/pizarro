@@ -2284,7 +2284,7 @@ function DescriptionEditor({ initial, remote, draft, onSave, onClear, users, onG
                     : t("Tipo cambiado; falta guardar la descripción")}
               </span>
             ) : (
-              <span className="ml-auto self-center text-xs text-slate-400 max-sm:hidden">{t("Ctrl+Enter para guardar")}</span>
+              <span className="ml-auto self-center text-xs text-slate-500 max-sm:hidden">{t("Ctrl+Enter para guardar")}</span>
             )}
           </div>
         </div>
@@ -2667,7 +2667,7 @@ function SubtaskRow({ s, editing, blurHeld, onEdit, onRename, onDraft, onToggle,
         />
       ) : (
         <span
-          className={cn("min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-400 line-through")}
+          className={cn("min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-none", s.done && "text-slate-500 line-through")}
           tabIndex={0}
           aria-label={t("{title} (Enter o F2 para editar)", { title: s.title })}
           onDoubleClick={startEdit}
@@ -2728,7 +2728,7 @@ function GoogleLinks({ detail, setDetail, onCreate, taskId, canCreate }: {
         )}
       </div>
       {links.length === 0 ? (
-        <p className="truncate text-xs text-slate-400">
+        <p className="truncate text-xs text-slate-500">
           {t("Sin documentos · escribe")} <code>@docs</code>, <code>@sheets</code> {t("o")} <code>@slides</code>
         </p>
       ) : (
