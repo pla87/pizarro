@@ -7,12 +7,14 @@ import { deleteMyAccount, sendAccountDeleteCode } from "@/actions/profile";
 import { clearDraftsOnLogout } from "@/components/board/drafts";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { personDutiesWarning } from "@/components/personDutiesWarning";
 import { useToast } from "@/components/ui/Toast";
 import { useT } from "@/i18n/client";
 import { ACCOUNT_DELETE_PURPOSE, type GoogleReauthResult } from "@/lib/google-reauth";
 import { confirmWordMatches, DELETE_ACCOUNT_WORD, deletionBlockMessage, type DeleteFactor, type DeletionBlockInfo } from "@/lib/user-delete-core";
 
 interface Props {
+  userId: string;
   /** Por qué no se puede borrar (única cuenta, último administrador o los demás aún no han entrado); null si se puede. */
   block: DeletionBlockInfo | null;
   /** Proyectos privados en los que es el único miembro: pasan a ser de equipo, o se borran con la cuenta si lo pide. */
@@ -66,7 +68,7 @@ export function DeleteAccountSection({ block, ...props }: Props) {
   );
 }
 
-function DeleteAccountDialog({ privateProjects, twoFactor, emailAvailable, passwordLogin, alternatives, googleConfirmed, reauth, onClose }: Omit<Props, "block"> & { onClose: () => void }) {
+function DeleteAccountDialog({ userId, privateProjects, twoFactor, emailAvailable, passwordLogin, alternatives, googleConfirmed, reauth, onClose }: Omit<Props, "block"> & { onClose: () => void }) {
   const t = useT();
   const toast = useToast();
   const [pending, start] = useActionTransition();
@@ -83,6 +85,15 @@ function DeleteAccountDialog({ privateProjects, twoFactor, emailAvailable, passw
   const proven = withoutPassword ? withGoogle || (withCode && !!code.trim()) : !!password && (!twoFactor || !!code.trim());
   const ready = proven && confirmWordMatches(word, confirmWord);
   const count = privateProjects.length;
+  // Lo mismo que ve un administrador al borrar a alguien: columnas a su nombre, informes semanales, contacto público.
+  const [duties, setDuties] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void personDutiesWarning(t, userId, undefined, true, count).then((w) => alive && setDuties(w));
+    return () => {
+      alive = false;
+    };
+  }, [t, userId, count]);
 
   const sendCode = () =>
     start(async () => {
@@ -146,6 +157,7 @@ function DeleteAccountDialog({ privateProjects, twoFactor, emailAvailable, passw
           <Info size={14} className="mt-0.5 shrink-0" />
           {t("Se cierran tus sesiones y se borran tus datos. Tus tareas y comentarios se quedan como «Usuario eliminado».")}
         </p>
+        {duties && <p className="text-amber-700 dark:text-amber-300" data-testid="delete-account-duties">{duties}</p>}
         {count > 0 && (
           <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" data-testid="delete-account-private">
             <p className="flex gap-2 font-medium">

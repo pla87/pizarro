@@ -9,6 +9,7 @@ import { updateTask } from "../../src/actions/tasks";
 import { redoChecked, undoLast } from "../../src/actions/undo";
 import { DUE_NOTICE_CLAIM_MS, DUE_NOTICE_GIVE_UP_MS, DUE_NOTIFY_DELAY_MS, deliverDueNotices, queueDueChange } from "../../src/lib/due-notices";
 import { flushLogs } from "../../src/lib/log";
+import { eraseUser } from "../../src/lib/user-delete";
 import { notifyTask } from "../../src/lib/notify";
 
 const dueNotices = (taskId: string) => db.notification.findMany({ where: { taskId, type: "DUE_CHANGED" } });
@@ -26,6 +27,16 @@ async function setup() {
 }
 
 describe("avisos de cambio de fecha agrupados", () => {
+  test("quien cambió la fecha borra su cuenta antes de que salga: el aviso llega igual, sin su nombre", async () => {
+    const { actor, assignee, task } = await setup();
+    expectOk(await updateTask(task.id, { dueDate: "2026-11-05" }));
+    await makeUser({ role: "ADMIN" });
+    await eraseUser(actor.id, { self: true });
+    assert.equal(await deliverDueNotices(after(DUE_NOTIFY_DELAY_MS + 1000)), 1);
+    const [n] = await dueNotices(task.id);
+    assert.deepEqual([n?.userId, n?.actorId], [assignee.id, null]);
+  });
+
   test("varios cambios seguidos: nada al instante y un solo aviso con la fecha final tras la espera", async () => {
     const { actor, assignee, task } = await setup();
     for (const d of ["2026-11-02", "2026-11-05", "2026-11-12"]) expectOk(await updateTask(task.id, { dueDate: d }));

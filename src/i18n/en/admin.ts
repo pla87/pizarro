@@ -690,6 +690,7 @@ export const admin: Record<string, string> = {
   "Informe semanal de «{project}» dado de baja por su destinatario ({to}) desde el enlace del email":
     "Weekly report for “{project}” unsubscribed by its recipient ({to}) from the email link",
   "{name} se ha dado de baja de los emails «{kind}» desde el enlace del email": "{name} unsubscribed from “{kind}” emails from the email link",
+  "Informe semanal desactivado: se ha borrado la cuenta de quien lo programó, «{name}»": "Weekly report turned off: the account of the person who scheduled it, “{name}”, was deleted",
   "Informe semanal desactivado: se ha borrado la cuenta de su destinatario, «{name}»":
     "Weekly report turned off: its recipient's account, “{name}”, was deleted",
   "No se pudo borrar un proyecto privado de una cuenta borrada": "Could not delete a private project of a deleted account",

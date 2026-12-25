@@ -118,7 +118,7 @@ export async function deliverDueNotices(now: Date = new Date(), notify: Notify =
     for (const row of rows) {
       try {
         const projectId = await noticeProject(row, now);
-        if (projectId && row.actorId) {
+        if (projectId) {
           const r = await notify({ type: "DUE_CHANGED", actorId: row.actorId, taskId: row.taskId, projectId, recipientIds: [row.recipientId], excerpt: dueChangeExcerpt(row.fromDue, row.toDue), immediate: true });
           sent += r.recipients.length;
         }
@@ -145,7 +145,7 @@ export async function deliverDueNotices(now: Date = new Date(), notify: Notify =
 
 /** Proyecto de la tarea si el aviso sigue valiendo; null si no (la fila se borra sin avisar). */
 async function noticeProject(row: ClaimedNotice, now: Date): Promise<string | null> {
-  if (row.fromDue === row.toDue || !row.actorId) return null; // vuelta a la fecha original: nada que contar
+  if (row.fromDue === row.toDue) return null; // vuelta a la fecha original: nada que contar
   if (now.getTime() - row.claimedAt.getTime() > DUE_NOTICE_GIVE_UP_MS) {
     logEvent({ level: "warn", category: "notify", action: "notify.dueGaveUp", label: { k: "Aviso de cambio de fecha descartado: su envío lleva más de un día fallando desde el primer intento" }, details: { taskId: row.taskId, firstAttemptAt: row.claimedAt.toISOString() } });
     return null;

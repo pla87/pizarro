@@ -343,15 +343,15 @@ export async function addProjectMember(projectId: string, userId: string) {
 }
 
 /**
- * Lo que deja de funcionar si a esta persona se la desactiva o borra (sin `projectId`, solo administradores) o se la
- * quita de un proyecto. Solo informa.
+ * Lo que deja de funcionar si a esta persona se la desactiva o borra (sin `projectId`, solo administradores, o ella misma)
+ * o se la quita de un proyecto. Solo informa.
  */
 export async function getPersonDuties(userId: string, projectId?: string) {
   return runAction({ name: "projects.getPersonDuties", args: [userId, projectId] }, async () => {
     const user = await requireUser();
     const targetId = v.id.parse(userId);
     if (projectId === undefined) {
-      if (user.role !== "ADMIN") throw forbidden();
+      if (user.role !== "ADMIN" && targetId !== user.id) throw forbidden();
       return personDuties(user, targetId);
     }
     const project = await findManageableProject(user, projectId);

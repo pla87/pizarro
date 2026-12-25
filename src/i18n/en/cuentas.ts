@@ -405,6 +405,10 @@ export const cuentas: Record<string, string> = {
   "tienes columnas o informes semanales en proyectos que no ves": "you have columns or weekly reports in projects you can't see",
   "{text} y en otros proyectos que no ves": "{text}, and in other projects you can't see",
   "Eso dejará de funcionar hasta que se vuelva a configurar.": "That will stop working until it's set up again.",
+  "Tu email es el contacto público de la política de privacidad y seguirá publicado: cámbialo antes en Administración → Textos legales, o pídeselo a un administrador.":
+    "Your email is the public contact of the privacy policy and will stay published: change it first in Administration → Legal texts, or ask an administrator to do it.",
+  "Su email es el contacto público de la política de privacidad: si se va, cámbialo en Administración → Textos legales.":
+    "Their email is the public contact of the privacy policy: if they're leaving, change it in Administration → Legal texts.",
 
   // «Nuevo usuario»: preguntar al cerrar con datos escritos
   "Has escrito los datos de una persona nueva y aún no la has creado. ¿Cerrar y descartarlos?": "You've filled in a new person's details and haven't created them yet. Close and discard them?",

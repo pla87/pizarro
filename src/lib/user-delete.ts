@@ -8,7 +8,9 @@ import { revokeGoogleToken } from "./google";
 import { logEvent } from "./log";
 import { notifyProjectsToTeam } from "./notify";
 import { purgeProject } from "./project-delete";
+import { publishChange } from "./realtime";
 import { revokeProject, revokeUser } from "./revoke";
+import { shareRevokedExcerpt } from "./notification-text";
 import { discardUserTransfers } from "./transfer-jobs";
 import { discardUndo } from "./undo";
 import { deletionBlockFor, deletionBlockMessage, type DeletionBlockInfo } from "./user-delete-core";
@@ -108,8 +110,11 @@ interface EraseResult {
 export async function eraseUser(userId: string, opts: { self: boolean; deleteProjects?: readonly string[]; actor?: { id: string; name: string } }): Promise<EraseResult> {
   const wanted = new Set(opts.deleteProjects ?? []);
   const google = await db.googleAccount.findUnique({ where: { userId }, select: { refreshTokenEnc: true } });
-  const { solo, userName, reportsOff } = await db.$transaction(async (tx) => {
+  const { solo, userName, reportsOff, scheduledOff, seenIn } = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMINS_LOCK_NAME}))::text`;
+    // Su fila, bloqueada desde ya: una importación o un «hacer privado» suyos a medias (la tienen cogida por la clave ajena)
+    // terminan antes de mirar sus proyectos, y lo que empiece después falla. Si no, quedaba un privado sin nadie, invisible.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
     const block = await deletionBlock(userId, tx);
     if (block) throw opts.self ? await deletionBlockError(block) : new AppError("Debe quedar al menos un administrador activo.");
     // Ya es seguro que se borra (nadie más puede borrar o degradar administradores mientras dure el candado): ahora
@@ -121,6 +126,12 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     // contaría como «externa» (reportRecipientAllowed la aceptaría si los programó un administrador) y seguiría a la vista
     // en los ajustes del proyecto. La baja que dio de otro informe tampoco conserva su dirección.
     const reportsOff = await tx.reportSchedule.findMany({ where: { enabled: true, recipient: sameText(user.email) }, select: { projectId: true } });
+    // Los que programó para otra dirección tampoco saldrían (sin quien los configuró no se mandan): se apagan ya, para que en
+    // Ajustes no figuren como activos hasta el día en que tocaba.
+    const scheduledOff = await tx.reportSchedule.findMany({ where: { enabled: true, createdById: userId, NOT: { recipient: sameText(user.email) } }, select: { projectId: true } });
+    await tx.reportSchedule.updateMany({ where: { projectId: { in: scheduledOff.map((r) => r.projectId) } }, data: { enabled: false } });
+    // Dónde se le ve (miembro, responsable de tareas o de una columna): los tableros abiertos dejan de ofrecerle al terminar.
+    const seenIn = await tx.project.findMany({ where: { OR: [{ members: { some: { userId } } }, { adminPicks: { some: { userId } } }, { tasks: { some: { assigneeId: userId, archivedAt: null } } }, { columns: { some: { assigneeId: userId } } }] }, select: { id: true } });
     await tx.reportSchedule.deleteMany({ where: { recipient: sameText(user.email) } });
     await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(user.email) }, data: { unsubscribedEmail: null, unsubscribedAt: null } });
     // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
@@ -161,12 +172,19 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
       await tx.taskEvent.updateMany({ where: { label: old }, data: { label: gone } });
       const [from, to] = [JSON.stringify(old), JSON.stringify(gone)];
       await tx.$executeRaw`UPDATE "UndoEntry" SET "ops" = replace("ops"::text, ${from}, ${to})::jsonb, "events" = replace("events"::text, ${from}, ${to})::jsonb WHERE strpos("ops"::text, ${from}) > 0 OR strpos("events"::text, ${from}) > 0`;
+      // Y lo mismo en los avisos de otras personas que la nombran en su texto (quién revocó un enlace, quién dejó el informe
+      // semanal) y en los títulos de deshacer de una columna «Asignación a persona».
+      await tx.notification.updateMany({ where: { type: "REPORT_UNSUBSCRIBED", excerpt: user.name.slice(0, 200) }, data: { excerpt: "" } });
+      const revoker = shareRevokedExcerpt(user.name, "");
+      await tx.$executeRaw`UPDATE "Notification" SET "excerpt" = substr("excerpt", ${revoker.length}::int) WHERE "type" = 'SHARE_REVOKED' AND starts_with("excerpt", ${revoker})`;
+      const named = `"name":${JSON.stringify(user.name)}`;
+      await tx.$executeRaw`UPDATE "UndoEntry" SET "label" = replace("label", ${named}, '"name":{"k":"Usuario eliminado"}') WHERE strpos("label", ${named}) > 0 AND "label" LIKE '%persona%'`;
     }
     // «Compartir fuera»: quien generó la web no tiene clave ajena; sin la cuenta, ni el id ni su nombre (como en el historial).
     await tx.columnShare.updateMany({ where: { generatedById: userId }, data: { generatedById: null } });
     await tx.columnShare.updateMany({ where: { revokedById: userId }, data: { revokedById: null } });
     await tx.user.delete({ where: { id: userId } });
-    return { solo, userName: user.name, reportsOff };
+    return { solo, userName: user.name, reportsOff, scheduledOff, seenIn };
     // Con muchos ficheros que liberar, el descarte del deshacer puede tardar más que los 5 s por defecto.
   }, { timeout: 120_000 });
   revokeUser(userId);
@@ -176,6 +194,14 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
       userId: opts.actor?.id ?? null, userName: opts.actor?.name ?? null, projectId: r.projectId, details: { deletedUserId: userId },
     });
   }
+  for (const r of scheduledOff) {
+    logEvent({
+      level: "warn", category: "notify", action: "report.scheduleDisabled", label: { k: "Informe semanal desactivado: se ha borrado la cuenta de quien lo programó, «{name}»", p: { name: userName } },
+      userId: opts.actor?.id ?? null, userName: opts.actor?.name ?? null, projectId: r.projectId, details: { deletedUserId: userId },
+    });
+  }
+  // Los tableros abiertos de otras personas: ya no sale como responsable ni se le puede asignar o mencionar.
+  for (const p of seenIn) publishChange({ projectId: p.id, userId: null, action: "users.eraseUser", full: true });
   // Ya sin la cuenta: que Google retire también el permiso de Drive que había dado.
   if (google) await revokeGoogleToken(google.refreshTokenEnc);
   const result: EraseResult = { toTeam: solo.filter((p) => !wanted.has(p.id)), deleted: [] };

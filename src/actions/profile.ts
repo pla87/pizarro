@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { revokeOtherTrustedDevices } from "@/lib/devices";
 import { z } from "zod";
@@ -406,6 +407,7 @@ export async function deleteMyAccount(input: z.input<typeof deleteAccountSchema>
     });
     // Sus sesiones ya no existen: aquí solo queda quitar la cookie de este navegador.
     await destroySession();
+    (await cookies()).delete("tablon_last_project"); // qué proyecto miraba: ya no es de nadie
     if (emailEnabled()) sendMailInBackground("aviso de cuenta borrada", () => sendAccountDeletedMail(me));
   });
 }
