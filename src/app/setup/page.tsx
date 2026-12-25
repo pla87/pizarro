@@ -11,7 +11,7 @@ import { SetupWizard } from "./SetupWizard";
 export const metadata = { title: "Setup" };
 export const dynamic = "force-dynamic";
 
-/** Asistente de primer arranque: solo existe mientras no haya usuarios (después, 404). */
+/** Asistente de primer arranque: solo existe mientras no haya usuarios (después, el 404 de not-found.tsx). */
 export default async function SetupPage() {
   if (!(await isSetupPending(db))) notFound();
   // Las habituales primero y todas con su nombre actual (Intl aún da Asia/Calcutta, Europe/Kiev…): ver time-zones.ts.

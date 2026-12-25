@@ -161,6 +161,17 @@ await w.page.locator("#password").waitFor({ timeout: 15000 });
 L.eq("SETUP→LOGIN: el acceso sale entero en inglés (atributo lang)", await lang(w.page), "en");
 L.eq("SETUP→LOGIN: también los textos del formulario (componente de cliente)", await labelOf(w.page, "password"), "Password");
 L.check("SETUP: sin errores de consola", w.errors.length === 0, w.errors.join(" | "));
+{
+  // Ya instalado: /setup lo dice y lleva a la entrada (en otra ventana, sin sesión). Sigue siendo un 404.
+  const late = await newPage("en-US");
+  const res = await late.page.goto(L.BASE + "/setup");
+  L.eq("SETUP: ya instalado, /setup sigue siendo un 404", res.status(), 404);
+  L.check("SETUP: … pero dice que ya está instalado", await late.page.getByRole("heading", { name: "Pizarro is already installed" }).isVisible().catch(() => false), await late.page.locator("main").innerText().catch(() => ""));
+  await late.page.getByRole("link", { name: "Go to sign in" }).click();
+  await late.page.locator("#password").waitFor({ timeout: 15000 });
+  L.check("SETUP: … y su enlace lleva a la entrada", new URL(late.page.url()).pathname === "/login", late.page.url());
+  await late.ctx.close();
+}
 });
 
 // --- 15. Segundo paso obligatorio del admin: un solo botón para volver -------------------------------------------------
