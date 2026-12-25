@@ -64,9 +64,9 @@ export async function run() {
   // --- igual si de camino pasa por encima de la primera de esa columna ---
   {
     const box = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-    const [ax, ay] = await box(U.cardLoc(p, "A"));
-    const [xx, xy] = await box(U.cardLoc(p, "X"));
-    const [hx, hy] = await box(U.colLoc(p, COL.doing).locator("header").first());
+    const [ax, ay] = await box(L.cardLoc(p, "A"));
+    const [xx, xy] = await box(L.cardLoc(p, "X"));
+    const [hx, hy] = await box(L.colLoc(p, COL.doing).locator("header").first());
     await p.mouse.move(ax, ay);
     await p.mouse.down();
     await p.mouse.move(ax + 8, ay + 8, { steps: 4 });
