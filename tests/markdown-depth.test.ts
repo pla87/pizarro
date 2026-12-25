@@ -85,3 +85,20 @@ test("tablas con una cabecera enorme y miles de filas cortas: las celdas de rell
   assert.equal(tooHeavyMarkdown(real), false);
   assert.ok(markdownToHtml(real).includes("<table>"));
 });
+
+test("enlaces por referencia: una dirección enorme no se repite miles de veces", () => {
+  const use = "[a]\n".repeat(2600);
+  const texts = ["&", '"', "é"].map((c) => `[a]: http://e.com/${c.repeat(9000)}\n\n${use}`);
+  texts.push(`[a]:\n  <http://e.com/${"& ".repeat(4500)}>\n\n${use}`, `> [a]: http://e.com/${"&".repeat(9000)}\n\n${"![a]".repeat(2600)}`);
+  const start = performance.now();
+  for (const text of texts) {
+    assert.equal(tooDeepMarkdown(text), true);
+    assert.ok(markdownToHtml(text).length < 200_000);
+  }
+  assert.ok(performance.now() - start < 500);
+  // Las notas al pie de un documento largo, y un registro pegado con «[INFO]:» en cada línea, llevan su formato.
+  const notes = `${"Ver [la norma][n] y [la guía][g]. ".repeat(400)}\n\n[n]: https://example.com/${"a".repeat(150)}\n[g]: https://example.com/g`;
+  assert.equal(tooHeavyMarkdown(notes), false);
+  assert.ok(markdownToHtml(notes).includes("https://example.com/g"));
+  assert.equal(tooHeavyMarkdown("[2026-12-25] [INFO]: servidor en marcha en el puerto 3000\n".repeat(400)), false);
+});

@@ -98,6 +98,9 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   };
   // Dentro de un enlace, la imagen va sin el suyo propio (un <a> dentro de otro no es válido y el navegador lo parte).
   let inLink = 0;
+  // Se deja de leer en cuanto pasa del tope, no al final: con el tiempo ya gastado no servía de nada.
+  const max = Math.max(200_000, markdown.length * MARKDOWN_GROWTH);
+  let written = 0;
   marked.use({
     // Lo que sigue a cada casilla en su línea, para su nombre (sin él, el lector de pantalla no decía de qué era).
     walkTokens: (token) => {
@@ -121,6 +124,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
         } finally {
           inLink--;
         }
+        if ((written += href.length + inner.length) > max) throw new RangeError();
         if (href === UNDERLINE_HREF) return `<u>${inner}</u>`;
         const id = own(href);
         if (id) return `<a href="${escapeHtml(shareAttachmentPath(opts.token, id))}">${inner}</a>`;
@@ -145,7 +149,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   const start = performance.now();
   try {
     const html = marked.parse(source, { async: false });
-    if (html.length > Math.max(200_000, source.length * MARKDOWN_GROWTH)) return plain();
+    if (html.length > max) return plain();
     if (opts.budget) opts.budget.chars -= html.length;
     return html;
   } catch {

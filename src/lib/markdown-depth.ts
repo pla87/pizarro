@@ -103,10 +103,20 @@ function tooManyFillCells(lines: string[]): boolean {
   return false;
 }
 
-/** ¿Está tan anidado, o tiene tantas líneas o celdas de relleno, que hay que enseñarlo sin formato? */
+/** Lo que ocuparían las direcciones de los enlaces por referencia («[a]»), que salen enteras cada vez que se usan. */
+const MAX_REFERENCE_CHARS = 2_000_000;
+
+function tooManyReferences(markdown: string): boolean {
+  let longest = 0;
+  // La dirección va detrás de «]:», en la misma línea o en la siguiente; entre «<» y «>» puede llevar espacios.
+  for (const m of markdown.matchAll(/\]:\s*(<[^\n]*|\S+)/g)) longest = Math.max(longest, m[1]!.length);
+  return longest > 0 && longest * (markdown.split("[").length - 1) > MAX_REFERENCE_CHARS;
+}
+
+/** ¿Está tan anidado, o tiene tantas líneas, celdas de relleno o enlaces repetidos, que hay que enseñarlo sin formato? */
 export function tooDeepMarkdown(markdown: string): boolean {
   const lines = markdown.split(/\r\n|\r|\n/);
-  if (tooManyLines(lines) || tooManyFillCells(lines) || lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
+  if (tooManyLines(lines) || tooManyFillCells(lines) || tooManyReferences(markdown) || lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
   // Un énfasis no pasa de un párrafo a otro. Con pocos signos no hace falta mirar.
   return markdown.split(/(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)/).some((b) => (b.match(/[*_~[]/g)?.length ?? 0) > MAX_INLINE && inlineDepth(b) > MAX_INLINE);
 }

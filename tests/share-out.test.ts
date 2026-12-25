@@ -147,6 +147,9 @@ test("cientos de textos retorcidos no paran el servidor: al gastar su tiempo, el
   assert.ok(out[0]!.includes("<em>") && budget.ms <= 0);
   assert.equal(out[299], `<p class="plain">${heavy}</p>`);
   assert.match(shareMarkdownHtml("**a**", { ...opts, budget: { ms: 50, chars: 1000 } }), /<strong>a<\/strong>/);
+  // Un enlace por referencia que se repite entero: se deja de leer en cuanto pasa del tope, sin escribirlos todos.
+  const repeated = `[a]: http://e.com/${"&".repeat(1500)}\n\n${"[a]\n".repeat(1200)}`;
+  assert.match(shareMarkdownHtml(repeated, opts), /^<p class="plain">/);
   // Lo que ocuparía mucho más que lo escrito (un enlace largo usado miles de veces), tal cual; y la página entera tiene su tope.
   const refs = `[a]: https://example.com/${"x".repeat(9_000)}\n\n${"[a]\n".repeat(2_700)}`;
   assert.ok(shareMarkdownHtml(refs, opts).length < 2 * refs.length);
