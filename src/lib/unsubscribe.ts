@@ -3,6 +3,7 @@ import { db } from "./db";
 import { logEvent } from "./log";
 import { maskEmail } from "./mask-email";
 import { notifyReportUnsubscribed } from "./notify";
+import { reportUnsubscribed, withUnsubscribed } from "./report-recipient";
 import { EMAIL_PREF_FIELD, PROJECT_EMAIL_FIELDS, parseUnsubscribeToken, unsubscribeSignatureOk, type UnsubscribeKind } from "./unsubscribe-core";
 import { sameText } from "./same-text";
 
@@ -23,7 +24,7 @@ export interface UnsubscribeTarget {
   /** Dirección de destino (no se muestra: solo va enmascarada al registro). */
   email: string;
   userName: string | null;
-  /** Idioma de la persona (avisos y resumen); null en el informe, que va a una dirección sin cuenta. */
+  /** Idioma de la persona. En el informe, a una dirección sin cuenta, el de quien lo configuró (como el propio email). */
   locale: string | null;
 }
 
@@ -43,9 +44,11 @@ export async function resolveUnsubscribe(token: string): Promise<UnsubscribeTarg
   const parsed = parseUnsubscribeToken(token);
   if (!parsed) return null;
   if (parsed.kind === "report") {
-    const s = await db.reportSchedule.findUnique({ where: { projectId: parsed.id }, select: { recipient: true, enabled: true, project: { select: { name: true } } } });
+    const s = await db.reportSchedule.findUnique({ where: { projectId: parsed.id }, select: { recipient: true, enabled: true, createdById: true, project: { select: { name: true } } } });
     if (!s || !unsubscribeSignatureOk(parsed, s.recipient)) return null;
-    return { kind: "report", id: parsed.id, projectName: s.project.name, receiving: s.enabled, email: s.recipient, userName: null, locale: null };
+    const person = await db.user.findFirst({ where: { email: sameText(s.recipient) }, select: { locale: true } })
+      ?? (s.createdById ? await db.user.findUnique({ where: { id: s.createdById }, select: { locale: true } }) : null);
+    return { kind: "report", id: parsed.id, projectName: s.project.name, receiving: s.enabled, email: s.recipient, userName: null, locale: person?.locale ?? null };
   }
   const u = await db.user.findUnique({ where: { id: parsed.id }, select: { name: true, locale: true, email: true, notifyEmail: true, notifyAssignedEmail: true, notifyDueEmail: true, notifyCommentEmail: true, notifyAdminEmail: true } });
   if (!u || !unsubscribeSignatureOk(parsed, u.email)) return null;
@@ -68,22 +71,19 @@ export async function applyUnsubscribe(token: string, via: "one-click" | "page",
     // Solo si sigue yendo a la misma dirección (otra persona pudo cambiar el destinatario entre medias). Se apunta quién
     // se dio de baja y cuándo: Ajustes del proyecto → Informes lo muestra y no deja reactivarlo hacia esa dirección salvo
     // a esa misma persona (saveReportSchedule).
-    const unsubscribed = { unsubscribedEmail: target.email, unsubscribedAt: new Date() };
-    const off = await db.reportSchedule.updateManyAndReturn({
-      where: { projectId: target.id, enabled: true, recipient: target.email },
-      data: { enabled: false, ...unsubscribed },
-      select: { createdById: true },
+    const off = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "ReportSchedule" WHERE "projectId" = ${target.id} FOR UPDATE`;
+      const row = await tx.reportSchedule.findUnique({ where: { projectId: target.id }, select: { enabled: true, recipient: true, createdById: true, unsubscribedEmail: true, earlierUnsubscribed: true } });
+      if (row?.recipient !== target.email) return null;
+      // Ya desactivado (alguien lo apagó entre medias): no deja de salir nada, pero se apunta igual la baja, para que nadie
+      // lo vuelva a activar hacia esa dirección sin saberlo.
+      if (row.enabled || !reportUnsubscribed(row, target.email)) {
+        await tx.reportSchedule.update({ where: { projectId: target.id }, data: { enabled: false, ...withUnsubscribed(row, target.email) } });
+      }
+      return row.enabled ? row : null;
     });
-    changed = off.length > 0;
-    reportSetterId = off[0]?.createdById ?? null;
-    // Ya desactivado (alguien lo apagó entre medias): no deja de salir nada, pero se apunta igual la baja, para que nadie
-    // lo vuelva a activar hacia esa dirección sin saberlo.
-    if (!changed) {
-      await db.reportSchedule.updateMany({
-        where: { projectId: target.id, recipient: target.email, OR: [{ unsubscribedEmail: null }, { NOT: { unsubscribedEmail: sameText(target.email) } }] },
-        data: unsubscribed,
-      });
-    }
+    changed = off !== null;
+    reportSetterId = off?.createdById ?? null;
   } else if (target.kind === "digest") {
     // Apagar el resumen no puede pasar los emails a «Al momento» (la frecuencia sigue como está): se desmarcan las casillas
     // de los emails sobre proyectos, que son lo que trae. Los de administración no cambian.

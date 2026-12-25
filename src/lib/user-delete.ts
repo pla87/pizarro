@@ -134,6 +134,7 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     const seenIn = await tx.project.findMany({ where: { OR: [{ members: { some: { userId } } }, { adminPicks: { some: { userId } } }, { tasks: { some: { assigneeId: userId, archivedAt: null } } }, { columns: { some: { assigneeId: userId } } }] }, select: { id: true } });
     await tx.reportSchedule.deleteMany({ where: { recipient: sameText(user.email) } });
     await tx.reportSchedule.updateMany({ where: { unsubscribedEmail: sameText(user.email) }, data: { unsubscribedEmail: null, unsubscribedAt: null } });
+    await tx.$executeRaw`UPDATE "ReportSchedule" SET "earlierUnsubscribed" = ARRAY(SELECT e FROM unnest("earlierUnsubscribed") e WHERE lower(e) <> lower(${user.email})) WHERE cardinality("earlierUnsubscribed") > 0`;
     // Sus privados, bloqueados en orden de id antes de mirar cuáles se quedan sin nadie (como lockProjectFor al cambiar los
     // miembros): se decide con quien queda de verdad.
     await tx.$queryRaw`SELECT p."id" FROM "Project" p JOIN "ProjectMember" m ON m."projectId" = p."id" WHERE m."userId" = ${userId} AND p."isPrivate" ORDER BY p."id" FOR NO KEY UPDATE OF p`;
