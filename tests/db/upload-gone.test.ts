@@ -294,7 +294,7 @@ test("el acceso se vuelve a mirar al guardar el archivo, con el turno de las sub
 });
 
 test("con la base caída un momento, importar no dice «Sesión caducada» ni exportar «No autorizado»", async () => {
-  const { m, f } = await setup();
+  const { f } = await setup();
   const send = () => importTasksRoute(
     new Request(`${ORIGIN}/api/projects/${f.project.id}/import-tasks`, { method: "POST", body: JSON.stringify([{ title: "Una" }]), headers: { origin: ORIGIN, host: "localhost", "content-type": "text/plain" } }),
     { params: Promise.resolve({ projectId: f.project.id }) },
@@ -306,7 +306,8 @@ test("con la base caída un momento, importar no dice «Sesión caducada» ni ex
   assert.equal(((await (await send()).json()) as { ok: boolean }).ok, true, "y después funciona");
 
   await db.projectTransferJob.deleteMany({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
-  const job = await createExportJob(m.id, f.project.id, { attachments: false, scope: "all" });
+  const admin = await makeUser({ role: "ADMIN" });
+  const job = await createExportJob(admin.id, f.project.id, { attachments: false, scope: "all" });
   await withBrokenQuery(`"User"."email", "User"."role"::text, "User"."active" FROM "User"`, () => runNextTransferJob());
   assert.equal((await db.projectTransferJob.findUniqueOrThrow({ where: { id: job.id } })).error, "No se pudo exportar el proyecto.");
 });

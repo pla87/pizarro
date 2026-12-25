@@ -332,13 +332,13 @@ export async function withSmtpRejecting<T>(
   }
 }
 
-/** Mientras dura `fn`, las consultas que contienen `match` fallan como si se cortara la conexión con la base. */
+/** Mientras dura `fn`, las consultas que contienen `match` (sin el `"public".` de Prisma) fallan como si se cortara la conexión con la base. */
 export async function withBrokenQuery<T>(match: string, fn: () => Promise<T>): Promise<T> {
   const proto = pg.Client.prototype as unknown as { query: (...a: unknown[]) => unknown };
   const real = proto.query;
   proto.query = function (this: unknown, ...a: unknown[]) {
     const text = typeof a[0] === "string" ? a[0] : ((a[0] as { text?: string } | null)?.text ?? "");
-    if (!text.includes(match)) return real.apply(this, a);
+    if (!text.replaceAll('"public".', "").includes(match)) return real.apply(this, a);
     const err = Object.assign(new Error("corte de prueba"), { code: "57P01", severity: "FATAL" });
     const cb = a.find((x) => typeof x === "function") as ((e: unknown) => void) | undefined;
     return cb ? void setImmediate(() => cb(err)) : Promise.reject(err);
