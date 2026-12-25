@@ -25,6 +25,14 @@ function convert(html: string) {
 }
 const manager = new MarkdownManager({ extensions: formatExtensions() as never });
 
+test("una marca pegada a una letra deja fuera el signo del borde: «<b>Precio:</b>20 €» no enseña los asteriscos", () => {
+  const cell = (html: string) => tableRows(htmlTableToMarkdown(`<table><tr><td>a</td><td>b</td></tr><tr><td>${html}</td><td>x</td></tr></table>`)!)[1]![0];
+  assert.equal(cell("<b>Precio:</b>20 €"), "**Precio**:20 €");
+  assert.equal(cell("ver<i>(nota)</i>"), "ver(*nota)*");
+  assert.equal(cell("usa<b><code>npm i</code></b>"), "usa`npm i`");
+  assert.equal(cell("<b>Precio:</b> 20 €"), "**Precio:** 20 €");
+});
+
 test("Word: mso-*, <o:p>, comentarios condicionales, viñetas de Word y fila oculta de columnas desalineadas", () => {
   const { tables, rest } = convert(fixture("word.html"));
   assert.equal(tables.length, 1);

@@ -3,6 +3,7 @@
 // comentarios condicionales de Office, atributos sin comillas).
 //
 // Fuera de las tablas, el HTML pegado no se toca: el editor lo sigue interpretando como siempre.
+import { readableMarks } from "./editor-marks";
 
 /** Etiquetas sin cierre. */
 const VOID = new Set(["br", "img", "hr", "meta", "link", "input", "wbr", "col", "area", "base", "source", "embed", "param", "track"]);
@@ -183,17 +184,30 @@ function linkTarget(href: string): string {
   return /[\s()<>]/.test(safe) ? `<${safe.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>` : safe;
 }
 
+/** Los trozos con las marcas donde el Markdown las lee: «<b>Precio:</b>20 €» enseñaba los asteriscos (editor-marks.ts). */
+function readableRuns(runs: Run[]): Run[] {
+  const nodes = runs.map(({ text, href, ...f }) => ({
+    type: "text", text,
+    marks: [...(["bold", "italic", "strike", "code"] as const).filter((k) => f[k]).map((type) => ({ type: type as string, attrs: {} })), ...(href ? [{ type: "link", attrs: { href } }] : [])],
+  }));
+  return readableMarks(nodes).map((n) => {
+    const on = (type: string) => !!n.marks?.some((m) => m.type === type);
+    return { text: n.text!, bold: on("bold"), italic: on("italic"), strike: on("strike"), code: on("code"), href: n.marks?.find((m) => m.type === "link")?.attrs?.href as string | undefined };
+  });
+}
+
 /** Contenido de una celda en Markdown de una línea. */
 export function cellMarkdown(runs: readonly Run[]): string {
   // Espacios como en HTML: cualquier blanco seguido cuenta como uno; los saltos, como un espacio.
-  const flat: Run[] = [];
+  const joined: Run[] = [];
   for (const r of runs) {
     const text = r === BREAK ? " " : r.text.replace(/[\s ]+/g, " ");
     if (!text) continue;
-    const prev = flat[flat.length - 1];
+    const prev = joined[joined.length - 1];
     if (prev && sameFormat(prev, r)) prev.text += text;
-    else flat.push({ ...r, text });
+    else joined.push({ ...r, text });
   }
+  const flat = readableRuns(joined);
   let out = "";
   for (let i = 0; i < flat.length; ) {
     const href = flat[i]!.href;
