@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -60,7 +61,7 @@ test("start-local.mjs: sin dist/boot.mjs, o si fallan las tareas de arranque, no
   try {
     await mkdir(path.join(dir, "scripts"));
     await mkdir(path.join(dir, ".next", "standalone"), { recursive: true });
-    for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "migrate.mjs"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
+    for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "port-free.mjs", "migrate.mjs"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
     const log = path.join(dir, "server.log");
     await writeFile(path.join(dir, ".next", "standalone", "server.js"), `require("fs").appendFileSync(${JSON.stringify(log)}, "listo\\n");`);
     const run = (extra: Record<string, string> = {}) =>
@@ -90,6 +91,32 @@ test("start-local.mjs: sin dist/boot.mjs, o si fallan las tareas de arranque, no
   }
 });
 
+test("start-local.mjs con el puerto en uso: lo dice sin tocar nada (antes cambiaba el código de /setup de la otra terminal)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "pz-start-port-"));
+  const taken = createServer();
+  await new Promise<void>((r) => taken.listen(0, "0.0.0.0", r));
+  const port = (taken.address() as { port: number }).port;
+  try {
+    await mkdir(path.join(dir, "scripts"));
+    await mkdir(path.join(dir, ".next", "standalone"), { recursive: true });
+    for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "port-free.mjs", "migrate.mjs"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
+    const log = path.join(dir, "server.log");
+    await fakeBoot(dir, log);
+    await writeFile(path.join(dir, ".next", "standalone", "server.js"), `require("fs").appendFileSync(${JSON.stringify(log)}, "listo\\n");`);
+    const run = () => spawnSync(process.execPath, [path.join(dir, "scripts", "start-local.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, ...ENV, npm_lifecycle_event: "", HOSTNAME: "", PORT: String(port) } });
+    const r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`El puerto ${port} ya está en uso: puede que Pizarro ya esté en marcha`));
+    assert.equal(await readFile(log, "utf8").catch(() => ""), "", "ni las tareas de arranque ni el servidor");
+    await new Promise((r) => taken.close(r));
+    assert.equal(run().status, 0);
+    assert.match(await readFile(log, "utf8"), /^boot [\s\S]*listo\n$/);
+  } finally {
+    taken.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 const hasNpm = process.platform !== "win32" && spawnSync("npm", ["--version"], { stdio: "ignore" }).status === 0;
 
 test("`npm start` parado con SIGTERM al pid de npm: el servidor se apaga de forma ordenada en ~1 s y no queda huérfano", { skip: !hasNpm }, async () => {
@@ -99,7 +126,7 @@ test("`npm start` parado con SIGTERM al pid de npm: el servidor se apaga de form
   try {
     await mkdir(path.join(dir, "scripts"));
     await mkdir(path.join(dir, ".next", "standalone"), { recursive: true });
-    for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "migrate.mjs", "server.env"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
+    for (const f of ["start-local.mjs", "parent-watch.mjs", "local-paths.mjs", "port-free.mjs", "migrate.mjs", "server.env"]) await copyFile(path.join(root, "scripts", f), path.join(dir, "scripts", f));
     await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "pz-start-test", private: true, scripts: { start: startScript } }));
     const log = path.join(dir, "server.log");
     await fakeBoot(dir, log);
