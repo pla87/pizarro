@@ -47,7 +47,7 @@ const NOT_ALLOWED = "El destinatario debe ser alguien con acceso al proyecto.";
  * y hora). Activarlo reinicia el «ya enviado»; cambiar el día o la hora no (lo ya enviado esta semana no se repite). Nadie escribe el email de otra persona: se
  * elige de la lista por nombre, así que la respuesta no dice si una dirección es de alguien.
  */
-export async function saveReportSchedule(projectId: string, input: Partial<z.input<typeof schema>>) {
+export async function saveReportSchedule(projectId: string, input: Partial<z.input<typeof schema>>, first = false) {
   return runAction({ name: "projects.saveReportSchedule", args: [projectId, logged(input)] }, async () => {
     const user = await requireUser();
     const pid = v.id.parse(projectId);
@@ -59,6 +59,8 @@ export async function saveReportSchedule(projectId: string, input: Partial<z.inp
       await lockProject(tx, pid);
       await tx.$queryRaw`SELECT "projectId" FROM "ReportSchedule" WHERE "projectId" = ${pid} FOR UPDATE`;
       const prev = await tx.reportSchedule.findUnique({ where: { projectId: pid }, select: { enabled: true, recipient: true, weekday: true, hour: true, unsubscribedEmail: true, earlierUnsubscribed: true } });
+      // Quien lo programa por primera vez no lo veía programado: si otra persona lo hizo entretanto, no se pisa lo suyo.
+      if (first && prev) throw new AppError("Otra persona ha programado este informe mientras tanto. Recarga para verlo.", 409);
       // Lo que no viene no se ha tocado: se queda como esté ahora (no como estaba al abrir la página).
       const data = { enabled: sent.enabled ?? prev?.enabled ?? false, weekday: sent.weekday ?? prev?.weekday ?? 1, hour: sent.hour ?? prev?.hour ?? 8, recipient: sent.recipient ?? { keep: true as const } };
       let recipient: string;

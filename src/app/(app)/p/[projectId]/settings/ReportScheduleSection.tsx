@@ -77,7 +77,7 @@ export function ReportScheduleSection({ projectId, initial, emailAvailable, time
           e.preventDefault();
           start(async () => {
             const form = { enabled, weekday, hour };
-            const res = await saveReportSchedule(projectId, saved ? { ...changedFields(form, { enabled: saved.enabled, weekday: saved.weekday, hour: saved.hour }), ...(choice !== saved.choice || choice === "other" ? { recipient } : {}) } : { ...form, recipient });
+            const res = await saveReportSchedule(projectId, saved ? { ...changedFields(form, { enabled: saved.enabled, weekday: saved.weekday, hour: saved.hour }), ...(choice !== saved.choice || choice === "other" ? { recipient } : {}) } : { ...form, recipient }, !saved);
             if (res.ok) setSaved({ ...form, choice });
             toast(res.ok ? t("Informe semanal guardado") : res.error, res.ok ? "success" : "error");
             // Quien se dio de baja lo ha vuelto a activar para sí: la nota de la baja ya no vale.

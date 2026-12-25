@@ -32,6 +32,9 @@ describe("destinatario del informe semanal", () => {
     await loginAs(member);
     expectOk(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: mate.id } }));
     assert.equal(await stored(f.project.id), mate.email);
+    // Otra persona, con la página abierta de cuando no había ninguno, lo programa «por primera vez»: no pisa el que ya hay.
+    expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: member.id } }, true), /Otra persona ha programado este informe/);
+    assert.equal(await stored(f.project.id), mate.email);
     const foreign = expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: outsider.id } }));
     const missing = expectFail(await saveReportSchedule(f.project.id, { ...week, recipient: { userId: "c" + "0".repeat(24) } }));
     assert.equal(foreign, NOT_ALLOWED);
