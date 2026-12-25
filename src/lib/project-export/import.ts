@@ -13,7 +13,7 @@ import { db } from "../db";
 import { confirmDocumentKind, documentMime, looksLikeText, NOTE_MAX_CHARS, noteBytes, sanitizeDocumentName } from "../document-kind";
 import { assertDiskRoom, releaseDisk, reserveDisk } from "../disk-space";
 import { cleanFileName } from "../file-name";
-import { AppError, forbidden } from "../errors";
+import { AppError, onlyAdminsImport } from "../errors";
 import { googleWorkspaceDomain } from "../google-config";
 import { appTimeZone } from "../format";
 import { isDomainMode } from "../google-share";
@@ -176,7 +176,7 @@ export async function settleProjectName(tx: Prisma.TransactionClient, user: Impo
  * en una sola transacción. Si algo falla se borran los ficheros escritos y no queda nada en la base de datos.
  */
 export async function importProjectFile(file: string, user: ImportUser, opts: ImportOptions): Promise<ImportSummary> {
-  if (user.role !== "ADMIN") throw forbidden();
+  if (user.role !== "ADMIN") throw onlyAdminsImport();
   opts.onProgress?.({ phase: "validar" });
   const archive = await openProjectArchive(file, (done, total) => opts.onProgress?.({ phase: "validar", done, total }));
   try {

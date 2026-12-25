@@ -111,6 +111,9 @@ if (only.includes("importar")) {
   // Desde un fichero (.json).
   await btn.click();
   await importDialog(page).waitFor();
+  const [zip] = await Promise.all([page.waitForEvent("filechooser"), importDialog(page).getByRole("button", { name: "Desde un fichero" }).click()]);
+  await zip.setFiles({ name: "copia.pizarro.zip", mimeType: "application/zip", buffer: Buffer.from("PK\x03\x04copia") });
+  await L.checkEventually("FICHERO: la copia de un proyecto entero no se lee como texto y dice dónde se importa", async () => { const a = await alerts(page); return [a.includes("«copia.pizarro.zip» no es una lista de tareas") && a.includes("administrador") && (await importDialog(page).locator("textarea").inputValue()) === "", a]; });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), importDialog(page).getByRole("button", { name: "Desde un fichero" }).click()]);
   await chooser.setFiles({ name: "tareas.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "pizarro.tasks", version: 1, tasks: [{ format: "pizarro.task", title: "Del fichero 1" }, { format: "pizarro.task", title: "Del fichero 2" }] })) });
   await L.checkEventually("FICHERO: el .json se carga en el cuadro y se detectan 2", async () => (await importDialog(page).innerText()).includes("2 tareas detectadas"));
@@ -842,6 +845,16 @@ if (only.includes("retry")) {
 if (only.includes("progreso")) {
   L.scenario("progreso: exportar el proyecto sin conexión y con la sesión caducada");
   const s = await L.session();
+  // Quien exporta su proyecto privado sin ser administrador sabe ya que no podrá importarlo sin uno.
+  const exportText = async () => {
+    await L.goto(s.page, `${L.BASE}/p/${p0.id}/settings`);
+    await s.page.getByRole("button", { name: "Exportar proyecto", exact: true }).click();
+    return s.page.getByRole("dialog", { name: "Exportar proyecto" }).innerText();
+  };
+  const [was] = await L.q(`SELECT "isPrivate", "privateOwnerId" FROM "Project" WHERE id=$1`, [p0.id]);
+  await L.q(`UPDATE "Project" SET "isPrivate"=true, "privateOwnerId"=$2 WHERE id=$1`, [p0.id, me.id]);
+  L.check("EXPORTAR: sin ser administrador, dice que importarlo hay que pedírselo a uno", (await exportText()).includes("pedírselo a un administrador"));
+  await L.q(`UPDATE "Project" SET "isPrivate"=$2, "privateOwnerId"=$3 WHERE id=$1`, [p0.id, was.isPrivate, was.privateOwnerId]);
   // Exportar el proyecto es cosa de administradores (ya dentro: al entrar, su cuenta pediría el segundo factor).
   await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]);
   const { page } = s;

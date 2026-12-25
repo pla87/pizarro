@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { randomBytes } from "node:crypto";
-import { AppError } from "@/lib/errors";
+import { AppError, onlyAdminsImport } from "@/lib/errors";
 import { assertDiskRoom } from "@/lib/disk-space";
 import { ArchiveError, zipDetail } from "@/lib/project-export/errors";
 import { assertStillAllowed } from "@/lib/access";
@@ -77,7 +77,7 @@ async function handlePost(req: Request): Promise<Response> {
   try {
     if (!isSameOrigin(req)) throw new AppError("Origen no permitido.", 403);
     if (!user) throw new AppError("No autorizado", 401);
-    if (user.role !== "ADMIN") throw new AppError("No tienes permiso para esta acción.", 403);
+    if (user.role !== "ADMIN") throw onlyAdminsImport();
     if (!rateLimit(`project-import:${user.id}`, 5, 10 * 60_000)) throw new AppError("Demasiadas peticiones", 429);
     const params = new URL(req.url).searchParams;
     const isPrivate = params.get("private") === "1";
@@ -129,7 +129,7 @@ async function handlePost(req: Request): Promise<Response> {
       guard.stop();
     }
     // Recibirlo puede tardar horas: se vuelve a mirar la cuenta (activa, sin cambio de contraseña forzado y aún administradora).
-    if ((await assertStillAllowed(user)) !== "ADMIN") throw new AppError("No tienes permiso para esta acción.", 403);
+    if ((await assertStillAllowed(user)) !== "ADMIN") throw onlyAdminsImport();
     if (received === 0) throw new AppError("No se ha recibido ningún archivo.");
 
     const head = await readHead(temp);

@@ -57,7 +57,7 @@ function ExportProgress({ jobId, onClose }: { jobId: string; onClose: () => void
 }
 
 /** Botón «Exportar proyecto» de los ajustes: pregunta adjuntos y alcance y prepara el .pizarro.zip en segundo plano. */
-export function ExportProject({ projectId }: { projectId: string }) {
+export function ExportProject({ projectId, isAdmin }: { projectId: string; isAdmin: boolean }) {
   const t = useT();
   const locale = useIntlLocale();
   const toast = useToast();
@@ -130,6 +130,8 @@ export function ExportProject({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {t("Descarga el proyecto entero en un archivo .pizarro.zip. Sirve de copia de seguridad o para llevarlo a otra instalación de Pizarro (Nuevo proyecto → «Importar desde un archivo…»).")}
+            {/* Quien exporta su proyecto privado sin ser administrador no tiene ese enlace: que lo sepa antes de contar con la copia. */}
+            {!isAdmin && ` ${t("Para volver a importarlo tendrás que pedírselo a un administrador: solo ellos pueden crear un proyecto desde un archivo.")}`}
           </p>
           <fieldset className="space-y-2">
             <legend className="label">{t("Adjuntos")}</legend>

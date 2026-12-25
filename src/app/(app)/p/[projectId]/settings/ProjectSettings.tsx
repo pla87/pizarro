@@ -322,7 +322,7 @@ export function ProjectSettings({ isAdmin, currentUserId, project, deliverables,
 
       {canManage && (
         <Section id="export" title="Exportar proyecto" description="Todo el proyecto en un .pizarro.zip, como copia o para otra instalación.">
-          <ExportProject projectId={project.id} />
+          <ExportProject projectId={project.id} isAdmin={isAdmin} />
         </Section>
       )}
 

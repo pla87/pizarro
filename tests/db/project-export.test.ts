@@ -1014,14 +1014,17 @@ describe("permisos", () => {
     const member = await makeUser();
     const admin = await makeUser({ role: "ADMIN" });
     const file = await craft(minimal([{}]));
-    await assert.rejects(importProjectFile(file, asImporter(member), { isPrivate: true }), /No tienes permiso/);
+    await assert.rejects(importProjectFile(file, asImporter(member), { isPrivate: true }), /Solo un administrador puede importar/);
 
     const body = await readFile(file);
     const req = () => new Request("http://localhost/api/projects/import?private=1", { method: "POST", body, headers: { origin: "http://localhost", host: "localhost", "content-length": String(body.length) } });
     logout();
     assert.equal((await importRoute(req())).status, 401);
     await loginAs(member);
-    assert.equal((await importRoute(req())).status, 403);
+    // A quien dejó un proyecto y trae su copia se le dice qué hacer con ella.
+    const refused = await importRoute(req());
+    assert.equal(refused.status, 403);
+    assert.match((await refused.json()).error, /Solo un administrador puede importar un proyecto entero\. Envíale el archivo/);
     // Sin Origin (CSRF) tampoco.
     await loginAs(admin);
     assert.equal((await importRoute(new Request("http://localhost/api/projects/import", { method: "POST", body, headers: { host: "localhost" } }))).status, 403);
