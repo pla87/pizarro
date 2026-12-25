@@ -401,6 +401,16 @@ describe("destinos que dejan de valer a la vez", () => {
   });
 });
 
+test("desplegar mientras otra persona borra el tipo de la tarea: el histórico lleva el tipo al que ha pasado", async () => {
+  const p = await pair();
+  const [old, now] = [await makeKind(p.f.project.id), await makeKind(p.f.project.id)];
+  const t = await makeTask(p.f);
+  await db.task.update({ where: { id: t.id }, data: { kindId: old.id } });
+  const [deployed] = await race(row("Project", p.f.project.id), () => as(p.ana, () => deploy(p, t.id, "ARCHIVE")), () => as(p.beto, () => deleteKind(old.id, now.id)));
+  expectOk(deployed);
+  assert.equal((await db.releaseTask.findFirstOrThrow({ where: { taskId: t.id } })).kindName, now.name);
+});
+
 describe("un interbloqueo al borrar algo entero", () => {
   /** Otra transacción que ya toca el proyecto y luego pide la tarea que `remove` tiene cogida: Postgres aborta a quien borra. */
   async function crossed<T>(projectId: string, taskId: string, remove: () => Promise<T>): Promise<T> {

@@ -126,7 +126,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
     const tasks = await db.task.findMany({
       where: { id: { in: data.taskIds }, projectId: data.projectId, archivedAt: null },
       orderBy: [{ column: { position: "asc" } }, ...TASK_ORDER],
-      select: { id: true, title: true, evergreen: true, kindId: true, columnId: true, kind: { select: { name: true } } },
+      select: { id: true, title: true, evergreen: true, kindId: true, columnId: true },
     });
     // El texto llega ya generado del cliente: si alguna tarea se ha archivado, borrado o movido de proyecto o de
     // columna mientras tanto, el histórico no coincidiría con lo que dice el texto. Se pide volver a generarlo.
@@ -208,6 +208,9 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
       if (data.codes?.some((c) => codes.has(c.taskId) && codes.get(c.taskId) !== c.code)) {
         throw new AppError("Los tipos de tarea han cambiado mientras tanto y los códigos del texto ya no coinciden: vuelve a generar la release.", 409);
       }
+      // El nombre del tipo, también el de ahora: si otra persona acaba de borrar el que tenían, ya están en otro.
+      const kindNames = new Map((await tx.taskKind.findMany({ where: { id: { in: [...new Set(ordered.map((t) => t.kindId))] } }, select: { id: true, name: true } })).map((k) => [k.id, k.name]));
+      const kindNameOf = (t: { id: string; kindId: string }) => kindNames.get(kindNow.get(t.id) ?? t.kindId) ?? "";
       const release = await tx.release.create({
         data: {
           projectId: data.projectId,
@@ -216,7 +219,7 @@ export async function deployRelease(input: z.input<typeof deploySchema>) {
           content: data.content,
           createdById: user.id,
           ...(job ? { attachmentsPending: job } : {}),
-          tasks: { create: tasks.map((t) => ({ taskId: t.id, title: mentionsToPlain(titleOf(t)), kindName: t.kind.name })) },
+          tasks: { create: tasks.map((t) => ({ taskId: t.id, title: mentionsToPlain(titleOf(t)), kindName: kindNameOf(t) })) },
         },
         select: { id: true },
       });
