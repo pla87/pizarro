@@ -418,6 +418,7 @@ if (only.includes("ajustes")) {
   await L.eqEventually("AJUSTES: Intro guarda la etiqueta sin tocar el color que puso otra persona", async () => (await L.q(`SELECT name, color FROM "Label" WHERE id='r90-a'`)).map((r) => `${r.name} ${r.color}`)[0], "r90-c #ef4444", { timeout: 10000 });
   await L.eqEventually("AJUSTES: el foco vuelve al lápiz", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Editar r90-c", { timeout: 5000 });
   await page.getByRole("button", { name: "Borrar r90-c", exact: true }).press("Enter");
+  await sleep(600); // dos Intro en menos de medio segundo pasan por uno solo
   await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
   await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
 
