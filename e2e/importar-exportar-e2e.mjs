@@ -874,15 +874,15 @@ if (only.includes("avisos")) {
   await L.goto(page, `${L.BASE}/p/${p0.id}`);
   await page.getByRole("button", { name: "Importar", exact: true }).click();
   const dlg = importDialog(page);
-  const csv = ["Title;Assignee;Client;Status", ...Array.from({ length: 6 }, (_, i) => `Aviso ${i};Persona Inventada ${i};Acme;`), "Llamar a @[Ana](user:abc123);;;"].join("\n");
+  const csv = ["Title;Assignee;Estimated hours;Status", ...Array.from({ length: 6 }, (_, i) => `Aviso ${i};Persona Inventada ${i};3;`), "Llamar a @[Ana](user:abc123);;;"].join("\n");
   await dlg.locator("textarea").fill(csv);
-  await L.checkEventually("AVISOS: la vista previa dice la persona que no está y el campo no activado", async () => { const x = await dlg.locator("[data-import-preview] li").first().innerText(); return [x.includes("responsable «Persona Inventada 0» (sin acceso al proyecto)") && x.includes("cliente (campo no activado)"), x]; });
+  await L.checkEventually("AVISOS: la vista previa dice la persona que no está y el campo no activado", async () => { const x = await dlg.locator("[data-import-preview] li").first().innerText(); return [x.includes("responsable «Persona Inventada 0» (sin acceso al proyecto)") && x.includes("horas estimadas (campo no activado)"), x]; });
   await L.checkEventually("AVISOS: una mención en el título se ve como nombre", async () => { const x = await dlg.locator("[data-import-preview]").innerText(); return [x.includes("Llamar a @Ana") && !x.includes("user:abc123"), x]; });
   await dlg.locator("[data-import-submit]").click();
   const left = dlg.locator("[data-import-left] li");
   await left.first().waitFor();
   const lines = await left.allInnerTexts();
-  L.check("AVISOS: al terminar, la lista entera en el diálogo (lo repetido, junto)", lines.includes("cliente (campo no activado) en 6 tareas") && lines.filter((x) => x.includes("sin acceso al proyecto")).length === 6, lines.join(" / "));
+  L.check("AVISOS: al terminar, la lista entera en el diálogo (lo repetido, junto)", lines.includes("horas estimadas (campo no activado) en 6 tareas") && lines.filter((x) => x.includes("sin acceso al proyecto")).length === 6, lines.join(" / "));
   L.eq("AVISOS: las tareas ya están", (await boardTitles()).length, 7);
   await dlg.locator(".btn-primary").click();
   await importDialog(page).waitFor({ state: "detached" });
@@ -897,7 +897,8 @@ if (only.includes("avisos")) {
   await page.route("**/api/transfer-jobs/e2eavisos**", (route) => route.fulfill({ json: { ok: true } }));
   await page.reload();
   await L.checkEventually("AVISOS: el aviso dice que algo no ha entrado y dónde está", async () => { const a = await alerts(page); return [a.includes("Proyecto «Traído» importado, pero algo no ha entrado") && a.includes("Importaciones recientes"), a]; });
-  await page.getByRole("button", { name: "Nuevo proyecto" }).first().click();
+  await page.locator("aside").first().locator("button[aria-haspopup]").first().click();
+  await page.getByRole("menuitem", { name: "Nuevo proyecto" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Importar desde un archivo…" }).click();
   const row = page.getByTestId("transfer-row");
   await row.getByText("2 avisos: qué no se ha importado").click();

@@ -81,7 +81,8 @@ describe("Trello JSON", () => {
     assert.doesNotMatch(d, /<img|onerror|javascript:/);
     assert.match(d, /pulsa y @/);
     assert.doesNotMatch(d, /pulsa\)/);
-    assert.doesNotMatch(d, /@\[Falso\]\(user:/);
+    assert.doesNotMatch(d, /@ ?\[Falso\]\(user:/);
+    assert.match(d, /@Falso/); // solo el nombre, sin su código
   });
 
   test("miembros: nombres como responsables posibles (sin email)", () => {

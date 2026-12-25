@@ -3,11 +3,12 @@ import type { Locale, T } from "@/i18n/shared";
 import { MAX_DESCRIPTION, MAX_TITLE } from "../constants";
 import { damagedUtf8 } from "../document-kind";
 import { fenceTracker } from "../form-sections";
+import { withoutMentions } from "../mentions";
 import { cleanName as storedName } from "../name-spaces";
 
-/** Quita lo que un texto importado nunca debe llevar: caracteres de control y NUL, y menciones @[x](user:id) falsas. */
+/** Quita lo que un texto importado nunca debe llevar: caracteres de control y NUL, y menciones @[x](user:id) falsas (quedan en «@x»). */
 function basic(s: string): string {
-  return s
+  return withoutMentions(s)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
     .replace(/@\[/g, "@ [");
