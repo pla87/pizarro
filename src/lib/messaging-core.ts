@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { T } from "../i18n/shared";
+import type { Locale, T } from "../i18n/shared";
 import { markdownToPlain } from "./ics";
 import { assignedBatchCount, externalNotice, isAccessApproved, isProjectNotice, notificationBody, notificationHeadline, quotesWriting, type NotificationKind } from "./notification-text";
 import { codeTemplateProblem, type CodeTemplateProblem } from "./whatsapp-code-text";
@@ -457,6 +457,15 @@ export function validateWhatsappSettings(input: WhatsappSettingsInput): { ok: tr
 
 /** Texto de una variable de plantilla: Meta no admite saltos de línea, tabuladores ni más de 4 espacios seguidos. */
 const param = (text: string, max = 300) => ({ type: "text", text: ellipsize(oneLine(text), max) || "-" });
+
+/**
+ * Idioma en que se escribe un WhatsApp: el inglés solo si la plantilla tiene su traducción configurada («Idioma en
+ * inglés»). Sin ella se envía la plantilla en español, y sus variables deben ir también en español: antes salía el texto
+ * en español con el aviso en inglés dentro.
+ */
+export function whatsappLocale(cfg: Pick<WhatsappConfig, "templateLangEn">, locale: Locale): Locale {
+  return locale === "en" && cfg.templateLangEn ? "en" : "es";
+}
 
 /**
  * Cuerpo de la petición a la Cloud API. Plantilla actual (aviso_pizarro): {{1}} el aviso con la tarea, {{2}} el

@@ -6,7 +6,7 @@ import { makeT, translate } from "../src/i18n/core";
 import { isSessionExpiredMessage, SESSION_EXPIRED, SESSION_EXPIRED_EN } from "../src/components/ui/session-expired";
 import { authLinkToken } from "../src/lib/auth-link-path";
 import { webManifest } from "../src/lib/web-manifest";
-import { whatsappLocale } from "../src/lib/whatsapp";
+import { whatsappLocale } from "../src/lib/messaging-core";
 
 test("sesión caducada: se reconoce en los dos idiomas, sea cual sea el de la interfaz", () => {
   // El inglés escrito a mano en session-expired.ts debe ser la traducción del diccionario.

@@ -16,13 +16,14 @@ import { clearTelegram, loadMessagingConfig, saveTelegramToken, saveWhatsappSett
 import {
   classifyFailure, isTelegramToken, isWhatsappToken, maskPhone, MessagingApiError, normalizeWhatsappCode, safeEqual, scrubSecrets, telegramStartUrl, telegramTestText, validateWhatsappSettings, whatsappCodeLang,
   WHATSAPP_CODE_ATTEMPTS, WHATSAPP_CODE_MINUTES, WHATSAPP_SAMPLE_CODE, WHATSAPP_TESTS_PER_DAY, whatsappTemplateProblem, type WhatsappSettingsInput,
+  whatsappLocale,
 } from "@/lib/messaging-core";
 import { labelledHmac, labelledHmacCandidates } from "@/lib/keyring";
 import { rateLimit, rateLimitReached } from "@/lib/rate-limit";
 import { requireAdmin, requireUser } from "@/lib/session";
 import { createTelegramLinkCode, disconnectTelegramChat, getBot, releaseTelegramBot, sendTelegramMessage, syncTelegram } from "@/lib/telegram";
 import * as v from "@/lib/validation";
-import { sendWhatsappCode, sendWhatsappNotice, whatsappLocale } from "@/lib/whatsapp";
+import { sendWhatsappCode, sendWhatsappNotice } from "@/lib/whatsapp";
 import { codeTemplateAdminText, codeTemplateUserText } from "@/lib/whatsapp-code-text";
 import { getT } from "@/i18n/server";
 import { makeT, toLocale, type T } from "@/i18n/core";

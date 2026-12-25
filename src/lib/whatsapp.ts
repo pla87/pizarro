@@ -1,5 +1,5 @@
 import "server-only";
-import type { Locale, T } from "../i18n/core";
+import type { T } from "../i18n/core";
 import { noteWhatsappAuth } from "./messaging-config";
 import { MessagingApiError, MessagingNetworkError, networkErrorCode, scrubSecrets, whatsappCodePayload, whatsappPayload, withRetries, type NoticeMessage, type WhatsappConfig } from "./messaging-core";
 import { isShuttingDown, trackInFlight } from "./shutdown";
@@ -8,15 +8,6 @@ import { isShuttingDown, trackInFlight } from "./shutdown";
 // abierta por la persona, Meta solo deja enviar plantillas aprobadas: Pizarro usa dos (ver docs/guias/whatsapp.md), la
 // de utilidad aviso_pizarro para los avisos y la de autenticación codigo_pizarro para el código de verificación, y Meta
 // cobra por cada mensaje entregado.
-
-/**
- * Idioma en que se escribe un WhatsApp: el inglés solo si la plantilla tiene su traducción configurada («Idioma en
- * inglés»). Sin ella se envía la plantilla en español, y sus variables deben ir también en español: antes salía el texto
- * en español con el aviso en inglés dentro.
- */
-export function whatsappLocale(cfg: Pick<WhatsappConfig, "templateLangEn">, locale: Locale): Locale {
-  return locale === "en" && cfg.templateLangEn ? "en" : "es";
-}
 
 /**
  * Envía un aviso con la plantilla configurada. Reintentos limitados y solo de lo que Meta no pudo cobrar: 429 y errores

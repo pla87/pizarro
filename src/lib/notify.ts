@@ -16,9 +16,10 @@ import { ACCESS_APPROVED_EXCERPT, EXTERNAL_EXCERPT_PREFIX, externalExcerpt, exte
 import { loadMessagingConfig, type MessagingConfig } from "./messaging-config";
 import {
   CHANNEL_LIMIT_PER_HOUR, channelUsable, channelWants, classifyFailure, maskPhone, noticeBody, noticeLinkLabel, quoteIntro, scrubSecrets, telegramNoticeText, type ChannelPrefs, type NoticeMessage,
+  whatsappLocale,
 } from "./messaging-core";
 import { disconnectTelegramChat, sendTelegramMessage } from "./telegram";
-import { sendWhatsappNotice, whatsappLocale } from "./whatsapp";
+import { sendWhatsappNotice } from "./whatsapp";
 import { followerIds } from "./followers";
 import { noticeTimer } from "./notice-timer";
 import { rateLimit, releaseRateLimit } from "./rate-limit";
