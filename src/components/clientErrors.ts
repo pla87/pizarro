@@ -1,6 +1,6 @@
 "use client";
 
-import { probeServer, refreshWhenOnline, reportOffline } from "@/lib/connection";
+import { doubtServer, probeServer, refreshWhenOnline, reportOffline } from "@/lib/connection";
 import { isNextNavigationSignal } from "@/lib/next-navigation-signal";
 import { isStaleActionError } from "@/lib/stale-action";
 import { reloadForNewVersion } from "./VersionWatcher";
@@ -46,11 +46,19 @@ function isChunkLoadError(error: Error): boolean {
  *
  * Un fragmento que no llega sin red (o con el servidor caído) no es una versión nueva: recargar sin red cambiaba la página
  * por la de error del navegador. Entonces no se recarga: «sin conexión» y, al volver la conexión, `retry` (el «Reintentar»
- * de la pantalla) vuelve a pintar lo que falló.
+ * de la pantalla) vuelve a pintar lo que falló. Igual con un fallo del servidor (lleva `digest`) si es que no responde o se
+ * ha quedado sin base de datos: la pantalla se recupera sola cuando vuelve.
  */
 export function handleBoundaryError(source: Source, error: Error & { digest?: string }, retry?: () => void): void {
   if (!isStaleActionError(error) && !isChunkLoadError(error)) {
     reportClientError(source, error, error.digest);
+    if (!error.digest || !retry) return;
+    doubtServer();
+    void probeServer().then((reachable) => {
+      if (reachable) return;
+      reportOffline();
+      refreshWhenOnline(retry);
+    });
     return;
   }
   void probeServer().then((reachable) => {

@@ -5,7 +5,7 @@ import { prefetchTaskDetail } from "./taskDetailPrefetch";
 import { advanceCursor, announceMissedChanges, announceOnArrival, announceRemoteChange, DEFAULT_LIVE_REFRESH_JITTER_MS, foreignRefreshDelay, missedByPing, missedWhileClosed, removalOf, settleIncoming, uncoveredChanges, type IncomingChange, type LiveCursor, type Removal } from "./remoteChange";
 import { actionThrowMessage } from "@/lib/stale-action";
 import { lazyDialog } from "../lazyDialog";
-import { isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
+import { doubtServer, isNetworkError, refreshWhenOnline, reportOffline, reportReachable, reportServerHeard, safeRefresh, saveDataOn } from "@/lib/connection";
 import { afterModalHistory } from "../ui/useBackToClose";
 import {
   closestCorners, DndContext, type CollisionDetection, DragOverlay, pointerWithin, KeyboardSensor, MeasuringStrategy, PointerSensor,
@@ -860,6 +860,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           // Sin red: hay que decirlo antes de refrescar. El aviso en vivo que lo ha pedido acaba de llegar y daba el servidor
           // por bueno: la recarga acababa en la página de error del navegador (connection.ts).
           if (isNetworkError(err)) reportOffline();
+          // Ha contestado con un fallo (la base de datos, por ejemplo): se pregunta si está bien antes de pedir la página entera.
+          else doubtServer();
           refresh();
         })
         .finally(() => {

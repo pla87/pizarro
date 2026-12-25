@@ -3,13 +3,13 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import {
-  fetchErrorMessage, importWhenOnline, installPageRetry, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
+  doubtServer, fetchErrorMessage, importWhenOnline, installPageRetry, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
   reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, SESSION_LOST_EVENT, subscribeConnection,
 } from "../src/lib/connection";
 import { pollJob, type TransferPollState } from "../src/components/transfer/pollJob";
 import { actionThrowMessage, NEW_VERSION_EVENT } from "../src/lib/stale-action";
 
-type Health = "ok" | "down" | "shutting_down" | "disk" | "proxy502";
+type Health = "ok" | "down" | "shutting_down" | "database" | "disk" | "proxy502";
 let health: Health = "ok";
 let probes = 0;
 const listeners = new Map<string, Set<() => void>>();
@@ -31,7 +31,7 @@ function installBrowser() {
     if (health === "down") throw new TypeError("Failed to fetch");
     if (health === "ok") return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
     if (health === "proxy502") return new Response("Bad gateway", { status: 502 });
-    return new Response(JSON.stringify({ status: "error", reason: health === "disk" ? "low_disk_space" : "shutting_down" }), { status: 503 });
+    return new Response(JSON.stringify({ status: "error", reason: health === "disk" ? "low_disk_space" : health }), { status: 503 });
   };
 }
 const fire = (type: string) => listeners.get(type)?.forEach((fn) => fn());
@@ -133,6 +133,36 @@ describe("la red cae con la página ya pedida (installPageRetry)", () => {
     assert.equal(asked, 7);
   });
 
+  test("la página llega con un fallo del servidor y hay algo a medias: se vuelve a pedir en vez de cambiarlo por «Algo ha fallado»", async () => {
+    remove();
+    Object.assign((globalThis as { window?: object }).window!, { location: { href: "http://x/p/1" }, dispatchEvent: () => {} });
+    let busy = true;
+    remove = installPageRetry(globalThis, { build: "", busy: () => busy, failedWaitMs: 5 });
+    const failed = () => new Response('0:{"P":null}\n1c:E{"digest":"2794301"}\n');
+    // La base de datos se cae: se espera a que vuelva.
+    health = "database";
+    answer = (n) => (n === 1 ? failed() : new Response("la página"));
+    const got = page();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual([asked, isOffline()], [1, true]);
+    health = "ok";
+    fire("online");
+    assert.equal(await (await got).text(), "la página");
+    // Si el fallo no es pasajero, a la tercera se enseña.
+    asked = 0;
+    answer = failed;
+    assert.match(await (await page()).text(), /digest/);
+    assert.equal(asked, 3);
+    // Una redirección no es un fallo, y sin nada a medias no se espera.
+    asked = 0;
+    answer = () => new Response('1c:E{"digest":"NEXT_REDIRECT;replace;/projects;307;"}');
+    await page();
+    busy = false;
+    answer = failed;
+    await page();
+    assert.equal(asked, 2);
+  });
+
   test("la sesión ha caducado y hay algo a medias: el refresco no se lleva la página al acceso hasta que se cierre", async () => {
     remove();
     const events: string[] = [];
@@ -214,6 +244,29 @@ describe("refresco seguro (safeRefresh)", () => {
     assert.equal(await probeServer(), false);
     health = "proxy502";
     assert.equal(await probeServer(), false);
+  });
+
+  test("el servidor responde sin base de datos: no se refresca, y el canal en vivo (que sigue abierto) no lo da por recuperado", async () => {
+    let n = 0;
+    reportServerHeard();
+    doubtServer(); // la petición que siguió al aviso ha fallado
+    health = "database";
+    assert.equal(await safeRefresh(() => n++, "tablero"), false);
+    assert.equal(isOffline(), true);
+    reportServerHeard();
+    assert.equal(isOffline(), true);
+    reportReachable(); // una acción contesta: se pregunta, no se da por hecho
+    await tick();
+    await tick();
+    assert.deepEqual([isOffline(), n], [true, 0]);
+    health = "ok";
+    reportReachable();
+    await tick();
+    await tick();
+    await tick();
+    assert.deepEqual([isOffline(), n], [false, 1]);
+    reportServerHeard();
+    assert.equal(await safeRefresh(() => n++, "tablero"), true);
   });
 
   test("varios refrescos seguidos comparten un sondeo", async () => {
