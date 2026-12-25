@@ -3,6 +3,8 @@
 // los caracteres tal cual los escribió la persona; solo se conserva la entidad donde el carácter
 // cambiaría el significado (un `>` al principio de línea sería una cita; `<letra` parecería HTML).
 
+import { tidyUnderline } from "./markdown-underline";
+
 const ENTITY: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 
 // Entidades HTML con nombre que se escriben a mano en Markdown («&copy;», «&eacute;»): las del 161 al 255 en su orden y las
@@ -31,13 +33,26 @@ export function decodeEntities(text: string): string {
 function decodeProse(text: string): string {
   return text
     .replace(/&lt;(?![A-Za-z/!?])/g, "<")
-    .replace(/(^|\n)([ \t]*(?:[-*+] |\d+[.)] )?)&gt;/g, "$1$2\\>")
+    .replace(/(^|\n)((?:[ \t]*(?:>|[-*+]|\d+[.)])(?=[ \t]))*[ \t]*)&gt;/g, "$1$2\\>")
     .replace(/&gt;/g, ">")
     .replace(/&amp;(?!#?\w+;)/g, "&");
 }
 
 /** Markdown que sale del editor con barra → Markdown con los caracteres reales. */
 export function normalizeEditorMarkdown(raw: string): string {
+  return tidyUnderline(plainUrls(decodeEditorEntities(raw)));
+}
+
+/**
+ * Una dirección escrita sin que el editor la haya hecho enlace (al final del texto, por ejemplo) sale con sus «_» escapados,
+ * y al verla se cortaba ahí («https://example.com/mi\_página»): el enlace que hace Pizarro toma la dirección tal cual.
+ */
+function plainUrls(md: string): string {
+  if (!/\\[_~*]/.test(md) || !/https?:\/\/|www\./.test(md)) return md;
+  return md.replace(/\\[\\`]|```[\s\S]*?```|`[^`\n]+`|\[(?:\\[^\n]|[^[\]\\\n])*\]\([^\n]*?\)|(?<![A-Za-z0-9/])((?:https?:\/\/|www\.)[^\s<>]+)/g, (m, url?: string) => (url ? url.replace(/\\([_~*])/g, "$1") : m));
+}
+
+function decodeEditorEntities(raw: string): string {
   // Lo que sobra al final: TipTap guarda cada párrafo vacío como «&nbsp;» y un salto de línea como dos espacios; tras pegar
   // queda un párrafo vacío detrás y la descripción se guardaba con «  \n\n\n» o «&nbsp;» al final.
   const md = raw.replace(/(?:\s|&nbsp;)+$/, "");

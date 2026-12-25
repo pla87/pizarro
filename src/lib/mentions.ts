@@ -7,6 +7,7 @@ const MENTION_NAME = String.raw`(?:[^\[\]\n]|\[[^\[\]\n]{0,78}\](?!\()){1,80}`;
 /** Una mención guardada (texto de la expresión regular): grupo 1 = nombre, grupo 2 = id. Es el único sitio que la define. */
 export const MENTION_SOURCE = String.raw`@\[(${MENTION_NAME})\]\(user:([a-z0-9]{1,40})\)`;
 const MENTION_RE = new RegExp(MENTION_SOURCE, "gi");
+const BANG_MENTION_RE = new RegExp(String.raw`(\\?!)?${MENTION_SOURCE}`, "gi");
 const WHOLE_NAME = new RegExp(`^${MENTION_NAME}$`);
 
 /** Expresión nueva (con el estado a cero) que reconoce una mención; grupo 1 = nombre, grupo 2 = id. */
@@ -31,7 +32,9 @@ export function mentionsToPlain(text: string, withAt = true): string {
 
 /** Para renderizar con Markdown: la mención pasa a ser un enlace interno #mention-ID. Los signos del nombre se ven tal cual («Ana *QA*»). */
 export function mentionsToMarkdown(text: string): string {
-  return text.replace(MENTION_RE, (_m, name: string, id: string) => `[@${name.replace(/[\\`*_~[\]<>&|!]/g, "\\$&")}](#mention-${id})`);
+  // «¡Hola!@Ana»: el «!» pegado al corchete haría una imagen, y se escapa.
+  return text.replace(BANG_MENTION_RE, (_m, bang: string | undefined, name: string, id: string) =>
+    `${bang === "!" ? "\\!" : (bang ?? "")}[@${name.replace(/[\\`*_~[\]<>&|!]/g, "\\$&")}](#mention-${id})`);
 }
 
 /** Sin menciones de verdad: solo «@Nombre». Se repite hasta que no quede ninguna, por si una va dentro de otra. */

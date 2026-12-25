@@ -6,6 +6,8 @@ import { ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-lis
 import StarterKit from "@tiptap/starter-kit";
 import { isAttachmentSrc } from "./attachment-refs";
 import { namedEntityAt } from "./markdown-entities";
+import { readableMarks } from "./editor-marks";
+import { underlineAt } from "./markdown-underline";
 import { isMarkdownTable, tableRows } from "./paste-table";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -243,7 +245,9 @@ const SafeParagraph = Paragraph.extend({
     return this.parent!(token, helpers);
   },
   renderMarkdown(node, h, ctx) {
-    const text = escapeBlockStarts(this.parent!(node, h, ctx));
+    const own = this.parent!({ ...node, content: node.content && readableMarks(node.content) }, h, ctx);
+    // Los espacios y saltos de delante no se ven y, en una lista, sacaban de ella lo que sigue.
+    const text = escapeBlockStarts(own.trim() ? own.replace(/^[ \t\n]+/, "") : own);
     const level = Number(node.attrs?.itemHeading) || 0;
     return level && text.trim() ? `${"#".repeat(level)} ${text}` : text;
   },
@@ -369,6 +373,26 @@ const FormatKit = StarterKit.extend({
           return token.tokens?.some((x) => x.type === "image") ? imageLink(token, helpers) : this.parent!(token, helpers);
         },
         renderMarkdown: (node, h) => linkMarkdown(h.renderChildren(node as never), String(node.attrs?.href ?? ""), String(node.attrs?.title ?? "")),
+      }) :
+      // El de TipTap solo lee <u>…</u>; Pizarro guarda ++…++ (lib/markdown-underline.ts). Al escribir sale <u> y
+      // normalizeEditorMarkdown lo pasa a ++, que aquí no se sabe qué tiene a los lados.
+      // Bajo un párrafo de una lista, «---» lo convertía en un título.
+      e.name === "horizontalRule" ? (e as Node).extend({
+        renderMarkdown: (_node, _h, ctx) => (/^(?:listItem|taskItem)$/.test(ctx?.parentType ?? "") ? "***" : "---"),
+      }) :
+      e.name === "heading" ? (e as Node).extend({
+        renderMarkdown(node, h, ctx) { return this.parent!({ ...node, content: node.content && readableMarks(node.content) }, h, ctx); },
+      }) :
+      e.name === "underline" ? (e as Mark).extend({
+        markdownTokenizer: {
+          name: "underline",
+          level: "inline",
+          start: (src: string) => src.search(/\+\+|<u>/i),
+          tokenize: (src: string, tokens, lexer) => {
+            const hit = underlineAt(src, tokens);
+            return hit ? { type: "underline", ...hit, tokens: lexer.inlineTokens(hit.text) } : undefined;
+          },
+        },
       }) : e,
     );
   },
@@ -393,10 +417,17 @@ const LiteralHtml = Extension.create({
     name: "literalHtml",
     level: "inline",
     start: (src: string) => src.indexOf("<"),
-    tokenize: (src: string) => {
+    tokenize: (src: string, tokens, lexer) => {
+      // <em>x</em> y <strong>x</strong>, que quedaron en textos guardados (emphasisTags): cursiva y negrita.
+      const tag = /^<(em|strong)>/i.exec(src)?.[1];
+      const close = tag ? src.toLowerCase().indexOf(`</${tag.toLowerCase()}>`) : -1;
+      if (tag && close > tag.length + 2 && !src.slice(0, close).includes("\n")) {
+        const text = src.slice(tag.length + 2, close);
+        return { type: tag.toLowerCase(), raw: src.slice(0, close + tag.length + 3), text, tokens: lexer.inlineTokens(text) };
+      }
       const raw = INLINE_HTML.exec(src)?.[0];
       // «escape»: lo que TipTap deja tal cual, sin leer entidades ni formato.
-      return raw && !/^<\/?em>/.test(raw) ? { type: "escape", raw, text: raw } : undefined;
+      return raw && !/^<\/?em>/.test(raw) && !underlineAt(src, tokens) ? { type: "escape", raw, text: raw } : undefined;
     },
   },
 });
@@ -428,7 +459,7 @@ const NamedEntities = Extension.create({
  */
 export function formatExtensions() {
   return [
-    // El subrayado ya viene en StarterKit y se serializa como ++texto++. La línea de soltar (dropcursor) la pone el editor
+    // La línea de soltar (dropcursor) la pone el editor
     // con barra con su propia versión, que no sale al arrastrar archivos para adjuntar (RichTextEditor).
     FormatKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: false, shouldAutoLink: autoLinkable }, code: false, codeBlock: false, paragraph: false, orderedList: false, listItem: false, dropcursor: false }),
     LiteralHtml,
