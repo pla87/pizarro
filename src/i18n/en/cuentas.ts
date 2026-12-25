@@ -48,6 +48,9 @@ export const cuentas: Record<string, string> = {
   "Te enviaremos un enlace por email para confirmar el cambio; al confirmarlo se cerrará la sesión en todos los dispositivos.":
     "We'll email you a link to confirm the change; once confirmed, all devices will be signed out.",
   "Te hemos enviado un email: confirma el cambio con el enlace (caduca en 30 minutos).": "We've sent you an email: confirm the change with the link (expires in 30 minutes).",
+  "Has abierto Pizarro sin https y aquí el navegador no puede guardar la sesión: no podrás entrar. Ábrelo en":
+    "You opened Pizarro without https, and the browser can't keep your session here: you won't be able to sign in. Open it at",
+  "pizarro-codigos-de-recuperacion.txt": "pizarro-recovery-codes.txt",
   "Sesiones abiertas": "Open sessions",
   "Cerrar la sesión de {device}": "Sign out {device}",
   "Dispositivos en los que has iniciado sesión. Cierra los que no reconozcas.": "Devices where you are signed in. Close any you don't recognize.",

@@ -2,11 +2,13 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { isSetupPending } from "@/lib/setup";
 import { AuthCard } from "@/components/auth/AuthCard";
+import { HttpsNotice } from "@/components/auth/HttpsNotice";
 import { googleOnly, passwordFormVisible } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
 import { googleEnabled } from "@/lib/google";
 import { safeNextPath } from "@/lib/redirect";
 import { getCurrentUser, getPendingUser } from "@/lib/session";
+import { cookieSecure } from "@/lib/session-config";
 import { getT } from "@/i18n/server";
 import { LoginForm } from "./LoginForm";
 
@@ -54,6 +56,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </>
       }
     >
+      {cookieSecure() && process.env.APP_URL && <HttpsNotice url={`${process.env.APP_URL}/login`} />}
       <LoginForm
         next={typeof next === "string" ? next : ""}
         google={googleEnabled()}

@@ -152,7 +152,7 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
     const url = URL.createObjectURL(new Blob([`Pizarro\n\n${text}\n`], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "pizarro-codigos-de-recuperacion.txt";
+    a.download = t("pizarro-codigos-de-recuperacion.txt");
     a.click();
     URL.revokeObjectURL(url);
   };
