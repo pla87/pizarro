@@ -1,13 +1,14 @@
 import "server-only";
 import { isUniqueColumnRole, type ColumnRoleValue } from "./constants";
 import { db } from "./db";
+import { mentionsToPlain } from "./mentions";
 import { COLUMN_LEFT_KEYS, fingerprintOps, type UndoOp } from "./undo";
 import { decodeLabel, type Label } from "./undo-label";
 
 // Antes de deshacer (o rehacer) se mira si otra persona cambió después lo que la entrada va a tocar: su historial
 // (TaskEvent) en esas tareas desde que se creó la entrada y, si la entrada quita una tarea entera (deshacer su
 // creación o rehacer su borrado), lo que otros le añadieron (subtareas, comentarios, adjuntos, enlaces), que se iría con
-// ella.
+// ella, y las tareas que otros pusieron como bloqueadas por ella, que perderían el bloqueo.
 // No se aplica nada: quien llama pide confirmación y, si la persona acepta, aplica la entrada (ver actions/undo.ts).
 
 /** Códigos del historial que son de las filas hijas, no de los campos de la tarjeta. */
@@ -34,6 +35,38 @@ export interface UndoConflicts {
   costTasks: number;
   /** Otra persona generó después la web de «Compartir fuera» de una columna que dejaría de serlo: su enlace se perdería. */
   shareLink: boolean;
+  /** Tareas que otras personas pusieron después como bloqueadas por una que se va a quitar: perderían ese bloqueo. */
+  blocked: { tasks: number; title: string; names: string[] } | null;
+}
+
+/** Lo que deja en el historial de una tarea quien le pone «Bloqueada por» (recordUpdateEvents) o le pega un JSON que la trae. */
+const BLOCK_LABELS = ["Marcó la tarea como bloqueada por «{title}»", "Pegó el contenido de una tarea en JSON"];
+
+/** Las que otra persona bloqueó después con alguna de `removed`: la base les quita el bloqueo al borrarla, sin tocar nada más. */
+async function blockedByOthers(removed: ReadonlySet<string>, userId: string, projectId: string, since: Date): Promise<UndoConflicts["blocked"]> {
+  if (!removed.size) return null;
+  const ids = [...removed];
+  const rows = await db.task.findMany({
+    where: { projectId, blockedById: { in: ids }, id: { notIn: ids } },
+    select: { id: true, title: true, createdAt: true, createdById: true, createdBy: { select: { name: true } } },
+    orderBy: { id: "asc" },
+  });
+  if (!rows.length) return null;
+  const events = await db.taskEvent.findMany({
+    where: { taskId: { in: rows.map((r) => r.id) }, projectId, createdAt: { gt: since } },
+    orderBy: { createdAt: "asc" },
+    select: { taskId: true, userId: true, userName: true, label: true },
+  });
+  // Quién le puso el bloqueo que tiene: el último que lo tocó o, si nació ya bloqueada (duplicada, importada), quien la creó.
+  const setBy = new Map(events.filter((e) => BLOCK_LABELS.includes(decodeLabel(e.label)?.k ?? "")).map((e) => [e.taskId, { id: e.userId, name: e.userName }]));
+  const names = new Set<string>();
+  const hit = rows.filter((r) => {
+    const by = setBy.get(r.id) ?? (r.createdAt > since ? { id: r.createdById, name: r.createdBy?.name ?? "" } : null);
+    if (!by || by.id === userId) return false;
+    if (by.name) names.add(by.name);
+    return true;
+  });
+  return hit.length ? { tasks: hit.length, title: mentionsToPlain(hit[0]!.title), names: [...names] } : null;
 }
 
 /** ¿Han cambiado después las columnas que toca la entrada? (y si alguna comparte fuera con un enlace de otra persona). */
@@ -181,10 +214,9 @@ export async function findUndoConflicts(
   const { changed, shareLink, roleFrom } = await columnConflicts(ops, userId, projectId, since);
   const costTasks = await costConflicts(ops, projectId, since);
   const missing = affected > 1 && fieldTasks.size ? fieldTasks.size - (await db.task.count({ where: { id: { in: [...fieldTasks] }, projectId } })) : 0;
-  const found = { affected, missing, added, shareLink, roleFrom, costTasks };
-  if (hit.size) return { ...found, names, last, tasks: hit.size, generic: false };
-  if (changed || shareLink || roleFrom || costTasks || (entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint)) {
-    return { ...found, names: [], last: null, tasks: 0, generic: true };
-  }
-  return null;
+  const blocked = await blockedByOthers(removedTasks, userId, projectId, since);
+  const found = { affected, missing, added, shareLink, roleFrom, costTasks, blocked };
+  const generic = !hit.size && (changed || shareLink || !!roleFrom || !!costTasks || (!!entry.fingerprint && (await fingerprintOps(projectId, ops)) !== entry.fingerprint));
+  if (!hit.size && !generic && !blocked) return null;
+  return { ...found, names, last, tasks: hit.size, generic };
 }
