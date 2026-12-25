@@ -10,7 +10,7 @@ import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,temprano").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -577,6 +577,33 @@ if (only.includes("choque")) {
     await L.q(`UPDATE "Project" SET name=$2, description=$3 WHERE id=$1`, [p.id, name, description]);
     await L.q(`UPDATE "User" SET role='MEMBER' WHERE email = ANY($1)`, [[L.ADMIN, L.USER2]]);
     for (const s of people) await s.ctx.close();
+  }
+}
+
+// --- (Ronda 94) Enviar antes de que cargue el JavaScript (móvil con mala red) ------------------------------------------------
+if (only.includes("temprano")) {
+  L.scenario("temprano: un formulario de cuenta enviado antes de que cargue la página del todo se envía igual");
+  const [old] = await L.q(`SELECT id, "passwordHash" FROM "User" WHERE email=$1`, [L.USER2]);
+  const s = await L.session({ email: L.USER2, viewport: { width: 375, height: 740 } });
+  await L.q(`UPDATE "User" SET "mustChangePassword"=true WHERE id=$1`, [old.id]);
+  try {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    await s.page.route("**/_next/static/**/*.js*", async (route) => { await gate; await route.continue().catch(() => {}); });
+    await s.page.goto(`${L.BASE}/change-password`, { waitUntil: "commit" });
+    for (const [id, value] of [["cp-new", "Una-clave-larga-1"], ["cp-repeat", "Una-clave-larga-2"]]) await s.page.locator(`#${id}`).fill(value);
+    await s.page.getByRole("button", { name: "Guardar contraseña" }).click({ noWaitAfter: true });
+    await sleep(500);
+    L.eq("TEMPRANO: no se recarga ni pone nada en la dirección", new URL(s.page.url()).pathname + new URL(s.page.url()).search, "/change-password");
+    open();
+    await L.checkEventually("TEMPRANO: al cargar se envía: las dos no coinciden, y se dice", async () => { const x = await s.page.getByRole("alert").allInnerTexts(); return [x.join().includes("Las contraseñas nuevas no coinciden"), x.join()]; });
+    L.eq("TEMPRANO: … y lo escrito sigue ahí", await s.page.locator("#cp-new, #cp-repeat").evaluateAll((all) => all.map((e) => e.value)), ["Una-clave-larga-1", "Una-clave-larga-2"]);
+    await s.page.locator("#cp-repeat").fill("Una-clave-larga-1");
+    await s.page.getByRole("button", { name: "Guardar contraseña" }).click();
+    await L.eqEventually("TEMPRANO: corregida, se guarda", async () => (await L.q(`SELECT "mustChangePassword" m FROM "User" WHERE id=$1`, [old.id]))[0].m, false);
+  } finally {
+    await L.q(`UPDATE "User" SET "passwordHash"=$2, "mustChangePassword"=false WHERE id=$1`, [old.id, old.passwordHash]);
+    await s.ctx.close();
   }
 }
 

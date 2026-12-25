@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { logout, setNewPassword } from "@/actions/auth";
+import { earlyForm, typed } from "@/components/auth/early-form";
 import { clearDraftsOnLogout } from "@/components/board/drafts";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useT } from "@/i18n/client";
@@ -19,8 +20,11 @@ export function ChangePasswordForm({ email, googleOnly = false, clearAllDraftsOn
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
+      {...earlyForm((data) => {
+        const password = typed(data, "password");
+        const repeat = typed(data, "repeat");
+        setPassword(password);
+        setRepeat(repeat);
         setError(null);
         if (password !== repeat) return setError(t("Las contraseñas nuevas no coinciden."));
         start(async () => {
@@ -29,18 +33,18 @@ export function ChangePasswordForm({ email, googleOnly = false, clearAllDraftsOn
           router.replace("/");
           router.refresh();
         });
-      }}
+      })}
     >
       <p className="text-sm text-slate-500">{t("Por seguridad, antes de seguir tienes que elegir una contraseña nueva, distinta de la actual.")}</p>
       {googleOnly && <p className="text-sm text-slate-500">{t("En este servidor se entra solo con Google: la contraseña no sirve para iniciar sesión, pero tienes que elegirla para continuar.")}</p>}
       <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
       <div>
         <label className="label" htmlFor="cp-new">{t("Nueva contraseña (mín. 10)")}</label>
-        <PasswordInput id="cp-new" className="input" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+        <PasswordInput id="cp-new" name="password" className="input" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
       </div>
       <div>
         <label className="label" htmlFor="cp-repeat">{t("Repite la nueva")}</label>
-        <PasswordInput id="cp-repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
+        <PasswordInput id="cp-repeat" name="repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <button type="submit" className="btn-primary w-full" disabled={pending}>

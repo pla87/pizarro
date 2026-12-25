@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { resetPassword } from "@/actions/auth";
+import { earlyForm, typed } from "@/components/auth/early-form";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { focusOnMount } from "@/components/ui/focusOnMount";
 import { useT } from "@/i18n/client";
@@ -52,8 +53,11 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
+      {...earlyForm((data) => {
+        const password = typed(data, "password");
+        const repeat = typed(data, "repeat");
+        setPassword(password);
+        setRepeat(repeat);
         setError(null);
         setUnsure(false);
         if (password !== repeat) return setError(t("Las contraseñas nuevas no coinciden."));
@@ -63,16 +67,16 @@ export function ResetForm({ token, email, invite = false, next, googleOnly = fal
           setClosed(res.data.closed);
           setDone(true);
         });
-      }}
+      })}
     >
       <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
       <div>
         <label className="label" htmlFor="rs-new">{t("Nueva contraseña (mín. 10)")}</label>
-        <PasswordInput id="rs-new" className="input" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+        <PasswordInput id="rs-new" name="password" className="input" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
       </div>
       <div>
         <label className="label" htmlFor="rs-repeat">{t("Repite la nueva")}</label>
-        <PasswordInput id="rs-repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
+        <PasswordInput id="rs-repeat" name="repeat" className="input" autoComplete="new-password" minLength={10} value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       {unsure && (
