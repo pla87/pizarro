@@ -405,7 +405,10 @@ async function assembleExport(snapshot: Snapshot, options: ExportOptions, export
           missingFiles++;
           continue;
         }
-        attachments.push({ fileName: a.fileName, size: info.size, isImage: a.isImage, position: a.position, createdAt: iso(a.createdAt), file: info.sha });
+        attachments.push({ fileName: a.fileName, size: info.size, isImage: a.isImage, position: a.position, createdAt: iso(a.createdAt), file: info.sha,
+          // El adjunto del que es copia, aunque ya no exista: el texto de la release lo sigue citando.
+          ...(a.sourceId ? { source: attachmentRefs.get(a.sourceId) ?? attachmentRef(a.sourceId) } : {}),
+        });
       }
     }
     releaseAttachmentCount += attachments.length;

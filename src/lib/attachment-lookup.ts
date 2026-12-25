@@ -22,6 +22,15 @@ export async function getAttachmentMeta(id: string): Promise<AttachmentMeta | nu
   return meta;
 }
 
+/**
+ * Copias guardadas con las releases de una imagen que ya no está (se borró la tarea o el adjunto): la nota de la release la
+ * sigue enlazando por el id de antes. Quien llama comprueba el acceso al proyecto de la release.
+ */
+export const releaseCopiesOf = (id: string): Promise<{ id: string; projectId: string; fileName: string }[]> =>
+  db.releaseAttachment
+    .findMany({ where: { sourceId: id, isImage: true }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, fileName: true, release: { select: { projectId: true } } } })
+    .then((rows) => rows.map((r) => ({ id: r.id, projectId: r.release.projectId, fileName: r.fileName })));
+
 /** Tamaño y fecha del fichero de una variante. `fresh` lo lee del disco (para servir el cuerpo); si no, puede venir de la caché. Lanza si no existe. */
 export async function attachmentFileStat(meta: AttachmentMeta, variant: Variant, fresh: boolean): Promise<{ size: number; mtimeMs: number }> {
   const cached = fresh ? undefined : cachedFileStat(meta.id, variant);

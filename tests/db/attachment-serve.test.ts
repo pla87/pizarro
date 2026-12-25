@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import sharp from "sharp";
-import { db, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
+import { db, expectOk, loginAs, logout, makeProject, makeTask, makeUser } from "./helpers";
 import { deleteAttachment, deleteTask } from "../../src/actions/tasks";
 import { removeProjectMember } from "../../src/actions/projects";
 import { revokeProject, revokeUser } from "../../src/lib/revoke";
 import { flushLogs } from "../../src/lib/log";
 import { purgeProject } from "../../src/lib/project-delete";
+import { runReleaseAttachmentsJob } from "../../src/lib/release-attachments";
 import { attachmentPath } from "../../src/lib/uploads";
 import { GET } from "../../src/app/api/attachments/[attachmentId]/route";
 import { POST as attachRoute } from "../../src/app/api/tasks/[taskId]/attachments/route";
@@ -163,6 +164,29 @@ describe("/api/attachments: caché y acceso", () => {
     const etag = await warm(att.id);
     await deleteTask(task.id);
     assert.equal((await get(att.id, { thumb: true, etag })).status, 404);
+  });
+
+  test("imagen de una nota de release cuya tarea se ha borrado: se sirve la copia guardada con la release, con el mismo permiso", async () => {
+    const owner = await makeUser();
+    const outsider = await makeUser({ role: "ADMIN" });
+    const f = await makeProject({ visibility: "PRIVATE", owner });
+    await loginAs(owner);
+    const { task, att } = await makeAttachment(f);
+    await writeFile(attachmentPath(att.id, "full"), await sharp({ create: { width: 30, height: 20, channels: 3, background: "red" } }).webp().toBuffer());
+    const job = { items: [{ taskId: task.id, code: "F1" }], allowed: [task.id], projectId: f.project.id, userId: owner.id, userName: owner.name };
+    const release = await db.release.create({ data: { projectId: f.project.id, number: 1, title: "R", content: `![x](/api/attachments/${att.id})`, attachmentsPending: job } });
+    await runReleaseAttachmentsJob(release.id, job);
+    assert.equal((await get(att.id)).headers.get("etag")!.startsWith('"r-'), false, "mientras existe, la de la tarea");
+    expectOk(await deleteTask(task.id));
+    const res = await get(att.id, { dest: "image" });
+    assert.deepEqual([res.status, res.headers.get("content-type")], [200, "image/webp"]);
+    assert.equal((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width, 30);
+    assert.equal((await get(att.id, { etag: res.headers.get("etag") })).status, 304);
+    await loginAs(outsider);
+    assert.equal((await get(att.id)).status, 404);
+    await loginAs(owner);
+    await db.releaseAttachment.deleteMany({ where: { releaseId: release.id } });
+    assert.equal((await get(att.id)).status, 404, "sin la copia («Borrar adjuntos»), ya no está");
   });
 
   test("proyecto borrado (purgeProject): 404 al instante", async () => {

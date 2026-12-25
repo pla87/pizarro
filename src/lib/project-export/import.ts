@@ -386,7 +386,9 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
           fileName = `${cutText(safeFileName(a.fileName, "adjunto"), MAX_FILE_NAME - tail.length)}${tail}`;
         }
         usedNames.add(fileName);
-        releaseAttachmentRows.push({ id, releaseId: releaseIds.get(r.ref)!, fileName, size: buf.length, isImage: a.isImage, position: a.position, createdAt: date(a.createdAt) });
+        // Copia de un adjunto que ya no estaba al exportar: un id nuevo, el mismo con el que queda citado en el texto.
+        if (a.source && !attachmentIds.has(a.source)) attachmentIds.set(a.source, newId());
+        releaseAttachmentRows.push({ id, sourceId: a.source ? attachmentIds.get(a.source) : null, releaseId: releaseIds.get(r.ref)!, fileName, size: buf.length, isImage: a.isImage, position: a.position, createdAt: date(a.createdAt) });
       }
     }
 

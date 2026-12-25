@@ -143,9 +143,9 @@ async function richProject() {
     ],
   });
   // Release con tarea, snapshot y adjuntos de histórico.
-  const rel = await db.release.create({ data: { projectId, number: 1, title: "Release 1", content: "# Notas\n- cosa", createdById: admin.id, deployedAt: new Date("2026-10-15T12:00:00Z") } });
+  const rel = await db.release.create({ data: { projectId, number: 1, title: "Release 1", content: "# Notas\n- cosa\n\n![captura](/api/attachments/adjuntoborrado)", createdById: admin.id, deployedAt: new Date("2026-10-15T12:00:00Z") } });
   await db.releaseTask.createMany({ data: [{ releaseId: rel.id, taskId: t1.id, title: "Tarea completa", kindName: "Tipo" }, { releaseId: rel.id, taskId: null, title: "Borrada", kindName: "Tipo" }] });
-  const ra = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_captura.webp", size: 1, isImage: true, position: 0, createdAt: new Date("2026-10-15T12:00:00Z") } });
+  const ra = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_captura.webp", size: 1, isImage: true, position: 0, sourceId: "adjuntoborrado", createdAt: new Date("2026-10-15T12:00:00Z") } });
   await saveReleaseAttachmentFile(ra.id, await webp(60, 40, "#36c"), "webp");
   const rb = await db.releaseAttachment.create({ data: { releaseId: rel.id, fileName: "F1_notas.txt", size: 1, isImage: false, position: 1 } });
   await saveReleaseAttachmentFile(rb.id, Buffer.from("copia de notas"), "bin");
@@ -269,6 +269,10 @@ describe("exportar e importar un proyecto", () => {
     assert.ok(archived.archivedAt && archived.archivedFromColumnId === p.columns[1]!.id);
     assert.equal(archived.routineColumnId, routines.id); // lo fija el disparador al insertar en una columna de rutinas
     const rel = await db.release.findFirstOrThrow({ where: { projectId: s.projectId }, include: { tasks: true, attachments: true } });
+    // La imagen de una tarea borrada: el texto importado la cita con el id que apunta a su copia.
+    const cited = /\/api\/attachments\/([a-z0-9]+)\)/.exec(rel.content)?.[1];
+    assert.ok(cited && cited !== "adjuntoborrado");
+    assert.deepEqual(rel.attachments.filter((x) => x.sourceId).map((x) => [x.fileName, x.sourceId]), [["F1_captura.webp", cited]]);
     assert.equal(rel.tasks.length, 2);
     assert.equal(rel.tasks.filter((x) => x.taskId === t1.id).length, 1);
     assert.equal(rel.attachments.length, 2);
