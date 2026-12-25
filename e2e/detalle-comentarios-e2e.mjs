@@ -265,6 +265,9 @@ if (only.includes("borrador")) {
   await U.openTask(m.page, TITLE);
   await comment(m.page).getByRole("button", { name: "Editar comentario" }).tap();
   await U.dialog(m.page).locator('textarea[aria-label="Editar comentario"]').fill("Desde el móvil pequeño");
+  // «Cambiado sin aviso» se puso en la base a mano: el otro dispositivo aún puede tener el texto anterior (y no lo pisaría).
+  await L.reload(other.page);
+  await comment(other.page).getByText("Cambiado sin aviso").waitFor({ timeout: 10000 });
   await editElsewhere("palabralarguisima".repeat(8));
   await comment(m.page).getByTestId("version-choice").waitFor({ timeout: 10000 });
   await comment(m.page).getByTestId("version-choice").scrollIntoViewIfNeeded();
