@@ -512,7 +512,7 @@ describe("exportar e importar: notas de Documentación", () => {
     await saveDocumentFile(image.id, img);
     const text = `# Acta\n\nHabla @[Carla Notas](user:${member.id}).\n\n![captura](/api/documents/${image.id})`;
     await db.projectDocument.create({
-      data: { projectId: f.project.id, name: "Acta", mimeType: "text/markdown", size: Buffer.byteLength(text), kind: "MARKDOWN", createdById: admin.id, noteContent: text, noteVersion: 7, pinnedAt: new Date("2026-03-04T05:06:07Z") },
+      data: { projectId: f.project.id, name: "Acta", mimeType: "text/markdown", size: Buffer.byteLength(text), kind: "MARKDOWN", createdById: admin.id, noteContent: text, noteVersion: 7, pinnedAt: new Date("2026-03-04T05:06:07Z"), previousNames: ["Borrador del acta"] },
     });
     await db.projectDocument.create({
       data: { projectId: f.project.id, name: "Borrador", mimeType: "text/markdown", size: 3, kind: "MARKDOWN", createdById: admin.id, noteContent: "old", deletedAt: new Date(), deletedById: admin.id },
@@ -541,6 +541,8 @@ describe("exportar e importar: notas de Documentación", () => {
     assert.equal(imported.size, Buffer.byteLength(imported.noteContent!));
     assert.equal(imported.pinnedAt?.toISOString(), "2026-03-04T05:06:07.000Z");
     assert.equal(imported.noteVersion, 0);
+    // Los enlaces que la citan por el nombre que tuvo siguen valiendo en la copia.
+    assert.deepEqual([imported.previousNames, importedImage.previousNames], [["Borrador del acta"], []]);
     // Sin fichero en el disco para las notas; la imagen sí.
     await assert.rejects(stat(documentPath(imported.id)));
     assert.ok((await stat(documentPath(importedImage.id))).size > 0);

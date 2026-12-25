@@ -581,6 +581,8 @@ model ProjectDocument {
   /// Nota que aún toma su nombre de la primera línea al guardarse (v1.77): true al crearla con «Nueva nota», false en
   /// cuanto alguien la renombra a mano (ver saveNoteRow).
   noteAutoName Boolean  @default(false)
+  /// Nombres anteriores, el más reciente primero: un enlace que lo cita por uno de ellos sigue llevando a él (classifyHtmlLink).
+  previousNames String[] @default([])
   /// Clave que genera el navegador al guardar un plan para IA (ver `Task.clientRequestId`): si el envío se repite, no se
   /// guarda otra versión. No se exporta ni se copia.
   clientRequestId String? @unique

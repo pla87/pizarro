@@ -14,6 +14,7 @@ import { logEvent } from "./log";
 import { newFileId, removeDocumentFiles, saveDocumentFile } from "./uploads";
 import { foldedPattern, searchWords } from "./search-accents";
 import { quotaError } from "./quota-message";
+import { previousNamesAfter } from "./html-doc-links";
 import { isDefaultNoteName, noteAutoTitle } from "./note-title";
 import { notifyNoteMentions } from "./notify";
 import { intlLocale } from "@/i18n/core";
@@ -33,15 +34,17 @@ export interface DocumentRow {
   note: boolean;
   /** Fijado arriba en la lista («Notas generales»): cuándo; null si no. */
   pinnedAt: string | null;
+  /** Cómo se llamó antes, si se ha renombrado (los enlaces que lo citan así siguen valiendo). */
+  previousNames?: string[];
   /** Nota ya editada: cuándo se guardó su texto por última vez; null si no se ha editado, no se sabe o no es una nota. */
   changedAt: string | null;
 }
 
 const SELECT = {
-  id: true, name: true, mimeType: true, size: true, kind: true, createdAt: true, updatedAt: true, noteVersion: true, pinnedAt: true, createdBy: { select: { name: true } },
+  id: true, name: true, mimeType: true, size: true, kind: true, createdAt: true, updatedAt: true, noteVersion: true, pinnedAt: true, previousNames: true, createdBy: { select: { name: true } },
 } as const;
 
-type Row = { id: string; name: string; mimeType: string; size: number; kind: DocumentKindName; createdAt: Date; updatedAt: Date; noteVersion: number; pinnedAt: Date | null; createdBy: { name: string } | null };
+type Row = { id: string; name: string; mimeType: string; size: number; kind: DocumentKindName; createdAt: Date; updatedAt: Date; noteVersion: number; pinnedAt: Date | null; previousNames: string[]; createdBy: { name: string } | null };
 
 /**
  * Cuándo cambió el texto de una nota: `updatedAt`, que solo mueve guardarla (fijar, renombrar y la papelera la escriben con
@@ -53,6 +56,7 @@ const noteChangedAt = (r: Row): string | null =>
 const toDocumentRow = (r: Row, note: boolean): DocumentRow => ({
   id: r.id, name: r.name, mimeType: r.mimeType, size: r.size, kind: r.kind, createdAt: r.createdAt.toISOString(), createdByName: r.createdBy?.name ?? null,
   note, pinnedAt: r.pinnedAt?.toISOString() ?? null, changedAt: note ? noteChangedAt(r) : null,
+  ...(r.previousNames.length ? { previousNames: r.previousNames } : {}),
 });
 
 /**
@@ -113,7 +117,7 @@ export async function listTrashedDocumentsOf(projectId: string, now: Date = new 
 export async function findDocumentForUser(user: CurrentUser, documentId: string) {
   return db.projectDocument.findFirst({
     where: { id: documentId, project: visibleProjectsWhere(user) },
-    select: { id: true, name: true, mimeType: true, size: true, kind: true, projectId: true, deletedAt: true, updatedAt: true, noteVersion: true, pinnedAt: true },
+    select: { id: true, name: true, mimeType: true, size: true, kind: true, projectId: true, deletedAt: true, updatedAt: true, noteVersion: true, pinnedAt: true, previousNames: true },
   });
 }
 
@@ -326,7 +330,7 @@ export async function renameDocumentRow(user: CurrentUser, documentId: string, n
   if (!name) throw new AppError("El nombre no puede estar vacío.");
   // Una nota renombrada a mano ya no toma el nombre de su primera línea (saveNoteRow).
   // Solo si sigue fuera de la papelera: otra persona pudo moverlo entre la lectura y esto.
-  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, noteAutoName: false, updatedAt: doc.updatedAt } });
+  const { count } = await db.projectDocument.updateMany({ where: { id: doc.id, deletedAt: null }, data: { name, previousNames: previousNamesAfter(doc, name), noteAutoName: false, updatedAt: doc.updatedAt } });
   if (!count) throw alreadyTrashed();
   return { ...doc, name };
 }

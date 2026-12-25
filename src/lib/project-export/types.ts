@@ -230,6 +230,8 @@ const documentSchema = z.object({
   pinnedAt: iso.optional(),
   /** Nota que aún toma el nombre de su primera línea («Nueva nota»). Opcional, como `note`. */
   noteAutoName: z.boolean().optional(),
+  /** Nombres que tuvo antes de renombrarlo (sus enlaces siguen valiendo). Opcional, como `note`. */
+  previousNames: z.array(text(300)).max(100).optional(),
 });
 
 /** Documento en la papelera de Documentación: cuándo y quién lo borró (se purga a los DOCUMENT_TRASH_DAYS días de borrarlo). */

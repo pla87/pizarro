@@ -410,6 +410,7 @@ async function runImport({ zip, data: fileData, files, manifest }: ProjectArchiv
       const name = sanitizeDocumentName(d.name);
       const common = {
         id, projectId, name, createdById: uid(d.createdBy), createdAt: date(d.createdAt), updatedAt: date(d.updatedAt),
+        previousNames: (d.previousNames ?? []).map((n) => sanitizeDocumentName(n)),
         // En la papelera: conserva cuándo se borró (se purga a los mismos días que en el origen) y quién.
         ...(d.deletedAt ? { deletedAt: date(d.deletedAt), deletedById: uid(d.deletedBy ?? null) } : { pinnedAt: d.pinnedAt ? date(d.pinnedAt) : null }),
       };
