@@ -155,28 +155,23 @@ function hidden(attrs: Record<string, string>): boolean {
 
 const sameFormat = (a: Format, b: Format) => !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.strike === !!b.strike && !!a.code === !!b.code && (a.href ?? "") === (b.href ?? "");
 
-/** Escapa lo que en una celda se leería como Markdown en línea (y «|», que partiría la celda). */
+/**
+ * Escapa lo que en una celda se leería como Markdown en línea (y «|», que partiría la celda). En una dirección, solo «|»:
+ * con la barra delante, «https://example.com/~ana» se enseñaba con ella y no llevaba a ningún sitio.
+ */
 export function escapeCellText(s: string): string {
   return s
-    .replace(/\\(?=[!-/:-@[-`{-~])/g, "\\\\")
-    .replace(/[*`[\]<|~]/g, "\\$&")
-    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
-    .replace(/&(?=#?\w+;)/g, "\\&");
-}
-
-/** Texto con su formato: los espacios de los bordes quedan fuera de las marcas («** x**» no sería negrita). */
-function wrap(text: string, f: Format): string {
-  const lead = /^\s*/.exec(text)![0];
-  const trail = /\s*$/.exec(text.slice(lead.length))![0];
-  const core = text.slice(lead.length, text.length - trail.length);
-  if (!core) return text;
-  let out: string;
-  if (f.code && !core.includes("`")) out = "`" + core.replace(/\|/g, "\\|") + "`";
-  else out = escapeCellText(core);
-  if (f.italic) out = `*${out}*`;
-  if (f.bold) out = `**${out}**`;
-  if (f.strike) out = `~~${out}~~`;
-  return lead + out + trail;
+    .split(/(https?:\/\/[^\s<>]+)/i)
+    .map((part, i) =>
+      i % 2
+        ? part.replace(/\|/g, "\\|")
+        : part
+            .replace(/\\(?=[!-/:-@[-`{-~])/g, "\\\\")
+            .replace(/[*`[\]<|~]/g, "\\$&")
+            .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
+            .replace(/&(?=#?\w+;)/g, "\\&"),
+    )
+    .join("");
 }
 
 function linkTarget(href: string): string {
@@ -184,15 +179,18 @@ function linkTarget(href: string): string {
   return /[\s()<>]/.test(safe) ? `<${safe.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>` : safe;
 }
 
-/** Los trozos con las marcas donde el Markdown las lee: «<b>Precio:</b>20 €» enseñaba los asteriscos (editor-marks.ts). */
-function readableRuns(runs: Run[]): Run[] {
-  const nodes = runs.map(({ text, href, ...f }) => ({
-    type: "text", text,
-    marks: [...(["bold", "italic", "strike", "code"] as const).filter((k) => f[k]).map((type) => ({ type: type as string, attrs: {} })), ...(href ? [{ type: "link", attrs: { href } }] : [])],
-  }));
-  return readableMarks(nodes).map((n) => {
-    const on = (type: string) => !!n.marks?.some((m) => m.type === type);
-    return { text: n.text!, bold: on("bold"), italic: on("italic"), strike: on("strike"), code: on("code"), href: n.marks?.find((m) => m.type === "link")?.attrs?.href as string | undefined };
+type Mark = { type: string; attrs?: Record<string, unknown> };
+const SIGNS: Record<string, string> = { bold: "**", italic: "*", strike: "~~" };
+
+/** Los trozos como texto del editor, con los espacios de los bordes de un enlace fuera de él. */
+function textNodes(runs: readonly Run[]): { type: "text"; text: string; marks: Mark[] }[] {
+  return runs.flatMap(({ text, href, ...f }, i) => {
+    const marks: Mark[] = (["bold", "italic", "strike", "code"] as const).filter((k) => f[k]).map((type) => ({ type }));
+    if (!href) return [{ type: "text" as const, text, marks }];
+    const lead = runs[i - 1]?.href === href ? "" : /^\s*/.exec(text)![0];
+    const trail = runs[i + 1]?.href === href ? "" : /\s*$/.exec(text.slice(lead.length))![0];
+    const core = text.slice(lead.length, text.length - trail.length);
+    return [[lead, marks] as const, [core, [...marks, { type: "link", attrs: { href } }]] as const, [trail, marks] as const].filter(([t]) => t).map(([t, m]) => ({ type: "text" as const, text: t, marks: [...m] }));
   });
 }
 
@@ -207,21 +205,30 @@ export function cellMarkdown(runs: readonly Run[]): string {
     if (prev && sameFormat(prev, r)) prev.text += text;
     else joined.push({ ...r, text });
   }
-  const flat = readableRuns(joined);
+  // Las marcas, donde el Markdown las lee y bien anidadas: «<b>Precio:</b>20 €» enseñaba los asteriscos (editor-marks.ts).
   let out = "";
-  for (let i = 0; i < flat.length; ) {
-    const href = flat[i]!.href;
-    if (!href) {
-      out += wrap(flat[i]!.text, flat[i]!);
-      i++;
-      continue;
+  const open: Mark[] = [];
+  const same = (a: Mark | undefined, b: Mark | undefined) => a?.type === b?.type && a?.attrs?.href === b?.attrs?.href;
+  const close = (keep: number) => {
+    while (open.length > keep) {
+      const mark = open.pop()!;
+      out += mark.type === "link" ? `](${linkTarget(String(mark.attrs!.href))})` : SIGNS[mark.type];
     }
-    let inner = "";
-    for (; i < flat.length && flat[i]!.href === href; i++) inner += wrap(flat[i]!.text, { ...flat[i]!, href: undefined });
-    const lead = /^\s*/.exec(inner)![0];
-    const label = inner.trim();
-    out += label ? `${lead}[${label}](${linkTarget(href)})${/\s$/.test(inner) ? " " : ""}` : inner;
+  };
+  for (const node of readableMarks(textNodes(joined), true)) {
+    const marks = (node.marks as Mark[]).filter((m) => m.type !== "code");
+    let kept = 0;
+    while (kept < open.length && same(open[kept], marks[kept])) kept++;
+    close(kept);
+    for (const mark of marks.slice(kept)) {
+      out += mark.type === "link" ? "[" : SIGNS[mark.type];
+      open.push(mark);
+    }
+    const text = node.text!;
+    const code = marks.length < node.marks!.length && !text.includes("`") ? /^(\s*)(.*\S)(\s*)$/.exec(text) : null;
+    out += code ? `${code[1]}\`${code[2]!.replace(/\|/g, "\\|")}\`${code[3]}` : escapeCellText(text);
   }
+  close(0);
   return out.replace(/ {2,}/g, " ").trim();
 }
 

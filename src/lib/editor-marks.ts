@@ -5,7 +5,11 @@ import type { JSONContent } from "@tiptap/core";
 // guardar, el signo del borde queda fuera de la marca («**Nota**:texto»), que se lee igual y siempre vale.
 
 const MARKS = ["bold", "italic", "strike"];
-/** Un signo de puntuación, como los cuenta el lector de la descripción: un emoji (dos unidades) no lo es. */
+/** Un emoji entero, con su tono de piel o sus partes unidas («👩🏽‍💻»). */
+const EMOJI = "\\p{Regional_Indicator}{2}|\\p{Extended_Pictographic}[\\ufe0f\\p{Emoji_Modifier}]*(?:\\u200d\\p{Extended_Pictographic}[\\ufe0f\\p{Emoji_Modifier}]*)*";
+/** Lo que no puede quedar en el borde de una marca pegada a una letra: un signo o un emoji (para unos lectores es un signo). */
+const SIGN_AT = { start: new RegExp(`^(?:${EMOJI}|[\\p{P}\\p{S}])`, "u"), end: new RegExp(`(?:${EMOJI}|[\\p{P}\\p{S}])$`, "u") };
+/** Un signo de puntuación para todos los lectores: un emoji (dos unidades) no lo es para el de la descripción. */
 const isSign = (ch: string): boolean => ch.length === 1 && /[\p{P}\p{S}]/u.test(ch);
 
 const has = (n: JSONContent | undefined, mark: string): boolean => n?.type === "text" && !!n.marks?.some((m) => m.type === mark);
@@ -17,29 +21,27 @@ const isWord = (ch: string | undefined): boolean => !!ch && !/\s/.test(ch) && !i
 const opensWithSign = (node: JSONContent, prev: JSONContent, mark: string): boolean =>
   node.marks!.some((m) => m.type !== mark && !has(prev, m.type) && (["code", "link", "underline"].includes(m.type) || (m.type === "strike") !== (mark === "strike")));
 
-/** Saca de la marca el signo (o lo que se abre con uno) de un borde pegado a una letra. */
+/** Saca de la marca los espacios del borde y el signo (o lo que se abre con uno) pegado a una letra. */
 function trimEdge(nodes: JSONContent[], mark: string, side: "start" | "end"): JSONContent[] {
   const list = side === "start" ? nodes : [...nodes].reverse();
   const out: JSONContent[] = [];
-  list.forEach((given, i) => {
-    let node = given;
-    const prev = list[i - 1];
-    const first = has(node, mark) && !has(prev, mark);
-    // El espacio del borde, fuera: «** x**» no es negrita.
-    const space = first && !has(node, "code") ? (side === "start" ? /^\s+/ : /\s+$/).exec(node.text!)?.[0] : undefined;
-    if (space) {
-      out.push({ ...without(node, mark), text: space });
-      if (space === node.text) return;
-      node = { ...node, text: side === "start" ? node.text!.slice(space.length) : node.text!.slice(0, -space.length) };
+  list.forEach((node) => {
+    const prev = out.at(-1);
+    if (!has(node, mark) || has(prev, mark)) return out.push(node);
+    /** Lo que hay al otro lado de la marca: una letra, un signo o un espacio. */
+    let beside = prev?.type === "text" ? [...prev.text!].at(side === "start" ? -1 : 0) : undefined;
+    let text = node.text!;
+    if (isWord(beside) && !/^\s/.test(side === "start" ? text : [...text].reverse().join("")) && opensWithSign(node, prev!, mark)) return out.push(without(node, mark));
+    while (text) {
+      // El espacio del borde, fuera: «** x**» no es negrita.
+      const space = has(node, "code") ? undefined : (side === "start" ? /^\s+/ : /\s+$/).exec(text)?.[0];
+      const edge = space ?? (isWord(beside) && !has(node, "code") ? SIGN_AT[side].exec(text)?.[0] : undefined);
+      if (!edge) break;
+      out.push({ ...without(node, mark), text: edge });
+      text = side === "start" ? text.slice(edge.length) : text.slice(0, -edge.length);
+      beside = [...edge].at(side === "start" ? -1 : 0);
     }
-    const chars = [...(node.text ?? "")];
-    const glued = first && !space && prev?.type === "text" && isWord([...prev.text!].at(side === "start" ? -1 : 0));
-    if (glued && opensWithSign(node, prev!, mark)) out.push(without(node, mark));
-    else if (glued && isSign(chars.at(side === "start" ? 0 : -1)!)) {
-      const [sign, rest] = side === "start" ? [chars[0], chars.slice(1)] : [chars.at(-1), chars.slice(0, -1)];
-      out.push({ ...without(node, mark), text: sign });
-      if (rest.length) out.push({ ...node, text: rest.join("") });
-    } else out.push(node);
+    if (text) out.push({ ...node, text });
   });
   return side === "start" ? out : out.reverse();
 }
@@ -117,9 +119,10 @@ function layers(nodes: JSONContent[]): { type: string; since: number }[][] {
 
 /**
  * Dos marcas que se cruzan a lo largo de varios trozos («cursiva [las dos] tachado», con una negrita en medio) se guardaban
- * con los signos a la vista: la segunda empieza donde acaba la primera.
+ * con los signos a la vista: la segunda empieza donde acaba la primera. Si solo comparten un trozo, TipTap se apaña con
+ * etiquetas HTML; quien escribe solo Markdown (`always`) tampoco puede con eso.
  */
-function uncross(nodes: JSONContent[]): JSONContent[] {
+function uncross(nodes: JSONContent[], always: boolean): JSONContent[] {
   let out = joined(nodes);
   for (let fixed = 1; fixed > 0; out = joined(out)) {
     fixed = 0;
@@ -127,7 +130,7 @@ function uncross(nodes: JSONContent[]): JSONContent[] {
     for (let i = 1; i < out.length; i++) {
       const goesOn = (type: string) => levels[i]!.some((o) => o.type === type);
       const ends = levels[i - 1]!.findIndex((o) => !goesOn(o.type));
-      const crossed = ends < 0 ? undefined : levels[i - 1]!.slice(ends + 1).find((o) => goesOn(o.type) && o.since < i - 1);
+      const crossed = ends < 0 ? undefined : levels[i - 1]!.slice(ends + 1).find((o) => goesOn(o.type) && (always || o.since < i - 1));
       // Lo que quede más allá de un cruce ya resuelto se mira en la vuelta siguiente, con las marcas que hayan quedado.
       if (!crossed || crossed.since < fixed - 1) continue;
       for (let k = crossed.since; k < i; k++) out[k] = without(out[k]!, crossed.type);
@@ -146,10 +149,10 @@ function nested(nodes: JSONContent[]): JSONContent[] {
   return nodes.map((n, i) => (n.type === "text" ? { ...n, marks: levels[i]!.map((o) => n.marks!.find((m) => m.type === o.type)!) } : n));
 }
 
-/** El contenido de un párrafo o un título, con las marcas donde el Markdown las va a leer. */
-export function readableMarks(content: JSONContent[]): JSONContent[] {
+/** El contenido de un párrafo o un título, con las marcas donde el Markdown las va a leer. `plain`: se escribirá sin etiquetas HTML. */
+export function readableMarks(content: JSONContent[], plain = false): JSONContent[] {
   if (!content.some((n) => n.marks?.length)) return content;
-  let nodes = uncross(wholeLinks(wholeCode(content)));
+  let nodes = uncross(wholeLinks(wholeCode(content)), plain);
   for (const mark of MARKS) for (const side of ["start", "end"] as const) nodes = trimEdge(nodes, mark, side);
-  return nested(uncross(nodes));
+  return nested(uncross(nodes, plain));
 }
