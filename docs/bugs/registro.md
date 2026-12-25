@@ -128,6 +128,16 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 117 | 2 · Directora de una academia | Poner el rol «Rutinas» a una columna que ya tiene tareas que se repiten y terminar una | La siguiente nacía en la primera columna del tablero | En la de rutinas, o en su destino | media | arreglado | 6d7e717d |
 | 118 | 10 · Hacker con cuenta normal | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | alta | arreglado | 68cb60e8 |
 | 119 | 9 · Hacker sin cuenta | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | baja | arreglado | 01694b2d |
+| 120 | 13 · Quien mantiene el producto | Resumen diario, informe semanal o aviso de copia atrasada con un servidor de correo que recibe el mensaje y corta (o tarda más de 15 s en contestar) | El mismo email salía otra vez cada hora, hasta medianoche | Uno solo | alta | arreglado | 70142f1b |
+| 121 | 13 · Quien mantiene el producto | Entrar con el código por email y ese mismo servidor de correo | El código llegaba y no valía; nada en Logs | El código que llega vale | media | arreglado | 70142f1b |
+| 122 | 13 · Quien mantiene el producto | Aviso de copia atrasada a tres administradores y a uno le falla el buzón un momento | No se le repetía hasta el día siguiente | Un reintento al minuto | baja | arreglado | 70142f1b |
+| 123 | 6 · Administrador | Pedir restablecer la contraseña de una dirección sin cuenta y mirar Logs | «Email enviado», y no había salido ninguno | Nada | baja | arreglado | 70142f1b |
+| 124 | 3 · Usuario habitual | Informe semanal: se da de baja una persona, se elige a otra que también se da de baja y se vuelve a elegir a la primera | Le volvía a llegar | Nadie más puede reactivárselo | media | arreglado | 26ff948e |
+| 125 | 3 · Usuario habitual | Abrir «Dejar de recibir estos emails» de un informe en inglés | La página salía en español | En el idioma del email | baja | arreglado | 26ff948e |
+| 126 | 3 · Usuario habitual | Desplegar una tarea con una imagen en la descripción, borrar la tarea y abrir la nota en Releases | La imagen salía rota, aunque la release guarda su copia | Se ve la copia (en las releases desplegadas desde esta versión) | media | arreglado | 88413c3c |
+| 127 | 3 · Usuario habitual | Terminar o desplegar tareas, archivarlas y pedir el informe del proyecto | No salían en «Terminadas en los últimos 14 días»: tras un despliegue con «Archivar», el informe decía que no se había terminado nada | Salen, con «Archivada» en la columna | media | arreglado | 349db894 |
+| 128 | 13 · Quien mantiene | Tablero abierto con un comentario a medio escribir; otra persona cambia algo y la base de datos se cae 3–5 s | La pestaña entera pasaba a «Algo ha fallado», se perdía de vista lo escrito y «Reintentar» volvía a enseñar el mismo error | Se sigue viendo el tablero con «Sin conexión» y se pone al día al volver; «Reintentar» pide la página otra vez | media | arreglado | e9f0fc18 |
+| 129 | 9 · Hacker sin cuenta | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | alta | arreglado | a78c0a77 |
 
 ## Textos que conviene revisar (no se tocan: los decide el propietario)
 
