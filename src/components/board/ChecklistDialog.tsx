@@ -16,6 +16,7 @@ import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { useBoard, useTasks } from "./context";
 import { downloadFile, useDownloadBusy } from "./columnDownload";
+import { REMOTE_CHANGE_EVENT, touchesSubtasks, type RemoteChange } from "./remoteChange";
 
 /**
  * «Ver lista» de una columna con rol Lista consolidada: las subtareas de todas sus tarjetas en una sola lista,
@@ -33,6 +34,22 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
   // subtarea, o entra otra tarjeta), la lista se vuelve a leer. Con dos personas en la compra, cada una veía la suya.
   const tasks = useTasks();
   const version = useMemo(() => tasks.filter((x) => x.columnId === column.id).map((x) => `${x.id}:${x.subtaskDone}/${x.subtaskTotal}:${x.title}`).join("\n"), [tasks, column.id]);
+  // Renombrar o reordenar una subtarea no cambia nada de la tarjeta: se sabe por el aviso del canal en vivo.
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onChange = (e: Event) => {
+      const change = (e as CustomEvent<RemoteChange>).detail;
+      if (!tasks.some((x) => x.columnId === column.id && touchesSubtasks(change, x.id))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => setChanges((n) => n + 1), 250);
+    };
+    window.addEventListener(REMOTE_CHANGE_EVENT, onChange);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(REMOTE_CHANGE_EVENT, onChange);
+    };
+  }, [tasks, column.id]);
   // Mientras se guarda una marca propia no se lee (traería lo de antes): al terminar, una vez.
   const [saving, setSaving] = useState(0);
   const loadedOnce = useRef(false);
@@ -53,7 +70,7 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
       },
       (err) => { if (!loadedOnce.current) setError(actionThrowMessage(err, t)); },
     );
-  }, [project.id, column.id, t, version, saving, patchTask]);
+  }, [project.id, column.id, t, version, changes, saving, patchTask]);
 
   const groups = useMemo(() => groupChecklist(items ?? [], by), [items, by]);
   const done = (items ?? []).filter((i) => i.done).length;

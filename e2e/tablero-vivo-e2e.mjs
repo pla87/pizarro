@@ -750,6 +750,13 @@ if (only.includes("juntos")) {
   await L.checkEventually("JUNTOS: el recuento del pie es el de verdad", async () => { const t = await U.dialog(a.page).innerText(); return [t.includes("2 de 2 hechas"), t.slice(-80)]; });
   await L.checkEventually("JUNTOS: y el de la tarjeta también", async () => { const t = await L.cardLoc(a.page, "Súper r89").innerText(); return [/2\/2/.test(t), t]; });
   await U.closeDialog(a.page);
+  // Renombrar una subtarea no cambia nada de la tarjeta: la lista abierta se entera igual.
+  await L.cardLoc(a.page, "Súper r89").click();
+  await U.dialog(a.page).locator("li").filter({ hasText: "leche" }).locator("span[tabindex]").first().dblclick();
+  await a.page.keyboard.type("leche entera");
+  await a.page.keyboard.press("Enter");
+  await L.eqEventually("JUNTOS: la que renombra la otra persona cambia en la lista abierta", () => ticks(b.page), ["leche entera", "pan"], { timeout: 5000 });
+  await U.closeDialog(a.page);
 
   // «Varias tareas» e «Importar tareas» con una columna que otra persona borra.
   await a.page.keyboard.press("Alt+Shift+KeyN");
