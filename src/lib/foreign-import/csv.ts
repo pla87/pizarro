@@ -148,7 +148,7 @@ type Field = "title" | "description" | "column" | "labels" | "due" | "assignee" 
 
 /** Cabeceras (ya sin acentos ni mayúsculas) de cada campo, en orden de preferencia. */
 const HEADERS: Record<Field, string[]> = {
-  title: ["titulo", "title", "name", "nombre", "summary", "resumen", "task name", "nombre de la tarea", "tarea", "task", "card name", "card title", "nombre de la tarjeta", "tarjeta", "issue", "asunto"],
+  title: ["titulo", "title", "name", "nombre", "summary", "resumen", "task name", "nombre de la tarea", "nombre de tarea", "tarea", "task", "card name", "card title", "nombre de la tarjeta", "tarjeta", "issue", "asunto"],
   description: ["descripcion", "description", "notas", "notes", "detalle", "detalles", "details", "body", "contenido", "content", "observaciones"],
   column: ["columna", "estado", "status", "list", "lista", "section column", "section", "seccion", "column", "column name", "stage", "etapa", "state", "fase", "board column", "board list", "kanban column", "nombre de la columna"],
   labels: ["etiquetas", "etiqueta", "labels", "label", "tags", "tag", "categorias", "categoria", "categories", "category"],
@@ -175,6 +175,9 @@ const MULTI: Field[] = ["labels", "assignee", "assigneeEmail"];
 export const longLabelsWarning = (n: number, t: T): string =>
   n === 1 ? t("1 etiqueta tenía un nombre de más de {max} letras y se ha recortado.", { max: FOREIGN_LIMITS.labelName }) : t("{n} etiquetas tenían un nombre de más de {max} letras y se han recortado: si quedan iguales, son la misma.", { n, max: FOREIGN_LIMITS.labelName });
 
+/** Con una de estas al lado, «Nombre» no es la tarea: en una hoja hecha a mano es la persona («Nombre | Tarea | Coste»). */
+const TASK_HEADERS = ["nombre de la tarea", "nombre de tarea", "task name", "tarea", "task"];
+
 interface CsvMapping {
   /** Índices de las columnas del archivo que alimentan cada campo. */
   columns: Partial<Record<Field, number[]>>;
@@ -197,7 +200,15 @@ export function mapHeaders(header: string[]): CsvMapping {
   named.forEach((h, i) => { const name = fold(h).replace(UNIT, ""); if (!first.has(name)) first.set(name, i); });
   const columns: Partial<Record<Field, number[]>> = {};
   const used = new Set<number>();
+  // «Nombre» y «Tarea» sin «Título» ni columna de responsable: quién y qué. Con «Responsable», «Nombre» sigue siendo el título.
+  const [who, what] = [["nombre", "name"], TASK_HEADERS].map((names) => names.flatMap((n) => first.get(n) ?? [])[0]);
+  if (who !== undefined && what !== undefined && ![...HEADERS.assignee, "titulo", "title"].some((n) => first.has(n))) {
+    columns.title = [what];
+    columns.assignee = [who];
+    used.add(what).add(who);
+  }
   for (const field of Object.keys(HEADERS) as Field[]) {
+    if (columns[field]) continue;
     const found: number[] = [];
     for (const name of HEADERS[field]) {
       const i = first.get(name);

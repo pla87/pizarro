@@ -119,6 +119,19 @@ describe("CSV", () => {
     ]);
   });
 
+  test("hoja hecha a mano con «Nombre» y «Tarea»: la tarea es el título y el nombre, su responsable", () => {
+    const pairs = (raw: string) => tasks(raw).map((x) => [x.title, x.assignee]);
+    for (const head of ["Nombre\tTarea", "Name\tTask", "NOMBRE\tNombre de la tarea"]) {
+      assert.deepEqual(pairs(`${head}\tFecha límite\nAna\tPintar la valla\t15/01/2027\n\tLijar\t\n`), [["Pintar la valla", { name: "Ana" }], ["Lijar", undefined]], head);
+    }
+    assert.deepEqual(read("Nombre\tTarea\nAna\tPintar\n").warnings, []);
+    assert.deepEqual(pairs("Nombre,Email,Tarea\nAna,ana@example.com,Pintar\n"), [["Pintar", { name: "Ana", email: "ana@example.com" }]]);
+    // Con la persona en su propia columna, o con «Título», como siempre.
+    assert.deepEqual(pairs("Nombre,Tarea,Responsable\nPintar,Obra,Ana\n"), [["Pintar", { name: "Ana" }]]);
+    assert.deepEqual(pairs("Título,Nombre,Tarea\nPintar,Ana,Obra\n"), [["Pintar", undefined]]);
+    assert.deepEqual(pairs("Nombre,Estado\nPintar,Hecho\n"), [["Pintar", undefined]]);
+  });
+
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
     const r = read("title,dueDate,type,cost,estimatedHours,sprint,vacía\nMaquetar,2027-01-15,Mejora,120,3,Uno,\n");
     assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);
