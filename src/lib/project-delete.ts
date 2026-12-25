@@ -1,6 +1,7 @@
 import "server-only";
 import { lockProject } from "./caps";
 import { db } from "./db";
+import { retryDeadlock } from "./deadlock";
 import { flushLogs } from "./log";
 import { forgetReleaseNumbers } from "./release-number";
 import { revokeProject } from "./revoke";
@@ -48,7 +49,7 @@ export async function purgeProject(projectId: string): Promise<void> {
   const releaseAttachments = await db.releaseAttachment.findMany({ where: { release: { projectId } }, select: { id: true } });
   // La documentación del proyecto también cae en cascada: sus ficheros se borran con el resto.
   const documents = await db.projectDocument.findMany({ where: { projectId }, select: { id: true } });
-  await db.$transaction(
+  await retryDeadlock(() => db.$transaction(
     async (tx) => {
       // El proyecto y después sus tareas, en orden de id, antes del DELETE: si alguien las mueve o despliega a la vez, espera
       // en vez de cruzarse (40P01).
@@ -59,7 +60,7 @@ export async function purgeProject(projectId: string): Promise<void> {
       await tx.project.delete({ where: { id: projectId } });
     },
     { timeout: 60_000 },
-  );
+  ));
   revokeProject(projectId);
   await forgetReleaseNumbers(projectId);
   await removeAttachmentFiles(attachments.map((a) => a.id));

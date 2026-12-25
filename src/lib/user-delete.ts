@@ -3,6 +3,7 @@ import { assignedLabel, encodeLabel } from "./undo-label";
 import type { Prisma } from "@/generated/prisma/client";
 import { ADMINS_LOCK_NAME } from "./advisory-locks";
 import { db } from "./db";
+import { retryDeadlock } from "./deadlock";
 import { AppError, notFound } from "./errors";
 import { revokeGoogleToken } from "./google";
 import { logEvent } from "./log";
@@ -111,7 +112,7 @@ interface EraseResult {
 export async function eraseUser(userId: string, opts: { self: boolean; deleteProjects?: readonly string[]; actor?: { id: string; name: string } }): Promise<EraseResult> {
   const wanted = new Set(opts.deleteProjects ?? []);
   const google = await db.googleAccount.findUnique({ where: { userId }, select: { refreshTokenEnc: true } });
-  const { solo, userName, reportsOff, scheduledOff, seenIn } = await db.$transaction(async (tx) => {
+  const { solo, userName, reportsOff, scheduledOff, seenIn } = await retryDeadlock(() => db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ADMINS_LOCK_NAME}))::text`;
     // Su fila, bloqueada desde ya: una importación o un «hacer privado» suyos a medias (la tienen cogida por la clave ajena)
     // terminan antes de mirar sus proyectos, y lo que empiece después falla. Si no, quedaba un privado sin nadie, invisible.
@@ -191,7 +192,7 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     await tx.user.delete({ where: { id: userId } });
     return { solo, userName: user.name, reportsOff, scheduledOff, seenIn };
     // Con muchos ficheros que liberar, el descarte del deshacer puede tardar más que los 5 s por defecto.
-  }, { timeout: 120_000 });
+  }, { timeout: 120_000 }));
   revokeUser(userId);
   for (const r of reportsOff) {
     logEvent({

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { actionContext, type ActionContext } from "./action-context";
 import { AppError, zodIssueMessage } from "./errors";
 import { logEvent } from "./log";
+import { isConcurrencyAbort } from "./deadlock";
 import { pgErrorCodes } from "./log-clean";
 import { READ_ACTIONS } from "./log-query";
 import { publishChange } from "./realtime";
@@ -64,12 +65,6 @@ const UNLOGGED_READS: ReadonlySet<string> = new Set([
   "columnViews.getColumnChecklist", "columnViews.getPendingSubtasks", "releases.getReleaseContent", "changelog.getOlderVersions",
   "documents.getNote", "documents.searchNotes", "documents.saveNote", "projects.getPersonDuties",
 ]);
-
-/** Postgres abortó la transacción por un interbloqueo (40P01) o un fallo de serialización (40001). */
-function isConcurrencyAbort(err: unknown): boolean {
-  // P2034: el mismo caso con el código de Prisma (por si el adaptador deja de dar el de PostgreSQL).
-  return (err as { code?: unknown } | null)?.code === "P2034" || pgErrorCodes(err).some((c) => c === "40P01" || c === "40001");
-}
 
 /**
  * Dato que PostgreSQL no admite y que solo puede venir de lo que escribió la persona: NUL o codificación inválida en un

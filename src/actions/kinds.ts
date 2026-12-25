@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertProjectAccess, visibleProjectsWhere } from "@/lib/access";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { retryDeadlock } from "@/lib/deadlock";
 import { runAction } from "@/lib/action";
 import { describeAction } from "@/lib/action-context";
 import { AppError, notFound } from "@/lib/errors";
@@ -212,7 +213,7 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
     if (kind.id === chosen) throw new AppError("Elige otro tipo para las tareas.");
     const target = chosen ? await db.taskKind.findUnique({ where: { id: chosen }, select: { projectId: true, name: true } }) : null;
     if (chosen && (!target || (target.projectId !== null && target.projectId !== kind.projectId))) throw new AppError("El tipo de destino no es válido.");
-    const moved = await db.$transaction(async (tx) => {
+    const moved = await retryDeadlock(() => db.$transaction(async (tx) => {
       const to = chosen ?? (await assertKindsRemain(tx, kind, null));
       if (chosen) await assertKindsRemain(tx, kind, target!.projectId === null ? chosen : null);
       // El tipo, bloqueado: quien crea a la vez una tarea con él espera.
@@ -231,7 +232,7 @@ export async function deleteKind(kindId: string, replacementId: string | null) {
       }
       await tx.taskKind.delete({ where: { id: kind.id } });
       return { count };
-    });
+    }));
     if (moved.count === 0) describeAction("Borró el tipo «{name}»", { name: kind.name });
     else describeAction(moved.count === 1 ? "Borró el tipo «{name}» y pasó su tarea a «{to}»" : "Borró el tipo «{name}» y pasó sus {n} tareas a «{to}»", { name: kind.name, to: target?.name ?? "", n: moved.count });
     revalidate(kind.projectId);
