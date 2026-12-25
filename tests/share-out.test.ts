@@ -137,6 +137,18 @@ test("un texto demasiado anidado no deja la página sin abrir: sale tal cual, es
   assert.match(shareMarkdownHtml("> > cita\n\n- a\n  - b\n    - **c**", opts), /<blockquote>[\s\S]*<ul>[\s\S]*<strong>c<\/strong>/);
 });
 
+test("cientos de textos retorcidos no paran el servidor: al gastar su tiempo, el resto de la página sale sin formato", () => {
+  const opts = { token: "tok", attachments: new Set<string>(), appOrigin: null };
+  const budget = { ms: 50 };
+  const heavy = "_a_".repeat(2_600);
+  const start = performance.now();
+  const out = Array.from({ length: 300 }, () => shareMarkdownHtml(heavy, { ...opts, budget }));
+  assert.ok(performance.now() - start < 1500);
+  assert.ok(out[0]!.includes("<em>") && budget.ms <= 0);
+  assert.equal(out[299], `<p class="plain">${heavy}</p>`);
+  assert.match(shareMarkdownHtml("**a**", { ...opts, budget: { ms: 50 } }), /<strong>a<\/strong>/);
+});
+
 test("ronda 93: cada casilla «- [ ]» se llama como el texto de su línea, sin abrir la puerta a HTML de la persona", () => {
   const opts = { token: "T".repeat(43), attachments: new Set(["att1"]), appOrigin: "https://pizarro.example.com" };
   const labels = (md: string) => {

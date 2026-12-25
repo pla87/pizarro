@@ -16,6 +16,7 @@
 //     importación de proyectos (lib/foreign-import/csv.ts), con unos retoques para lo que exporta cada herramienta
 //     (normalizeCsv). La primera línea debe tener una columna de título reconocible; si no, no es un CSV.
 // Lo que no tiene sitio en una tarea (comentarios, colores de las etiquetas, más de un responsable) se avisa sin importarlo.
+import { parseJson } from "../json-guard";
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
@@ -682,7 +683,7 @@ export function readForeignTasks(raw: string, opts: ReadOptions): ForeignTasksRe
   if (s[0] === "{" || s[0] === "[") {
     let data: unknown;
     try {
-      data = JSON.parse(s);
+      data = parseJson(s);
     } catch {
       return null;
     }

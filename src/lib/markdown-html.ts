@@ -3,7 +3,7 @@ import { COPY_MARKER } from "./markdown-copy";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
 import { escapeHtml } from "./html-escape";
 import { isAttachmentSrc } from "./attachment-refs";
-import { tooDeepMarkdown } from "./markdown-depth";
+import { tooHeavyMarkdown } from "./markdown-depth";
 import { mentionsToMarkdown, mentionsToPlain } from "./mentions";
 
 /**
@@ -26,6 +26,6 @@ export function markdownToHtml(markdown: string, origin = ""): string {
     },
   });
   const source = mentionsToMarkdown(underlineToLink(markdown));
-  const body = tooDeepMarkdown(source) ? `<p>${escapeHtml(mentionsToPlain(markdown)).replace(/\r\n|\r|\n/g, "<br>")}</p>` : marked.parse(source, { async: false });
+  const body = tooHeavyMarkdown(source) ? `<p>${escapeHtml(mentionsToPlain(markdown)).replace(/\r\n|\r|\n/g, "<br>")}</p>` : marked.parse(source, { async: false });
   return `<div ${COPY_MARKER}="1">${body}</div>`;
 }

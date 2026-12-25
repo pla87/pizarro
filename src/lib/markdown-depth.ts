@@ -63,10 +63,38 @@ function inlineDepth(block: string): number {
   return max;
 }
 
-/** ¿Está tan anidado que hay que enseñarlo sin formato? */
+/** Líneas con texto, fuera de los bloques de código, que se leen con formato: 50.000 puntos en una lista paraban la pestaña cinco segundos. */
+const MAX_LINES = 10_000;
+
+function tooManyLines(lines: string[]): boolean {
+  if (lines.length <= MAX_LINES) return false;
+  let count = 0;
+  let fence = "";
+  for (const line of lines) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark) fence = !fence ? mark : mark[0] === fence[0] && mark.length >= fence.length ? "" : fence;
+    else if (fence) continue;
+    if (line.trim() && ++count > MAX_LINES) return true;
+  }
+  return false;
+}
+
+/** ¿Está tan anidado, o tiene tantas líneas, que hay que enseñarlo sin formato? */
 export function tooDeepMarkdown(markdown: string): boolean {
   const lines = markdown.split(/\r\n|\r|\n/);
-  if (lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
+  if (tooManyLines(lines) || lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
   // Un énfasis no pasa de un párrafo a otro. Con pocos signos no hace falta mirar.
   return markdown.split(/(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)/).some((b) => (b.match(/[*_~[]/g)?.length ?? 0) > MAX_INLINE && inlineDepth(b) > MAX_INLINE);
+}
+
+/** Signos de énfasis y corchetes de un mismo bloque (hasta una línea en blanco o el siguiente punto de una lista): los que lee marked en una décima de segundo. */
+const MAX_SIGNS = 8_000;
+
+/**
+ * Lo mismo para lo que lee marked (la página de «Compartir fuera», el portapapeles, los PDF y el editor con barra), que
+ * compara cada signo de énfasis con los demás de su bloque: con 130.000 seguidos («_a__a_…») el editor tardaba medio minuto
+ * en abrirse. react-markdown lleva su propia cuenta, más fina (markdown-budget.ts).
+ */
+export function tooHeavyMarkdown(markdown: string): boolean {
+  return tooDeepMarkdown(markdown) || markdown.split(/(?:\r\n|\r|\n)(?:[ \t]*(?:\r\n|\r|\n)|(?= {0,3}[-+*][ \t]+\S))/).some((b) => b.length > MAX_SIGNS && (b.match(/[*_~[\]`<]/g)?.length ?? 0) > MAX_SIGNS);
 }

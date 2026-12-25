@@ -3,7 +3,7 @@ import { escapeHtml } from "./html-escape";
 import { formatDate } from "./format";
 import { formatSize } from "./format-size";
 import { withoutEmptyFormSections } from "./form-sections";
-import { tooDeepMarkdown } from "./markdown-depth";
+import { tooHeavyMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
 import { MAX_SHARE_COMMENT, type ShareNotice } from "./share-out-core";
@@ -64,6 +64,9 @@ export interface SharePageData {
 export const shareAttachmentPath = (token: string, attachmentId: string, inline: boolean | "thumb" | "open" = false): string =>
   `/x/${encodeURIComponent(token)}/a/${encodeURIComponent(attachmentId)}${inline === "thumb" ? "?inline=thumb" : inline === "open" ? "?inline=open" : inline ? "?inline=1" : ""}`;
 
+/** Lo que una página de «Compartir fuera» dedica a leer Markdown: mil tareas normales no llegan a la mitad. */
+const PAGE_MARKDOWN_MS = 1000;
+
 const ATTACHMENT_SRC = /^\/api\/attachments\/([A-Za-z0-9_-]{1,40})(?:\?[^#\s]*)?$/;
 
 /** ¿Lleva a algún sitio de la propia instalación (relativo, ancla o con su mismo origen)? */
@@ -82,7 +85,7 @@ function internalHref(href: string, appOrigin: string | null): boolean {
  * Markdown de una descripción o un comentario a HTML seguro para la página. `attachments`: ids de los adjuntos de ESA
  * tarea; una imagen o un enlace a otro adjunto (de otra tarea) se queda en su texto. Sin HTML en bruto.
  */
-export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null }): string {
+export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null; /** Milisegundos que le quedan a la página para leer Markdown. */ budget?: { ms: number } }): string {
   const marked = new Marked({ gfm: true, breaks: true });
   const lines = new Map<Token, Token[]>();
   const own = (href: string): string | null => {
@@ -134,11 +137,14 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   const source = mentionsToPlain(underlineToLink(markdown));
   // Demasiado anidado (o algo que marked no sabe leer): el texto tal cual. Uno solo no puede dejar sin página a los demás.
   const plain = () => `<p class="plain">${escapeHtml(mentionsToPlain(markdown))}</p>`;
-  if (tooDeepMarkdown(source)) return plain();
+  if ((opts.budget && opts.budget.ms <= 0) || tooHeavyMarkdown(source)) return plain();
+  const start = performance.now();
   try {
     return marked.parse(source, { async: false });
   } catch {
     return plain();
+  } finally {
+    if (opts.budget) opts.budget.ms -= performance.now() - start;
   }
 }
 
@@ -193,7 +199,9 @@ export const shareExpiryDay = (iso: string, locale: string, timeZone: string): s
 
 /** La página con las tareas publicadas. */
 export function sharePageHtml(d: SharePageData, t: T): string {
-  const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin });
+  // Entre todas las descripciones y comentarios: cientos de textos retorcidos no paran el servidor (el resto sale sin formato).
+  const budget = { ms: PAGE_MARKDOWN_MS };
+  const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin, budget });
   const when = (iso: string) => formatDate(iso, "dateTime", d.locale);
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;
   const noticeTask = d.tasks.find((x) => x.id === d.noticeTaskId);

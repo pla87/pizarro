@@ -15,7 +15,7 @@ import { formatExtensions } from "@/lib/editor-extensions";
 
 // Para DescriptionField, que la recibe al cargar el editor (así no importa ProseMirror por su cuenta).
 export { insertImageBlocks } from "@/lib/editor-extensions";
-import { tooDeepMarkdown } from "@/lib/markdown-depth";
+import { tooHeavyMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { MentionChip } from "@/lib/editor-mention";
 import { mentionSuffix } from "@/lib/mention-edit";
@@ -292,7 +292,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         if (!data) return false;
         // Copiado con «Copiar descripción» de Pizarro: se pega el Markdown original (conserva menciones y subrayado).
         const own = data.getData("text/html").includes(COPY_MARKER) ? data.getData("text/plain") : "";
-        if (own && !tooDeepMarkdown(own)) {
+        if (own && !tooHeavyMarkdown(own)) {
           try {
             if (editorRef.current?.chain().focus().insertContent(own, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
               event.preventDefault();
@@ -304,7 +304,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         }
         // Dentro de un bloque de código, el pegado normal: el texto tal cual.
         const text = view.state.selection.$from.parent.type.spec.code ? null : markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
-        if (!text || tooDeepMarkdown(text)) return false;
+        if (!text || tooHeavyMarkdown(text)) return false;
         try {
           if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
             event.preventDefault();

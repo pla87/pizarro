@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { tooDeepMarkdown } from "../src/lib/markdown-depth";
+import { tooDeepMarkdown, tooHeavyMarkdown } from "../src/lib/markdown-depth";
 import { markdownToHtml } from "../src/lib/markdown-html";
 import { markdownToPdfBlocks } from "../src/lib/pdf-markdown";
 
@@ -32,13 +32,28 @@ test("lo que se escribe de verdad no: tablas, separadores, código, cuentas y la
     Array.from({ length: 300 }, (_, i) => `${i}*2*3 = _${i}_`).join(" "), "[ ] ".repeat(500), Array.from({ length: 12 }, (_, i) => `${"  ".repeat(i)}- n${i}`).join("\n"), "`".repeat(500), "",
   ];
   for (const text of fine) assert.equal(tooDeepMarkdown(text), false, text.slice(0, 60));
-  for (const file of ["docs/MANUAL.md", "CHANGELOG.md", "README.md", "LICENSE.md"]) assert.equal(tooDeepMarkdown(readFileSync(file, "utf8")), false, file);
+  // Tampoco un documento largo de verdad: una tabla o una lista de miles de filas, o un registro pegado en un bloque de código.
+  const long = [
+    ["| a | b |", "|---|---|", ...Array.from({ length: 1500 }, (_, i) => `| **n${i}** | x |`)].join("\n"), Array.from({ length: 1500 }, (_, i) => `- [ ] **p${i}** y`).join("\n"),
+    `\`\`\`\n${"- línea\n".repeat(20_000)}\`\`\`\nfin`,
+  ];
+  for (const text of [...fine, ...long]) assert.equal(tooHeavyMarkdown(text), false, text.slice(0, 60));
+  for (const file of ["docs/MANUAL.md", "CHANGELOG.md", "README.md", "LICENSE.md"]) assert.equal(tooHeavyMarkdown(readFileSync(file, "utf8")), false, file);
 });
 
 test("tarda lo mismo por carácter, por largo que sea", () => {
   const start = performance.now();
   for (const text of ["[".repeat(1e6), "*a".repeat(5e5), "` `` ".repeat(2e5), " ".repeat(1e6), "[^".repeat(5e5), "1".repeat(1e6), "_ ".repeat(5e5)]) tooDeepMarkdown(text);
   assert.ok(performance.now() - start < 5000);
+});
+
+test("miles de líneas o de signos seguidos: sin formato, y los que pasan se leen en un momento", () => {
+  for (const text of ["- a\n".repeat(50_000), "# h\n".repeat(50_000), "a\n\n".repeat(60_000), `\`\`\`\n${"a\n".repeat(10)}\`\`\`\n${"- a\n".repeat(12_000)}`]) assert.equal(tooDeepMarkdown(text), true, text.slice(0, 20));
+  const signs = "_a_".repeat(66_000);
+  assert.deepEqual([tooDeepMarkdown(signs), tooHeavyMarkdown(signs), tooHeavyMarkdown("_a_".repeat(6_600)), tooHeavyMarkdown("_a_".repeat(2_000))], [false, true, true, false]);
+  const start = performance.now();
+  for (const text of [signs, "[a](b".repeat(40_000), "- a\n".repeat(50_000)]) assert.ok(markdownToHtml(text).includes("<p>"));
+  assert.ok(performance.now() - start < 1000);
 });
 
 test("copiar la descripción y el PDF: el texto tal cual, sin colgarse", () => {

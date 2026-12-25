@@ -119,7 +119,7 @@ test("miles de signos, citas o puntos de lista seguidos no paran la página: sal
     });
     process.stdout.write(JSON.stringify({ out, same }));
   `;
-  const heavy: [string, number][] = [["*a", 25_000], ["~a", 25_000], ["_~]", 15_000], ["[a](b", 10_000], ["> a\n\n", 10_000], ["- a\n\nb\n\n", 6_000], ["a  \n", 20_000]];
+  const heavy: [string, number][] = [["*a", 25_000], ["~a", 25_000], ["_~]", 15_000], ["[a](b", 10_000], ["> a\n\n", 10_000], ["- a\n\nb\n\n", 6_000], ["a  \n", 20_000], ["- a\n", 50_000], ["# h\n", 50_000], ["|x|y|\n", 33_000]];
   const files = ["docs/MANUAL.md", "CHANGELOG.md", "README.md", "LICENSE.md"];
   const run = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, JSON.stringify({ heavy, files })], { encoding: "utf8", timeout: 110_000 });
   const { out, same } = JSON.parse(run) as { out: [number, string][]; same: boolean[] };

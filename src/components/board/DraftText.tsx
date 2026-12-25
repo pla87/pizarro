@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Eye, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
+import { tooHeavyMarkdown } from "@/lib/markdown-depth";
 import { importWhenOnline } from "@/lib/connection";
 import type { BoardTask, EditorModeValue, TemplateOption } from "@/lib/types";
 import { useConfirmDiscard } from "../useConfirmDiscard";
@@ -32,7 +33,9 @@ import type { ReleaseEditorApi, ReleaseRichEditor as RichEditorComponent } from 
 const LENGTH_DELAY_MS = 400;
 
 export function useDraftText(editorMode: EditorModeValue) {
-  const rich = editorMode === "WYSIWYG";
+  /** Un texto demasiado cargado colgaría el editor con barra al abrirlo: ese se edita como texto (como en DescriptionField). */
+  const [heavy, setHeavy] = useState(false);
+  const rich = editorMode === "WYSIWYG" && !heavy;
   const [content, setContent] = useState("");
   const [tab, setTab] = useState<"edit" | "preview">("edit");
   const [RichEditor, setRichEditor] = useState<typeof RichEditorComponent | null>(null);
@@ -74,6 +77,7 @@ export function useDraftText(editorMode: EditorModeValue) {
     /** Sustituye el texto entero (generar, cambiar cabecera o pie): el editor lo vuelve a cargar. */
     loadText: (text: string) => {
       setContent(text);
+      setHeavy(tooHeavyMarkdown(text));
       setRichEmpty(null);
       window.clearTimeout(lengthTimer.current);
       setEdited(null);

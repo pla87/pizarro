@@ -11,7 +11,7 @@ import { DictationButton, insertIntoField } from "./DictationButton";
 import { FormatToolbar, FORMAT_BAR_CLASS, FORMAT_BOX_CLASS, type FormatItems } from "./FormatToolbar";
 import { MentionTextarea, type MentionCommand } from "./MentionTextarea";
 import { applyTextareaEdit } from "./textarea-edit";
-import { tooDeepMarkdown } from "@/lib/markdown-depth";
+import { tooHeavyMarkdown } from "@/lib/markdown-depth";
 import { tablesOnlyMarkdown } from "@/lib/paste-table";
 import { wordListMarkdown } from "@/lib/paste-word-list";
 import type { EditAnchor } from "@/lib/edit-anchor";
@@ -103,8 +103,8 @@ function imageMarkdown(img: InlineImage): string {
 export function DescriptionField({ id, mode: chosen, value, onValueChange, users, placeholder, autoFocus, onCommand, onSubmit, onCancel, textareaRef, textareaClassName, startAt, onFiles, onUploadsChange }: Props) {
   const t = useT();
   const toast = useToast();
-  // Un texto demasiado anidado (tooDeepMarkdown) colgaría el editor con barra: se edita como texto.
-  const [deep] = useState(() => chosen === "WYSIWYG" && tooDeepMarkdown(value));
+  // Un texto demasiado anidado o cargado (tooHeavyMarkdown) colgaría el editor con barra: se edita como texto.
+  const [deep] = useState(() => chosen === "WYSIWYG" && tooHeavyMarkdown(value));
   const mode = deep ? "MARKDOWN" : chosen;
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
