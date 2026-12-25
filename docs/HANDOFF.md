@@ -305,7 +305,7 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   de fábrica al día, autorizada por el propietario; una prueba compara las cookies del código con las del texto. Lo que cambia por dentro:
   borradores de la release y del plan (`draft-storage.ts`), lo escrito antes de hidratar (`early-typing.ts`, con el nonce de la CSP),
   búsquedas con expresión regular en vez de LIKE (`foldedPattern`, sobre los mismos índices) y nombres anteriores de los documentos. Una
-  migración que solo añade: `ProjectDocument.previousNames`. Prueba en real: `docs/PRUEBAS.md` §44.
+  migración que solo añade: `ProjectDocument.previousNames`. 4844 e2e. Prueba en real: `docs/PRUEBAS.md` §44.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
