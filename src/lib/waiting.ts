@@ -6,13 +6,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { getInstanceSettings } from "./instance";
 import { logEvent, logText } from "./log";
-import { notifyTask } from "./notify";
+import { deliver, notifyTask } from "./notify";
 import { isShuttingDown, trackInFlight } from "./shutdown";
 
 // Recordatorio de tareas que esperan a alguien: en una columna con rol WAITING, cuando una tarea lleva
 // `waitingDays` días (por defecto 3) desde que entró (Task.columnEnteredAt, que mantiene un disparador de la
 // BD al cambiar de columna), se avisa a su responsable (o, sin él, a quien la creó). Se avisa una sola vez por
-// estancia: Task.waitingNotifiedAt se anota al avisar y el disparador lo borra si la tarea cambia de columna.
+// estancia: Task.waitingNotifiedAt se anota al avisar y el disparador lo borra si la tarea cambia de columna. En la campana,
+// un aviso por tarea; por email, uno solo por persona con todas las de la pasada.
 
 const BATCH = 500;
 /** Tope de tareas revisadas por pasada: acota el trabajo de una pasada aunque haya miles pendientes (el resto sale en la siguiente). */
@@ -28,6 +29,7 @@ export async function deliverWaitingReminders(now: Date = new Date()): Promise<n
   // en lotes y con un cursor (columnEnteredAt, id): una tarea que falla y queda libre no se repite en la misma pasada.
   let cursor: { at: string; id: string } | null = null;
   let seen = 0;
+  const byPerson = new Map<string, WaitingTask[]>();
   const failures: Failures = { count: 0, lastError: "" };
   while (seen < RUN_CAP && !isShuttingDown()) {
     const want = Math.min(BATCH, RUN_CAP - seen);
@@ -41,8 +43,23 @@ export async function deliverWaitingReminders(now: Date = new Date()): Promise<n
       orderBy: [{ columnEnteredAt: "asc" }, { id: "asc" }],
       select: { id: true, projectId: true, columnId: true, assigneeId: true, createdById: true, columnEnteredAt: true, column: { select: { waitingDays: true } } },
     });
-    sent += await remindBatch(rows, now, tz, failures);
+    for (const { column, columnEnteredAt, ...task } of rows) {
+      // Días naturales en la zona de la app: la misma cuenta que resalta la tarjeta del tablero.
+      const days = calendarDaysSince(columnEnteredAt, now, tz);
+      if (days < (column.waitingDays ?? DEFAULT_WAITING_DAYS)) continue;
+      const recipient = task.assigneeId ?? task.createdById ?? "";
+      const list = byPerson.get(recipient) ?? [];
+      list.push({ ...task, days });
+      byPerson.set(recipient, list);
+    }
     if (due.length < want) break;
+  }
+  for (const [recipient, tasks] of byPerson) {
+    // Con el apagado en marcha no se reclama nada más (lo que quede sale en la primera pasada del proceso nuevo).
+    if (isShuttingDown()) break;
+    // Reclamar, avisar y, si falla, liberar: juntos como trabajo en curso, para que un apagado a mitad lo espere (dentro de
+    // su plazo) en vez de salir con la tarea marcada como avisada sin haber avisado.
+    sent += await trackInFlight(() => remindPerson(recipient, tasks, now, failures));
   }
   if (sent) logEvent({ category: "notify", action: "notify.waiting", label: { k: "{n} recordatorio(s) de tareas en espera enviados", p: { n: sent } }, details: { count: sent } });
   // Un solo error por pasada en el registro (además del console.error de cada fallo), para verlo en Administración → Logs.
@@ -73,37 +90,31 @@ async function dueWaitingIds(now: Date, tz: string, cursor: { at: string; id: st
 /** Fallos de una pasada: cuántos y el último error. */
 interface Failures { count: number; lastError: string }
 
-async function remindBatch(
-  rows: { id: string; projectId: string; columnId: string; assigneeId: string | null; createdById: string | null; columnEnteredAt: Date; column: { waitingDays: number | null } }[],
-  now: Date,
-  tz: string,
-  failures: Failures,
-): Promise<number> {
+interface WaitingTask { id: string; projectId: string; columnId: string; assigneeId: string | null; createdById: string | null; days: number }
+
+/** Los avisos de una persona, y al final su envío por fuera, junto (un solo email). Devuelve cuántos avisos ha creado. */
+async function remindPerson(recipient: string, tasks: WaitingTask[], now: Date, failures: Failures): Promise<number> {
   let sent = 0;
-  for (const task of rows) {
-    // Días naturales en la zona de la app: la misma cuenta que resalta la tarjeta del tablero.
-    const days = calendarDaysSince(task.columnEnteredAt, now, tz);
-    if (days < (task.column.waitingDays ?? DEFAULT_WAITING_DAYS)) continue;
-    // Con el apagado en marcha no se reclama nada más (lo que quede sale en la primera pasada del proceso nuevo).
+  const outside: string[] = [];
+  for (const task of tasks) {
     if (isShuttingDown()) break;
-    // Reclamar, avisar y, si falla, liberar: juntos como trabajo en curso, para que un apagado a mitad lo espere (dentro de
-    // su plazo) en vez de salir con la tarea marcada como avisada sin haber avisado.
-    sent += await trackInFlight(() => remindOne(task, days, now, failures));
+    sent += await remindOne(recipient, task, now, failures, outside);
   }
+  await deliver(outside).catch((err) => console.error("[waiting] envío", err));
   return sent;
 }
 
 /** Reclama la tarea, avisa y devuelve a cuántos; si falla, libera la reclamación para la siguiente pasada. */
-async function remindOne(task: { id: string; projectId: string; columnId: string; assigneeId: string | null; createdById: string | null }, days: number, now: Date, failures: Failures): Promise<number> {
+async function remindOne(recipient: string, task: WaitingTask, now: Date, failures: Failures, outside: string[]): Promise<number> {
   let claimed = false;
   try {
-    // Se reclama la tarea antes de avisar: dos procesos a la vez (o una pasada solapada) no envían dos veces.
-    const claim = await db.task.updateMany({ where: { id: task.id, columnId: task.columnId, waitingNotifiedAt: null }, data: { waitingNotifiedAt: now } });
+    // Se reclama la tarea antes de avisar: dos procesos a la vez (o una pasada solapada) no envían dos veces. Si entretanto ha
+    // cambiado de columna o de responsable, se queda para la siguiente pasada.
+    const claim = await db.task.updateMany({ where: { id: task.id, columnId: task.columnId, assigneeId: task.assigneeId, archivedAt: null, waitingNotifiedAt: null }, data: { waitingNotifiedAt: now } });
     if (!claim.count) return 0;
     claimed = true;
-    const recipient = task.assigneeId ?? task.createdById;
     if (!recipient) return 0;
-    const r = await notifyTask({ type: "WAITING", actorId: null, taskId: task.id, projectId: task.projectId, recipientIds: [recipient], excerpt: String(days), immediate: true });
+    const r = await notifyTask({ type: "WAITING", actorId: null, taskId: task.id, projectId: task.projectId, recipientIds: [recipient], excerpt: String(task.days), collect: outside });
     return r.recipients.length;
   } catch (err) {
     console.error("[waiting]", err);

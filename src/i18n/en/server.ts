@@ -237,6 +237,7 @@ export const server: Record<string, string> = {
   "Recordatorios de tareas en espera": "Reminders for waiting tasks",
   "{task} sigue esperando respuesta": "{task} is still waiting for a reply",
   "Lleva {n} d en espera": "Waiting for {n} d",
+  "{n} tareas siguen esperando respuesta": "{n} tasks are still waiting for a reply",
   "semana": "week",
   "columna": "column",
   "Por día": "By day",
