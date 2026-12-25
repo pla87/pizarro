@@ -125,6 +125,8 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 114 | 13 · Quien mantiene | Logs de copias, exportaciones y calendario con uno solo | «1 tareas», «1 ficheros» | En singular | baja | arreglado | 548c5ff1 |
 | 115 | 7 · Zoom | Administración → Ajustes con una ruta de ficheros larga, a 320 px | Se salía de la pantalla | Se parte | baja | arreglado | 548c5ff1 |
 | 116 | 2 · Recién registrado, en el móvil con mala red | «Nueva contraseña» u «Olvidé mi contraseña»: pulsar antes de que cargue la página del todo | Se recargaba vacía, sin decir nada, y dejaba el email en la dirección | Se envía en cuanto carga | baja | arreglado | eb6e6c02 |
+| 117 | 2 · Directora de una academia | Poner el rol «Rutinas» a una columna que ya tiene tareas que se repiten y terminar una | La siguiente nacía en la primera columna del tablero | En la de rutinas, o en su destino | media | arreglado | 6d7e717d |
+| 118 | 10 · Hacker con cuenta normal | Seguridad, en privado | Seguridad, en privado | Seguridad, en privado | alta | arreglado | 68cb60e8 |
 
 ## Textos que conviene revisar (no se tocan: los decide el propietario)
 
