@@ -9,6 +9,7 @@ import { draftSlot, type DraftSlot } from "./draft-storage";
 export { clearDraftsOnLogout, editDraftKey, latestEditDraft, readDraft, readEditDraft, type EditTaskDraft } from "./draft-storage";
 export { purgeExpiredCommentDrafts, readCommentDraft, saveCommentDraft, type CommentDraft } from "./draft-storage";
 export { bulkDraftKey, commentDraftKey, readBulkDraft, storedRetryKeys, subtaskDraftKey, type BulkTaskDraft } from "./draft-storage";
+export { readReleaseDraft, releaseDraftKey, type ReleaseDraft } from "./draft-storage";
 export { readCommentEditDraft, readSubtaskDraft, saveCommentEditDraft, saveSubtaskDraft, type CommentEditDraft } from "./draft-storage";
 
 // Borradores locales de las tareas que se están creando (una o varias) o editando: se guardan cada 5 s en el

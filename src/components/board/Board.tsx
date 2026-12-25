@@ -77,7 +77,7 @@ import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from
 import { TaskCard } from "./TaskCard";
 import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
-import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft } from "./drafts";
+import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, readReleaseDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft, type ReleaseDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
 import { BACKUP_CHECK_MS, backupRefreshDue, channelHealthy, channelStalled, cursorChecked, shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { cardCount } from "./count-texts";
@@ -400,7 +400,13 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const [importing, setImporting] = useState<{ text: string } | null>(null);
   // «Varias tareas» en el hueco del segundo diálogo (a la derecha, con selector de proyecto).
   const [secondBulk, setSecondBulk] = useState(false);
-  const [release, setRelease] = useState<{ taskIds: string[]; preselected: string[] } | null>(null);
+  const [release, setRelease] = useState<{ taskIds: string[]; preselected: string[]; draft?: ReleaseDraft } | null>(null);
+  /** «Generar release» con el texto que se quedó a medias (`false` si no hay). */
+  const resumeRelease = useCallback((): boolean => {
+    const draft = readReleaseDraft(data.currentUserId, data.project.id);
+    if (draft) setRelease({ taskIds: draft.taskIds, preselected: draft.tasks.map((x) => x.taskId), draft });
+    return !!draft;
+  }, [data.currentUserId, data.project.id]);
   const [mobileColumn, setMobileColumn] = useState<string | null>(null);
   // Arrastrar archivos del escritorio sobre «Nueva tarea» abre el diálogo con ellos adjuntos.
   const [dropNew, setDropNew] = useState(false);
@@ -500,8 +506,8 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       }
       const created = readDraft<NewTaskDraft>(newDraftKey(data.currentUserId, data.project.id));
       if (created) setNewTask({ draft: created });
-      // Con una tarea que reabrir, la lista espera a la próxima vez que se abra «Varias tareas».
-      else if (!edit && !initialTaskId && readBulkDraft(data.currentUserId, data.project.id)) openBulk();
+      // Con una tarea que reabrir, la release y la lista esperan a la próxima vez que se abra «Generar release» o «Varias tareas».
+      else if (!edit && !initialTaskId && !resumeRelease() && readBulkDraft(data.currentUserId, data.project.id)) openBulk();
     });
     return () => cancelAnimationFrame(frame);
     // Solo al abrir el tablero.
@@ -1395,6 +1401,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       revealTask,
       hiddenByFilter,
       openRelease: (columnId) => {
+        if (resumeRelease()) return;
         // Las evergreen van siempre incluidas y preseleccionadas (se pueden desmarcar en el diálogo).
         const { baseItems: base, evergreenByColumn: evergreen } = latest.current;
         // Sin las copias provisionales (aún no existen en el servidor).
@@ -1476,7 +1483,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
       settle,
       refresh,
     }),
-    [setTasks, revealTask, hiddenByFilter, project, users, data.currentUserId, deliverables, kinds, data.cardStyle, data.editorMode, dragHandle, google, data.today, data.canManageMembers, stableColumns, stableLabels, stores, getTask, track, trackRaw, settle, refresh, patchTask, upsertTask, cardActions, confirmLeaveReview, moveTurns],
+    [setTasks, revealTask, hiddenByFilter, resumeRelease, project, users, data.currentUserId, deliverables, kinds, data.cardStyle, data.editorMode, dragHandle, google, data.today, data.canManageMembers, stableColumns, stableLabels, stores, getTask, track, trackRaw, settle, refresh, patchTask, upsertTask, cardActions, confirmLeaveReview, moveTurns],
   );
 
   // --- Movimiento masivo ------------------------------------------------------
@@ -2520,6 +2527,7 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
           <ReleaseDialog
             tasks={release.taskIds.map((id) => taskById.get(id)).filter((t): t is BoardTask => !!t)}
             preselected={release.preselected}
+            saved={release.draft}
             hiddenByFilter={matchingIds ? release.taskIds.filter((id) => !matchingIds.has(id)).length : 0}
             templates={data.templates}
             projectTemplates={data.projectTemplates}
