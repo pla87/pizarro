@@ -220,6 +220,7 @@ export const server: Record<string, string> = {
   "Estado": "Status",
   "Carga por persona": "Workload by person",
   "Terminadas en los últimos {n} días": "Completed in the last {n} days",
+  "Archivada": "Archived",
   "Últimas releases": "Latest releases",
   "Nº": "No.",
   "Fecha": "Date",

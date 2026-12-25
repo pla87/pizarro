@@ -552,7 +552,7 @@ Está pensado para leerse de un vistazo; cada sección sale solo si tiene conten
 - **Plazos:** vencidos y próximos 14 días.
 - **Entregables:** el avance cuenta las tareas archivadas como hechas y no cuenta las tareas fijas, igual en el calendario y en el informe PDF. Una tarea que se repite conserva el entregable en su siguiente aparición salvo que su fecha ya haya pasado. Fecha objetivo, avance y estado (*Completado*, *En plazo*, *En riesgo* —vence en 7 días o menos con menos del 75 % hecho—, *Retrasado*, *Sin fecha* o *Sin tareas*).
 - **Carga por persona:** pendientes y vencidas de cada una (las cabeceras salen en el idioma del informe).
-- **Terminadas en los últimos 14 días.**
+- **Terminadas en los últimos 14 días**, también las que ya se han archivado (en *Columna* pone *Archivada*).
 - **Últimas releases:** las cinco últimas, con su número (R32), título, fecha y tareas.
 - **Compartidas fuera:** si el proyecto tiene activado *Compartir fuera* (ver 3.3), una línea en la cabecera nombra sus columnas compartidas con el estado del enlace («Compartidas fuera: «Proveedor» (enlace activo, caduca el 25 dic)», «enlace caducado» o «web sin generar»), y en *Pendiente* su título añade «· compartida fuera». Nunca sale la dirección.
 

@@ -44,6 +44,8 @@ export interface ReportInput {
      */
     evergreen?: boolean;
   }[];
+  /** Terminadas hace poco y ya archivadas: solo cuentan para «Terminadas en los últimos 14 días». */
+  archivedDone?: { title: string; kind: string; doneAt: string }[];
   /**
    * `progress`: total y hechas contadas en la BD (deliverableProgressByIds), con las archivadas, que no están en `tasks`.
    * Sin él, se cuentan las de `tasks` con el mismo criterio (deliverableProgress).
@@ -318,13 +320,15 @@ export function buildReport(fullInput: ReportInput, tr: T = esT): Report {
     upcoming: upcomingShown,
     people: [...peopleMap.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name)),
     types: kindNames.map((kind) => ({ label: kind, open: sum(openRows.filter((r) => r.kind === kind), (r) => r.count) })).filter((x) => x.open > 0),
-    recentDone: input.tasks
+    recentDone: [
       // Fecha de cierre (historial); sin ella (p. ej. creada ya terminada), la última modificación.
-      .map((t) => ({ t, at: t.doneAt ?? t.updatedAt }))
-      .filter(({ t, at }) => isDone(t) && at && daysBetween(isoInZone(new Date(at), input.timeZone ?? "UTC"), today) <= RECENT_DONE_DAYS)
+      ...input.tasks.filter(isDone).map((t) => ({ at: t.doneAt ?? t.updatedAt, task: toReportTask(t) })),
+      ...(input.archivedDone ?? []).map((t) => ({ at: t.doneAt, task: { title: t.title, kind: t.kind, column: tr("Archivada"), assignee: null, dueDate: null, daysLeft: null, checklist: null, done: true } })),
+    ]
+      .filter(({ at }) => at && daysBetween(isoInZone(new Date(at), input.timeZone ?? "UTC"), today) <= RECENT_DONE_DAYS)
       .sort((a, b) => b.at!.localeCompare(a.at!))
       .slice(0, RECENT_DONE_MAX)
-      .map(({ t }) => toReportTask(t)),
+      .map(({ task }) => task),
     releases: input.releases,
     fields: fields && { ...fields, rows: fieldRows },
     omittedTasks: fullInput.counts ? Math.max(0, total + counts.fixed - fullInput.tasks.length) : 0,
