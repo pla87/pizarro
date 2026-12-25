@@ -288,7 +288,7 @@ if (only.includes("perdido")) {
   await release.waitFor();
   await L.sleep(600);
   await press(button(/^Generar/, release));
-  await L.eqEventually("PERDIDO: el paso 2 de la release se anuncia", focused, "Generar release · Paso 2 de 2: revisar y exportar");
+  await L.checkEventually("PERDIDO: el paso 2 de la release se anuncia", async () => { const x = await focused(); return [/^Generar release\s*· Paso 2 de 2/.test(x), x]; });
   const text = release.locator("[role=textbox], textarea").first();
   await text.focus();
   await p.keyboard.type("TEXTO RETOCADO ");

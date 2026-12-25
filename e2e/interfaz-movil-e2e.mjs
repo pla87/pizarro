@@ -148,7 +148,7 @@ if (only.includes("atras")) {
   await L.seedTasks(COL.doing, ["Vencida"]);
   await L.q(`UPDATE "Task" SET "dueDate" = CURRENT_DATE - 3 WHERE title='Vencida'`);
   const [me] = await L.q(`SELECT id FROM "User" WHERE email=$1`, [L.ADMIN]);
-  await L.q(`INSERT INTO "Project"(id,name,description,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ('mv_otro','Otro proyecto','',true,$1,999960,NOW())`, [me.id]);
+  await L.q(`INSERT INTO "Project"(id,name,description,"isPrivate","privateOwnerId",position,"updatedAt") VALUES ('mv_otro','Otro proyecto','',true,$1,999960,NOW()) ON CONFLICT DO NOTHING`, [me.id]);
   await L.q(`INSERT INTO "ProjectMember"("projectId","userId") VALUES ('mv_otro',$1) ON CONFLICT DO NOTHING`, [me.id]);
   try {
     const s = await L.session({ viewport: PHONE, mobile: true });

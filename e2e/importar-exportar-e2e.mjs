@@ -895,6 +895,7 @@ if (only.includes("avisos")) {
   };
   await page.route("**/api/transfer-jobs**", (route) => route.fulfill({ json: { jobs: [done] } }));
   await page.route("**/api/transfer-jobs/e2eavisos**", (route) => route.fulfill({ json: { ok: true } }));
+  await L.q(`UPDATE "User" SET role='ADMIN' WHERE email=$1`, [L.ADMIN]); // importar proyectos es de administradores
   await page.reload();
   await L.checkEventually("AVISOS: el aviso dice que algo no ha entrado y dónde está", async () => { const a = await alerts(page); return [a.includes("Proyecto «Traído» importado, pero algo no ha entrado") && a.includes("Importaciones recientes"), a]; });
   await page.locator("aside").first().locator("button[aria-haspopup]").first().click();
@@ -903,6 +904,7 @@ if (only.includes("avisos")) {
   const row = page.getByTestId("transfer-row");
   await row.getByText("2 avisos: qué no se ha importado").click();
   await L.checkEventually("AVISOS: se despliegan la persona sin emparejar y el aviso", async () => { const x = await row.innerText(); return [x.includes("Persona Inventada") && x.includes("2 tarjetas no tenían título"), x]; });
+  await L.q(`UPDATE "User" SET role='MEMBER' WHERE email=$1`, [L.ADMIN]);
   L.assertNoErrors("AVISOS", [s]);
   await s.ctx.close();
 }
