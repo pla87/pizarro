@@ -118,6 +118,11 @@ test("JSON de una IA: solo algunos campos, envuelto en { task }, o en una lista 
   assert.deepEqual(parseTaskJson('{"title":"T","assignee":"Ana","type":null,"column":null}'), { kind: "task", task: { title: "T", assignee: { name: "Ana" } }, problems: [] });
 });
 
+test("importes de una IA: el símbolo del euro delante o detrás; en otra moneda no se adivina y se dice", () => {
+  const cost = (v: string) => { const p = parseTaskJson(JSON.stringify({ title: "Vale", cost: v })); return p.kind === "task" && (p.task.cost ?? p.problems); };
+  assert.deepEqual(["99,90 €", "1.234,56 €", "€1,234.56", "€ 99,90", "$1,234.56"].map(cost), ["99.90", "1234.56", "1234.56", "99.90", ["cost"]]);
+});
+
 test("valores que no se entienden: el campo se omite y se anota, el resto se lee", () => {
   const parsed = parseTaskJson(JSON.stringify({ format: "pizarro.task", title: "Vale", dueDate: "mañana", priority: "altísima", cost: -3, subtasks: 5, labels: { a: 1 }, recurrence: "a veces", assignee: 7, startDate: "2026-02-31" }));
   assert.equal(parsed.kind, "task");

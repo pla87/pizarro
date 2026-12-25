@@ -312,7 +312,21 @@ export interface CsvOptions {
 export const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocible (título, title, name, summary…). Revisa la cabecera de la primera fila.";
 
 /** Texto del error de unas comillas sin cerrar, para parseCsv. */
-export const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
+const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
+
+/**
+ * Las filas de un CSV. Un importe escrito a mano sin comillas («Pintar,99,90 €», «Lijar,$1,234.56») se parte en dos campos y
+ * entraba 99 (o 1): en una fila a la que le sobra justo uno, se junta otra vez si así es un importe con su moneda.
+ */
+export function readCsvRows(text: string, t: T): string[][] {
+  const rows = parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t)); // + la cabecera
+  const cost = rows.length && (sepLine(text)?.sep ?? detectDelimiter(text)) === "," ? mapHeaders(rows[0]!).columns.cost?.[0] : undefined;
+  if (cost === undefined) return rows;
+  return rows.map((row) => {
+    const joined = `${row[cost]},${row[cost + 1]}`;
+    return row.length === rows[0]!.length + 1 && /\p{Sc}|eur/iu.test(joined) && parseAmount(joined, null).value ? [...row.slice(0, cost), joined, ...row.slice(cost + 2)] : row;
+  });
+}
 
 /** «☐ Comprar pan»: la casilla de una lista (de Google Docs, por ejemplo) no es del título; marcada, dice que está hecha. */
 const TITLE_BOX = new RegExp(`^\\s*${BOX}(?=\\s*\\S)`);

@@ -449,6 +449,16 @@ describe("CSV: tablero", () => {
     assert.match(plain.warnings.join(), /«horas»/);
   });
 
+  test("un importe con coma escrito a mano sin comillas en un CSV con comas no se queda en 99 €", () => {
+    const costs = (text: string) => csv(text).tasks.map((x) => [x.title, x.cost, x.client]);
+    assert.deepEqual(costs("tarea,coste,cliente\nA,99,90 €,Acme\nB,1.234,56 €,Acme\nC,$1,234.56,Acme\nD,5 €,Acme\nE,\"99,90 €\",Acme\n"), [
+      ["A", "99.90", "Acme"], ["B", "1234.56", "Acme"], ["C", "1234.56", "Acme"], ["D", "5.00", "Acme"], ["E", "99.90", "Acme"],
+    ]);
+    // Sin moneda no se sabe si es un importe partido u otra columna de más, y con otro separador la coma no parte nada.
+    assert.deepEqual(costs("tarea,coste,cliente\nA,99,90,Acme\n"), [["A", "99.00", "90"]]);
+    assert.deepEqual(costs("tarea;coste\nA;5 €;10\nB;99,90 €\n"), [["A", "5.00", null], ["B", "99.90", null]]);
+  });
+
   test("coste u horas que no se entienden: vacíos y con aviso; en otra moneda, entran y se dice", () => {
     const b = csv("título;coste;horas reales\nA;-3;3d\nB;gratis;1:75\nC;99999999999;4\n");
     assert.deepEqual(b.tasks.map((x) => [x.cost, x.actualHours]), [[null, null], [null, null], [null, "4.00"]]);

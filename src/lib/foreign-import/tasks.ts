@@ -21,7 +21,7 @@ import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
 import type { TaskJsonInput } from "../task-json";
 import { labelKey } from "../name-spaces";
-import { foreignPriority, isDoneCell, mapHeaders, NO_TITLE_COLUMN, parseCsv, openQuoteText, parseCsvRows, sepLine, type CsvOptions } from "./csv";
+import { foreignPriority, isDoneCell, mapHeaders, NO_TITLE_COLUMN, parseCsv, parseCsvRows, readCsvRows, sepLine, type CsvOptions } from "./csv";
 import { cleanMarkdown, cleanName, cleanTitle, fold, mdLink, parseDay, safeHttpUrl } from "./text";
 import { parseTrello } from "./trello";
 import { FOREIGN_LIMITS, type ForeignBoard } from "./types";
@@ -665,7 +665,7 @@ export function assertCsvHeader(head: string): void {
 
 /** Un CSV de otro Kanban para crear un proyecto con él: con los mismos retoques de cada herramienta, y también las tareas terminadas. */
 export function parseCsvBoard(text: string, opts: Pick<CsvOptions, "t" | "timeZone" | "locale" | "fileName">): ForeignBoard {
-  const rows = parseCsv(text, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(opts.t)); // + la cabecera
+  const rows = readCsvRows(text, opts.t);
   const norm = rows.length ? normalizeCsv(rows, opts.t, { keepDone: true }) : { rows, warnings: [] };
   const board = parseCsvRows(norm.rows, { ...opts, handled: READ_HEADERS, parentRows: norm.parentRows, warnCompleted: true });
   return { ...board, warnings: [...norm.warnings, ...board.warnings] };
@@ -675,7 +675,7 @@ export function parseCsvBoard(text: string, opts: Pick<CsvOptions, "t" | "timeZo
 function readForeignCsvRows(s: string, opts: ReadOptions, source: ForeignTasksRead["source"]): ForeignTasksRead {
   const { t } = opts;
   try {
-    const rows = parseCsv(s, undefined, FOREIGN_LIMITS.csvRows + 1, openQuoteText(t));
+    const rows = readCsvRows(s, t);
     const norm = normalizeCsv(rows, t, { isDoneColumn: opts.isDoneColumn });
     // Todas estaban terminadas: lo dice su aviso, no un «El CSV no tiene filas».
     if (norm.rows.length < 2 && norm.warnings.length) return { source, tasks: [], warnings: norm.warnings };

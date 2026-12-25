@@ -310,7 +310,7 @@ function decimal(v: unknown): string | null | undefined {
   if (v === null) return null;
   if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? String(Math.round(v * 100) / 100) : undefined;
   if (typeof v !== "string" || v.length > SHORT_TEXT_MAX) return undefined;
-  const s = plainDecimal(v.trim().replace(/\s*(€|eur|h|horas?|hours?)$/i, ""));
+  const s = plainDecimal(v.trim().replace(/^€\s*|\s*(€|eur|h|horas?|hours?)$/gi, ""));
   if (s === "") return null;
   return /^\d+(\.\d+)?$/.test(s) ? s : undefined;
 }
