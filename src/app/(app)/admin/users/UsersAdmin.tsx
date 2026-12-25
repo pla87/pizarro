@@ -32,6 +32,8 @@ interface UserRow {
   role: Role;
   active: boolean;
   mustChangePassword: boolean;
+  /** Ya se le forzó el cambio de contraseña y ese enlace aún vale (forzarlo otra vez lo anula). */
+  resetPending: boolean;
   twoFactor: boolean;
   googleLinked: boolean;
   googleRelinkBlocked: boolean;
@@ -359,27 +361,27 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useActionTransition();
-  const [link, setLink] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; replaced: boolean } | null>(null);
   const run = (copyLink: boolean) =>
     start(async () => {
       const res = await forcePasswordChange(user.id, { copyLink });
       if (!res.ok) return toast(res.error, "error");
       router.refresh();
       if (res.data.mailFailed) toast(t("No se pudo enviar el email: pásale el enlace."), "error");
-      if (res.data.link) return setLink(res.data.link);
-      toast(res.data.emailed ? t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email") : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
+      if (res.data.link) return setLink({ url: res.data.link, replaced: res.data.replaced });
+      toast(res.data.emailed ? (res.data.replaced ? t("Le hemos enviado otro enlace por email: el que ya tenía ha dejado de valer") : t("Cambio forzado: su contraseña ya no vale, se han cerrado sus sesiones y le hemos enviado un enlace por email")) : t("Cambio forzado: su contraseña ya no vale y se han cerrado sus sesiones"));
       onClose();
     });
   if (link) {
     return (
       <Modal open onClose={onClose} title={t("Enlace para {name}", { name: user.name })} size="sm">
         <div className="space-y-3 text-sm">
-          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}</p>
-          <input className="input font-mono text-xs" value={link} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
+          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}{link.replaced && <> {t("El que ya tenía ha dejado de valer: solo sirve este.")}</>}</p>
+          <input className="input font-mono text-xs" value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
           <p className="text-amber-700 dark:text-amber-300">{t("Envíaselo por un canal de confianza; caduca en 30 minutos y sirve una sola vez. No volverá a mostrarse.")}</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={onClose}>{t("Cerrar")}</button>
-            <button type="button" className="btn-primary" onClick={async () => ((await copyText(link)) ? toast(t("Enlace copiado")) : toast(t("No se pudo copiar"), "error"))}>{t("Copiar enlace")}</button>
+            <button type="button" className="btn-primary" onClick={async () => ((await copyText(link.url)) ? toast(t("Enlace copiado")) : toast(t("No se pudo copiar"), "error"))}>{t("Copiar enlace")}</button>
           </div>
         </div>
       </Modal>
@@ -399,6 +401,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
           {t("Su contraseña dejará de valer al momento y se cerrarán sus sesiones.")}{" "}
           <InfoTip topic={t("Forzar cambio de contraseña")}>{t("También se anulan los enlaces que tuviera pendientes. Tú no escribes ninguna contraseña.")}</InfoTip>
         </p>
+        {user.resetPending && <p className="text-amber-700 dark:text-amber-300">{t("Ya se le pidió antes y aún tiene un enlace que vale. Si sigues, ese dejará de valer y solo servirá el nuevo.")}</p>}
         <p className="text-slate-500">
           {emailAvailable
             ? t("Le llegará un enlace por email (válido 30 minutos) para elegir otra.")

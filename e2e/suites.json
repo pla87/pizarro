@@ -552,6 +552,7 @@
       "src/lib/my-tasks-server.ts"
     ],
     "interfaz-textos-e2e": [
+      "src/app/(app)/admin/users/**",
       "src/i18n/**",
       "src/app/(app)/settings/EmailNoticesSection.tsx",
       "src/app/(app)/settings/PushSection.tsx",

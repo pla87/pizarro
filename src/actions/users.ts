@@ -387,7 +387,7 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
   return runAction({ name: "users.forcePasswordChange", args: [userId, !!opts?.copyLink] }, async () => {
     const admin = await requireAdmin();
     if (!rateLimit(`force-password:${admin.id}`, 20, 15 * 60_000)) throw new AppError("Demasiados intentos. Espera unos minutos.");
-    const user = await db.user.findUnique({ where: { id: v.id.parse(userId) }, select: { id: true, name: true, email: true, locale: true, active: true } });
+    const user = await db.user.findUnique({ where: { id: v.id.parse(userId) }, select: { id: true, name: true, email: true, locale: true, active: true, mustChangePassword: true } });
     if (!user) throw notFound();
     // Con la cuenta desactivada no se puede entrar ni usar el enlace.
     if (!user.active) throw new AppError("La cuenta está desactivada: actívala antes de forzar el cambio de contraseña.");
@@ -396,6 +396,8 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
     if (await invitePending(user.id)) throw new AppError("Esta persona aún no ha aceptado la invitación: reenvíasela en lugar de forzar el cambio.");
     // Sin email (o si el admin lo pide) el enlace no se envía: se le devuelve para que lo pase por otro canal.
     const showLink = !emailEnabled() || !!opts?.copyLink;
+    // Ya se le había pedido y ese enlace aún valía: se dice, porque quizá lo tenga en la mano y deja de servir.
+    const replaced = user.mustChangePassword && (await db.authToken.count({ where: { userId: user.id, purpose: "PASSWORD_RESET", usedAt: null, expiresAt: { gt: new Date() } } })) > 0;
     // Fuera de la transacción: bcrypt tarda (~0,1 s). El valor aleatorio se descarta enseguida.
     const passwordHash = await hashPassword(randomBytes(32).toString("base64url"));
     await db.$transaction([
@@ -421,7 +423,7 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
     if (showLink) {
       const token = await issueAuthToken(user.id, "PASSWORD_RESET");
       describeAction("Generó un enlace de restablecimiento de contraseña para «{name}»", { name: user.name });
-      return { emailed: false, mailFailed: false, link: `${appUrl()}/reset/${token}` as string | null };
+      return { emailed: false, mailFailed: false, link: `${appUrl()}/reset/${token}` as string | null, replaced };
     }
     const link = `${appUrl()}/reset/${await issueAuthToken(user.id, "PASSWORD_RESET")}`;
     try {
@@ -430,10 +432,10 @@ export async function forcePasswordChange(userId: string, opts?: { copyLink?: bo
       // La contraseña ya no vale: se devuelve el enlace para pasarlo a mano, como al crear la cuenta.
       logMailError("[users] enlace de restablecimiento", err);
       describeAction("Forzó el cambio de contraseña de «{name}»{how}", { name: user.name, how: { k: " (falló el email; queda el enlace para pasarlo a mano)" } });
-      return { emailed: false, mailFailed: true, link: link as string | null };
+      return { emailed: false, mailFailed: true, link: link as string | null, replaced };
     }
     describeAction("Forzó el cambio de contraseña de «{name}» y le envió el enlace por email", { name: user.name });
-    return { emailed: true, mailFailed: false, link: null as string | null };
+    return { emailed: true, mailFailed: false, link: null as string | null, replaced };
   });
 }
 

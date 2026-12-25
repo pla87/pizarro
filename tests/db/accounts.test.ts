@@ -234,6 +234,24 @@ describe("contraseñas y cambio forzado", () => {
     assert.ok(!JSON.stringify(log).includes(token), "el token no queda en el registro");
   });
 
+  test("forcePasswordChange por segunda vez: dice que el enlace anterior ha dejado de valer, si aún valía", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const target = await makeUser();
+    await loginAs(target); // ya ha entrado: no es una invitación pendiente
+    await db.knownDevice.create({ data: { userId: target.id, deviceHash: `dispositivo-${target.id}` } });
+    await loginAs(admin);
+    // Un enlace que pidió la propia persona no es un cambio forzado.
+    await issueAuthToken(target.id, "PASSWORD_RESET");
+    const first = expectOk(await forcePasswordChange(target.id, { copyLink: true }));
+    assert.equal(first.replaced, false);
+    const second = expectOk(await forcePasswordChange(target.id, { copyLink: true }));
+    assert.equal(second.replaced, true);
+    assert.equal(await findUsableToken(first.link!.split("/reset/")[1]!, ["PASSWORD_RESET"]), null, "el primero ya no vale");
+    // Caducado, ya no servía: no hay nada que avisar.
+    await db.authToken.updateMany({ where: { userId: target.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal(expectOk(await forcePasswordChange(target.id, { copyLink: true })).replaced, false);
+  });
+
   // Antes la invitación pendiente seguía valiendo hasta 72 h: quien la tuviera elegía la contraseña y entraba, aunque la
   // pantalla dice que se anulan los enlaces pendientes.
   // Una invitación sin aceptar no tiene contraseña que forzar: la interfaz no lo ofrece y el servidor tampoco lo acepta.
