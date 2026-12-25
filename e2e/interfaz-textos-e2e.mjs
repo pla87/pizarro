@@ -315,6 +315,8 @@ if (only.includes("traductor")) {
   for (const path of ["/privacy", "/terms", "/licencia", "/presentacion"]) {
     await page.goto(`${L.BASE}${path}`);
     await page.locator("[translate=yes]").first().waitFor({ timeout: 20000 });
+    // Con el texto de fábrica, las dos páginas legales también dicen de cuándo es (la política promete su fecha).
+    if (path === "/privacy" || path === "/terms") L.eq(`LEGAL: ${path} enseña la fecha del texto de fábrica`, /^Última actualización: \d{1,2} de \p{L}+ de \d{4}$/u.test((await page.getByTestId("legal-updated").innerText()).trim()), true);
     const n = await translate();
     L.check(`TRADUCTOR: ${path} sí se puede traducir`, n > 5, String(n));
   }
