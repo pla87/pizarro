@@ -1338,3 +1338,11 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 9. **Reloj del servidor** (solo en un servidor de prueba propio, que lleve más de 10 minutos encendido): adelanta la hora un día. En un
    minuto o dos, *Administración* lo dice, con un punto en el menú. Vuelve a ponerla bien y quita el aviso con la X.
 10. **Móvil estrecho, Ajustes → Tablero** con una etiqueta de 60 letras sin espacios: la página no se desplaza a lo ancho y «Borrar» se ve.
+11. **Teléfono con muesca, Pizarro instalado en la pantalla de inicio:** la cabecera no queda debajo de la hora ni de la cámara, y el menú
+    lateral tampoco.
+12. **Android con el teclado abierto:** en *Nueva tarea*, provoca un aviso (por ejemplo, sin conexión) con el cursor en el título: el aviso
+    sale debajo, sin taparlo.
+13. **Ctrl+Z pulsado** en el tablero tras mover tres tarjetas: vuelve solo la última. Suelta y pulsa otra vez: la anterior.
+14. **Tablero:** suelta la última tarjeta de una columna sobre el nombre de esa misma columna: queda la primera.
+15. **Descripción con barra:** pega un error con varias líneas sangradas (de una consola): entra en un recuadro de código, sin líneas en
+    blanco de más.

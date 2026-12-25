@@ -300,7 +300,7 @@ Dos cosas distintas, configurables desde Pizarro (como administrador) sin editar
 - *Gmail de un administrador (uso familiar):* activa la verificación en dos pasos en esa cuenta de Google, crea una contraseña de aplicación en `myaccount.google.com/apppasswords` y pégala en Pizarro junto con la dirección de Gmail (usa `smtp.gmail.com`, puerto 465, SSL/TLS).
 - *Servicio de correo de la empresa:* elige el proveedor y Pizarro rellena servidor, puerto y conexión; tú pones usuario y contraseña (cada preajuste explica cuáles). Disponibles: Google Workspace (buzón con contraseña de aplicación en `smtp.gmail.com:465`, o relay en `smtp-relay.gmail.com:587`), Brevo, Mailchimp Transactional (Mandrill), SendGrid (usuario `apikey`), Amazon SES (cambia la región), Mailgun y Outlook/Microsoft 365 (`smtp.office365.com:587`).
 
-El botón *Enviar email de prueba* manda un mensaje a tu dirección. Equivalente por variables (una contraseña con `$`, entre comillas simples: `SMTP_PASS='a$b'`): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. Con las variables, el puerto `465` usa TLS directo y cualquier otro (`587`) exige STARTTLS: si el servidor no lo ofrece, el email no sale (la contraseña y los enlaces de acceso no viajan en claro). Un servidor en la propia máquina (`localhost`, `127.0.0.1`, `::1`) puede ir sin cifrar; para otro sin TLS (un relay de la misma red privada), define `SMTP_ALLOW_PLAINTEXT=1` sabiendo que todo irá en claro. Si cambias el servidor, el puerto o el usuario, hay que escribir la contraseña de nuevo.
+El botón *Enviar email de prueba* manda un mensaje a tu dirección. Equivalente por variables (una contraseña con `$`, entre comillas simples: `SMTP_PASS='a$b'`): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. Con las variables, el puerto `465` usa TLS directo y cualquier otro (`587`) exige STARTTLS: si el servidor no lo ofrece, el email no sale (la contraseña y los enlaces de acceso no viajan en claro). Un servidor en la propia máquina (`localhost`, `127.0.0.1`, `::1`) puede ir sin cifrar o con un certificado propio, sin firmar; para otro sin TLS (un relay de la misma red privada), define `SMTP_ALLOW_PLAINTEXT=1` sabiendo que todo irá en claro. Si cambias el servidor, el puerto o el usuario, hay que escribir la contraseña de nuevo.
 
 **2. Acceso con Google** (entrar con «Iniciar sesión con Google» las personas que ya existen en Pizarro con el mismo email; también conecta Docs, Sheets y Slides). No envía emails. Necesita `APP_URL` en `.env` (la dirección pública, con `https://`). Antes de empezar decide con qué dirección van a entrar tus usuarios (la del servidor o un dominio propio): ver 3.7, «Paso 0». Integraciones muestra arriba la «Dirección pública de Pizarro» (`APP_URL`) y avisa si estás entrando por otra distinta. En *Administración → Integraciones → Acceso con Google* hay una guía desplegable, un paso por pantalla de Google Cloud, con las direcciones y el dominio listos para copiar. Resumen (Google Cloud usa ahora la interfaz «Google Auth Platform»: Overview, Branding, Audience, Clients, Data Access, Verification Center y Settings):
 
@@ -391,6 +391,8 @@ Las claves de acceso nunca aparecen en la página ni en los logs. Todo lo que se
 
 En **Railway**, pon las variables `BACKUP_S3_*` en *Variables* del servicio de Pizarro (sin comillas; `BACKUP_S3_PREFIX=pizarro` para usar el mismo prefijo que el `.env` del servidor, que por defecto en el código es vacío) y vuelve a desplegar.
 
+Con más de una instalación de Pizarro, da a cada una su propio `BACKUP_S3_PREFIX` (o su propio bucket): así cada una limpia solo sus copias antiguas.
+
 **Cloudflare R2: protege las copias con una retención.** En el bucket, *Settings → Bucket Lock Rules → Add rule*, con el prefijo de las copias (`<BACKUP_S3_PREFIX>pizarro-backup-`, p. ej. `pizarro/pizarro-backup-`) y una retención de 31 días (protege las 14 diarias y al menos una mensual) y, si el espacio lo permite, otra para `<BACKUP_S3_PREFIX>files/` indefinida o de 180 días (los ficheros se suben una sola vez y los comparten todas las copias: un bloqueo por días solo protege los recientes). Nadie, ni con la clave de acceso, puede borrar ni sobrescribir lo bloqueado antes de tiempo. Pizarro funciona igual con las reglas puestas: la poda salta lo retenido, lo cuenta en *Administración → Copias de seguridad* («N objetos retenidos por el bloqueo del bucket») y lo borra cuando vence.
 
 ### 4.2 Carpeta montada (disco USB, NAS, SFTP montado)
@@ -405,8 +407,11 @@ services:
 ```
 
 Añade `BACKUP_EXTERNAL_DIR="/copias-externas"` a `.env` y `docker compose up -d`. Puedes usar a la vez S3 y una carpeta.
+
 La carpeta tiene que existir: Pizarro no la crea (si falta, la subida queda *Con error*: «La carpeta del destino externo
 no existe»), para no dejar las copias en el disco del sistema cuando el disco externo no está montado.
+Si la carpeta existe pero aparece vacía cuando ya tenía copias (el disco no está montado), tampoco copia nada en ella y lo dice:
+monta el disco y pulsa **Copiar ahora a destino externo**.
 
 ### 4.3 Copia manual (opcional)
 

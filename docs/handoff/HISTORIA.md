@@ -19,7 +19,10 @@ propietario las pidió todas al enterarse de que existían: hasta entonces solo 
 el salto del reloj se mide contra el tiempo encendido del equipo (que no depende de la hora), con 10 minutos de margen y una semana en
 Docker Desktop y WSL, donde suspender el ordenador lo parece; el aviso va en *Administración* y no por email, porque un reloj mal puesto
 es justo lo que hace fallar o repetir los envíos; en el calendario, Ctrl+Z recorre los 10 últimos cambios hechos allí, y lo que no se
-puede deshacer se salta; y en la imagen ampliada con dos dedos, un dedo vuelve a ser del navegador. Sin migraciones.
+puede deshacer se salta; y en la imagen ampliada con dos dedos, un dedo vuelve a ser del navegador. Sin migraciones. Después pidió las 21
+notas menores (67 a 87) antes de publicar. Decisiones de diseño: cada pulsación de Ctrl+Z deshace una sola cosa aunque se mantenga; un
+servidor de correo local puede llevar su propio certificado, uno de fuera no; un registro con líneas sangradas pegado en el editor con
+barra entra en un bloque de código; y si no se puede leer el resumen de la copia remota (otra `BACKUP_KEY`), se compara el tamaño.
 
 **Ronda 93 (ya aplicada, v1.87.0; sesión en la nube):** 35 mejoras del registro (`docs/BUGS-300.md`, 11 a 16, 30 a 42, 48 a 57 y
 61 a 66), elegidas una a una por el propietario. Decisiones suyas: el aviso de una asignación (y su email) sale **20 segundos después**,

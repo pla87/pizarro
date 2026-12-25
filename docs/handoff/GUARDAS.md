@@ -267,6 +267,12 @@ Una guarda nueva va a su tema, con «(Ronda N)».
 - (Ronda 93) Una página sin canal en vivo lleva `<FocusRefresh />` para ponerse al día al volver a su pestaña. (Ronda 94) No refresca con
   un diálogo abierto salvo con `withDialog` (Documentación): quien lo ponga tiene que copiar al diálogo solo lo que cambie en la lista
   (`listed` en `DocViewer`) y no pisar lo que se está escribiendo.
+- (Ronda 94) `--notice-base` (globals.css) es la altura desde la que se apilan los avisos en el móvil: con un diálogo abierto y poca
+  altura (teclado en pantalla) baja a 4.75rem para no tapar el campo Título. Un aviso nuevo se coloca con esa variable, no con un número.
+- (Ronda 94) Editor con barra: una imagen no admite la marca de enlace. `imageLink` guarda el enlace en el atributo `raw` de la imagen, y
+  `pastedImageRaw` solo lo acepta de un pegado si es exactamente una imagen o una imagen con enlace https. No ampliar esos patrones.
+- (Ronda 94) Las entidades con nombre («&copy;») se leen en `namedEntityAt`; `lt`, `gt`, `amp` y `quot` no están ahí a propósito: tienen su
+  propio trato en `normalizeEditorMarkdown`.
 - (Ronda 94) `Lightbox`: pasar de imagen con el dedo necesita `touch-pinch-zoom` en el fondo (sin él, deslizar a la derecha es el «atrás»
   del navegador). Con la vista ampliada (`visualViewport.scale`) se quita, para que un dedo la recorra.
 - (Ronda 94) `CalendarView` guarda los cambios hechos allí en `changes` (10, como el tablero). Un fallo pasajero (`RETRY_UNDO`) deja el
