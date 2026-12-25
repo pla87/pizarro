@@ -7,7 +7,7 @@ import { AppError, notFound } from "./errors";
 import { revokeGoogleToken } from "./google";
 import { logEvent } from "./log";
 import { notifyProjectsToTeam } from "./notify";
-import { purgeProject } from "./project-delete";
+import { pendingPurgeKey, purgeProject } from "./project-delete";
 import { publishChange } from "./realtime";
 import { revokeProject, revokeUser } from "./revoke";
 import { shareRevokedExcerpt } from "./notification-text";
@@ -102,7 +102,8 @@ interface EraseResult {
  * miembros (los ven los administradores, como un proyecto de equipo cuyo único miembro se ha ido; los miembros
  * desactivados que tuviera salen de él y sus tarjetas quedan sin asignar, como en removeProjectMember); queda anotado en el
  * registro de actividad. Los que vengan en `deleteProjects` (los que se le enseñaron a quien confirma) se borran después,
- * con todo lo que tienen, si siguen privados y sin miembros; si el borrado falla, pasan también a ser de equipo. Los
+ * con todo lo que tienen, si siguen privados y sin miembros; si el borrado falla, quedan marcados y lo termina el
+ * mantenimiento (purgePendingProjects): se pidió que desaparecieran, así que no pasan a ser de equipo ni los ve nadie. Los
  * privados con más miembros siguen privados, sin la persona. Los que pasan a ser de equipo se avisan a los demás
  * administradores activos (notifyProjectsToTeam). `self`: lo pide la propia persona (el mensaje va en primera
  * persona). `actor`: quién lo hace, para el registro.
@@ -149,6 +150,9 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
     }
     const toTeam = solo.filter((p) => !wanted.has(p.id)).map((p) => p.id);
     if (toTeam.length) await tx.project.updateMany({ where: { id: { in: toTeam } }, data: { isPrivate: false, privateOwnerId: null } });
+    // Los que se borran con la cuenta, marcados aquí mismo: aunque el borrado falle o el servidor se apague, se hará.
+    const marked = solo.filter((p) => wanted.has(p.id)).map((p) => ({ key: pendingPurgeKey(p.id), value: "" }));
+    if (marked.length) await tx.appState.createMany({ data: marked, skipDuplicates: true });
     await tx.taskEvent.updateMany({ where: { userId }, data: { userName: "" } });
     // Las líneas «Asignó la tarea a {name}» de otras personas tampoco conservan su nombre, se llamara como se llamara
     // entonces: llevan su id (assignedLabel). Y lo mismo en lo guardado para deshacer un borrado (o rehacer), donde volvería
@@ -207,18 +211,18 @@ export async function eraseUser(userId: string, opts: { self: boolean; deletePro
   if (google) await revokeGoogleToken(google.refreshTokenEnc);
   const result: EraseResult = { toTeam: solo.filter((p) => !wanted.has(p.id)), deleted: [] };
   for (const p of solo.filter((x) => wanted.has(x.id))) {
-    // Solo si sigue privado y sin miembros (nadie se ha unido entretanto).
-    if (!(await db.project.count({ where: { id: p.id, isPrivate: true, members: { none: {} } } }))) continue;
     try {
-      await purgeProject(p.id);
-      result.deleted.push(p);
+      // Solo si sigue privado y sin miembros (nadie se ha unido entretanto).
+      if (await db.project.count({ where: { id: p.id, isPrivate: true, members: { none: {} } } })) {
+        await purgeProject(p.id);
+        result.deleted.push(p);
+      }
+      await db.appState.deleteMany({ where: { key: pendingPurgeKey(p.id) } });
     } catch (err) {
-      // La cuenta ya no existe: el fallo se registra en vez de devolver un error que diría que no se ha borrado, y el
-      // proyecto pasa a ser de equipo (privado y sin miembros nadie podría verlo).
+      // La cuenta ya no existe: el fallo se registra en vez de devolver un error que diría que no se ha borrado. El proyecto
+      // sigue privado y marcado: el mantenimiento lo vuelve a intentar cada hora.
       console.error("[users] no se pudo borrar un proyecto privado de la cuenta borrada", err);
       logEvent({ level: "error", category: "system", action: "users.privateProjectPurgeFailed", label: { k: "No se pudo borrar un proyecto privado de una cuenta borrada" }, projectId: p.id, details: { error: err instanceof Error ? err.message : String(err) } });
-      const { count } = await db.project.updateMany({ where: { id: p.id, isPrivate: true, members: { none: {} } }, data: { isPrivate: false, privateOwnerId: null } }).catch(() => ({ count: 0 }));
-      if (count) result.toTeam.push(p);
     }
   }
   for (const p of result.toTeam) {

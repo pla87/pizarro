@@ -166,10 +166,13 @@ async function sendPeriodicMail(now: Date = new Date()): Promise<number> {
   return (await sendDueDigests(now)) + (await sendDueReports(now));
 }
 
-/** Borra los archivos de exportación de proyectos con más de 24 h (y marca esos trabajos como caducados). */
+/**
+ * Borra los archivos de exportación de proyectos con más de 24 h (y marca esos trabajos como caducados), y los proyectos
+ * privados que se pidió borrar con una cuenta y no se pudo en su momento.
+ */
 async function purgeTransfers(now: Date = new Date()): Promise<number> {
-  const { purgeTransferJobs } = await import("@/lib/transfer-jobs");
-  return purgeTransferJobs(now);
+  const [{ purgeTransferJobs }, { purgePendingProjects }] = await Promise.all([import("@/lib/transfer-jobs"), import("@/lib/project-delete")]);
+  return (await purgeTransferJobs(now)) + (await purgePendingProjects());
 }
 
 /** Borra lo compartido con «Compartir → Pizarro» que nadie ha usado (caduca a los 30 minutos; ver share-inbox.ts). */

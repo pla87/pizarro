@@ -9,6 +9,34 @@ import { lockTaskRowsForDelete } from "./task-positions";
 import { discardUndo } from "./undo";
 import { removeAttachmentFiles, removeDocumentFiles, removeReleaseAttachmentFiles } from "./uploads";
 
+const PENDING = "project-purge:";
+/** Marca de que un proyecto privado se ha pedido borrar con la cuenta de su único miembro: se guarda en la misma transacción que la baja. */
+export const pendingPurgeKey = (projectId: string): string => PENDING + projectId;
+
+/**
+ * Borra los proyectos que quedaron marcados (pendingPurgeKey) porque el borrado falló o el servidor se apagó a medias. Mientras
+ * tanto siguen privados y sin nadie: no los ve ninguna persona. Si alguien ha entrado en uno, ya no se borra. Devuelve cuántos.
+ */
+export async function purgePendingProjects(): Promise<number> {
+  const marks = await db.appState.findMany({ where: { key: { startsWith: PENDING } }, select: { key: true } });
+  let done = 0;
+  let failure: unknown = null;
+  for (const { key } of marks) {
+    const id = key.slice(PENDING.length);
+    try {
+      if (await db.project.count({ where: { id, isPrivate: true, members: { none: {} } } })) {
+        await purgeProject(id);
+        done++;
+      }
+      await db.appState.deleteMany({ where: { key } });
+    } catch (err) {
+      failure = err; // los demás no se quedan sin intentar
+    }
+  }
+  if (failure) throw failure;
+  return done;
+}
+
 /** Borra un proyecto con sus tareas, releases, documentación, los ficheros de sus adjuntos y sus exportaciones. */
 export async function purgeProject(projectId: string): Promise<void> {
   // Lo anotado y aún sin escribir: al escribirlo se mira si el proyecto es privado, y después ya no estaría.

@@ -28,6 +28,7 @@ import { notifyReportUnsubscribed, notifyShareRevoked } from "../../src/lib/noti
 import { projectNoticeActor, shareRevokedParts } from "../../src/lib/notification-text";
 import { dutiesWarning } from "../../src/lib/person-duties-text";
 import { subscribeProject } from "../../src/lib/realtime";
+import { pendingPurgeKey, purgePendingProjects } from "../../src/lib/project-delete";
 import { deletionBlock, eraseUser, soloPrivateProjectIdsByUser, soloPrivateProjects } from "../../src/lib/user-delete";
 import { ADMINS_LOCK_NAME } from "../../src/lib/advisory-locks";
 import { makeT } from "../../src/i18n/core";
@@ -250,6 +251,33 @@ describe("borrar mi cuenta", () => {
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: shared.project.id } })).isPrivate, true);
     assert.deepEqual((await db.projectMember.findMany({ where: { projectId: shared.project.id } })).map((m) => m.userId).sort(), [inactive.id, active.id].sort());
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedTask.id } })).assigneeId, inactive.id);
+  });
+
+  test("si la base falla justo al borrar el proyecto marcado, sigue privado y sin nadie, y el mantenimiento lo borra después", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const u = await member();
+    const [first, second] = [await makeProject({ visibility: "PRIVATE", owner: u }), await makeProject({ visibility: "PRIVATE", owner: u })];
+    const ids = [first.project.id, second.project.id];
+    await makeTask(first);
+    await db.$executeRawUnsafe(`CREATE FUNCTION pz_test_no_purge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte' USING ERRCODE = '57P01'; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER pz_test_no_purge BEFORE DELETE ON "Project" FOR EACH ROW EXECUTE FUNCTION pz_test_no_purge()`);
+    const marks = () => db.appState.count({ where: { key: { in: ids.map(pendingPurgeKey) } } });
+    try {
+      expectOk(await deleteMyAccount({ password: PASSWORD, deleteProjects: ids }));
+      assert.ok(await gone(u.id));
+      assert.equal(await db.project.count({ where: { id: { in: ids }, isPrivate: true } }), 2, "siguen privados: se pidió borrarlos, no enseñarlos");
+      assert.equal(await db.project.count({ where: { id: { in: ids }, ...visibleProjectsWhere({ id: admin.id, role: "ADMIN" } as CurrentUser) } }), 0, "nadie los ve");
+      assert.equal(await db.notification.count({ where: { userId: admin.id, type: "PROJECT_TO_TEAM" } }), 0);
+      await assert.rejects(purgePendingProjects());
+      assert.equal(await marks(), 2, "sigue pendiente mientras falle");
+    } finally {
+      await db.$executeRawUnsafe(`DROP FUNCTION pz_test_no_purge() CASCADE`);
+    }
+    // Entretanto alguien ha entrado en uno (a mano, en la base): ese ya no se borra.
+    await db.projectMember.create({ data: { projectId: second.project.id, userId: admin.id } });
+    await purgePendingProjects();
+    assert.deepEqual((await db.project.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id), [second.project.id]);
+    assert.equal(await marks(), 0);
   });
 
   test("Administración → Usuarios: la misma regla y la misma casilla", async () => {
