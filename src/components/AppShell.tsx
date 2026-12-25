@@ -25,12 +25,13 @@ import { LicenseNudge } from "./LicenseNudge";
 import { FeedbackButton, FeedbackProvider } from "./feedback/Feedback";
 import { clearDraftsOnLogout } from "./board/drafts";
 import { OPEN_PROJECT_MENU_EVENT } from "./board/shortcuts";
-import { filesFrom, hasFiles } from "./board/upload";
+import { cardsAcceptFiles, filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
 import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
 import { installInvalidReveal } from "./ui/revealInvalid";
 import { installFocusKeeper } from "./ui/focusKeeper";
+import { installStrayFileDrops } from "./ui/strayFileDrops";
 import { installSelectKeys } from "./ui/selectKeys";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
@@ -164,6 +165,8 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   useEffect(() => installFocusKeeper(), []);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installPageRetry(), []);
+  const toast = useToast();
+  useEffect(() => installStrayFileDrops(cardsAcceptFiles, () => toast(t("Aquí no se pueden soltar archivos. Suéltalos en una tarea del tablero o en Documentación."), "error")), [toast, t]);
   useRefreshOnBack(pathname);
 
   useEffect(() => {

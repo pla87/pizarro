@@ -1,8 +1,10 @@
 // Archivos de un pegado: una sola lectura, sin duplicados entre `files` e `items`, y sin la «foto» del texto de Office.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { makeT } from "../src/i18n/core";
 import { captureName, dedupeFiles, htmlHasText, isEmptyImage, isTextSnapshot, pickClipboardFiles, type ClipboardItemLike } from "../src/lib/clipboard-files";
+import { installStrayFileDrops } from "../src/components/ui/strayFileDrops";
 
 const png = (bytes: number, name = "image.png") => new File([new Uint8Array(bytes)], name, { type: "image/png" });
 /** Item de portapapeles que cuenta sus lecturas (en Chrome cada getAsFile() vuelve a leer el portapapeles). */
@@ -66,4 +68,57 @@ test("captureName: el nombre de la captura lleva la hora del dispositivo, no la 
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
+});
+
+test("archivo soltado donde nadie lo recoge: el navegador no lo abre y se avisa (salvo un campo de archivo o una imagen de la página)", () => {
+  class FakeElement {
+    constructor(private readonly input = false) {}
+    closest(selector: string) {
+      return this.input && selector === "input[type=file]:enabled" ? this : null;
+    }
+  }
+  const g = globalThis as unknown as { document?: unknown; Element?: unknown };
+  const before = { document: g.document, Element: g.Element };
+  const doc = new EventTarget();
+  g.document = doc;
+  g.Element = FakeElement;
+  let told = 0;
+  let free = true;
+  const uninstall = installStrayFileDrops(() => free, () => told++);
+  const fire = (type: string, { types = ["Files"], target = new FakeElement() as unknown, handled = false } = {}) => {
+    const e = new Event(type, { cancelable: true });
+    Object.defineProperties(e, { dataTransfer: { value: { types, dropEffect: "" } }, target: { value: target } });
+    if (handled) e.preventDefault();
+    doc.dispatchEvent(e);
+    return { stopped: e.defaultPrevented, effect: (e as unknown as { dataTransfer: { dropEffect: string } }).dataTransfer.dropEffect };
+  };
+  try {
+    // Con «none» el navegador no lanza `drop` y no se podría avisar.
+    assert.deepEqual(fire("dragover"), { stopped: true, effect: "copy" });
+    assert.equal(fire("drop").stopped, true);
+    assert.equal(told, 1);
+    // Lo que ya ha recogido otro, un texto y un campo de archivo se quedan como están.
+    fire("drop", { handled: true });
+    assert.equal(fire("drop", { types: ["text/plain"] }).stopped, false);
+    assert.equal(fire("drop", { target: new FakeElement(true) }).stopped, false);
+    free = false;
+    assert.equal(fire("drop").stopped, false, "un diálogo con zona de soltado los recoge él");
+    free = true;
+    assert.equal(told, 1);
+    // Una imagen arrastrada de la propia página: se frena sin decir nada.
+    fire("dragstart");
+    assert.deepEqual(fire("dragover"), { stopped: true, effect: "none" });
+    assert.equal(fire("drop").stopped, true);
+    fire("dragend");
+    assert.equal(told, 1);
+    uninstall();
+    assert.equal(fire("drop").stopped, false);
+  } finally {
+    g.document = before.document;
+    g.Element = before.Element;
+  }
+});
+
+test("los archivos sueltos se frenan en toda la aplicación, no solo en el tablero", () => {
+  assert.match(readFileSync(new URL("../src/components/AppShell.tsx", import.meta.url), "utf8"), /useEffect\(\(\) => installStrayFileDrops\(/);
 });

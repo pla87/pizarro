@@ -106,6 +106,7 @@ export const board: Record<string, string> = {
   "Cámara": "Camera",
   "Suelta para adjuntar": "Drop to attach",
   "Suelta para crear tarea": "Drop to create a task",
+  "Aquí no se pueden soltar archivos. Suéltalos en una tarea del tablero o en Documentación.": "Files can't be dropped here. Drop them on a task on the board or in Documentation.",
   // BulkTaskDialog
   "1 tarea creada": "1 task created",
   "{n} tareas creadas": "{n} tasks created",

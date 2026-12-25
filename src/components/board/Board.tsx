@@ -75,7 +75,7 @@ import { useShortcut } from "./shortcuts";
 import { useBoardShortcuts } from "./useBoardShortcuts";
 import { HEADER_LABEL, HEADER_SHORT_LABEL, HEADER_TOOLS_GAP, useHeaderFit } from "./useHeaderFit";
 import { TaskCard } from "./TaskCard";
-import { filesFrom, hasFiles, isImageFile, useBlockStrayFileDrops } from "./upload";
+import { filesFrom, hasFiles, isImageFile } from "./upload";
 import { claimPaste, isTextTarget, pastedFiles, pasteClaimed, recoverEmptyImages } from "../ui/pasteFiles";
 import { latestEditDraft, newDraftKey, readBulkDraft, readDraft, readEditDraft, readReleaseDraft, type BulkTaskDraft, type EditTaskDraft, type NewTaskDraft, type ReleaseDraft } from "./drafts";
 import { mentionsToPlain } from "@/lib/mentions";
@@ -278,7 +278,6 @@ export function Board({ data: page, initialTaskId: serverTaskId = null }: { data
   const pathname = usePathname();
   // Descripción del proyecto recién creado desde una plantilla (ProjectIntroNotice), una sola vez.
   const introText = useProjectIntro(page.project.id);
-  useBlockStrayFileDrops();
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [columns, setColumns] = useState(data.columns);
   // Tareas y selección viven en almacenes externos: cada tarjeta se suscribe solo a lo suyo (ver context.ts)

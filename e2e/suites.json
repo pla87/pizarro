@@ -65,6 +65,7 @@
     ],
     "pegar-e2e": [
       "src/components/ui/pasteFiles.ts",
+      "src/components/ui/strayFileDrops.ts",
       "src/lib/paste-word-list.ts",
       "src/components/ui/RichTextEditor.tsx",
       "src/components/ui/DescriptionField.tsx",

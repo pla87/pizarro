@@ -13,6 +13,7 @@ import { addDaysIso, daysBetween, formatDay } from "@/lib/dates";
 import { deliverableStatus, progressPct, type DeliverableStatus } from "@/lib/report";
 import { useIntlLocale, useT } from "@/i18n/client";
 import { isTypingTarget } from "@/components/board/shortcuts";
+import { hasFiles } from "@/components/board/upload";
 import { cn } from "@/components/ui/cn";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { Popover } from "@/components/ui/Popover";
@@ -1094,6 +1095,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver((d) => (d === day.iso ? null : d));
                         }}
                         onDrop={(e) => {
+                          // Un archivo del ordenador no es una tarea: lo dice el aviso general (installStrayFileDrops).
+                          if (!dragging && hasFiles(e)) return;
                           e.preventDefault();
                           const id = e.dataTransfer.getData("text/plain") || dragging;
                           setDragging(null);
