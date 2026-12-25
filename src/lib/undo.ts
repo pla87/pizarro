@@ -134,8 +134,9 @@ export type UndoOp =
   | { t: "subtask.set"; id: string; data: { title?: string; done?: boolean; position?: number } }
   | { t: "subtask.remove"; id: string }
   | { t: "subtask.restore"; row: SubtaskRow }
-  | { t: "comment.remove"; id: string }
-  | { t: "comment.restore"; row: CommentRow }
+  /** `follow`: su autor empezó a seguir la tarea al enviarlo; al quitarlo deja de seguirla (removeComment) y al devolverlo, vuelve. */
+  | { t: "comment.remove"; id: string; follow?: true }
+  | { t: "comment.restore"; row: CommentRow; follow?: true }
   /** Borrado «blando» (el comentario tenía respuestas): vuelve el texto y desaparece la marca de borrado. */
   | { t: "comment.undelete"; id: string; body: string }
   | { t: "comment.softdelete"; id: string }
@@ -691,14 +692,14 @@ export async function mirrorOps(projectId: string, ops: UndoOp[]): Promise<UndoO
           if (!c.deletedAt) push({ t: "comment.undelete", id: c.id, body: c.body });
           break;
         }
-        push({ t: "comment.restore", row: commentRow(c) });
+        push({ t: "comment.restore", row: commentRow(c), ...(op.follow ? { follow: true } : {}) });
         // Era la última respuesta de un comentario borrado: su marca se va con ella, y vuelve antes que ella.
         const parent = c.parentId ? await db.taskComment.findFirst({ where: { id: c.parentId, deletedAt: { not: null } } }) : null;
         if (parent && (await db.taskComment.count({ where: { parentId: parent.id } })) === 1) push({ t: "comment.restore", row: commentRow(parent) });
         break;
       }
       case "comment.restore":
-        if (once(`comment:${op.row.id}`)) push({ t: "comment.remove", id: op.row.id });
+        if (once(`comment:${op.row.id}`)) push({ t: "comment.remove", id: op.row.id, ...(op.follow ? { follow: true } : {}) });
         break;
       case "comment.undelete":
         if (once(`comment:${op.id}`)) push({ t: "comment.softdelete", id: op.id });
@@ -938,8 +939,10 @@ const BATCH_CHUNK = 500;
  * Quita un comentario como al borrarlo a mano (deleteComment, tasks.ts): si tiene respuestas se queda su marca de borrado
  * (quitarlo del todo dejaba las respuestas sueltas, como comentarios nuevos), y si era la última respuesta de uno ya
  * borrado, la marca de ese también se va. Devuelve false si ya no existe.
+ * `follow`: su autor empezó a seguir la tarea por este comentario y deja de seguirla, salvo que tenga otro motivo (otro
+ * comentario suyo o una mención). Si entretanto pulsó «Dejar de seguir», su fila (`muted`) no se toca.
  */
-async function removeComment(projectId: string, id: string): Promise<boolean> {
+async function removeComment(projectId: string, id: string, follow?: boolean): Promise<boolean> {
   return db.$transaction(async (tx) => {
     const found = await tx.taskComment.findFirst({ where: { id, task: { projectId } }, select: { taskId: true } });
     if (!found) return false;
@@ -954,6 +957,11 @@ async function removeComment(projectId: string, id: string): Promise<boolean> {
     }
     await tx.taskComment.delete({ where: { id } });
     if (c.parentId) await tx.taskComment.deleteMany({ where: { id: c.parentId, deletedAt: { not: null }, replies: { none: {} } } });
+    if (follow && c.authorId) {
+      const mine = { taskId: c.taskId, userId: c.authorId };
+      const more = (await tx.taskComment.count({ where: { taskId: c.taskId, authorId: c.authorId, deletedAt: null } })) || (await tx.notification.count({ where: { ...mine, type: "MENTION" } }));
+      if (!more) await tx.taskFollower.deleteMany({ where: { ...mine, muted: false } });
+    }
     return true;
   });
 }
@@ -1297,7 +1305,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         // sobrevive al borrado) y, los antiguos sin él, por la heurística de commentNoticesWhere (con extracto vacío
         // cuando ya se vaciaron).
         case "comment.remove": {
-          if (!(await removeComment(projectId, op.id))) miss++;
+          if (!(await removeComment(projectId, op.id, op.follow))) miss++;
           break;
         }
         case "comment.restore": {
@@ -1307,6 +1315,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
           const parentId = r.parentId && (await db.taskComment.count({ where: { id: r.parentId } })) ? r.parentId : null;
           await db.taskComment.create({ data: { ...r, parentId, authorId: author, createdAt: new Date(r.createdAt), editedAt: date(r.editedAt), deletedAt: date(r.deletedAt) } });
           if (!r.deletedAt) await setCommentNoticesText(db, { ...r, createdAt: new Date(r.createdAt), body: "" }, excerpt(r.body));
+          if (op.follow && author) await db.taskFollower.createMany({ data: { taskId: r.taskId, userId: author }, skipDuplicates: true });
           break;
         }
         case "comment.undelete": {

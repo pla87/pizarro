@@ -538,11 +538,14 @@ export function mentionRecipientsWhere(project: { isPrivate: boolean }, ids: str
   };
 }
 
-/** Añade a la gente al seguimiento de la tarea sin tocar a quien ya figura (si dejó de seguirla, sigue sin seguirla). */
-export async function followTask(taskId: string, userIds: string[]): Promise<void> {
+/**
+ * Añade a la gente al seguimiento de la tarea sin tocar a quien ya figura (si dejó de seguirla, sigue sin seguirla).
+ * Devuelve a cuántos ha añadido.
+ */
+export async function followTask(taskId: string, userIds: string[]): Promise<number> {
   const ids = [...new Set(userIds)];
-  if (!ids.length) return;
-  await db.taskFollower.createMany({ data: ids.map((userId) => ({ taskId, userId })), skipDuplicates: true });
+  if (!ids.length) return 0;
+  return (await db.taskFollower.createMany({ data: ids.map((userId) => ({ taskId, userId })), skipDuplicates: true })).count;
 }
 
 /** Quién sigue la tarea ahora mismo (creador, asignado y filas de seguimiento), sin los excluidos. */
