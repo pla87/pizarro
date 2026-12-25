@@ -2,7 +2,7 @@
 // envíos periódicos no lo repiten cada hora y el código de acceso que lleva sigue valiendo.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { describe, test } from "node:test";
+import { before, describe, test } from "node:test";
 import { afterDone, db, expectOk, logout, makeProject, makeTask, makeUser, nowAfter } from "./helpers";
 import { fakeSmtp, type FakeSmtp, type SmtpFault } from "../fake-smtp";
 import { requestPasswordReset } from "../../src/actions/auth";
@@ -44,6 +44,12 @@ const logged = async (action: string) => {
 const cuts = (n: number): SmtpFault[] => Array.from({ length: n }, () => "cutAfter");
 
 describe("mensaje recibido y sin confirmar", () => {
+  // La base es la misma para varios ficheros: lo que otro apuntó antes no cuenta.
+  before(async () => {
+    await flushLogs();
+    await db.appLog.deleteMany();
+  });
+
   test("resumen diario: uno solo, no uno cada hora; y las demás personas reciben el suyo", async () => {
     const [ana, bea, other] = [await makeUser(), await makeUser(), await makeUser()];
     const f = await makeProject({ members: [ana, bea, other] });

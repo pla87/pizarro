@@ -475,8 +475,11 @@ describe("lo que deja de funcionar al quitar, desactivar o borrar a alguien", ()
     const { alone: _alone, ...ofTeam } = duties;
     assert.deepEqual(expectOk(await getPersonDuties(person.id, team.project.id)), { ...ofTeam, hidden: false });
     await loginAs(person);
-    expectFail(await getPersonDuties(person.id), FORBIDDEN);
     expectFail(await getPersonDuties(person.id, team.project.id), FORBIDDEN);
+    expectFail(await getPersonDuties(boss.id), FORBIDDEN);
+    // Lo suyo, sí («Borrar mi cuenta» se lo dice antes), con lo privado, que es suyo.
+    const own = expectOk(await getPersonDuties(person.id));
+    assert.deepEqual([own.columns.map((c) => c.project).sort(), own.hidden], [["Secreto", "Web"], false]);
   });
 
   test("última persona activa de un privado: cuenta si los demás miembros están desactivados, no si queda alguien activo", async () => {
