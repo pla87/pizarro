@@ -16,7 +16,9 @@ class Field extends EventTarget {
   matches() {
     return this.text;
   }
-  hydrate() {
+  /** `area`: un campo de varias líneas, donde React repone el texto del servidor al hidratar. */
+  hydrate(area = false) {
+    if (area) this.value = this.defaultValue;
     let known = this.value;
     this._valueTracker = { getValue: () => known, setValue: (v) => (known = v) };
     this.addEventListener("input", () => {
@@ -73,6 +75,25 @@ test("lo escrito antes de hidratar llega a React; lo que se hidrata más tarde, 
   nextTurn();
   assert.deepEqual([name.heard, late.heard], [["Ana María"], ["nota"]], "cada uno, una vez");
   assert.equal(later.length, 0, "y ya no se vuelve a mirar");
+});
+
+test("en un campo de varias líneas, lo escrito vuelve aunque React reponga el texto del servidor al hidratar", () => {
+  const [now, late] = [new Field("Texto", "Texto retocado"), new Field("Nota", "Nota a me")];
+  for (const f of [now, late]) fire("input", f);
+  now.hydrate(true);
+  installEarlyTyping();
+  nextTurn();
+  assert.deepEqual([now.value, now.heard], ["Texto retocado", ["Texto retocado"]]);
+  // Lo que se sigue escribiendo en uno que aún no se ha hidratado también cuenta.
+  late.value = "Nota a medias";
+  fire("input", late);
+  // El que ya es de React, no: lo que ponga él (vaciarlo al enviar) se queda.
+  now.value = "enviado";
+  fire("input", now);
+  now.value = "";
+  late.hydrate(true);
+  nextTurn();
+  assert.deepEqual([late.value, late.heard, now.value], ["Nota a medias", ["Nota a medias"], ""]);
 });
 
 test("lo enviado antes de hidratar no recarga la página: se envía al llegar lo escrito; un formulario con `action` va solo", () => {
