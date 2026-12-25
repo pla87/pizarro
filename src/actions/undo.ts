@@ -186,6 +186,15 @@ async function markForeign(projectId: string, foreign: { id: string; ops: UndoOp
   for (const [i, f] of foreign.entries()) if (now[i] !== before[i]) await db.undoEntry.updateMany({ where: { id: f.id, fingerprint: null }, data: { fingerprint: before[i] } });
 }
 
+/** Reintenta una escritura que falló porque la base no respondía: a los 2, 10, 30 y 60 segundos, sin retener la petición. */
+async function insist(write: () => Promise<unknown>): Promise<void> {
+  for (const seconds of [2, 10, 30, 60]) {
+    await new Promise((done) => void setTimeout(done, seconds * 1000).unref());
+    if (await write().then(() => true, () => false)) return;
+  }
+  console.error("[undo] no se ha podido devolver la entrada a la pila");
+}
+
 /** Aplica una entrada concreta de la pila (la última o una elegida) y deja la contraria para alternar. */
 async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, entry: Entry, opts: { force?: boolean } = {}): Promise<Result> {
   const undo = kind === "UNDO";
@@ -201,17 +210,20 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
   const { count } = await db.undoEntry.deleteMany({ where: { id: entry.id } });
   if (!count) throw new AppError(undo ? "Esa acción ya se ha deshecho." : "Esa acción ya se ha rehecho.");
   const ops = entry.ops as unknown as UndoOp[];
-  // Si algo falla a medias, la entrada vuelve a su sitio (con su huella) para poder reintentarlo.
-  const restore = () =>
-    db.undoEntry
-      .create({
-        data: {
+  // Si algo falla a medias, la entrada vuelve a su sitio (con su huella) para poder reintentarlo. Si la base tampoco responde
+  // para eso, se sigue probando un rato: lo que se borró no puede perderse por un corte de unos segundos.
+  const restore = async (fingerprint = entry.fingerprint) => {
+    const put = () =>
+      db.undoEntry.createMany({
+        data: [{
           id: entry.id, userId: entry.userId, projectId: entry.projectId, taskId: entry.taskId, label: entry.label, kind: entry.kind,
-          ops: entry.ops as Prisma.InputJsonValue, fingerprint: entry.fingerprint, createdAt: entry.createdAt,
+          ops: entry.ops as Prisma.InputJsonValue, fingerprint, createdAt: entry.createdAt,
           eventIds: entry.eventIds, ...(entry.events ? { events: entry.events as Prisma.InputJsonValue } : {}),
-        },
-      })
-      .catch(() => {});
+        }],
+        skipDuplicates: true,
+      });
+    await put().catch(() => void insist(put));
+  };
   // Otras entradas con huella (de la misma persona y proyecto) que siguen intactas: este cambio es suyo, así que tras
   // aplicarlo se les actualiza la huella para que no cuente como ajeno. Las huellas de esta entrada y de las demás
   // salen de una sola lectura del estado (fingerprintsOf), antes y después de aplicar, no de una lectura por entrada.
@@ -258,7 +270,8 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
     await settleUndoneAssignees(assignees, user.id, entry.createdAt, !undo);
     await noticeUndoneDue(due, user.id, entry.createdAt);
   } catch (err) {
-    await restore();
+    // Lo que ya se aplicó cambia el estado: con la huella de antes, al repetir se daría por cambiado por otra persona.
+    await restore(entry.fingerprint ? await fingerprintsOf(pid, [{ ops }]).then((now) => now[0]!, () => entry.fingerprint) : null);
     throw err;
   }
   const note = missNote(report.why, await getT());
@@ -271,31 +284,40 @@ async function applyEntry(kind: UndoKind, user: { id: string }, pid: string, ent
     const reason = note ?? t("ya no existe");
     throw new AppError(undo ? t("No se ha podido deshacer: {reason}.", { reason }) : t("No se ha podido rehacer: {reason}.", { reason }));
   }
-  // Historial: deshacer borra las entradas que registró la acción (y guarda una copia en la de rehacer);
-  // rehacer las recrea y la nueva entrada de deshacer recuerda sus ids.
-  const history = undo
-    ? { events: await removeTaskEvents(entry.eventIds, pid) }
-    : { eventIds: await restoreTaskEvents((entry.events ?? []) as unknown as SavedEvent[], pid) };
-  // Una release deshecha se rehace con su copia (release.restore). Si no se pudo copiar (aún estaba copiando sus adjuntos),
-  // rehacer volvería a mover las tareas sin ella: entonces no hay entrada de rehacer.
-  const restorable = new Set(counter.flatMap((op) => (op.t === "release.restore" ? [op.row.id] : [])));
-  const recreatable = !(undo && ops.some((op) => op.t === "release.remove" && !restorable.has(op.id)));
-  const saveCounter = recreatable && counter.length > 0;
-  // Después de aplicar: la huella de la entrada contraria y la nueva de las intactas, otra vez con una sola lectura.
-  // Se recalculan todas (no solo las que comparten tareas con esta): aplicar también puede mover otras filas
-  // (renumerar una columna, quitar la marca de fija, llevar tareas de una columna borrada a otra). Solo se escriben
-  // las que han cambiado. Una de un formato antiguo (isObsoleteFingerprint) nunca está intacta: no se pone al día.
-  const after = await fingerprintsOf(pid, [...(saveCounter ? [{ ops: counter }] : []), ...intact.map((s) => ({ ops: s.ops as unknown as UndoOp[] }))]);
-  if (saveCounter) await saveUndo(user.id, pid, entry.label, counter, entry.taskId, undo ? "REDO" : "UNDO", false, after.shift()!, history);
-  const changed = intact.flatMap((s, i) => (after[i] !== s.fingerprint ? [Prisma.sql`(${s.id}::text, ${after[i]!}::text)`] : []));
-  if (changed.length) {
-    await db.$executeRaw`UPDATE "UndoEntry" AS u SET "fingerprint" = v."fp" FROM (VALUES ${Prisma.join(changed)}) AS v("id", "fp") WHERE u."id" = v."id"`;
-  }
-  await markForeign(pid, foreign, foreignPrints);
-  const [remaining, redoable] = await Promise.all([
-    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "UNDO", createdAt: { gt: undoSince() } } }),
-    db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "REDO", createdAt: { gt: undoSince() } } }),
-  ]);
+  const settle = async () => {
+    // Historial: deshacer borra las entradas que registró la acción (y guarda una copia en la de rehacer);
+    // rehacer las recrea y la nueva entrada de deshacer recuerda sus ids.
+    const history = undo
+      ? { events: await removeTaskEvents(entry.eventIds, pid) }
+      : { eventIds: await restoreTaskEvents((entry.events ?? []) as unknown as SavedEvent[], pid) };
+    // Una release deshecha se rehace con su copia (release.restore). Si no se pudo copiar (aún estaba copiando sus adjuntos),
+    // rehacer volvería a mover las tareas sin ella: entonces no hay entrada de rehacer.
+    const restorable = new Set(counter.flatMap((op) => (op.t === "release.restore" ? [op.row.id] : [])));
+    const recreatable = !(undo && ops.some((op) => op.t === "release.remove" && !restorable.has(op.id)));
+    const saveCounter = recreatable && counter.length > 0;
+    // Después de aplicar: la huella de la entrada contraria y la nueva de las intactas, otra vez con una sola lectura.
+    // Se recalculan todas (no solo las que comparten tareas con esta): aplicar también puede mover otras filas
+    // (renumerar una columna, quitar la marca de fija, llevar tareas de una columna borrada a otra). Solo se escriben
+    // las que han cambiado. Una de un formato antiguo (isObsoleteFingerprint) nunca está intacta: no se pone al día.
+    const after = await fingerprintsOf(pid, [...(saveCounter ? [{ ops: counter }] : []), ...intact.map((s) => ({ ops: s.ops as unknown as UndoOp[] }))]);
+    if (saveCounter) await saveUndo(user.id, pid, entry.label, counter, entry.taskId, undo ? "REDO" : "UNDO", false, after.shift()!, history);
+    const changed = intact.flatMap((s, i) => (after[i] !== s.fingerprint ? [Prisma.sql`(${s.id}::text, ${after[i]!}::text)`] : []));
+    if (changed.length) {
+      await db.$executeRaw`UPDATE "UndoEntry" AS u SET "fingerprint" = v."fp" FROM (VALUES ${Prisma.join(changed)}) AS v("id", "fp") WHERE u."id" = v."id"`;
+    }
+    await markForeign(pid, foreign, foreignPrints);
+    const [left, back] = await Promise.all([
+      db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "UNDO", createdAt: { gt: undoSince() } } }),
+      db.undoEntry.count({ where: { userId: user.id, projectId: pid, kind: "REDO", createdAt: { gt: undoSince() } } }),
+    ]);
+    return { remaining: left, redoable: back };
+  };
+  // Ya está aplicado: si falla lo que queda (la entrada contraria, los contadores), se dice igualmente que se ha deshecho. Con
+  // «Inténtalo de nuevo», la siguiente vez se deshacía además la acción anterior.
+  const { remaining, redoable } = await settle().catch((err: unknown) => {
+    console.error("[undo] aplicado, pero sin la entrada contraria", err);
+    return { remaining: 0, redoable: 0 };
+  });
   // Plantilla anidada (la etiqueta guardada; las de versiones antiguas son texto plano): Logs la pinta en el idioma de quien lee.
   describeAction(
     undo ? "Deshizo: {action}{parts}" : "Rehízo: {action}{parts}",

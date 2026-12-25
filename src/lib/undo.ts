@@ -5,6 +5,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { actionContext } from "./action-context";
 import { columnsLockName } from "./advisory-locks";
 import { forgetAttachments } from "./attachment-cache";
+import { AppError } from "./errors";
+import { isConnectionError } from "./log-clean";
 import { isUniqueColumnRole, liveColumnRole, MAX_LABELS_PER_PROJECT, type ColumnRoleValue } from "./constants";
 import { externalUndoWhere, revokeUnsharedLinks } from "./share-out-core";
 import { excerpt } from "./mentions";
@@ -1008,6 +1010,15 @@ function batchesOf<T extends UndoOp>(run: T[], idOf: (op: T) => string, alone: (
   return out;
 }
 
+/**
+ * ¿El fallo es de la base en ese momento (corte, interbloqueo, transacción caducada) y no de lo que guardó la entrada? Entonces
+ * se puede repetir: contarlo como «ya no existe» tiraba la entrada y con ella, por ejemplo, la tarea borrada.
+ */
+function passing(err: unknown): boolean {
+  if (err instanceof AppError || err instanceof TypeError) return false;
+  return isConnectionError(err) || ["P2024", "P2028", "P2034"].includes(String((err as { code?: unknown }).code));
+}
+
 /** Por qué algo no ha vuelto, para decirlo en el aviso (undoneText); sin motivo propio, «parte ya no existía». */
 export type UndoMiss = "columnInUse" | "columnLimit" | "labelLimit" | "noAccess" | "block";
 /**
@@ -1125,7 +1136,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
   const labelTwins = new Map<string, string>();
   const currentLabels = (ids: string[]) => (labelTwins.size ? [...new Set(ids.map((id) => labelTwins.get(id) ?? id))] : ids);
 
-  /** Una operación suelta; devuelve 1 si no se pudo aplicar. */
+  /** Una operación suelta; devuelve 1 si no se pudo aplicar. Si la base falla (corte, interbloqueo…), lanza: no es que ya no exista. */
   const applyOne = async (op: UndoOp): Promise<number> => {
     let miss = 0;
     try {
@@ -1467,6 +1478,7 @@ export async function applyUndo(projectId: string, ops: UndoOp[], opts: { keepFi
         }
       }
     } catch (err) {
+      if (passing(err)) throw err;
       console.error("[undo]", op.t, err);
       return 1;
     }
