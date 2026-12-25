@@ -346,19 +346,20 @@ if (only.includes("perdido")) {
   await L.checkEventually("PERDIDO: las instrucciones reciben el foco", async () => (await focused()).startsWith("Añade esta cuenta"));
   await press(button("Atrás", two));
   await L.eqEventually("PERDIDO: al volver atrás, el título del apartado", focused, "Verificación en dos pasos");
-  // Un botón que se apaga mientras guarda recupera el foco.
-  await L.goto(p, `${L.BASE}/p/${project.id}/settings?tab=general`);
-  const save = p.locator("main").getByRole("button", { name: "Guardar", exact: true }).first();
-  await p.locator("main input").first().waitFor();
+  // Un botón que se apaga al guardar (ya no hay nada que guardar): el foco va al título de su apartado.
+  const [me] = await L.q(`SELECT id, name FROM "User" WHERE email=$1`, [L.ADMIN]);
+  await L.goto(p, `${L.BASE}/settings`);
+  const field = p.locator("#pf-name");
+  await field.waitFor();
   await L.sleep(600);
-  await p.locator("main input[type=text], main input:not([type])").first().press("End");
-  await p.keyboard.type(" x");
-  await press(save);
-  await L.sleep(2500);
-  L.check("PERDIDO: tras guardar, el foco no se pierde", (await focused()) !== "BODY", await focused());
+  await field.fill("Otro Nombre");
+  const form = p.locator("form").filter({ has: field });
+  await press(form.getByRole("button", { name: "Guardar", exact: true }));
+  await L.eqEventually("PERDIDO: el nombre se guarda", async () => (await L.q(`SELECT name FROM "User" WHERE id=$1`, [me.id]))[0].name, "Otro Nombre");
+  await L.checkEventually("PERDIDO: tras guardar, el foco no se queda en ningún sitio", async () => { const x = await focused(); return [x !== "BODY", x]; });
   L.assertNoErrors("perdido", [s]);
   await L.q(`UPDATE "User" SET "editorMode"='MARKDOWN' WHERE email=$1`, [L.ADMIN]);
-  await L.q(`UPDATE "Project" SET name=$1 WHERE id=$2`, [project.name, project.id]);
+  await L.q(`UPDATE "User" SET name=$1 WHERE id=$2`, [me.name, me.id]);
   await s.ctx.close();
   await L.cleanBoard();
 }

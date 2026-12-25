@@ -1266,6 +1266,7 @@ if (only.includes("fecha")) {
   await L.sleep(600);
   const bulk = p.getByRole("dialog");
   await bulk.locator("textarea").first().fill("Una de varias");
+  await bulk.getByText("Corrección", { exact: true }).first().click();
   const extra = bulk.locator("summary", { hasText: "Campos extra" });
   await extra.click();
   await bulk.locator("#bt-due").evaluate((el) => { el.min = "2027-01-01"; });

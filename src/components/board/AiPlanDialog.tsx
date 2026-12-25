@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Bot, Check, ClipboardCopy, Download, FileArchive, FileText, FolderInput, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { getAiPlanSetup, getAiPlanTaskDetails, saveAiPlan } from "@/actions/ai-plan";
 import { moveTasks } from "@/actions/tasks";
 import { useIntlLocale, useLocale, useT } from "@/i18n/client";
@@ -298,7 +298,8 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
       }
       footer={
         step === "select" ? (
-          <>
+          // Con `key`: el botón «Generar» no se queda en la página convertido en otro, con el foco puesto.
+          <Fragment key="select">
             {tooMany ? (
               <span className="mr-auto text-xs text-red-600 dark:text-red-400" role="alert">{t("Un plan de trabajo admite como mucho 500 tareas: quita alguna de la selección.")}</span>
             ) : (
@@ -308,9 +309,9 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
             <button className="btn-primary" onClick={generate} disabled={selectedTasks.length === 0 || tooMany || loading || setupPending}>
               {(loading || setupPending) && <Loader2 size={15} className="animate-spin" />} {selectedTasks.length === 1 ? t("Generar con 1 tarea") : t("Generar con {n} tareas", { n: selectedTasks.length })}
             </button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="edit">
             <button className="btn-ghost mr-auto" onClick={back}><ArrowLeft size={15} /> {t("Cambiar tareas")}</button>
             <button className="btn-secondary" onClick={copy}>
               {copied ? <Check size={15} /> : <ClipboardCopy size={15} />} {t("Copiar todo")}
@@ -329,7 +330,7 @@ export function AiPlanDialog({ column, onClose }: { column: BoardColumn; onClose
             <button className="btn-primary" onClick={save} disabled={busy || draft.empty() || !!tooLong} title={tooLong ?? t("Guardar en Documentación como «{name}»", { name: docName() })} aria-describedby={tooLong ? "plan-too-long" : undefined}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <FolderInput size={15} />} {t("Guardar en Documentación")}
             </button>
-          </>
+          </Fragment>
         )
       }
     >
