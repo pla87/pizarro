@@ -1430,6 +1430,11 @@ if (only.includes("focos")) {
   await L.sleep(600);
   await p.keyboard.press("Enter");
   await L.eqEventually("FOCOS: borrado, pasa al siguiente", inComment, ["foco94_2", "Editar comentario"]);
+  // Enviar uno nuevo con su botón: se apaga al vaciarse el campo.
+  await dlg.getByRole("textbox", { name: "Nuevo comentario" }).fill("cuarto");
+  await dlg.getByRole("button", { name: "Comentar", exact: true }).focus();
+  await p.keyboard.press("Space");
+  await L.eqEventually("FOCOS: comentar con el botón deja el foco en el campo, vacío", () => p.evaluate(() => [document.activeElement?.getAttribute("aria-label"), document.activeElement?.value]), ["Nuevo comentario", ""], 3000);
   // «Bloqueada por»: Escape, elegir y quitar.
   const blocker = dlg.locator("[data-blocker-picker]");
   await blocker.getByRole("button", { name: "Elegir tarea…" }).focus();

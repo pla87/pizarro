@@ -22,7 +22,7 @@ import { useTypedText } from "./typedText";
 import { applyFirstPage } from "@/lib/comment-refresh";
 import { textHash } from "@/lib/text-version";
 import { CopyMine, NOTICE_BOX, VersionChoiceNotice } from "../ui/EditConflictNotice";
-import { focusWhenGone } from "../ui/keep-focus";
+import { focusIsLost, focusWhenGone } from "../ui/keep-focus";
 import { cutText } from "@/lib/graphemes";
 
 /** Igual que en el servidor (tasks.ts): el texto guardado, con las menciones completas. */
@@ -242,6 +242,7 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     if (!body || sending) return;
     if (body.length > MAX_COMMENT) return toast(t("El comentario es demasiado largo."), "error");
     setSending(true);
+    const byKeys = !!document.activeElement?.matches("button:focus-visible");
     // Al terminar se relee la primera página: así llegan también los comentarios que otras personas enviaron a la vez
     // (anteriores al nuestro) aunque su aviso en vivo se cruce con el envío.
     const key = retry.keyFor({ taskId, body, parent: replyTo?.id ?? null });
@@ -254,6 +255,8 @@ export function Comments({ taskId, detail, setDetail, users, onGoogle, editDirty
     // Reenviado tras perderse la respuesta, puede estar ya en la lista.
     const more = detailRef.current?.comments.some((c) => c.id === res.data.id) ? 0 : 1;
     if (more) unlisted.current.add(res.data.id);
+    // Con el teclado, el botón se apaga al quedarse el campo vacío: el foco vuelve al campo. Con el dedo no (saldría el teclado).
+    if (byKeys && focusIsLost()) input.current?.focus({ preventScroll: true });
     // En su sitio por fecha (no al final): puede haber comentarios de otras personas posteriores que ya llegaron.
     setDetail((d) => (d ? { ...d, comments: mergeComments(d.comments, [res.data]), commentCount: d.commentCount + more } : d));
     board.patchTask(taskId, (t) => ({ commentCount: t.commentCount + more }));
