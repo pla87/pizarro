@@ -1319,7 +1319,7 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 17. **Lector de pantalla** (TalkBack o VoiceOver): el tablero del móvil dice el nombre del proyecto como título, y cada casilla de una
     descripción dice su texto.
 
-## 43. Novedades de la ronda 94
+## 43. Novedades de la v1.88.0 (ronda 94)
 
 1. **Teléfono, imagen ampliada:** en una tarea con tres fotos, amplía la primera y desliza el dedo a la izquierda: pasa a la segunda. A la
    derecha, vuelve, sin salir de la imagen ni de la página. Amplía con dos dedos: ahora un dedo la recorre y no la cambia.

@@ -1,6 +1,6 @@
 # Registro de fallos por papeles
 
-Búsqueda de 6 horas del 24 y 25 de diciembre de 2026, sobre la rama de trabajo (v1.87.0 más los cambios de la ronda 94). Papeles y mapa del
+Búsqueda de 6 horas del 24 y 25 de diciembre de 2026, sobre la rama de trabajo (v1.87.0 más los cambios de la ronda 94); sus arreglos van en la v1.88.0. Papeles y mapa del
 producto: [`mapa.md`](mapa.md). Los fallos de seguridad no se describen aquí hasta que estén arreglados y publicados: en su fila pone
 «seguridad, en privado» y se le cuentan al propietario.
 

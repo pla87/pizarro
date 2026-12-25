@@ -1,6 +1,95 @@
 {
   "versions": [
     {
+      "version": "1.88.0",
+      "date": "2026-12-25",
+      "releasedAt": "2026-12-25T05:36:35+01:00",
+      "summary": "Una caza de fallos de seis horas: lo escrito no se pierde, el editor guarda bien el subrayado y las tablas, copias y correo que avisan de verdad, importar más completo y mejor en el móvil y con el teclado",
+      "changes": {
+        "nuevas": [
+          "Las descargas de adjuntos y documentos se reanudan donde estaban si se cortan.",
+          "Teléfono: deslizar el dedo sobre una imagen ampliada pasa a la siguiente.",
+          "Administración avisa cuando el reloj del servidor da un salto.",
+          "Si falla la prueba de restauración de una copia, los administradores lo ven y reciben un email, con el motivo en claro.",
+          "Importar tareas por CSV: se leen también el cliente y la fecha de inicio."
+        ],
+        "mejoras": [
+          "Lo escrito no se pierde: si caduca la sesión, se cae la red o el servidor se actualiza con algo a medias, la página espera. «Varias tareas» guarda borrador, y dos pestañas con la misma tarea no se pisan.",
+          "Calendario y tablero: Ctrl+Z deshace los cambios uno a uno, mantenerlo pulsado deshace una sola cosa, y los avisos dicen cuántas tareas vuelven y qué cambió otra persona.",
+          "Dos personas a la vez: ajustes, etiquetas, tipos, entregables, plantillas e informe semanal avisan antes de pisar lo que ha cambiado la otra.",
+          "Importar: la vista previa dice lo que no va a entrar y al terminar se lee con calma. Los CSV de Trello, ClickUp, Planner, Jira y Todoist también valen en «Nuevo proyecto», y las etiquetas nuevas ya no se quedan en 30.",
+          "Un proyecto importado conserva sus enlaces: apuntan a las tareas y los documentos de la copia. Las plantillas creadas desde un proyecto llevan los días de espera, el destino de Rutinas y las cabeceras del plan para IA.",
+          "Pegar en una tarea: las listas de Word, Google Docs y Notas de Apple, los registros de error, los mensajes y las columnas de Excel entran como se ven.",
+          "Solo con el teclado: las flechas abren los desplegables sin elegir, y el foco no se pierde al guardar, borrar o comentar. El lector de pantalla lee las preguntas enteras.",
+          "Un doble clic por costumbre ya no cierra ni acepta el diálogo que acaba de abrir.",
+          "Archivadas, Releases, Documentación y Novedades buscan las palabras en cualquier orden, y Logs encuentra sin tildes.",
+          "Copias en la nube, correo, Telegram y WhatsApp: cuando algo falla, el aviso dice qué revisar.",
+          "PDF: el plan de una persona enseña las tablas fila a fila, el de la semana dice la fecha de cada tarea de «Otras fechas» y el informe cuenta las terminadas ya archivadas.",
+          "Teléfono: la cabecera respeta la muesca, los avisos no tapan el título con el teclado abierto y los nombres largos caben."
+        ],
+        "correcciones": [
+          "El subrayado de la barra del editor se ve subrayado (desde la v1.83.1 salía entre signos). También se guardan bien las negritas y los enlaces pegados a otro texto, las casillas vacías y las tablas pegadas.",
+          "El resumen diario, el informe semanal y el aviso de copia atrasada ya no se repiten cada hora si el servidor de correo corta sin contestar.",
+          "Copias: con el disco externo sin montar se avisa, en vez de guardarlas en el disco del sistema como si nada.",
+          "La traducción automática del navegador ya no provoca «Algo ha fallado» al aceptar una invitación o usar el tablero.",
+          "Un corte breve de la base de datos ya no cambia el tablero por una pantalla de error.",
+          "Borrar una cuenta: ningún proyecto privado se queda sin nadie, y no quedan su nombre anterior ni su dirección en el informe.",
+          "Informe semanal: se recuerdan todas las bajas, no solo la última.",
+          "Rutinas: las tareas que ya estaban en la columna también vuelven a ella al terminarlas.",
+          "Releases: la imagen de una nota se sigue viendo aunque se borre la tarea.",
+          "Tablero: soltar una tarjeta sobre el título de su columna la pone la primera, y sobre el de otra, la última.",
+          "Una fecha escrita con el año en dos cifras vale, y una a medias no borra la que había."
+        ],
+        "tecnicos": [
+          "Refuerzos de seguridad en los textos con formato, en «Compartir fuera» y en Logs. Se recomienda actualizar.",
+          "Tres migraciones que no borran nada: la función que apunta la columna de Rutinas y las columnas ReportSchedule.earlierUnsubscribed y ReleaseAttachment.sourceId."
+        ]
+      },
+      "en": {
+        "summary": "A six-hour bug hunt: what you write is not lost, the editor saves underline and tables properly, backups and email that really warn you, fuller importing, and better on the phone and with the keyboard",
+        "changes": {
+          "nuevas": [
+            "Attachment and document downloads resume where they were if they are cut off.",
+            "Phone: swiping an enlarged image moves to the next one.",
+            "Administration warns you when the server clock jumps.",
+            "If a backup's restore test fails, administrators see it and get an email, with the reason in plain words.",
+            "Importing tasks from CSV: the client and the start date are read too."
+          ],
+          "mejoras": [
+            "What you write is not lost: if the session expires, the network drops or the server is updated while you are in the middle of something, the page waits. “Several tasks” keeps a draft, and two tabs with the same task do not overwrite each other.",
+            "Calendar and board: Ctrl+Z undoes changes one by one, holding it down undoes a single thing, and the notices say how many tasks come back and what someone else changed.",
+            "Two people at once: settings, labels, types, deliverables, templates and the weekly report warn you before overwriting what the other person changed.",
+            "Importing: the preview says what will not come in, and you can read it calmly at the end. CSV files from Trello, ClickUp, Planner, Jira and Todoist also work in “New project”, and new labels no longer stop at 30.",
+            "An imported project keeps its links: they point to the copy's own tasks and documents. Templates created from a project carry the waiting days, the Routines destination and the AI plan headers.",
+            "Pasting into a task: lists from Word, Google Docs and Apple Notes, error logs, messages and Excel columns come in the way you see them.",
+            "Keyboard only: the arrows open drop-downs without choosing, and focus is not lost when saving, deleting or commenting. Screen readers read the whole question.",
+            "An accidental double click no longer closes or accepts the dialog it has just opened.",
+            "Archived, Releases, Documentation and What's new search the words in any order, and Logs finds text without accents.",
+            "Cloud backups, email, Telegram and WhatsApp: when something fails, the message says what to check.",
+            "PDF: a person's plan shows tables row by row, the weekly one gives the date of each task under “Other dates”, and the report counts finished tasks that are already archived.",
+            "Phone: the header respects the notch, notices do not cover the title with the keyboard open, and long names fit."
+          ],
+          "correcciones": [
+            "Underline from the editor toolbar shows as underline (since v1.83.1 it came out between symbols). Bold text and links next to other text, empty checkboxes and pasted tables are also saved properly.",
+            "The daily summary, the weekly report and the overdue backup notice are no longer repeated every hour if the mail server hangs up without answering.",
+            "Backups: if the external disk is not mounted you are warned, instead of saving them to the system disk as if nothing had happened.",
+            "The browser's automatic translation no longer causes “Something went wrong” when accepting an invitation or using the board.",
+            "A brief database outage no longer replaces the board with an error screen.",
+            "Deleting an account: no private project is left without anyone, and their previous name and their address in the report do not stay behind.",
+            "Weekly report: every unsubscribe is remembered, not just the last one.",
+            "Routines: tasks that were already in the column also go back to it when finished.",
+            "Releases: the image in a note is still shown even if the task is deleted.",
+            "Board: dropping a card on its own column's title puts it first, and on another column's title, last.",
+            "A date typed with a two-digit year works, and a half-typed one does not erase the one you had."
+          ],
+          "tecnicos": [
+            "Security hardening in formatted text, “Share outside” and Logs. Updating is recommended.",
+            "Three migrations that delete nothing: the function that records the Routines column, and the ReportSchedule.earlierUnsubscribed and ReleaseAttachment.sourceId columns."
+          ]
+        }
+      }
+    },
+    {
       "version": "1.87.0",
       "date": "2026-12-24",
       "releasedAt": "2026-12-24T14:13:46+01:00",

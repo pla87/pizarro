@@ -2,6 +2,52 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.88.0 — 2026-12-25 05:36
+
+Una caza de fallos de seis horas: lo escrito no se pierde, el editor guarda bien el subrayado y las tablas, copias y correo que avisan de verdad, importar más completo y mejor en el móvil y con el teclado
+
+### Nuevas funcionalidades
+
+- Las descargas de adjuntos y documentos se reanudan donde estaban si se cortan.
+- Teléfono: deslizar el dedo sobre una imagen ampliada pasa a la siguiente.
+- Administración avisa cuando el reloj del servidor da un salto.
+- Si falla la prueba de restauración de una copia, los administradores lo ven y reciben un email, con el motivo en claro.
+- Importar tareas por CSV: se leen también el cliente y la fecha de inicio.
+
+### Mejoras
+
+- Lo escrito no se pierde: si caduca la sesión, se cae la red o el servidor se actualiza con algo a medias, la página espera. «Varias tareas» guarda borrador, y dos pestañas con la misma tarea no se pisan.
+- Calendario y tablero: Ctrl+Z deshace los cambios uno a uno, mantenerlo pulsado deshace una sola cosa, y los avisos dicen cuántas tareas vuelven y qué cambió otra persona.
+- Dos personas a la vez: ajustes, etiquetas, tipos, entregables, plantillas e informe semanal avisan antes de pisar lo que ha cambiado la otra.
+- Importar: la vista previa dice lo que no va a entrar y al terminar se lee con calma. Los CSV de Trello, ClickUp, Planner, Jira y Todoist también valen en «Nuevo proyecto», y las etiquetas nuevas ya no se quedan en 30.
+- Un proyecto importado conserva sus enlaces: apuntan a las tareas y los documentos de la copia. Las plantillas creadas desde un proyecto llevan los días de espera, el destino de Rutinas y las cabeceras del plan para IA.
+- Pegar en una tarea: las listas de Word, Google Docs y Notas de Apple, los registros de error, los mensajes y las columnas de Excel entran como se ven.
+- Solo con el teclado: las flechas abren los desplegables sin elegir, y el foco no se pierde al guardar, borrar o comentar. El lector de pantalla lee las preguntas enteras.
+- Un doble clic por costumbre ya no cierra ni acepta el diálogo que acaba de abrir.
+- Archivadas, Releases, Documentación y Novedades buscan las palabras en cualquier orden, y Logs encuentra sin tildes.
+- Copias en la nube, correo, Telegram y WhatsApp: cuando algo falla, el aviso dice qué revisar.
+- PDF: el plan de una persona enseña las tablas fila a fila, el de la semana dice la fecha de cada tarea de «Otras fechas» y el informe cuenta las terminadas ya archivadas.
+- Teléfono: la cabecera respeta la muesca, los avisos no tapan el título con el teclado abierto y los nombres largos caben.
+
+### Correcciones
+
+- El subrayado de la barra del editor se ve subrayado (desde la v1.83.1 salía entre signos). También se guardan bien las negritas y los enlaces pegados a otro texto, las casillas vacías y las tablas pegadas.
+- El resumen diario, el informe semanal y el aviso de copia atrasada ya no se repiten cada hora si el servidor de correo corta sin contestar.
+- Copias: con el disco externo sin montar se avisa, en vez de guardarlas en el disco del sistema como si nada.
+- La traducción automática del navegador ya no provoca «Algo ha fallado» al aceptar una invitación o usar el tablero.
+- Un corte breve de la base de datos ya no cambia el tablero por una pantalla de error.
+- Borrar una cuenta: ningún proyecto privado se queda sin nadie, y no quedan su nombre anterior ni su dirección en el informe.
+- Informe semanal: se recuerdan todas las bajas, no solo la última.
+- Rutinas: las tareas que ya estaban en la columna también vuelven a ella al terminarlas.
+- Releases: la imagen de una nota se sigue viendo aunque se borre la tarea.
+- Tablero: soltar una tarjeta sobre el título de su columna la pone la primera, y sobre el de otra, la última.
+- Una fecha escrita con el año en dos cifras vale, y una a medias no borra la que había.
+
+### Cambios técnicos / DB
+
+- Refuerzos de seguridad en los textos con formato, en «Compartir fuera» y en Logs. Se recomienda actualizar.
+- Tres migraciones que no borran nada: la función que apunta la columna de Rutinas y las columnas ReportSchedule.earlierUnsubscribed y ReleaseAttachment.sourceId.
+
 ## v1.87.0 — 2026-12-24 14:13
 
 Los cambios de otra persona se ven al momento, el aviso de una tarea asignada espera 20 segundos, importar CSV con coste y horas, y copias que explican sus fallos
