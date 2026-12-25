@@ -91,36 +91,65 @@ const same = (a: JSONContent["marks"], b: JSONContent["marks"]) => JSON.stringif
 /** Cómo las abre TipTap cuando varias empiezan a la vez, de fuera adentro (el orden de sus extensiones). */
 const OUTER_FIRST = ["link", "bold", "italic", "strike", "underline", "code"];
 
-/**
- * Las marcas de cada trozo, de la de fuera a la de dentro: TipTap las cierra al revés de como vienen, y vienen en un orden
- * fijo. «Nota **importante `x`**» subrayada entera cerraba el subrayado antes que la negrita. Los trozos iguales, juntos.
- */
-function nested(nodes: JSONContent[]): JSONContent[] {
+/** Los trozos seguidos con las mismas marcas, juntos. */
+function joined(nodes: JSONContent[]): JSONContent[] {
   const out: JSONContent[] = [];
-  let open: string[] = [];
-  nodes.forEach((n, i) => {
-    if (n.type !== "text") {
-      open = [];
-      out.push(n);
-      return;
-    }
-    const types = (n.marks ?? []).map((m) => m.type);
-    open = open.filter((t) => types.includes(t));
+  for (const n of nodes) {
+    const prev = out.at(-1);
+    if (n.type === "text" && prev?.type === "text" && same(prev.marks, n.marks)) out[out.length - 1] = { ...prev, text: prev.text! + n.text! };
+    else out.push(n);
+  }
+  return out;
+}
+
+/** Las marcas de cada trozo, de la de fuera a la de dentro, y desde qué trozo viene cada una. */
+function layers(nodes: JSONContent[]): { type: string; since: number }[][] {
+  let open: { type: string; since: number }[] = [];
+  return nodes.map((n, i) => {
+    const types = n.type === "text" ? (n.marks ?? []).map((m) => m.type) : [];
     const next = nodes[i + 1]?.type === "text" ? (nodes[i + 1]!.marks ?? []).map((m) => m.type) : [];
     const order = (t: string) => (next.includes(t) ? 0 : 10) + OUTER_FIRST.indexOf(t);
-    open.push(...types.filter((t) => !open.includes(t)).sort((a, b) => order(a) - order(b)));
-    const marks = open.map((t) => n.marks!.find((m) => m.type === t)!);
-    const prev = out.at(-1);
-    if (prev?.type === "text" && same(prev.marks, marks)) prev.text += n.text!;
-    else out.push({ ...n, marks });
+    open = open.filter((o) => types.includes(o.type));
+    const added = types.filter((t) => !open.some((o) => o.type === t)).sort((a, b) => order(a) - order(b));
+    return (open = [...open, ...added.map((type) => ({ type, since: i }))]);
   });
+}
+
+/**
+ * Dos marcas que se cruzan a lo largo de varios trozos («cursiva [las dos] tachado», con una negrita en medio) se guardaban
+ * con los signos a la vista: la segunda empieza donde acaba la primera.
+ */
+function uncross(nodes: JSONContent[]): JSONContent[] {
+  let out = joined(nodes);
+  for (let fixed = 1; fixed > 0; out = joined(out)) {
+    fixed = 0;
+    const levels = layers(out);
+    for (let i = 1; i < out.length; i++) {
+      const goesOn = (type: string) => levels[i]!.some((o) => o.type === type);
+      const ends = levels[i - 1]!.findIndex((o) => !goesOn(o.type));
+      const crossed = ends < 0 ? undefined : levels[i - 1]!.slice(ends + 1).find((o) => goesOn(o.type) && o.since < i - 1);
+      // Lo que quede más allá de un cruce ya resuelto se mira en la vuelta siguiente, con las marcas que hayan quedado.
+      if (!crossed || crossed.since < fixed - 1) continue;
+      for (let k = crossed.since; k < i; k++) out[k] = without(out[k]!, crossed.type);
+      fixed = i + 1;
+    }
+  }
   return out;
+}
+
+/**
+ * TipTap cierra las marcas al revés de como vienen, y vienen en un orden fijo: «Nota **importante `x`**» subrayada entera
+ * cerraba el subrayado antes que la negrita. Aquí van en el orden en que se abren.
+ */
+function nested(nodes: JSONContent[]): JSONContent[] {
+  const levels = layers(nodes);
+  return nodes.map((n, i) => (n.type === "text" ? { ...n, marks: levels[i]!.map((o) => n.marks!.find((m) => m.type === o.type)!) } : n));
 }
 
 /** El contenido de un párrafo o un título, con las marcas donde el Markdown las va a leer. */
 export function readableMarks(content: JSONContent[]): JSONContent[] {
   if (!content.some((n) => n.marks?.length)) return content;
-  let nodes = wholeLinks(wholeCode(content));
+  let nodes = uncross(wholeLinks(wholeCode(content)));
   for (const mark of MARKS) for (const side of ["start", "end"] as const) nodes = trimEdge(nodes, mark, side);
-  return nested(nodes);
+  return nested(uncross(nodes));
 }

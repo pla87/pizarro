@@ -5,6 +5,7 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { autoLinkable, escapeBlockStarts, formatExtensions, insertImageBlocks, typedMark } from "../src/lib/editor-extensions";
+import { readableMarks } from "../src/lib/editor-marks";
 import { MentionChip } from "../src/lib/editor-mention";
 import { extractMentionIds } from "../src/lib/mentions";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
@@ -449,4 +450,12 @@ test("las marcas que se cruzan se guardan bien anidadas: ni enlaces rotos ni sig
   // Subrayado entero con una negrita (y código) al final.
   assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "bold"), text("x", "underline", "bold", "code")), "++Nota **importante `x`**++");
   assert.equal(save(text("Nota ", "underline"), text("importante ", "underline", "strike"), text("x", "underline", "strike", "italic"), text(" y", "underline")), "++Nota ~~importante *x*~~ y++");
+  // Cursiva que acaba en medio de un tachado, con una negrita entre las dos.
+  assert.equal(save(text("uno ", "italic", "strike"), text("dos", "italic", "strike", "bold"), text(" tres", "strike")), "*uno **dos*** ~~tres~~");
+});
+
+test("un párrafo con miles de marcas cruzadas se guarda sin colgar el editor", () => {
+  const kinds = ["bold", "italic", "strike", "underline"];
+  const content = Array.from({ length: 6000 }, (_, i) => ({ type: "text", text: "x ", marks: kinds.filter((_, k) => (i >> k) % 3 !== 0).map((type) => ({ type })) }));
+  assertFast(1000, () => readableMarks(content));
 });
