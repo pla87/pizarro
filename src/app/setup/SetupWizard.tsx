@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useState, useSyncExternalStore } from "react";
 import { completeSetupAction, sendSetupTestEmail, verifySetupCodeAction } from "@/actions/setup";
 import { earlyForm, typed } from "@/components/auth/early-form";
 import { BrandMark } from "@/components/ui/BrandMark";
@@ -12,6 +12,7 @@ import { I18nProvider, preloadEnglish, useT } from "@/i18n/client";
 import type { Locale } from "@/i18n/core";
 import { installSectionUrl } from "@/lib/product";
 import type { SetupCodeSource } from "@/lib/setup-core";
+import { browserTimeZone, readSetupDraft, writeSetupDraft } from "@/lib/setup-draft";
 import { useActionTransition } from "@/components/useActionTransition";
 
 interface Props {
@@ -25,6 +26,7 @@ interface Props {
 }
 
 const STEPS = 5;
+const noSubscribe = () => () => {};
 
 export function SetupWizard({ initialLocale, ...props }: Props & { /** El del navegador: con él empieza el asistente. */ initialLocale: Locale }) {
   // El idioma elegido en el paso 2 cambia ya los textos del propio asistente. I18nProvider pinta siempre el mismo árbol,
@@ -69,13 +71,21 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
   const [step, setStep] = useState(1);
   const [code, setCode] = useState("");
   const [orgName, setOrgName] = useState("");
-  const [timeZone, setTimeZone] = useState(defaultZone);
+  // Sin elegir ninguna, la del navegador (el servidor suele estar en UTC). En el paso 1 no se mira: no se ve, y es lo que pinta el servidor.
+  const [chosenZone, setTimeZone] = useState<string | null>(null);
+  const timeZone = zoneLocked || step === 1 ? defaultZone : (chosenZone ?? browserTimeZone(zones) ?? defaultZone);
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [pending, start] = useActionTransition(setError);
+  // Se ha recargado con la instalación a medias (setup-draft.ts): tras el código, se sigue por donde se iba.
+  const [verified, setVerified] = useState(false);
+  const halfway = useSyncExternalStore(noSubscribe, () => readSetupDraft(zones) !== null, () => false) && !verified;
+  useEffect(() => {
+    if (step >= 2 && step <= 4) writeSetupDraft({ step, lang, orgName, timeZone: chosenZone, adminName, adminEmail });
+  }, [step, lang, orgName, chosenZone, adminName, adminEmail]);
 
   // `keepError`: al volver del paso 4 al 3 el error de «Terminar configuración» se queda, porque suele ser de un campo del 3
   // (email o contraseña no válidos): ahí se ve (errorBox) y se corrige; «Terminar» lo borra al reintentar.
@@ -90,8 +100,17 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
       setCode(code);
       setError(null);
       const res = await verifySetupCodeAction(code, lang);
-      if (res.ok) go(2);
-      else setError(res.error);
+      if (!res.ok) return setError(res.error);
+      const saved = verified ? null : readSetupDraft(zones);
+      setVerified(true);
+      if (saved) {
+        setLang(saved.lang);
+        setOrgName(saved.orgName);
+        setTimeZone(saved.timeZone);
+        setAdminName(saved.adminName);
+        setAdminEmail(saved.adminEmail);
+      }
+      go(saved?.step ?? 2);
     });
 
   const sendTest = () =>
@@ -110,6 +129,7 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
       if (res.ok) {
         // La contraseña ya no se necesita en memoria.
         setAdminPassword("");
+        writeSetupDraft(null);
         go(5);
       } else setError(res.error);
     });
@@ -132,6 +152,7 @@ function Wizard({ zones, defaultZone, zoneLocked, smtp, codeSource, lang, setLan
             <form className="space-y-4" {...earlyForm((data) => submitCode(typed(data, "code")))}>
               <h1 className="text-lg font-semibold">{t("Configurar Pizarro")}</h1>
               <p className="text-sm text-slate-500">{codeHint(codeSource, t)}</p>
+              {halfway && <p className="text-sm">{t("Tenías la instalación a medias: con el código seguirás por donde ibas. Ni el código ni la contraseña se guardan.")}</p>}
               <div>
                 <label className="label" htmlFor="setup-code">{t("Código de configuración")}</label>
                 <input id="setup-code" name="code" data-pz-no-capture="" className="input font-mono tracking-widest" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />

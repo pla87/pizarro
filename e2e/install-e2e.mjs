@@ -74,8 +74,8 @@ function totp(secret, at = Date.now()) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
 }
 const browser = await L.getBrowser();
-const newPage = async (locale = "es-ES") => {
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, locale });
+const newPage = async (locale = "es-ES", options = {}) => {
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, locale, ...options });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message.slice(0, 300)));
@@ -115,6 +115,37 @@ L.eq("ARR: ningún usuario (lo crea el asistente)", (await L.q(`SELECT count(*):
 }
 
 // --- 2. Asistente: cambiar de idioma no lo reinicia ---------------------------------------------------------------------
+L.scenario("asistente /setup: recargar a medias");
+await part("RECARGA", async () => {
+const r = await newPage("es-ES", { timezoneId: "America/Bogota" });
+await r.page.goto(L.BASE + "/setup");
+const sendCode = async () => { await r.page.fill("#setup-code", code ?? SETUP_TOKEN); await r.page.getByRole("button", { name: "Continuar" }).click(); };
+const halfway = r.page.getByText("Tenías la instalación a medias");
+await r.page.locator("#setup-code").waitFor({ timeout: 15000 });
+L.eq("RECARGA: la primera vez no habla de nada a medias", await halfway.count(), 0);
+await sendCode();
+await r.page.locator("#setup-org").waitFor({ timeout: 15000 });
+L.eq("RECARGA: propone la zona horaria del navegador", await r.page.inputValue("#setup-tz"), "America/Bogota");
+await r.page.fill("#setup-org", "Acme a medias");
+await r.page.getByRole("button", { name: "Continuar" }).click();
+await r.page.fill("#setup-name", "Fundadora");
+await r.page.fill("#setup-email", ADMIN_EMAIL);
+await r.page.fill("#setup-password", ADMIN_PASSWORD);
+await r.page.getByRole("button", { name: "Continuar" }).click();
+await r.page.getByText("Paso 4 de 5").waitFor({ timeout: 15000 });
+const stored = await r.page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+L.check("RECARGA: el navegador guarda lo escrito, pero ni la contraseña ni el código", stored.includes("Acme a medias") && !stored.includes(ADMIN_PASSWORD) && !stored.includes(code ?? SETUP_TOKEN), stored);
+await r.page.reload();
+await halfway.waitFor({ timeout: 15000 });
+L.eq("RECARGA: al recargar pide otra vez el código", await r.page.inputValue("#setup-code"), "");
+await sendCode();
+await r.page.getByText("Paso 3 de 5").waitFor({ timeout: 15000 });
+L.eq("RECARGA: … y sigue por donde iba, con lo escrito y sin la contraseña", [await r.page.inputValue("#setup-name"), await r.page.inputValue("#setup-email"), await r.page.inputValue("#setup-password")], ["Fundadora", ADMIN_EMAIL, ""]);
+await r.page.getByRole("button", { name: "Atrás" }).click();
+L.eq("RECARGA: … también el paso anterior", [await r.page.inputValue("#setup-org"), await r.page.inputValue("#setup-tz")], ["Acme a medias", "America/Bogota"]);
+L.check("RECARGA: sin errores de consola (hidratación)", r.errors.length === 0, r.errors.join(" | "));
+await r.ctx.close();
+});
 L.scenario("asistente /setup");
 const w = await newPage();
 await part("SETUP", async () => {
