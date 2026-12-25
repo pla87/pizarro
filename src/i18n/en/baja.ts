@@ -3,6 +3,8 @@ export const baja: Record<string, string> = {
   // Pantalla
   "Borrar mi cuenta": "Delete my account",
   "Para siempre. Lo que creaste se queda, sin tu nombre.": "For good. What you created stays, without your name.",
+  "Si quieres una copia de tu proyecto privado, expórtalo antes:": "If you want a copy of your private project, export it first:",
+  "Si quieres una copia de tus proyectos privados, expórtalos antes:": "If you want a copy of your private projects, export them first:",
   "Eres la única cuenta de esta instalación: no se puede borrar.": "You're the only account on this installation: it can't be deleted.",
   "Eres el único administrador. Nombra antes a otro en Administración → Usuarios.": "You're the only admin. First make someone else an admin in Administration → Users.",
   "Si quieres dejar Pizarro, borra la instalación.": "If you want to stop using Pizarro, remove the installation.",

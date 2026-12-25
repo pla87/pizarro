@@ -31,4 +31,5 @@ export const SECTION_TAB: Record<string, ProjectSettingsTab> = {
   deliverables: "tablero",
   kinds: "tablero",
   members: "general",
+  export: "general",
 };

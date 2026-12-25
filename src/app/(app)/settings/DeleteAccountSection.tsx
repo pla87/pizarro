@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useActionTransition } from "@/components/useActionTransition";
 import { deleteMyAccount, sendAccountDeleteCode } from "@/actions/profile";
 import { clearDraftsOnLogout } from "@/components/board/drafts";
+import { HoverPrefetchLink } from "@/components/ui/HoverPrefetchLink";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useDeletionWarning } from "@/components/useDeletionWarning";
@@ -19,6 +20,8 @@ interface Props {
   block: DeletionBlockInfo | null;
   /** Proyectos privados en los que es el único miembro: pasan a ser de equipo, o se borran con la cuenta si lo pide. */
   privateProjects: { id: string; name: string }[];
+  /** Los que puede exportar antes (exportablePrivateProjects); vacío: no se ofrece. */
+  exportable: { id: string; name: string }[];
   twoFactor: "TOTP" | "EMAIL" | null;
   emailAvailable: boolean;
   /** Puede confirmar con su contraseña (con «solo Google», solo el acceso de emergencia de los administradores). */
@@ -32,7 +35,7 @@ interface Props {
 }
 
 /** «Borrar mi cuenta» (al final de la pestaña «Cuenta»): el mismo borrado que hace un administrador desde «Usuarios». */
-export function DeleteAccountSection({ block, ...props }: Props) {
+export function DeleteAccountSection({ block, exportable, ...props }: Props) {
   const t = useT();
   const [open, setOpen] = useState(!block && props.reauth !== null);
   const blockMessage = block ? deletionBlockMessage(block) : null;
@@ -60,7 +63,21 @@ export function DeleteAccountSection({ block, ...props }: Props) {
           )}
         </>
       ) : (
-        <p className="mt-0.5 text-sm text-slate-500">{t("Para siempre. Lo que creaste se queda, sin tu nombre.")}</p>
+        <>
+          <p className="mt-0.5 text-sm text-slate-500">{t("Para siempre. Lo que creaste se queda, sin tu nombre.")}</p>
+          {exportable.length > 0 && (
+            <div className="mt-2 text-sm" data-testid="delete-account-export">
+              <p>{exportable.length === 1 ? t("Si quieres una copia de tu proyecto privado, expórtalo antes:") : t("Si quieres una copia de tus proyectos privados, expórtalos antes:")}</p>
+              <ul className="mt-1 max-h-32 list-disc space-y-0.5 overflow-y-auto pl-5">
+                {exportable.map((p) => (
+                  <li key={p.id} className="break-words">
+                    <HoverPrefetchLink href={`/p/${p.id}/settings#export`} className="text-brand-700 hover:underline dark:text-brand-300">{p.name}</HoverPrefetchLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
       <button type="button" className="btn-danger mt-3" disabled={!!block} onClick={() => setOpen(true)}>{t("Borrar mi cuenta")}</button>
       {open && <DeleteAccountDialog {...props} onClose={() => setOpen(false)} />}
@@ -68,7 +85,7 @@ export function DeleteAccountSection({ block, ...props }: Props) {
   );
 }
 
-function DeleteAccountDialog({ userId, privateProjects, twoFactor, emailAvailable, passwordLogin, alternatives, googleConfirmed, reauth, onClose }: Omit<Props, "block"> & { onClose: () => void }) {
+function DeleteAccountDialog({ userId, privateProjects, twoFactor, emailAvailable, passwordLogin, alternatives, googleConfirmed, reauth, onClose }: Omit<Props, "block" | "exportable"> & { onClose: () => void }) {
   const t = useT();
   const toast = useToast();
   const [pending, start] = useActionTransition();

@@ -23,7 +23,7 @@ import { ProjectPicksSection } from "./ProjectPicksSection";
 import { SessionsSection } from "./SessionsSection";
 import { TwoFactorSection } from "./TwoFactorSection";
 import { DeleteAccountSection } from "./DeleteAccountSection";
-import { deletionBlock, soloPrivateProjects } from "@/lib/user-delete";
+import { deletionBlock, exportablePrivateProjects, soloPrivateProjects } from "@/lib/user-delete";
 import { deleteAlternatives } from "@/lib/user-delete-core";
 import { passwordLoginAllowed } from "@/lib/auth-policy";
 import { googlePolicyEnv } from "@/lib/google-config";
@@ -85,7 +85,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // Solo lo de la pestaña que se pinta (las pestañas se cambian en el servidor), y todo a la vez.
   const account = tab === "cuenta";
   const noTemplates = { headers: [], footers: [] };
-  const [codesLeft, sessions, currentId, pickProjects, templates, planTemplates, channels, push, block, privateProjects] = await Promise.all([
+  const [codesLeft, sessions, currentId, pickProjects, templates, planTemplates, channels, push, block, privateProjects, exportable] = await Promise.all([
     account && row.twoFactorMethod ? recoveryCodesLeft(user.id) : 0,
     account
       ? db.session.findMany({
@@ -109,6 +109,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     tab === "avisos" ? pushView(user.id, t) : null,
     account ? deletionBlock(user.id) : null,
     account ? soloPrivateProjects(user.id) : null,
+    account ? exportablePrivateProjects(user.id) : null,
   ]);
   const googleConfirmed = account ? await accountDeleteGoogleConfirmed(user.id, currentId) : false;
   let googleMessage = typeof google === "string" && Object.hasOwn(GOOGLE_MESSAGES, google) ? GOOGLE_MESSAGES[google]! : google ? GOOGLE_MESSAGES.error! : null;
@@ -174,6 +175,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               userId={user.id}
               block={block}
               privateProjects={privateProjects ?? []}
+              exportable={exportable ?? []}
               twoFactor={row.twoFactorMethod}
               emailAvailable={emailEnabled()}
               passwordLogin={passwordLoginAllowed(user.role, googlePolicyEnv())}

@@ -122,6 +122,13 @@ if (only.includes("desk")) {
   L.eq("DESK: dos sesiones abiertas", (await L.q(`SELECT count(*)::int n FROM "Session" WHERE "userId"=$1`, [id]))[0].n, 2);
   const section = await openAccount(s.page);
   L.check("DESK: la sección explica en una línea qué pasa", (await section.innerText()).includes("Lo que creaste se queda, sin tu nombre."));
+  // (Ronda 95) Antes se puede guardar una copia: el enlace lleva a «Exportar proyecto» de su privado (los de equipo no puede exportarlos).
+  const copies = section.getByTestId("delete-account-export").getByRole("link");
+  L.eq("DESK: ofrece exportar antes su proyecto privado, y solo ese", await copies.allInnerTexts(), ["Privado de quien se va"]);
+  await copies.first().click();
+  await s.page.waitForURL(/\/p\/r49_private\/settings/, { timeout: 20000 });
+  L.check("DESK: … y el enlace lleva al botón de exportar", await s.page.locator("#export").getByRole("button", { name: "Exportar proyecto" }).waitFor({ timeout: 10000 }).then(() => true, () => false));
+  await openAccount(s.page);
   await section.getByRole("button", { name: "Borrar mi cuenta" }).click();
   const dlg = s.page.getByRole("dialog", { name: "Borrar mi cuenta" });
   await dlg.waitFor();

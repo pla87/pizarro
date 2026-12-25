@@ -29,10 +29,10 @@ import { projectNoticeActor, shareRevokedParts } from "../../src/lib/notificatio
 import { dutiesWarning } from "../../src/lib/person-duties-text";
 import { subscribeProject } from "../../src/lib/realtime";
 import { pendingPurgeKey, purgePendingProjects } from "../../src/lib/project-delete";
-import { deletionBlock, eraseUser, soloPrivateProjectIdsByUser, soloPrivateProjects } from "../../src/lib/user-delete";
+import { deletionBlock, eraseUser, exportablePrivateProjects, soloPrivateProjectIdsByUser, soloPrivateProjects } from "../../src/lib/user-delete";
 import { ADMINS_LOCK_NAME } from "../../src/lib/advisory-locks";
 import { makeT } from "../../src/i18n/core";
-import { visibleProjectsWhere } from "../../src/lib/access";
+import { findManageableProject, visibleProjectsWhere } from "../../src/lib/access";
 import type { CurrentUser } from "../../src/lib/session";
 
 const PASSWORD = "una-clave-larga-1";
@@ -220,6 +220,20 @@ describe("borrar mi cuenta", () => {
     assert.equal(await db.task.count({ where: { projectId: a.project.id } }), 0);
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: b.project.id } })).isPrivate, false, "el no marcado pasa a ser de equipo");
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: joined.project.id } })).isPrivate, true, "el que ya tiene otro miembro sigue privado");
+  });
+
+  test("antes de borrar la cuenta se ofrecen para exportar justo los privados que la persona puede exportar", async () => {
+    const u = await member();
+    const someone = await makeUser();
+    const [mine, shared, team, other] = [
+      await makeProject({ visibility: "PRIVATE", owner: u }), await makeProject({ visibility: "PRIVATE", owner: someone, members: [u] }),
+      await makeProject({ members: [u] }), await makeProject({ visibility: "PRIVATE", owner: someone }),
+    ].map((p) => p.project.id);
+    const offered = (await exportablePrivateProjects(u.id)).map((p) => p.id);
+    assert.deepEqual(offered.sort(), [mine, shared].sort());
+    const user = { id: u.id, role: "MEMBER" } as CurrentUser;
+    for (const id of offered) assert.equal((await findManageableProject(user, id)).id, id);
+    for (const id of [team!, other!]) await assert.rejects(findManageableProject(user, id));
   });
 
   test("un privado cuyos demás miembros están desactivados cuenta como suyo: pasa a ser de equipo, sin miembros ni asignados", async () => {
