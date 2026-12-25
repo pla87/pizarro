@@ -65,3 +65,23 @@ test("copiar la descripción y el PDF: el texto tal cual, sin colgarse", () => {
     assert.equal(blocks[0]!.t, "p", name);
   }
 });
+
+test("tablas con una cabecera enorme y miles de filas cortas: las celdas de relleno no se pintan", () => {
+  const header = (n: number) => `${"|a".repeat(n)}|\n${"|-".repeat(n)}|\n`;
+  const wide = [
+    header(1500) + "a\n".repeat(6_900), header(1500) + "-|\n".repeat(4_600), header(1500) + "\t\n".repeat(6_900),
+    `> ${header(1000).replace(/\n/g, "\n> ")}a\n${"> a\n".repeat(3_000)}`, `- ${header(1000).replace(/\n/g, "\n  ")}a\n${"  a\n".repeat(3_000)}`,
+    Array.from({ length: 40 }, () => header(100) + "a\n".repeat(50)).join("\n"),
+  ];
+  const start = performance.now();
+  for (const text of wide) {
+    assert.equal(tooDeepMarkdown(text), true, text.slice(-8));
+    assert.ok(markdownToHtml(text).length < 200_000);
+    markdownToPdfBlocks(text);
+  }
+  assert.ok(performance.now() - start < 1000);
+  // Una tabla ancha de verdad (también con filas a medias) y el texto que se queda pegado debajo sí llevan formato.
+  const real = `${header(26)}${`${"| 12 ".repeat(26)}|\n`.repeat(300)}${"| x |\n".repeat(300)}`;
+  assert.equal(tooHeavyMarkdown(real), false);
+  assert.ok(markdownToHtml(real).includes("<table>"));
+});

@@ -79,10 +79,34 @@ function tooManyLines(lines: string[]): boolean {
   return false;
 }
 
-/** ¿Está tan anidado, o tiene tantas líneas, que hay que enseñarlo sin formato? */
+/**
+ * Celdas vacías con las que se completan las filas cortas de las tablas: quien lee el Markdown da a cada fila tantas celdas
+ * como columnas tiene la cabecera, aunque estén vacías. Una tabla de verdad casi no tiene.
+ */
+const MAX_FILL_CELLS = 20_000;
+
+function tooManyFillCells(lines: string[]): boolean {
+  const pipes = (line: string) => line.split("|").length;
+  let columns = 0;
+  let fill = 0;
+  for (const line of lines) {
+    // La tabla llega, como mucho, hasta la siguiente línea en blanco (una con solo un tabulador es otra fila para marked).
+    if (/^ *$/.test(line)) {
+      columns = 0;
+      continue;
+    }
+    const cells = pipes(line);
+    // La fila de guiones dice las columnas. Otra parecida después («-|») es una fila más: también se completa.
+    if (cells > columns && line.includes("-") && !/[^\s>|:-]/.test(line)) columns = cells;
+    if (columns > 2 && (fill += Math.max(0, columns - cells)) > MAX_FILL_CELLS) return true;
+  }
+  return false;
+}
+
+/** ¿Está tan anidado, o tiene tantas líneas o celdas de relleno, que hay que enseñarlo sin formato? */
 export function tooDeepMarkdown(markdown: string): boolean {
   const lines = markdown.split(/\r\n|\r|\n/);
-  if (tooManyLines(lines) || lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
+  if (tooManyLines(lines) || tooManyFillCells(lines) || lines.some((l) => blockDepth(l) > MAX_BLOCKS)) return true;
   // Un énfasis no pasa de un párrafo a otro. Con pocos signos no hace falta mirar.
   return markdown.split(/(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)/).some((b) => (b.match(/[*_~[]/g)?.length ?? 0) > MAX_INLINE && inlineDepth(b) > MAX_INLINE);
 }

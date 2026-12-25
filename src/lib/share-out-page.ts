@@ -66,6 +66,10 @@ export const shareAttachmentPath = (token: string, attachmentId: string, inline:
 
 /** Lo que una página de «Compartir fuera» dedica a leer Markdown: mil tareas normales no llegan a la mitad. */
 const PAGE_MARKDOWN_MS = 1000;
+/** Y lo que pueden ocupar ya con formato (un enlace por referencia, «[a]», se repite entero cada vez que se usa). */
+const PAGE_MARKDOWN_CHARS = 10_000_000;
+/** Uno solo, por cada letra escrita (los cortos, hasta 200.000): con los enlaces, las tablas y las imágenes de verdad no llega a la mitad. */
+const MARKDOWN_GROWTH = 30;
 
 const ATTACHMENT_SRC = /^\/api\/attachments\/([A-Za-z0-9_-]{1,40})(?:\?[^#\s]*)?$/;
 
@@ -85,7 +89,7 @@ function internalHref(href: string, appOrigin: string | null): boolean {
  * Markdown de una descripción o un comentario a HTML seguro para la página. `attachments`: ids de los adjuntos de ESA
  * tarea; una imagen o un enlace a otro adjunto (de otra tarea) se queda en su texto. Sin HTML en bruto.
  */
-export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null; /** Milisegundos que le quedan a la página para leer Markdown. */ budget?: { ms: number } }): string {
+export function shareMarkdownHtml(markdown: string, opts: { token: string; attachments: ReadonlySet<string>; appOrigin: string | null; /** Lo que le queda a la página para el Markdown: milisegundos y letras. */ budget?: { ms: number; chars: number } }): string {
   const marked = new Marked({ gfm: true, breaks: true });
   const lines = new Map<Token, Token[]>();
   const own = (href: string): string | null => {
@@ -137,10 +141,13 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
   const source = mentionsToPlain(underlineToLink(markdown));
   // Demasiado anidado (o algo que marked no sabe leer): el texto tal cual. Uno solo no puede dejar sin página a los demás.
   const plain = () => `<p class="plain">${escapeHtml(mentionsToPlain(markdown))}</p>`;
-  if ((opts.budget && opts.budget.ms <= 0) || tooHeavyMarkdown(source)) return plain();
+  if ((opts.budget && (opts.budget.ms <= 0 || opts.budget.chars <= 0)) || tooHeavyMarkdown(source)) return plain();
   const start = performance.now();
   try {
-    return marked.parse(source, { async: false });
+    const html = marked.parse(source, { async: false });
+    if (html.length > Math.max(200_000, source.length * MARKDOWN_GROWTH)) return plain();
+    if (opts.budget) opts.budget.chars -= html.length;
+    return html;
   } catch {
     return plain();
   } finally {
@@ -200,7 +207,7 @@ export const shareExpiryDay = (iso: string, locale: string, timeZone: string): s
 /** La página con las tareas publicadas. */
 export function sharePageHtml(d: SharePageData, t: T): string {
   // Entre todas las descripciones y comentarios: cientos de textos retorcidos no paran el servidor (el resto sale sin formato).
-  const budget = { ms: PAGE_MARKDOWN_MS };
+  const budget = { ms: PAGE_MARKDOWN_MS, chars: PAGE_MARKDOWN_CHARS };
   const md = (text: string, attachments: ReadonlySet<string>) => shareMarkdownHtml(text, { token: d.token, attachments, appOrigin: d.appOrigin, budget });
   const when = (iso: string) => formatDate(iso, "dateTime", d.locale);
   const action = (taskId: string) => `/x/${encodeURIComponent(d.token)}/t/${encodeURIComponent(taskId)}`;

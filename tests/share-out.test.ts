@@ -139,14 +139,20 @@ test("un texto demasiado anidado no deja la página sin abrir: sale tal cual, es
 
 test("cientos de textos retorcidos no paran el servidor: al gastar su tiempo, el resto de la página sale sin formato", () => {
   const opts = { token: "tok", attachments: new Set<string>(), appOrigin: null };
-  const budget = { ms: 50 };
+  const budget = { ms: 50, chars: 1e7 };
   const heavy = "_a_".repeat(2_600);
   const start = performance.now();
   const out = Array.from({ length: 300 }, () => shareMarkdownHtml(heavy, { ...opts, budget }));
   assert.ok(performance.now() - start < 1500);
   assert.ok(out[0]!.includes("<em>") && budget.ms <= 0);
   assert.equal(out[299], `<p class="plain">${heavy}</p>`);
-  assert.match(shareMarkdownHtml("**a**", { ...opts, budget: { ms: 50 } }), /<strong>a<\/strong>/);
+  assert.match(shareMarkdownHtml("**a**", { ...opts, budget: { ms: 50, chars: 1000 } }), /<strong>a<\/strong>/);
+  // Lo que ocuparía mucho más que lo escrito (un enlace largo usado miles de veces), tal cual; y la página entera tiene su tope.
+  const refs = `[a]: https://example.com/${"x".repeat(9_000)}\n\n${"[a]\n".repeat(2_700)}`;
+  assert.ok(shareMarkdownHtml(refs, opts).length < 2 * refs.length);
+  assert.match(shareMarkdownHtml(refs.replace(/x{9000}/, "x"), opts), /<a href="https:\/\/example\.com\/x"/);
+  const some = { ms: 1e9, chars: 1000 };
+  assert.deepEqual(Array.from({ length: 80 }, () => shareMarkdownHtml("**a**", { ...opts, budget: some }).includes("<strong>")).filter(Boolean).length, 39);
 });
 
 test("ronda 93: cada casilla «- [ ]» se llama como el texto de su línea, sin abrir la puerta a HTML de la persona", () => {
