@@ -252,6 +252,11 @@ describe("CSV", () => {
     assertFast(1500, () => parseTasksText(many, { t, isDoneColumn }));
   });
 
+  test("ClickUp: la prioridad en cifra va de 1 (urgente) a 4 (baja), no como la de Kanboard", () => {
+    const rows = ["1", "2", "3", "4", "null", "High"].map((p, i) => `t${i},Tarea ${i},texto,${p}`).join("\n");
+    const r = read(`Task ID,Task Name,Task Content,Priority\n${rows}\n`);
+    assert.deepEqual(r.tasks.map((x) => x.task.priority ?? null), ["URGENTE", "ALTA", "MEDIA", "BAJA", null, "ALTA"]);
+  });
   test("ClickUp: la fecha en milisegundos se entiende y, si no, vale «Due Date Text»", () => {
     const r = read(
       "Task ID,Task Name,Date Created,Due Date,Due Date Text\n" +

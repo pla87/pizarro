@@ -409,6 +409,7 @@ function readForeignJson(data: unknown, opts: ReadOptions): ForeignTasksRead | n
 const JIRA_CSV_HEADERS = ["issue key", "issue id", "issue type", "clave de incidencia", "id de la incidencia", "tipo de incidencia"];
 
 const isAsanaCsv = (h: Set<string>) => h.has("section column") || (h.has("task id") && h.has("assignee email"));
+const isClickUpCsv = (h: Set<string>) => h.has("task content") || (h.has("task id") && h.has("task name") && (h.has("date created") || h.has("parent id")));
 const isLinearCsv = (h: Set<string>) => h.has("team") && ["cycle name", "cycle number", "project milestone"].some((n) => h.has(n));
 
 /** Herramienta que ha exportado un CSV, por su cabecera (ya plegada con fold): solo para decir de dónde viene. */
@@ -418,7 +419,7 @@ function csvTool(h: Set<string>, t: T): string {
   if (has(...JIRA_CSV_HEADERS)) return t("CSV de Jira");
   if (has("card name", "card id") && has("list name", "list id")) return t("CSV de Trello");
   if (isAsanaCsv(h)) return t("CSV de Asana");
-  if (h.has("task content") || (h.has("task id") && h.has("task name") && has("date created", "parent id"))) return t("CSV de ClickUp");
+  if (isClickUpCsv(h)) return t("CSV de ClickUp");
   if (isLinearCsv(h)) return t("CSV de Linear");
   if (h.has("linked pull requests") || (h.has("title") && h.has("repository"))) return t("CSV de GitHub Projects");
   if (h.has("bucket name")) return t("CSV de Microsoft Planner");
@@ -447,6 +448,8 @@ const KANBOARD_TIMES: [from: string, to: string][] = [["time estimated", "estima
 /** Columnas de etiquetas: si se repiten (Jira pone una «Labels» por etiqueta), se juntan en la primera. */
 const LABEL_HEADERS = new Set(["labels", "label", "tags", "tag", "etiquetas", "etiqueta", "categories", "category"]);
 const PEOPLE_HEADERS = new Set(["assignee", "assignees", "assigned to", "owner", "members", "responsable", "asignado", "asignados"]);
+/** ClickUp numera al revés que Kanboard: 1 es urgente y 4, baja. */
+const CLICKUP_PRIORITY = new Map([["1", "urgent"], ["2", "high"], ["3", "normal"], ["4", "low"]]);
 const NO_PRIORITY = new Set(["no priority", "none", "sin prioridad", "ninguna", "-"]);
 const TRELLO_COLOR_SUFFIX = /\s*\((?:green|yellow|orange|red|purple|blue|sky|lime|pink|black)(?:_light|_dark)?\)$/i;
 
@@ -464,6 +467,7 @@ function normalizeCsv(input: string[][], t: T, opts: { isDoneColumn?: ReadOption
   const out = rows.map((r) => [...r]);
   const head = out[0]!;
   const present = new Set(header);
+  const clickUp = isClickUpCsv(present);
   const jira = JIRA_CSV_HEADERS.some((h) => header.includes(h));
   /** Columnas en segundos (Jira). */
   const seconds: number[] = [];
@@ -507,6 +511,7 @@ function normalizeCsv(input: string[][], t: T, opts: { isDoneColumn?: ReadOption
     }
     if (dueAt >= 0 && dueTextAt >= 0 && row[dueTextAt]?.trim() && !parseDay(row[dueAt] ?? "")) row[dueAt] = row[dueTextAt]!;
     if (priorityAt >= 0 && NO_PRIORITY.has(fold(row[priorityAt] ?? ""))) row[priorityAt] = "";
+    if (priorityAt >= 0 && clickUp) row[priorityAt] = CLICKUP_PRIORITY.get(row[priorityAt]?.trim() ?? "") ?? row[priorityAt]!;
   }
   return { rows: out, warnings };
 }
