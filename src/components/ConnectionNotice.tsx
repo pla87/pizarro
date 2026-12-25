@@ -3,7 +3,9 @@
 import { Wifi, WifiOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useT } from "@/i18n/client";
-import { isOffline, subscribeConnection } from "@/lib/connection";
+import { isOffline, SESSION_LOST_EVENT, subscribeConnection } from "@/lib/connection";
+import { SESSION_EXPIRED } from "./ui/session-expired";
+import { useToast } from "./ui/Toast";
 
 const RESTORED_MS = 4000;
 
@@ -14,6 +16,13 @@ const RESTORED_MS = 4000;
  */
 export function ConnectionNotice() {
   const t = useT();
+  const toast = useToast();
+  // Un refresco se ha encontrado la sesión caducada con algo a medias en la página: el aviso con «Iniciar sesión».
+  useEffect(() => {
+    const onLost = () => toast(t(SESSION_EXPIRED), "error");
+    window.addEventListener(SESSION_LOST_EVENT, onLost);
+    return () => window.removeEventListener(SESSION_LOST_EVENT, onLost);
+  }, [toast, t]);
   const offline = useSyncExternalStore(subscribeConnection, isOffline, () => false);
   const [seen, setSeen] = useState(offline);
   // Vueltas de la conexión: el aviso «Conexión recuperada» de cada una dura lo suyo aunque vuelva dos veces seguidas.

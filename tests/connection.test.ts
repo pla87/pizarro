@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import {
   fetchErrorMessage, importWhenOnline, installPageRetry, isNetworkError, isOffline, isOfflineMessage, loadWhenOnline, OFFLINE_MESSAGE, probeServer, refreshWhenOnline, reportOffline,
-  reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, subscribeConnection,
+  reportReachable, reportServerHeard, resetConnectionForTests, safeRefresh, saveDataOn, SESSION_LOST_EVENT, subscribeConnection,
 } from "../src/lib/connection";
 import { pollJob, type TransferPollState } from "../src/components/transfer/pollJob";
 import { actionThrowMessage, NEW_VERSION_EVENT } from "../src/lib/stale-action";
@@ -18,6 +18,7 @@ let online = true;
 function installBrowser() {
   const g = globalThis as Record<string, unknown>;
   g.window = {
+    location: { href: "http://x/otra" },
     addEventListener: (type: string, fn: () => void) => {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(fn);
@@ -130,6 +131,32 @@ describe("la red cae con la página ya pedida (installPageRetry)", () => {
     // Sin nada a medias, al momento.
     await page();
     assert.equal(asked, 7);
+  });
+
+  test("la sesión ha caducado y hay algo a medias: el refresco no se lleva la página al acceso hasta que se cierre", async () => {
+    remove();
+    const events: string[] = [];
+    Object.assign((globalThis as { window?: object }).window!, { location: { href: "http://x/p/1" }, dispatchEvent: (e: Event) => events.push(e.type) });
+    let busy = true;
+    remove = installPageRetry(globalThis, { build: "", busy: () => busy });
+    const redirected = Object.defineProperties(new Response("acceso"), { redirected: { value: true }, url: { value: "http://x/login?next=%2Fp%2F1" } });
+    for (const lost of [new Response('0:{"a":1}\n1:E{"digest":"NEXT_REDIRECT;replace;/login?next=%2Fp%2F1;307;"}\n'), redirected]) {
+      asked = 0;
+      events.length = 0;
+      busy = true;
+      answer = (n) => (n === 1 ? lost : new Response("otra vez"));
+      let done = "";
+      const got = page().then(async (r) => (done = await r.text()));
+      await new Promise((r) => setTimeout(r, 30));
+      assert.deepEqual([asked, done, events], [1, "", [SESSION_LOST_EVENT]]);
+      busy = false;
+      await got;
+      assert.deepEqual([asked, done], [2, "otra vez"]);
+    }
+    // Un texto que habla de «/login» no es una redirección, y otra redirección tampoco espera.
+    busy = true;
+    answer = () => new Response('0:"entra en /login"\n1:E{"digest":"NEXT_REDIRECT;replace;/change-password;307;"}');
+    assert.match(await (await page()).text(), /change-password/);
   });
 });
 

@@ -87,7 +87,9 @@ export function proxy(req: NextRequest) {
     return res;
   }
 
-  if (!token) {
+  // Un guardado (acción de servidor) desde una página abierta, con la sesión ya cerrada en otra pestaña: contesta la propia
+  // acción (requireUser, «Sesión caducada», con el botón para entrar). Redirigida a /login, decía «Error inesperado».
+  if (!token && !(req.method === "POST" && req.headers.has("next-action"))) {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: localeFromAcceptLanguage(req.headers.get("accept-language")) === "en" ? "Not authorized" : "No autorizado" }, { status: 401 });
     const url = req.nextUrl.clone();
     url.pathname = "/login";
@@ -123,7 +125,7 @@ export function proxy(req: NextRequest) {
   }
   const res = NextResponse.next({ request: { headers } });
   if (csp) res.headers.set("Content-Security-Policy", csp);
-  if (req.method === "GET" && !pathname.startsWith("/api/")) {
+  if (token && req.method === "GET" && !pathname.startsWith("/api/")) {
     res.cookies.set(sessionCookieName(), token, sessionCookieOptions());
   }
   return res;

@@ -181,11 +181,20 @@ function isRefresh(input: RequestInfo | URL): boolean {
   return url.pathname === here.pathname && url.searchParams.toString() === here.searchParams.toString();
 }
 
-/** Espera a que no haya nada a medias en la página (una sola espera para todos los refrescos). */
+/** Evento de window: la sesión ha caducado y la página, con algo a medias, no se va sola al acceso (aviso en ConnectionNotice). */
+export const SESSION_LOST_EVENT = "pz:session-lost";
+
+/** ¿La respuesta a un refresco manda a la pantalla de acceso (sin sesión)? La redirección va dentro de lo que se lee, o ya seguida. */
+async function toLogin(res: Response): Promise<boolean> {
+  if (res.redirected) return new URL(res.url).pathname === "/login";
+  return /NEXT_REDIRECT;[a-z]+;\/login[?;]/.test(await res.clone().text().catch(() => ""));
+}
+
+/** Espera a que no haya nada a medias en la página (una sola espera para todos los refrescos), tras avisar con `event`. */
 let freeing: Promise<void> | null = null;
-function untilFree(busy: () => boolean): Promise<void> {
+function untilFree(busy: () => boolean, event: string): Promise<void> {
   freeing ??= new Promise<void>((resolve) => {
-    window.dispatchEvent(new Event(NEW_VERSION_EVENT));
+    window.dispatchEvent(new Event(event));
     const timer = setInterval(() => {
       if (busy()) return;
       clearInterval(timer);
@@ -207,7 +216,8 @@ const GATEWAY_ERRORS = new Set([502, 503, 504]);
  *
  * Y si la página que se refresca la sirve ya otra compilación (el servidor se ha actualizado), Next la recarga entera: con
  * un diálogo abierto o algo a medio escribir se perdía. Entonces sale «Hay una versión nueva» y el refresco espera a que
- * no haya nada a medias. Devuelve la función que lo quita.
+ * no haya nada a medias. Igual si la sesión ha caducado y el refresco lleva a la pantalla de acceso («Sesión caducada», con
+ * el botón para entrar). Devuelve la función que lo quita.
  */
 export function installPageRetry(target: { fetch: typeof fetch } = window, own = { build: OWN_BUILD, busy: pageIsBusy }): () => void {
   install();
@@ -215,17 +225,19 @@ export function installPageRetry(target: { fetch: typeof fetch } = window, own =
   const retrying: typeof fetch = async (input, init) => {
     if (!isPageRequest(init)) return original.call(target, input, init);
     for (let left = 2; ; ) {
-      const refresh = !!own.build && isRefresh(input);
+      const refresh = isRefresh(input);
       if (refresh && freeing) await freeing;
       let res: Response | null = null;
       let failure: unknown;
       try {
         res = await original.call(target, input, init);
         if (!GATEWAY_ERRORS.has(res.status)) {
+          if (!refresh || !own.busy()) return res;
           const build = res.headers.get(BUILD_HEADER);
-          if (!refresh || !build || build === own.build || !own.busy()) return res;
+          const event = own.build && build && build !== own.build ? NEW_VERSION_EVENT : (await toLogin(res)) ? SESSION_LOST_EVENT : null;
+          if (!event) return res;
           await res.body?.cancel(); // la conexión no se queda ocupada mientras
-          await untilFree(own.busy);
+          await untilFree(own.busy, event);
           continue;
         }
       } catch (err) {
