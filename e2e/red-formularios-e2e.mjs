@@ -421,6 +421,7 @@ if (only.includes("ajustes")) {
   await page.getByRole("button", { name: "Borrar r90-c", exact: true }).press("Enter");
   await sleep(600); // dos Intro en menos de medio segundo pasan por uno solo
   await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).press("Enter");
+  await L.checkEventually("AJUSTES: borrar la etiqueta se anuncia (región en vivo de los avisos)", async () => (await page.locator("[data-toasts][aria-live]").innerText()).includes("Etiqueta borrada"), { timeout: 8000 });
   await L.eqEventually("AJUSTES: tras borrar, el foco pasa a la etiqueta de al lado", async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Borrar r90-b", { timeout: 8000 });
 
   // Crear, borrar y volver a crear la misma etiqueta: la segunda existe de verdad (salía la primera, ya borrada).
@@ -475,6 +476,9 @@ if (only.includes("ajustes")) {
   await page.locator("section", { has: page.locator("#taskfield-hours") }).getByRole("button", { name: "Guardar", exact: true }).click();
   await L.eqEventually("AJUSTES: guardar no vuelve a encender lo que apagó otra persona", async () => (await L.q(`SELECT "taskFields" FROM "Project" WHERE id=$1`, [p.id]))[0].taskFields, ["priority"], { timeout: 10000 });
   await L.q(`UPDATE "Project" SET "taskFields"=$2 WHERE id=$1`, [p.id, fieldsBefore]);
+  await page.getByRole("button", { name: "Borrar r90-refresco", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Borrar", exact: true }).click();
+  await L.checkEventually("AJUSTES: borrar el entregable se anuncia", async () => (await page.locator("[data-toasts][aria-live]").innerText()).includes("Entregable borrado"), { timeout: 8000 });
   await L.q(`DELETE FROM "Deliverable" WHERE "projectId"=$1 AND name LIKE 'r90-%'`, [p.id]);
 
   // (Ronda 92) Con espacios de más o «025», lo guardado es lo que se ve y deja de contar como cambiado: guardar después la

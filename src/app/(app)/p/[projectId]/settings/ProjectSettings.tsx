@@ -888,6 +888,8 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
             if (!res.ok) return toast(res.error, "error");
             keepFocusNear(button);
             onDeleted();
+            // La fila desaparece sin más: sin el aviso, con lector de pantalla no se sabía si se había borrado.
+            toast(t("Etiqueta borrada"));
           }}
         >
           <Trash2 size={14} />
@@ -1065,6 +1067,7 @@ function Deliverables({ projectId, initial }: { projectId: string; initial: Deli
                 if (!res.ok) return toast(res.error, "error");
                 keepFocusNear(button);
                 setRows((r) => r.filter((x) => x.id !== d.id));
+                toast(t("Entregable borrado"));
                 router.refresh();
               }}
             >
