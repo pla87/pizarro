@@ -167,7 +167,7 @@ const CSS = `
 main{max-width:760px;margin:0 auto;padding:16px}h1{font-size:1.35rem;margin:8px 0 4px}h2{font-size:1.1rem;margin:0}
 .muted{color:var(--muted);font-size:.85rem}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
 .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}.badge{font-size:.75rem;font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid currentColor}
-.done{color:var(--ok)}.notice{border-left:4px solid var(--brand);padding:8px 12px;background:var(--card);border-radius:8px;margin:12px 0}.notice.err{border-color:var(--warn)}
+.done{color:var(--ok)}.notice{border-left:4px solid var(--brand);padding:8px 12px;background:var(--card);border-radius:8px;margin:12px 0;scroll-margin-top:28px}.notice.err{border-color:var(--warn)}
 .desc img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:6px}.desc{overflow-wrap:anywhere}.plain{white-space:pre-wrap}.card{overflow-wrap:anywhere}.desc pre{overflow-x:auto;white-space:pre}.desc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:10px 0}.desc th,.desc td{border:1px solid var(--cell);padding:4px 8px;vertical-align:top;overflow-wrap:break-word;min-width:6em}.desc th:not([align]),.desc td:not([align]){text-align:left}.desc th{background:var(--bg);font-weight:600}ul.sub{list-style:none;padding:0;margin:6px 0}ul.sub li{margin:2px 0}
 ul.files{padding-left:18px;margin:6px 0}ul.files li.img{list-style:none;margin-left:-18px;margin-bottom:8px}ul.files li.img img{display:block;max-width:200px;max-height:140px;width:auto;height:auto;border:1px solid var(--line);border-radius:6px;margin-bottom:2px}.by{margin:0}a{color:var(--brand)}form{margin:8px 0 0}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input,textarea,button{font:inherit;color:inherit}input,textarea{font-size:16px}input[type=date],textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
@@ -198,7 +198,13 @@ function noticeText(n: ShareNotice, t: T, opts: { startDate: string | null; loca
   }
 }
 
-const noticeHtml = (n: { text: string; error: boolean }): string => `<p class="notice${n.error ? " err" : ""}" role="status">${escapeHtml(n.text)}</p>`;
+/**
+ * El aviso de lo que se acaba de hacer. Al volver del formulario la dirección acaba en `#aviso`: como el aviso se puede
+ * enfocar, el navegador le lleva el foco y un lector de pantalla lo lee (la página no tiene JavaScript, y un role="status"
+ * que ya viene escrito no se anuncia). `autofocus` no sirve: el navegador no lo atiende si la dirección lleva `#…`.
+ */
+export const SHARE_NOTICE_HASH = "#aviso";
+const noticeHtml = (n: { text: string; error: boolean }): string => `<p class="notice${n.error ? " err" : ""}" id="${SHARE_NOTICE_HASH.slice(1)}" tabindex="-1" role="status">${escapeHtml(n.text)}</p>`;
 
 const day = (iso: string, locale: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -223,11 +229,14 @@ export function sharePageHtml(d: SharePageData, t: T): string {
   const notice = d.notice && !undone ? noticeText(d.notice, t, { startDate: noticeStart, locale: d.locale }) : null;
   const tasks = d.tasks.map((task) => {
     const ids = new Set(task.attachments.map((a) => a.id));
-    const title = escapeHtml(mentionsToPlain(task.title));
+    const plainTitle = mentionsToPlain(task.title);
+    const title = escapeHtml(plainTitle);
     const parts: string[] = [];
     // Los botones se repiten en cada tarea: el título de la suya (aria-describedby) dice a un lector de pantalla cuál es.
     const headId = `h-${escapeHtml(task.id)}`;
     const of = ` aria-describedby="${headId}"`;
+    // Y los campos, que se rellenan sin pasar antes por el título, lo dicen en su propio nombre.
+    const named = (label: string) => ` aria-label="${escapeHtml(label)}"`;
     parts.push(`<div class="head"><h2 id="${headId}">${title}</h2>${task.done ? `<span class="badge done">${escapeHtml(t("Hecha"))}</span>` : ""}</div>`);
     const meta = [
       task.dueDate ? t("Fecha: {date}", { date: day(task.dueDate, d.locale) }) : t("Sin fecha"),
@@ -253,7 +262,7 @@ export function sharePageHtml(d: SharePageData, t: T): string {
     if (d.canMarkDone && !task.done) {
       forms.push(`<form method="post" action="${action(task.id)}"><input type="hidden" name="op" value="done"><button type="submit"${of}>${escapeHtml(t("Marcar como hecha"))}</button></form>`);
     }
-    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><input type="hidden" name="was" value="${escapeHtml(task.dueDate ?? "")}"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
+    forms.push(`<form method="post" action="${action(task.id)}" class="row"><input type="hidden" name="op" value="due"><input type="hidden" name="was" value="${escapeHtml(task.dueDate ?? "")}"><label class="row">${escapeHtml(t("Fecha"))} <input type="date" name="due" value="${escapeHtml(task.dueDate ?? "")}"${task.startDate ? ` min="${escapeHtml(task.startDate)}"` : ""}${named(t("Fecha límite de «{title}»", { title: plainTitle }))}></label><button type="submit" class="secondary"${of}>${escapeHtml(t("Cambiar fecha"))}</button></form>`);
     parts.push(forms.join(""));
     parts.push(`<h3>${escapeHtml(t("Comentarios"))}</h3>`);
     if (!task.comments.length) parts.push(`<p class="muted">${escapeHtml(t("Aún no hay comentarios."))}</p>`);
@@ -262,7 +271,7 @@ export function sharePageHtml(d: SharePageData, t: T): string {
     for (const c of task.comments) {
       parts.push(`<div class="comment"><p class="muted">${escapeHtml(c.author)} · ${escapeHtml(when(c.createdAt))}</p><div class="desc">${md(c.body, ids)}</div></div>`);
     }
-    parts.push(`<form method="post" action="${action(task.id)}"><input type="hidden" name="op" value="comment"><textarea name="body" required maxlength="${MAX_SHARE_COMMENT}" aria-label="${escapeHtml(t("Comentario"))}" placeholder="${escapeHtml(t("Escribe un comentario…"))}"></textarea><button type="submit"${of}>${escapeHtml(t("Comentar"))}</button></form>`);
+    parts.push(`<form method="post" action="${action(task.id)}"><input type="hidden" name="op" value="comment"><textarea name="body" required maxlength="${MAX_SHARE_COMMENT}"${named(t("Escribe un comentario en «{title}»", { title: plainTitle }))} placeholder="${escapeHtml(t("Escribe un comentario…"))}"></textarea><button type="submit"${of}>${escapeHtml(t("Comentar"))}</button></form>`);
     // El aviso de lo que se acaba de hacer sale en la tarjeta de su tarea (la página vuelve a ella), no arriba del todo.
     const here = notice && d.noticeTaskId === task.id ? noticeHtml(notice) : "";
     return `<section class="card" id="t-${escapeHtml(task.id)}">${here}${parts.join("")}</section>`;

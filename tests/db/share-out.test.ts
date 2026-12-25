@@ -212,8 +212,10 @@ describe("compartir fuera: activar y generar", () => {
     const res = await post(token, t1.id, { op: "done" });
     const loc = new URL(res.headers.get("location")!, "http://localhost");
     assert.equal(loc.searchParams.get("t"), t1.id);
-    assert.equal(loc.hash, `#t-${t1.id}`);
     const after = await (await page(token, loc.search)).text();
+    // La dirección acaba en el aviso, que se puede enfocar: es lo que lee un lector de pantalla al volver (sin JavaScript).
+    assert.equal(loc.hash, "#aviso");
+    assert.match(after, /<p class="notice[^>]* id="aviso" tabindex="-1"/);
     assert.ok(after.includes("Tarea marcada como hecha.") || after.includes("Esa tarea ya no"), after.slice(0, 300));
   });
 
