@@ -5,6 +5,7 @@ import { KeyRound, Link as LinkIcon, Link2, Link2Off, MailPlus, MoreHorizontal, 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { generateInviteLink, createUser, deleteUser, forcePasswordChange, resendInvite, resetUserTwoFactor, unlinkGoogle, updateUser, allowGoogleRelink } from "@/actions/users";
+import { focusOnMount } from "@/components/ui/focusOnMount";
 import { Avatar } from "@/components/ui/Avatar";
 import { cn } from "@/components/ui/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -372,7 +373,7 @@ function ForcePasswordChange({ user, emailAvailable, onClose }: { user: UserRow;
     return (
       <Modal open onClose={onClose} title={t("Enlace para {name}", { name: user.name })} size="sm">
         <div className="space-y-3 text-sm">
-          <p>{t("Con este enlace elegirá una contraseña nueva.")}</p>
+          <p ref={focusOnMount} tabIndex={-1} className="outline-none">{t("Con este enlace elegirá una contraseña nueva.")}</p>
           <input className="input font-mono text-xs" value={link} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Enlace de restablecimiento")} data-testid="reset-link" data-pz-no-capture="" />
           <p className="text-amber-700 dark:text-amber-300">{t("Envíaselo por un canal de confianza; caduca en 30 minutos y sirve una sola vez. No volverá a mostrarse.")}</p>
           <div className="flex justify-end gap-2">

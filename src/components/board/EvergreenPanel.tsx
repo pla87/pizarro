@@ -14,6 +14,7 @@ import { MentionText } from "../ui/MentionText";
 import { mentionsToPlain } from "@/lib/mentions";
 import { nextEvergreenEvery } from "@/lib/release";
 import { draggingCard } from "./nearCards";
+import { focusIsLost } from "@/components/ui/keep-focus";
 import { isPendingCopy } from "./groupDrag";
 
 /** Prefijo del id del droppable del panel (el resto es el id de su columna: la de la release o una de plan para IA). */
@@ -137,7 +138,7 @@ export function EvergreenPanel({ columnId, taskIds, kind = "release" }: { column
     if (!id) return;
     refocus.current = null;
     const row = document.getElementById(`evergreen-${columnId}`)?.querySelector<HTMLElement>(`[data-file-target="${CSS.escape(id)}"]`);
-    if (row && (document.activeElement === document.body || !document.activeElement?.isConnected)) row.focus();
+    if (row && (focusIsLost() || !document.activeElement?.isConnected)) row.focus();
   }, [remounts, columnId]);
   useEffect(() => {
     if (!hovering || open) return;

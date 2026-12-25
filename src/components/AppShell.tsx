@@ -30,6 +30,7 @@ import { documentFailuresMessage, documentUploadName, uploadDocument } from "./d
 import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
 import { installInvalidReveal } from "./ui/revealInvalid";
+import { installFocusKeeper } from "./ui/focusKeeper";
 import { installSelectKeys } from "./ui/selectKeys";
 import { installKeyboardInset } from "./ui/keyboardInset";
 import { installDragMove } from "./ui/dragMove";
@@ -160,6 +161,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   useEffect(() => installInvalidReveal(), []);
   useEffect(() => installDoubleTapGuard(), []);
   useEffect(() => installSelectKeys(), []);
+  useEffect(() => installFocusKeeper(), []);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installPageRetry(), []);
   useRefreshOnBack(pathname);

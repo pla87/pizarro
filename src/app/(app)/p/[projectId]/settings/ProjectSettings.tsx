@@ -568,6 +568,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
   const confirm = useConfirm();
   const [pending, start] = useActionTransition();
   const [candidate, setCandidate] = useState("");
+  const candidateRef = useRef<HTMLSelectElement>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [shared, setShared] = useState<SharedLink | null>(null);
   // Mientras se mira qué depende de la persona, otro clic no abre una segunda confirmación.
@@ -589,6 +590,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
       // Quien se añade a sí mismo (un administrador en un proyecto de equipo): «Miembro añadido» parecía hablar de otra persona.
       toast(candidate === currentUserId ? t("Te has añadido al proyecto") : res.data.emailed ? t("Miembro añadido y avisado por email") : t("Miembro añadido"));
       setCandidate("");
+      candidateRef.current?.focus(); // el botón se apaga: el foco, donde se elige al siguiente
       // Con la invitación sin aceptar, el enlace al tablero no le sirve: lo que necesita es el de invitación. Quien se añade
       // a sí mismo no necesita que le pasen nada (antes salía «Enlace al tablero para pasárselo a <yo>»).
       if (candidate === currentUserId) return setShared(null);
@@ -723,7 +725,7 @@ function MemberManager({ projectId, projectName, currentUserId, members, users, 
         </p>
       )}
       <div className="flex gap-2">
-        <select className="input min-w-0 max-w-xs flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)}>
+        <select ref={candidateRef} className="input min-w-0 max-w-xs flex-1" aria-label={t("Añadir miembro")} value={candidate} onChange={(e) => setCandidate(e.target.value)}>
           <option value="">{t("Añadir miembro…")}</option>
           {candidates.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>

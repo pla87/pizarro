@@ -95,7 +95,8 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
     >
       {info.method === "TOTP" ? (
         <>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          {/* Sustituyen al botón pulsado: reciben el foco, y el lector de pantalla las lee antes del código. */}
+          <p ref={focusOnMount} tabIndex={-1} className="text-sm text-slate-600 outline-none dark:text-slate-300">
             {t("Añade esta cuenta en tu app de autenticación (Google Authenticator, Aegis, 1Password…) escaneando el código QR o con la clave, y escribe el código de 6 dígitos que te muestre.")}
           </p>
           {info.qr && (
@@ -115,7 +116,7 @@ export function TwoFactorEnroll({ emailAvailable, begin, confirm, onCodes, disab
         </>
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-slate-600 dark:text-slate-300">{sent ? t("Te hemos enviado un código de 6 dígitos a tu email. Escríbelo aquí.") : t("Pide un código a tu email.")}</p>
+          <p ref={focusOnMount} tabIndex={-1} className="text-sm text-slate-600 outline-none dark:text-slate-300">{sent ? t("Te hemos enviado un código de 6 dígitos a tu email. Escríbelo aquí.") : t("Pide un código a tu email.")}</p>
           <button type="button" className="btn-ghost shrink-0" disabled={pending} onClick={() => choose("EMAIL")}>{sent ? t("Reenviar") : t("Enviar código")}</button>
         </div>
       )}

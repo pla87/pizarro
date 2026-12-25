@@ -1259,6 +1259,8 @@ if (only.includes("fecha")) {
   L.check("FECHA: a medias, lo dice", await toastWith(p, "Esa fecha no está completa").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
   L.eq("FECHA: y se queda la que había", [await due(), await field.inputValue()], ["2027-05-05", "2027-05-05"]);
   // Una fecha no válida dentro de «Campos extra», plegado: se despliega y se ve (antes, el botón no hacía nada).
+  await U.dialog(p).getByRole("button", { name: "Cerrar", exact: true }).first().click();
+  await L.checkEventually("FECHA: la tarea se cierra", async () => (await p.getByRole("dialog").count()) === 0);
   await L.liveOpen(p);
   await p.getByRole("button", { name: "Varias tareas", exact: true }).first().click();
   await L.sleep(600);

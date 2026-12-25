@@ -49,6 +49,7 @@ export const cuentas: Record<string, string> = {
     "We'll email you a link to confirm the change; once confirmed, all devices will be signed out.",
   "Te hemos enviado un email: confirma el cambio con el enlace (caduca en 30 minutos).": "We've sent you an email: confirm the change with the link (expires in 30 minutes).",
   "Sesiones abiertas": "Open sessions",
+  "Cerrar la sesión de {device}": "Sign out {device}",
   "Dispositivos en los que has iniciado sesión. Cierra los que no reconozcas.": "Devices where you are signed in. Close any you don't recognize.",
   "Se han cerrado las demás sesiones": "The other sessions were closed",
   "Cerrar las demás": "Close the others",

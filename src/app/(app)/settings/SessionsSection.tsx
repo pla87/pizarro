@@ -61,7 +61,7 @@ export function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
               </div>
             </div>
             {!s.current && (
-              <button className="btn-secondary" disabled={pending} onClick={() => run(() => revokeSession(s.id), t("Sesión cerrada"))}>
+              <button className="btn-secondary" disabled={pending} aria-label={t("Cerrar la sesión de {device}", { device: s.device })} onClick={() => run(() => revokeSession(s.id), t("Sesión cerrada"))}>
                 {t("Cerrar")}
               </button>
             )}

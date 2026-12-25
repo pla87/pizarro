@@ -29,6 +29,7 @@ import { OFFLINE_MESSAGE } from "@/lib/connection";
 import { actionThrowResult } from "@/lib/stale-action";
 import { undoneText } from "@/components/undo-text";
 import { undoAsking } from "@/components/undoAsking";
+import { focusIsLost, focusWhenGone } from "@/components/ui/keep-focus";
 
 export interface CalendarTask {
   id: string;
@@ -417,8 +418,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
    */
   const keepFocusOn = useCallback((id: string, gone: boolean) => {
     const own = `[data-chip="${CSS.escape(id)}"], [data-band="${CSS.escape(id)}"]`;
-    const active = document.activeElement;
-    if (active && active !== document.body && !active.matches(own)) return;
+    if (!focusIsLost() && !document.activeElement!.matches(own)) return;
     if (!gone) {
       focusAfter.current = id;
       return;
@@ -516,6 +516,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
           res = await moveDeliverable(last.id, last.from).catch((e) => actionThrowResult(e, t));
         }
         if (!res.ok) return refused(res.error);
+        keepFocusOn(last.id, false);
         setDelOverrides((o) => ({ ...o, [last.id]: last.from }));
         drop();
         toast(t("Deshecho: {label}", { label: last.from ? t("Entregable movido al {date}", { date: formatDay(last.from, today, locale) }) : t("Entregable sin fecha") }), "undo");
@@ -531,6 +532,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         drop((c) => c.kind === "task" && c.projectId === last.projectId);
         return toast(t("Has hecho otro cambio después, así que este ya no se puede deshacer desde aquí: vuelve a poner la fecha a mano."), "info");
       }
+      keepFocusOn(last.taskId, false);
       setOverrides((o) => ({ ...o, [last.taskId]: last.from }));
       drop();
       toast(undoneText(t, res.data), "undo");
@@ -538,12 +540,12 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
     } finally {
       setUndoing(false);
     }
-  }, [last, undoing, toast, t, confirm, safeRefresh, today, locale]);
+  }, [last, undoing, toast, t, confirm, safeRefresh, today, locale, keepFocusOn]);
 
   // Ctrl/⌘+Z deshace, del último al primero, los cambios de fecha hechos desde el calendario.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]")) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTypingTarget(e.target) || document.querySelector("[role=dialog]:not([data-day-popover])")) return;
       e.preventDefault();
       if (e.repeat) return; // cada pulsación deshace una cosa, como en el tablero
       if (last) void undo();
@@ -848,7 +850,8 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
         <h2 className="order-last min-w-0 basis-full text-lg font-semibold first-letter:uppercase md:order-none md:flex-1 md:basis-auto" aria-live="polite">{monthTitle}</h2>
         <CalendarSubscribe initialActive={feed.active} initialScope={feed.scope} className="ml-auto md:ml-0" />
         {last && (
-          <button type="button" onClick={undo} disabled={undoing} className={cn(navBtn, "disabled:opacity-60")} title="Ctrl+Z">
+          // Sin `disabled` mientras deshace (perdía el foco y las siguientes pulsaciones no hacían nada). Con el último, a «Hoy».
+          <button type="button" onClick={(e) => (focusWhenGone(e.currentTarget, () => todayRef.current), void undo())} aria-disabled={undoing || undefined} className={cn(navBtn, "aria-disabled:opacity-60")} title="Ctrl+Z">
             <Undo2 size={15} aria-hidden />
             {t("Deshacer")}
           </button>

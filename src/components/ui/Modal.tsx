@@ -26,6 +26,8 @@ interface ModalProps {
   headerActions?: React.ReactNode;
   /** Nombre accesible del diálogo cuando no hay `title` que lo dé (p. ej. con `header` propio). */
   ariaLabel?: string;
+  /** `id` del texto que hay que oír al abrirlo (la pregunta de una confirmación): el lector lo lee tras el título. */
+  describedBy?: string;
   /** En móvil: "bottom" (por defecto) es una hoja inferior; "top" ancla el panel arriba para que el teclado no lo tape. */
   placement?: "bottom" | "top";
   /**
@@ -161,7 +163,7 @@ function inertBackground(keep: HTMLElement, keepModals: boolean): () => void {
   };
 }
 
-export function Modal({ open, onClose, title, children, footer, size = "md", header, headerActions, ariaLabel, placement = "bottom", topOnDesktop = false, panelClassName, bodyClassName, side = "center", pairLeftWidth: pairLeftProp, onAddSecond, onAddSecondBulk, mobileAdd = false }: ModalProps) {
+export function Modal({ open, onClose, title, children, footer, size = "md", header, headerActions, ariaLabel, describedBy, placement = "bottom", topOnDesktop = false, panelClassName, bodyClassName, side = "center", pairLeftWidth: pairLeftProp, onAddSecond, onAddSecondBulk, mobileAdd = false }: ModalProps) {
   const t = useT();
   const pairLeftCtx = useContext(PairLeftWidthContext);
   const pairLeftWidth = pairLeftProp ?? pairLeftCtx ?? PAIR_RIGHT;
@@ -315,6 +317,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md", hea
         // Nombre accesible del diálogo: su título (con la cabecera estándar) o, con una cabecera propia, `ariaLabel`.
         aria-labelledby={!ariaLabel && !header && title ? titleId : undefined}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         tabIndex={-1}
         // Con el teclado en pantalla: lo prescindible del pie se oculta (`in-data-pz-short:hidden`).
         data-pz-short={low ? "" : undefined}
