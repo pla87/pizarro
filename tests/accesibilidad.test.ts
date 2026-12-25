@@ -20,3 +20,13 @@ test("detalle de la tarea: la X no entra en el reparto de los botones de la cabe
   assert.match(header, /^header=\{\s*<div className="relative flex items-start /);
   assert.match(header, /flex-wrap[\s\S]*<TaskJsonButtons [^\n]*\n {10}<\/div>[\s\S]*aria-label=\{t\("Cerrar"\)\}/);
 });
+
+test("Documentación: al fijar un documento el foco va con su fila, y vuelve a ella al cerrar el visor", () => {
+  const src = read("app/(app)/p/[projectId]/docs/DocsManager.tsx");
+  const toggle = src.slice(src.indexOf("async function togglePin("), src.indexOf("function uploadFiles("));
+  // Antes de pedir la lista nueva, que es cuando la fila cambia de sitio.
+  assert.match(toggle, /focusWhenGone\(more\(\), more\);\s*safeRefresh\(\);/);
+  assert.match(src, /onClose=\{\(\) => \{[^}]*?focusWhenGone\(document\.activeElement, \(\) => document\.querySelector<HTMLElement>\(`\[data-doc-open=/);
+  // El botón del visor no se apaga mientras guarda: apagado pierde el foco.
+  assert.doesNotMatch(src, /onClick=\{[^}]*onPin\} disabled=/);
+});

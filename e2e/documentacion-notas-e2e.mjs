@@ -299,19 +299,22 @@ if (only.includes("fijar") && noteId) {
   L.scenario("fijar: menú ⋯ → «Notas generales»; el visor la quita");
   await L.q(`INSERT INTO "ProjectDocument"(id,"projectId",name,"mimeType",size,kind,"createdById","updatedAt","noteContent") VALUES ('e2enotaotra',$1,'Otra nota','text/markdown',4,'MARKDOWN',$2,NOW(),'otra')`, [p.id, admin.id]);
   await gotoDocs(page);
-  await rowMenu(page, noteId).click();
-  await page.getByTestId("doc-pin-btn").click();
+  await rowMenu(page, noteId).press("Enter");
+  await page.getByTestId("doc-pin-btn").press("Enter");
   const pinned = page.getByTestId("docs-pinned-list");
   await L.checkEventually("FIJAR: sale en «Notas generales»", async () => (await pinned.locator(`[data-doc-open="${noteId}"]`).count()) === 1);
+  await L.eqEventually("FIJAR: el foco sigue en su «⋯», en la lista de arriba", () => page.evaluate(() => [document.activeElement?.getAttribute("data-doc-menu"), !!document.activeElement?.closest("[data-testid=docs-pinned-list]")]), [noteId, true]);
   L.check("FIJAR: la sección tiene su título", await page.getByRole("heading", { name: "Notas generales" }).isVisible());
   L.eq("FIJAR: la otra nota sigue en la lista de abajo", await page.getByTestId("docs-list").locator(`[data-doc-open="e2enotaotra"]`).count(), 1);
   L.check("FIJAR: queda en la base", !!(await noteById(noteId))?.pinnedAt);
   await openById(page, noteId);
   const pinBtn = U.dialog(page).getByTestId("doc-viewer-pin");
   L.eq("FIJAR: el botón del visor dice que la quita (sin aria-pressed)", [await pinBtn.getAttribute("aria-label"), await pinBtn.getAttribute("aria-pressed")], ["Quitar de «Notas generales»", null]);
-  await pinBtn.click();
+  await pinBtn.press("Enter");
   await L.checkEventually("FIJAR: desde el visor se quita", async () => !(await noteById(noteId))?.pinnedAt);
+  await L.eqEventually("FIJAR: el botón, que ahora la fija, conserva el foco", () => page.evaluate(() => [document.activeElement?.getAttribute("data-testid"), document.activeElement?.getAttribute("aria-label")]), ["doc-viewer-pin", "Fijar en «Notas generales»"]);
   await closeViewer(page);
+  await L.eqEventually("FIJAR: al cerrar el visor, el foco vuelve a su fila", () => page.evaluate(() => document.activeElement?.getAttribute("data-doc-open")), noteId);
   await L.checkEventually("FIJAR: sin fijadas no hay sección", async () => (await page.getByTestId("docs-pinned-list").count()) === 0);
   // Creada un día y editada otro: la fila y el visor dicen las dos fechas.
   const [{ createdAt, updatedAt }] = await L.q(`SELECT "createdAt"::text AS "createdAt", "updatedAt"::text AS "updatedAt" FROM "ProjectDocument" WHERE id=$1`, [noteId]);
