@@ -29,6 +29,7 @@ import { cardsAcceptFiles, filesFrom, hasFiles } from "./board/upload";
 import { documentFailuresMessage, documentUploadName, uploadDocument } from "./docs/uploadDocuments";
 import { installDoubleTapGuard } from "./ui/doubleTap";
 import { installKeyRepeatGuard } from "./ui/keyRepeat";
+import { installEarlyTyping } from "./early-typing";
 import { installInvalidReveal } from "./ui/revealInvalid";
 import { installFocusKeeper } from "./ui/focusKeeper";
 import { installStrayFileDrops } from "./ui/strayFileDrops";
@@ -165,6 +166,7 @@ function Shell({ user, projects: listed, version, unread: serverUnread, accessRe
   useEffect(() => installFocusKeeper(), []);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installPageRetry(), []);
+  useEffect(() => installEarlyTyping(), []);
   const toast = useToast();
   useEffect(() => installStrayFileDrops(cardsAcceptFiles, () => toast(t("Aquí no se pueden soltar archivos. Suéltalos en una tarea del tablero o en Documentación."), "error")), [toast, t]);
   useRefreshOnBack(pathname);

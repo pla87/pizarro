@@ -15,6 +15,7 @@ import { getUpdateNotice } from "@/lib/update-check";
 import { getFeedbackStatus } from "@/lib/feedback";
 import { requireUserPage } from "@/lib/session";
 import { AppShell } from "@/components/AppShell";
+import { EARLY_TYPING_SCRIPT } from "@/components/early-typing";
 import pkg from "../../../package.json";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -60,9 +61,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // El tablero lo corrige después con sus columnas en vivo (releaseNav.ts).
   const use = navProject && projects.some((p) => p.id === navProject) ? await releaseUsePromise : null;
   const releaseNav = use && navProject ? { id: navProject, show: use.column || use.release } : null;
+  // Lo escrito antes de que cargue el JavaScript no se pierde (early-typing.ts).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
+    <>
+    <script nonce={nonce} dangerouslySetInnerHTML={{ __html: EARLY_TYPING_SCRIPT }} />
     <AppShell user={user} projects={projects.map((p) => ({ id: p.id, name: p.name, isPrivate: p.isPrivate }))} version={pkg.version} unread={unread} accessRequests={accessRequests} lastProjectId={lastProjectId} outsideProject={outside} releaseNav={releaseNav} backupAlert={backupAlert} updateAvailable={updateAvailable} diskLow={diskLow} clockJumped={clockJumped} licenseNudge={licenseNudge} feedback={feedback}>
       {children}
     </AppShell>
+    </>
   );
 }

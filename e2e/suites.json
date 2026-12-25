@@ -606,6 +606,7 @@
       "src/app/(app)/admin/settings/AppIconSettingsSection.tsx",
       "src/app/(app)/p/[projectId]/settings/StorageSection.tsx",
       "src/components/ConnectionNotice.tsx",
+      "src/components/early-typing.ts",
       "src/components/ReleaseTemplateList.tsx",
       "src/components/auth/**",
       "src/lib/connection.ts",

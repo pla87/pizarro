@@ -5,13 +5,14 @@
 // TRUST_PROXY). «Nuevo usuario» con datos escritos pregunta al cerrar y dos administradores que cambian la misma
 // descripción del proyecto (ronda 93). Ronda 94: lo que se guardó con la respuesta perdida no se duplica tampoco tras recargar (una
 // tarea, «Varias tareas», un comentario y una subtarea), y la lista de «Varias tareas» vuelve si se recarga a medias.
-// Ronda 95: con dos administradores a la vez, el espacio de un proyecto, el icono de la app y borrar un tipo de tarea:
+// Ronda 95: con dos administradores a la vez, el espacio de un proyecto, el icono de la app y borrar un tipo de tarea; y lo escrito
+// en una página de dentro antes de que cargue su JavaScript no se pierde:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node red-formularios-e2e.mjs
 import os from "node:os";
 import * as L from "./qa/lib.mjs";
 const { sleep } = L;
 const SHOTS = process.env.SHOTS_DIR || os.tmpdir();
-const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,administradores,temprano").split(",");
+const only = (process.env.PART || "admin,descartar,profile,docs,ip,legal,reintento,recargar,ajustes,choque,administradores,temprano,dentro").split(",");
 
 const OFFLINE = "Sin conexión: no se ha guardado";
 const BANNER = "Sin conexión. Lo que cambies no se guardará hasta que vuelva.";
@@ -686,6 +687,51 @@ if (only.includes("temprano")) {
     await L.eqEventually("TEMPRANO: corregida, se guarda", async () => (await L.q(`SELECT "mustChangePassword" m FROM "User" WHERE id=$1`, [old.id]))[0].m, false);
   } finally {
     await L.q(`UPDATE "User" SET "passwordHash"=$2, "mustChangePassword"=false WHERE id=$1`, [old.id, old.passwordHash]);
+    await s.ctx.close();
+  }
+}
+
+// --- (Ronda 95) Lo mismo dentro de la aplicación: escribir y enviar antes de que cargue el JavaScript -----------------------------
+if (only.includes("dentro")) {
+  L.scenario("dentro: en Mi perfil y en Ajustes del proyecto, lo escrito antes de que cargue la página del todo no se pierde");
+  const [me] = await L.q(`SELECT id, name FROM "User" WHERE email=$1`, [L.USER2]);
+  const [{ description }] = await L.q(`SELECT description FROM "Project" WHERE id=$1`, [p.id]);
+  const s = await L.session({ email: L.USER2, viewport: { width: 375, height: 740 } });
+  /** Abre `url` con el JavaScript retenido: ya se ve, y aún no responde. Devuelve cómo soltarlo. */
+  const openSlow = async (url) => {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    await s.page.route("**/_next/static/**/*.js*", async (route) => { await gate; await route.continue().catch(() => {}); });
+    await s.page.goto(`${L.BASE}${url}`, { waitUntil: "commit" });
+    return open;
+  };
+  try {
+    let open = await openSlow("/settings");
+    const name = s.page.locator("#pf-name");
+    await name.fill("Nombre r95");
+    await sleep(300);
+    open();
+    const save = s.page.locator("form", { has: name }).getByRole("button", { name: "Guardar" });
+    await L.checkEventually("DENTRO: al cargar, «Guardar» se enciende con lo escrito", () => save.isEnabled(), { timeout: 15000 });
+    L.eq("DENTRO: … que sigue en el campo", await name.inputValue(), "Nombre r95");
+    await save.click();
+    await L.eqEventually("DENTRO: … y se guarda", async () => (await L.q(`SELECT name FROM "User" WHERE id=$1`, [me.id]))[0].name, "Nombre r95");
+    await s.page.unroute("**/_next/static/**/*.js*");
+    // Con «Guardar» encendido desde el principio (Ajustes del proyecto) y pulsado antes de tiempo: no se recarga y se guarda al cargar.
+    await L.q(`UPDATE "User" SET role='ADMIN' WHERE id=$1`, [me.id]);
+    open = await openSlow(`/p/${p.id}/settings`);
+    const desc = s.page.locator("#p-desc");
+    await desc.fill("Descripción r95");
+    await s.page.locator("form", { has: desc }).getByRole("button", { name: "Guardar", exact: true }).click({ noWaitAfter: true });
+    await sleep(500);
+    L.eq("DENTRO: enviado antes de tiempo, no se recarga ni pone nada en la dirección", [new URL(s.page.url()).pathname + new URL(s.page.url()).search, await desc.inputValue()], [`/p/${p.id}/settings`, "Descripción r95"]);
+    open();
+    await L.eqEventually("DENTRO: … y se guarda al cargar", async () => (await L.q(`SELECT description FROM "Project" WHERE id=$1`, [p.id]))[0].description, "Descripción r95", { timeout: 15000 });
+    await s.page.unroute("**/_next/static/**/*.js*");
+    L.assertNoErrors("DENTRO", [s]);
+  } finally {
+    await L.q(`UPDATE "User" SET name=$2, role='MEMBER' WHERE id=$1`, [me.id, me.name]);
+    await L.q(`UPDATE "Project" SET description=$2 WHERE id=$1`, [p.id, description]);
     await s.ctx.close();
   }
 }
