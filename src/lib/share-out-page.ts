@@ -285,10 +285,13 @@ export function shareDownHtml(lang: "es" | "en", t: T, retry: string, comment?: 
 
 /**
  * Un comentario que no se ha guardado (un tope, demasiado largo, la tarea ya no está…): por qué, y el texto escrito para
- * copiarlo. La página no tiene JavaScript: al volver a la lista, la caja saldría vacía. `list`: la dirección de la lista.
+ * copiarlo. La página no tiene JavaScript: al volver a la lista, la caja saldría vacía. `list`: la dirección de la lista, o
+ * null si el enlace ya no sirve («revoked», «expired»).
  */
-export function shareUnsentHtml(lang: "es" | "en", t: T, list: string, comment: string, notice: ShareNotice): string {
+export function shareUnsentHtml(lang: "es" | "en", t: T, list: string | null, comment: string, notice: ShareNotice | "revoked" | "expired"): string {
   const title = escapeHtml(t("Tu comentario no se ha enviado"));
-  const why = noticeText(notice, t, { startDate: null, locale: lang }).text;
-  return documentHtml(lang, t("Tu comentario no se ha enviado"), `<div class="card"><h1>${title}</h1><p>${escapeHtml(why)}</p><p>${escapeHtml(t("Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea><p><a href="${escapeHtml(list)}">${escapeHtml(t("Volver a la lista"))}</a></p></div>`);
+  const why = notice === "revoked" ? t("Esta lista de tareas ya no está disponible. Contacta con la persona que te ha dado el enlace.")
+    : notice === "expired" ? t("Esta lista de tareas ha caducado. Contacta con la persona que te ha dado el enlace.")
+      : noticeText(notice, t, { startDate: null, locale: lang }).text;
+  return documentHtml(lang, t("Tu comentario no se ha enviado"), `<div class="card"><h1>${title}</h1><p>${escapeHtml(why)}</p><p>${escapeHtml(t("Cópialo antes de salir:"))}</p><textarea rows="6" readonly aria-label="${escapeHtml(t("Tu comentario"))}">${escapeHtml(comment)}</textarea>${list === null ? "" : `<p><a href="${escapeHtml(list)}">${escapeHtml(t("Volver a la lista"))}</a></p>`}</div>`);
 }

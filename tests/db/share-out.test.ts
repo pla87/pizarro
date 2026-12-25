@@ -248,6 +248,13 @@ describe("compartir fuera: activar y generar", () => {
     expectOk(await revokeShareLink(f.columns.todo));
     assert.equal((await page(token)).status, 410);
     assert.equal(noticeOf(await post(token, "x", { op: "done" })), null, "un formulario de un enlace revocado vuelve a la página");
+    // El comentario que se estaba escribiendo se devuelve para copiarlo (antes se perdía).
+    const lost = await post(token, "x", { op: "comment", body: "Lo que <b>escribí</b>" });
+    assert.equal(lost.status, 410);
+    const html = await lost.text();
+    assert.ok(html.includes("Tu comentario no se ha enviado") && html.includes("ya no está disponible") && html.includes("Lo que &lt;b&gt;escribí&lt;/b&gt;") && !html.includes("Volver a la lista"), html);
+    assert.equal((await post(token, "x", { op: "comment", body: "de otra web" }, { "sec-fetch-site": "cross-site", origin: "https://otra.example" })).status, 403);
+    assert.equal(noticeOf(await post("A".repeat(43), "x", { op: "comment", body: "a un enlace que nunca existió" })), null);
     const next = tokenOf((await generate(f.columns.todo)).url);
     assert.equal((await page(next)).status, 200);
     // «Crear un enlace nuevo» con uno activo: el anterior termina ya.
