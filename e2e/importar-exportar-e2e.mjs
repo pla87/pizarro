@@ -359,7 +359,7 @@ if (only.includes("pegar")) {
     "un botón": (d) => d.getByRole("button", { name: "Copiar tarea", exact: true }).focus(),
     "la fecha límite": (d) => d.getByLabel("Fecha límite", { exact: true }).focus(),
     "una zona vacía (tras hacer clic en ella)": async (d) => { await d.getByText("Capturas y adjuntos").click(); },
-    "la columna, tras cambiarla con el teclado": async (d) => { await d.getByLabel("Columna").focus(); await page.keyboard.press("ArrowDown"); },
+    "la columna, tras cambiarla con el teclado": async (d) => { const select = d.getByLabel("Columna"); const before = await select.inputValue(); await select.focus(); await page.keyboard.press("ArrowDown"); await L.sleep(200); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await L.checkEventually("la flecha abre la lista de columnas; otra flecha e Intro la cambian", async () => (await select.inputValue()) !== before); },
     "la descripción (formulario sin tocar)": (d) => d.locator("[contenteditable=true], textarea[id$='-desc']").first().click(),
     "las subtareas (formulario sin tocar)": (d) => d.getByPlaceholder("Añadir subtarea…").focus(),
   };
