@@ -153,6 +153,7 @@ Gravedad: **crítica** (se pierden datos, se ve lo ajeno o el servicio se cae), 
 | 142 | Dos personas a la vez | Llevar una subtarea al hueco que otra persona acaba de ocupar y pulsar Ctrl+Z | Volvía a otro sitio de la lista | Vuelve exactamente a donde estaba | baja | arreglado | f574b892 |
 | 143 | Persona que usa solo teclado | Detalle de una tarea → «Color» con Intro → Tab | El foco salía de la página y la paleta se quedaba abierta tapando la tarea | Se cierra y sigue en la tarea; además se abre en el color elegido | baja | arreglado | 147e6cf5 |
 | 144 | Lector de pantalla | Editar el título de una subtarea en el detalle | El campo no decía qué era | «Editar subtarea» | baja | arreglado | 147e6cf5 |
+| 145 | Usuario que viene de otra herramienta | Importar un CSV de ClickUp con la prioridad en cifra (1 = urgente … 4 = baja) | «1» entraba como media, «3» como urgente y «4» se perdía | Las cuatro, con la suya | media | arreglado | 2e01470f |
 
 ## Textos que conviene revisar (no se tocan: los decide el propietario)
 
