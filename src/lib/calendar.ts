@@ -1,6 +1,6 @@
 // Calendario: cálculos puros (sin BD ni React) para la cuadrícula mensual, las bandas de entregables
 // y la agrupación por semanas de la vista móvil.
-import { addDaysIso, daysBetween, isoWeekday } from "./dates";
+import { addDaysIso, dateToIso, daysBetween, isoWeekday } from "./dates";
 import { isRowId } from "./row-id";
 import type { Locale } from "../i18n/shared";
 
@@ -76,6 +76,14 @@ export function groupByDay<T>(items: T[], dayOf: (item: T) => string | null): Ma
     else map.set(day, [item]);
   }
   return map;
+}
+
+/**
+ * Tareas leídas por fecha (hasta `max` + 1) y, si no caben todas, el primer día al que le falta alguna: sin decirlo, los
+ * últimos días del mes quedaban vacíos como si no hubiera nada.
+ */
+export function cutByDay<T extends { dueDate: Date | null }>(found: T[], max: number): { rows: T[]; missingFrom: string | null } {
+  return { rows: found.slice(0, max), missingFrom: found.length > max ? dateToIso(found[max]!.dueDate) : null };
 }
 
 /** Días que dura la banda de un entregable: la semana previa a su fecha objetivo (incluida). */

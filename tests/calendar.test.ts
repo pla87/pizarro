@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bandsForWeek, calendarWeekStart, columnAt, dragRange, isRange, outsideGrid, pendingBandDrag, visibleBands, rangeBandsForWeek, groupByDay, groupWeeks, monthGrid, parseMonth, parsePersonParam, parseProjectParam, shiftMonth, weekRangeEnds } from "../src/lib/calendar";
+import { bandsForWeek, calendarWeekStart, columnAt, cutByDay, dragRange, isRange, outsideGrid, pendingBandDrag, visibleBands, rangeBandsForWeek, groupByDay, groupWeeks, monthGrid, parseMonth, parsePersonParam, parseProjectParam, shiftMonth, weekRangeEnds } from "../src/lib/calendar";
 import { deliverableStatus } from "../src/lib/report";
 import { midnightStep, msUntilNextDay } from "../src/lib/dates";
 import { readFileSync } from "node:fs";
@@ -278,6 +278,20 @@ test("el Calendario no cuenta tareas en cada visita para «Suscribirse» y las f
   assert.match(readFileSync("src/components/calendar/CalendarSubscribe.tsx", "utf8"), /suggestedCalendarFeedScope\(\)/);
   const jobs = readFileSync("src/components/transfer/TransferJobs.tsx", "utf8");
   assert.ok(!/toLocale(String|DateString|TimeString)\(/.test(jobs), "TransferJobs: formatDate (con timeZone), no toLocaleString");
+});
+
+test("cutByDay: si no caben todas las tareas del mes, dice desde qué día faltan", () => {
+  const day = (n: number) => ({ dueDate: new Date(`2027-03-${String(n).padStart(2, "0")}T00:00:00Z`) });
+  const all = [day(1), day(2), day(2), day(9)];
+  assert.deepEqual(cutByDay(all, 4), { rows: all, missingFrom: null });
+  assert.deepEqual(cutByDay(all, 3), { rows: all.slice(0, 3), missingFrom: "2027-03-09" });
+  // El mismo día puede quedar a medias: también cuenta.
+  assert.equal(cutByDay(all, 2).missingFrom, "2027-03-02");
+  // La página lee una más de las que enseña (con las justas no hay aviso) y se lo pasa a la vista.
+  const page = readFileSync("src/app/(app)/calendar/page.tsx", "utf8");
+  assert.match(page, /take: MAX_TASKS \+ 1,/);
+  assert.match(page, /cutByDay\(found, MAX_TASKS\)/);
+  assert.match(page, /missingFrom=\{missingFrom\}/);
 });
 
 test("Calendario: con el filtro de responsable, solo los entregables con alguna tarea de esas personas", () => {

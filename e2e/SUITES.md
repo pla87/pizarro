@@ -453,7 +453,7 @@ Y `volver`: Mis tareas, Calendario y Releases se ponen al día al volver a la pe
 moverse de sitio, sin perder lo escrito y nunca con un diálogo abierto. Misma base y servidor:
 
 ```sh
-cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo,suelta,borrada,volver
+cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node calendario-repetir-e2e.mjs   # PART=new,cal,ics,mobile,undo,suelta,borrada,volver,tope
 ```
 
 ## Releases

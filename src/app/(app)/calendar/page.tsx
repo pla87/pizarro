@@ -1,6 +1,6 @@
 import { listVisibleProjects, projectUsersWhere, visibleProjectsWhere, workingProjectsWhere } from "@/lib/access";
 import { appTimeZone } from "@/lib/board";
-import { BAND_DAYS, MAX_PERSON_FILTER, PERSON_UNASSIGNED, calendarWeekStart, monthGrid, parseMonth, parsePersonParam, parseProjectParam } from "@/lib/calendar";
+import { BAND_DAYS, MAX_PERSON_FILTER, PERSON_UNASSIGNED, calendarWeekStart, cutByDay, monthGrid, parseMonth, parsePersonParam, parseProjectParam } from "@/lib/calendar";
 import { addDaysIso, dateToIso, isoToDate, todayIso } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { deliverableProgressByIds } from "@/lib/deliverable-progress-db";
@@ -115,10 +115,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         db.task.count({ where: overdueWhere }),
       ])
     : Promise.resolve([[] as OverdueRow[], 0] as const);
-  const [rows, repeatRows, [overdueRows, overdueTotal], [deliverableRows, progressBy]] = await Promise.all([
+  const [found, repeatRows, [overdueRows, overdueTotal], [deliverableRows, progressBy]] = await Promise.all([
     db.task.findMany({
       where: { AND: [{ OR: [base, overlapsEnd] }, personWhere, hideDone ? { column: { isDone: false } } : {}] },
-      take: MAX_TASKS,
+      take: MAX_TASKS + 1,
       orderBy: [{ dueDate: "asc" }, { project: { position: "asc" } }, { position: "asc" }, { id: "asc" }],
       select: {
         id: true,
@@ -167,6 +167,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       },
     }).then(async (found) => [found, await deliverableProgressByIds(found.map((d) => d.id))] as const),
   ]);
+  const { rows, missingFrom } = cutByDay(found, MAX_TASKS);
   const repeatFrom = addDaysIso(today, 1) > grid.start ? addDaysIso(today, 1) : grid.start;
   const repeats: CalendarRepeat[] = [];
   let repeatsCut = repeatRows.length >= MAX_REPEAT_SOURCES;
@@ -232,7 +233,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         meId={user.id}
         filters={{ project: projectIds, person: personIds, hideDone }}
         feed={{ active: !!feedRow, scope: feedRow?.scope ?? null }}
-        truncated={rows.length >= MAX_TASKS || deliverableRows.length >= MAX_DELIVERABLES || repeatsCut}
+        missingFrom={missingFrom}
+        truncated={deliverableRows.length >= MAX_DELIVERABLES || repeatsCut}
       />
     </>
   );
