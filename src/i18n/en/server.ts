@@ -202,6 +202,7 @@ export const server: Record<string, string> = {
   "Generado el {date} a las {time} por {name}": "Generated on {date} at {time} by {name}",
   "Generado el {date} por {name}": "Generated on {date} by {name}",
   "Avance: {pct}%": "Progress: {pct}%",
+  "{done} de 1 tarjeta terminada": "{done} of 1 card finished",
   "{done} de {total} tarjetas terminadas": "{done} of {total} cards done",
   "Pendientes": "Pending",
   "Vencidas": "Overdue",

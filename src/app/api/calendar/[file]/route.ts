@@ -3,6 +3,7 @@ import { FEED_LOG_EVERY_MS, feedLogDue, feedRateKey, isFeedTokenShape, tokenFrom
 import { db } from "@/lib/db";
 import { ifNoneMatchHas } from "@/lib/etag";
 import { logEvent, logText } from "@/lib/log";
+import { deliverablesN, tasksN } from "@/lib/undo-label";
 import { rateIp, rateLimit, rateLimitRetryAfterSec } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
 import { maskSecretsFor } from "@/lib/secret-path";
@@ -111,7 +112,7 @@ async function serveFeed(req: Request, file: string, ip: string, start: number):
   const skipped = feedLogDue(feedLog, `ok|${feed.feedId}|${rateIp(ip)}`, Date.now());
   if (skipped !== null) {
     logEvent({
-      category: "api", action: "calendar.feed", label: { k: "Calendario suscrito consultado ({tasks} tareas, {deliverables} entregables)", p: { tasks, deliverables } },
+      category: "api", action: "calendar.feed", label: { k: "Calendario suscrito consultado ({tasks}, {deliverables})", p: { tasks: tasksN(tasks), deliverables: deliverablesN(deliverables) } },
       userId: feed.user.id, userName: feed.user.name, path: "/api/calendar/…", ip, durationMs: performance.now() - start,
       details: { tasks, deliverables, repeats, skipped, sampledEveryHours: FEED_LOG_EVERY_MS / 3_600_000 },
     });

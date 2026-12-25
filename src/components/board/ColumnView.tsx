@@ -91,7 +91,7 @@ function useWeekPdf(projectId: string, columnId: string): { busy: boolean; run: 
   const key = `week:${columnId}`;
   const busy = useDownloadBusy(key);
   const run = (by: "day" | "person") => void downloadFile(key, columnUrl(projectId, columnId, `week?by=${by}`), {
-    fallbackName: "semana.pdf",
+    fallbackName: t("semana.pdf"),
     failed: t("No se pudo generar el PDF de la semana."),
     offline: t("Sin conexión: no se ha podido generar el PDF de la semana."),
   }, t, toast);

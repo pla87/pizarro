@@ -71,7 +71,7 @@ export function StorageSettingsSection({ view, version: initialVersion }: { view
 
       <div className="space-y-1 text-sm">
         <p className="flex flex-wrap items-center gap-1">
-          <span className="text-slate-500">{t("Carpeta de ficheros:")}</span> <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">{view.uploadDir}</code>
+          <span className="text-slate-500">{t("Carpeta de ficheros:")}</span> <code className="min-w-0 break-all rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">{view.uploadDir}</code>
           <InfoTip topic={t("Carpeta de ficheros:")}>{t("También guarda las copias de seguridad locales y las exportaciones. En Railway es el volumen montado ahí; su tamaño se cambia en Railway (volumen → Settings → Size).")}</InfoTip>
         </p>
         {view.disk ? (

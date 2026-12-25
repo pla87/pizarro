@@ -19,6 +19,7 @@ import { assertDiskRoom, backupMarginBytes, isNoSpaceError, NO_SPACE_MESSAGE, ty
 import { AppError } from "./errors";
 import { withAdvisoryLock, type JobSkip } from "./jobs";
 import { logEvent, logText } from "./log";
+import { filesN } from "./undo-label";
 import { invalidateMemo, memo } from "./memo";
 import { backupsDir, uploadDir } from "./upload-dir";
 import { formatSize, logSize } from "./format-size";
@@ -420,7 +421,7 @@ async function createBackupLocked(key: Buffer): Promise<BackupRun> {
     logEvent({
       category: "system",
       action: "backup.created",
-      label: { k: "Copia de seguridad creada: {file} ({size}, {rows} filas, {files} ficheros)", p: { file: name, size: logSize(bytes), rows: dbManifest.totalRows, files: manifest.fileCount } },
+      label: { k: "Copia de seguridad creada: {file} ({size}, {rows} filas, {files})", p: { file: name, size: logSize(bytes), rows: dbManifest.totalRows, files: filesN(manifest.fileCount) } },
       durationMs: run.durationMs,
       details: { file: name, bytes, rows: dbManifest.totalRows, tables: dbManifest.tables.length, files: manifest.fileCount, filesBytes: manifest.fileBytes, filesNew: run.filesNew, pruned: pruned.removedBackups, objectsRemoved: pruned.removedObjects, tempRemoved: pruned.removedTemp ?? 0 },
     });

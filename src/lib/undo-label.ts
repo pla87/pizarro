@@ -128,6 +128,14 @@ export function tasksN(n: number): Label {
   return n === 1 ? { k: "1 tarea" } : { k: "{n} tareas", p: { n } };
 }
 
+/** «1 fichero» / «N ficheros» y «1 entregable» / «N entregables», para las líneas de Logs. */
+export function filesN(n: number): Label {
+  return n === 1 ? { k: "1 fichero" } : { k: "{n} ficheros", p: { n } };
+}
+export function deliverablesN(n: number): Label {
+  return n === 1 ? { k: "1 entregable" } : { k: "{n} entregables", p: { n } };
+}
+
 /** «1 subtarea» / «N subtareas» como plantilla traducible. */
 export function subtasksN(n: number): Label {
   return n === 1 ? { k: "1 subtarea" } : { k: "{n} subtareas", p: { n } };

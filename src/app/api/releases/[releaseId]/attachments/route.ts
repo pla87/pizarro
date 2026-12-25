@@ -1,6 +1,7 @@
 import { visibleProjectsWhere } from "@/lib/access";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
+import { filesN } from "@/lib/undo-label";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
 import { appTimeZone } from "@/lib/format";
@@ -56,7 +57,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ releaseId: stri
     userId: user.id, entries, packages, part, signal: req.signal,
     onReady: async ({ files, bytes }) => {
       logEvent({
-        category: "api", action: "release.zipDownload", label: { k: "ZIP de adjuntos de la release «{release}» (paquete {part}/{parts}, {files} ficheros, {size})", p: { release: release.title, part, parts: packages.length, files, size: logSize(bytes) } },
+        category: "api", action: "release.zipDownload", label: { k: "ZIP de adjuntos de la release «{release}» (paquete {part}/{parts}, {files}, {size})", p: { release: release.title, part, parts: packages.length, files: filesN(files), size: logSize(bytes) } },
         userId: user.id, userName: user.name, projectId: release.projectId, path: `/api/releases/${releaseId}/attachments`, ip: clientIp(req.headers),
         durationMs: performance.now() - start, details: { releaseId, part, parts: packages.length, files, bytes },
       });

@@ -82,7 +82,7 @@ export function ChecklistDialog({ column, onClose }: { column: BoardColumn; onCl
   const pdfKey = `checklist:${column.id}`;
   const pdfBusy = useDownloadBusy(pdfKey);
   const pdf = () => void downloadFile(pdfKey, `/api/projects/${project.id}/columns/${column.id}/checklist?by=${by}`, {
-    fallbackName: "lista.pdf",
+    fallbackName: t("lista.pdf"),
     failed: t("No se pudo generar el PDF de la lista."),
     offline: t("Sin conexión: no se ha podido generar el PDF de la lista."),
   }, t, toast);

@@ -299,6 +299,7 @@ export const board: Record<string, string> = {
   "Por tarjeta": "By card",
   "Por tipo de tarea": "By task type",
   "Lista consolidada": "Consolidated list",
+  "lista.pdf": "checklist.pdf",
   "{done} de {total} hechas": "{done} of {total} done",
   "Copiar como texto": "Copy as text",
   "Agrupar": "Group",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { assignedLabel, decodeLabel, encodeLabel, quotedList, renderLabel, renderLabelEs, renderStoredLabel, tasksN, undoneLabel, withoutPersonId, LABEL_MAX } from "../src/lib/undo-label";
+import { assignedLabel, decodeLabel, deliverablesN, encodeLabel, filesN, quotedList, renderLabel, renderLabelEs, renderStoredLabel, tasksN, undoneLabel, withoutPersonId, LABEL_MAX } from "../src/lib/undo-label";
 import { makeT } from "../src/i18n/core";
 
 const es = makeT("es");
@@ -19,6 +20,20 @@ test("etiqueta: plantillas anidadas y listas", () => {
   assert.equal(renderLabelEs(l), "Modificó «T»: tipo, color y fecha límite");
   assert.equal(renderStoredLabel(encodeLabel(l), en), "Edited “T”: type, color and due date");
   assert.equal(renderStoredLabel(encodeLabel({ k: "Archivó {count}", p: { count: tasksN(3) } }), en), "Archived 3 tasks");
+});
+
+test("ronda 94: las líneas de Logs con recuentos no dicen «(1 tareas, …)»", () => {
+  const feed = (tasks: number, deliverables: number) => ({ k: "Calendario suscrito consultado ({tasks}, {deliverables})", p: { tasks: tasksN(tasks), deliverables: deliverablesN(deliverables) } });
+  assert.equal(renderLabel(feed(1, 1), es), "Calendario suscrito consultado (1 tarea, 1 entregable)");
+  assert.equal(renderLabel(feed(2, 0), en), "Subscribed calendar fetched (2 tasks, 0 deliverables)");
+  const backup = { k: "Copia de seguridad creada: {file} ({size}, {rows} filas, {files})", p: { file: "a", size: "1 KB", rows: 9, files: filesN(1) } };
+  assert.equal(renderLabel(backup, es), "Copia de seguridad creada: a (1 KB, 9 filas, 1 fichero)");
+  assert.equal(renderLabel(backup, en), "Backup created: a (1 KB, 9 rows, 1 file)");
+  // Ninguna acción que se apunte en Logs lleva el recuento pegado a «tareas»: usa tasksN.
+  const src = new URL("../src/", import.meta.url).pathname;
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith("i18n") && !f.startsWith("generated"));
+  const bad = files.filter((f) => /k: "[^"]*\(\{\w+\} tareas/.test(readFileSync(`${src}${f}`, "utf8")));
+  assert.deepEqual(bad, []);
 });
 
 test("etiqueta: el contenido del usuario no se traduce ni se interpreta", () => {

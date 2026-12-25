@@ -432,7 +432,7 @@ function reportDoc(r: Report, t: T, locale: string): PagedDoc {
           <View style={{ marginBottom: 8 }} wrap={false}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
               <Text style={{ fontFamily: "Helvetica-Bold" }}>{t("Avance: {pct}%", { pct: k.progressPct })}</Text>
-              <Text style={s.small}>{t("{done} de {total} tarjetas terminadas", { done: num(k.done), total: num(k.total) })}</Text>
+              <Text style={s.small}>{k.total === 1 ? t("{done} de 1 tarjeta terminada", { done: num(k.done) }) : t("{done} de {total} tarjetas terminadas", { done: num(k.done), total: num(k.total) })}</Text>
             </View>
             <Bar value={k.progressPct} color={C.green} />
             <View style={[s.kpis, { marginTop: 8 }]}>
