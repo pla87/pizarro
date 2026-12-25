@@ -66,6 +66,14 @@ const FEED_LOG_MAX_KEYS = 5000;
 
 type FeedLogState = Map<string, { at: number; skipped: number }>;
 
+/** Consultas calladas a las que un mismo origen con enlaces que no valen vuelve a salir en Logs sin esperar al plazo. */
+const FEED_REJECTED_STEPS: readonly number[] = [100, 1000];
+/** Cuántas van desde la última anotada, si acaban de llegar a uno de esos escalones; si no, null. */
+export function feedRejectedStep(state: FeedLogState, key: string): number | null {
+  const n = state.get(key)?.skipped ?? 0;
+  return FEED_REJECTED_STEPS.includes(n) ? n : null;
+}
+
 /** ¿Toca anotar esta consulta? Si sí, devuelve cuántas se callaron desde la última anotada; si no, null. */
 export function feedLogDue(state: FeedLogState, key: string, now: number, every = FEED_LOG_EVERY_MS): number | null {
   const prev = state.get(key);

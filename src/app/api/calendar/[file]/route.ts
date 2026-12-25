@@ -1,5 +1,5 @@
 import { cachedFeedIcs, EMPTY_FEED_ETAG, EMPTY_FEED_ICS, FEED_CACHE_MS, feedMaxAgeSec, resolveFeedToken } from "@/lib/calendar-feed";
-import { FEED_LOG_EVERY_MS, feedLogDue, feedRateKey, isFeedTokenShape, tokenFromFilename } from "@/lib/calendar-feed-core";
+import { FEED_LOG_EVERY_MS, feedLogDue, feedRateKey, feedRejectedStep, isFeedTokenShape, tokenFromFilename } from "@/lib/calendar-feed-core";
 import { db } from "@/lib/db";
 import { ifNoneMatchHas } from "@/lib/etag";
 import { logEvent, logText } from "@/lib/log";
@@ -96,6 +96,15 @@ async function serveFeed(req: Request, file: string, ip: string, start: number):
         category: "api", action: "calendar.feedRejected", label: { k: "Calendario suscrito: enlace no válido (regenerado, desactivado o de un usuario inactivo)" },
         path: "/api/calendar/…", ip, durationMs: performance.now() - start, details: { skipped },
       });
+    } else {
+      // Un calendario con el enlace viejo pregunta pocas veces; quien va probando enlaces, muchas: eso sí se dice en el momento.
+      const n = feedRejectedStep(feedLog, `404|${ipKey}`);
+      if (n !== null) {
+        logEvent({
+          level: "warn", category: "api", action: "calendar.feedRejectedMany", label: { k: "Calendario suscrito: {n} consultas con enlaces no válidos desde la misma dirección", p: { n } },
+          path: "/api/calendar/…", ip, durationMs: performance.now() - start,
+        });
+      }
     }
     return shaped ? emptyFeed(req) : notFound();
   }

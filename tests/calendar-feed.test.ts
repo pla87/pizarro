@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FEED_LOG_EVERY_MS, feedHttpsUrl, feedLogDue, feedWebcalUrl, FEED_TOKEN_LENGTH, googleSubscribeUrl, hashFeedToken, isFeedTokenShape, newFeedToken, sequenceOf, snippet, tokenFromFilename } from "../src/lib/calendar-feed-core";
+import { FEED_LOG_EVERY_MS, feedHttpsUrl, feedLogDue, feedRejectedStep, feedWebcalUrl, FEED_TOKEN_LENGTH, googleSubscribeUrl, hashFeedToken, isFeedTokenShape, newFeedToken, sequenceOf, snippet, tokenFromFilename } from "../src/lib/calendar-feed-core";
 import { buildIcs, escapeIcsText, foldIcsLine } from "../src/lib/ics";
 import { formatAgo, formatDate } from "../src/lib/format";
 
@@ -176,4 +176,16 @@ test("«Último uso» del enlace: horas o días en el idioma de la app; menos de
   assert.equal(formatAgo(new Date(now.getTime() - 5 * H).toISOString(), now), "hace 5 h");
   const old = new Date(now.getTime() - 40 * 24 * H);
   assert.equal(formatAgo(old, now), formatDate(old, "date"));
+});
+
+test("muchas consultas con enlaces que no valen desde el mismo sitio se dicen al llegar a 100 y a 1000, no seis horas después", () => {
+  const state = new Map<string, { at: number; skipped: number }>();
+  const steps: number[] = [];
+  for (let i = 0; i < 1500; i++) {
+    if (feedLogDue(state, "404|x", 1000 + i) !== null) continue;
+    const n = feedRejectedStep(state, "404|x");
+    if (n !== null) steps.push(n);
+  }
+  assert.deepEqual(steps, [100, 1000]);
+  assert.equal(feedRejectedStep(state, "404|otra"), null);
 });
