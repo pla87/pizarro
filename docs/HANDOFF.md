@@ -236,7 +236,7 @@ Resumen (el detalle, `STABLE_PUSH_TOKEN`, mover `stable` y Dependabot: `docs/han
 - Telegram y WhatsApp: implementados; la única decisión pendiente del propietario es de coste (si activa WhatsApp en
   su instalación). Detalle: `docs/handoff/GUARDAS.md`, «Emails y mensajería».
 
-**Versión publicada:** la v1.88.0 (`stable` y la etiqueta `v1.88.0`, publicada desde la sesión en la nube de la ronda 94).
+**Versión publicada:** la v1.88.1 (`stable` y la etiqueta `v1.88.1`, publicada desde la sesión en la nube de la ronda 95).
 Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Ronda N)» de `GUARDAS.md`):
 - v1.79.x (rondas 75-76): avisos por email simplificados, push por dispositivo, pestaña Avisos unificada.
 - v1.80.0 (ronda 77, que el propietario llamó «R73»): una URL por tarea, **pedir acceso a un proyecto**
@@ -301,6 +301,11 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
   avisos más claros, y móvil. Después, una caza de fallos de seis horas por papeles (visitante, persona nueva, administrador, solo teclado,
   hacker…): mapa en `docs/bugs/mapa.md` y los fallos, con sus pasos y su commit, en `docs/bugs/registro.md`. Tres migraciones que no borran
   nada: el disparador de «Rutinas», las bajas del informe por email y de qué archivo salió cada copia de una release. 4764 e2e. Prueba en real: `docs/PRUEBAS.md` §43.
+- **Ronda 95 (v1.88.1):** todo lo que quedaba en «Abierto» del registro de fallos por papeles (unos 30 detalles) y la política de privacidad
+  de fábrica al día, autorizada por el propietario; una prueba compara las cookies del código con las del texto. Lo que cambia por dentro:
+  borradores de la release y del plan (`draft-storage.ts`), lo escrito antes de hidratar (`early-typing.ts`, con el nonce de la CSP),
+  búsquedas con expresión regular en vez de LIKE (`foldedPattern`, sobre los mismos índices) y nombres anteriores de los documentos. Una
+  migración que solo añade: `ProjectDocument.previousNames`. Prueba en real: `docs/PRUEBAS.md` §44.
 
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
@@ -309,14 +314,14 @@ comprar ni preguntar, y la licencia (§10) remite a un email que no sale. **El p
 hagan en la próxima sesión local, con él delante:** son los prompts 5 (dirección) y 6 (Stripe) de `docs/PRUEBAS-CHROME.md`, con `docs/VENTA.md`
 como guía. Antes de publicar el enlace real faltan dos textos suyos: el aviso legal de getpizarro.com (quién vende) y qué pasa con las devoluciones.
 
-**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 94» y los de las 93, 92, 88 a 91 y 85 a 87: qué pasar, dónde y
+**Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 95» y los de las 94, 93, 92, 88 a 91 y 85 a 87: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
 build de producción** (el #119 rompía el worker de los PDF y las comprobaciones de GitHub no lo veían). El entorno de la nube bloquea
 `npx knip@5` (clasificador de permisos): pasarlo en local.
 
 **Al abrir la sesión con «lee handoff.md y seguimos»:** lee este fichero entero, prepara el entorno (§0) y pregunta al propietario
 qué quiere hacer: no quedan decisiones suyas sin contestar, salvo los dos datos de venta de arriba. En `docs/BUGS-300.md` no queda
-ninguna mejora abierta; los detalles pequeños que dejó abiertos la caza por papeles están en `docs/bugs/registro.md` («Abierto»); las ideas pospuestas están en `docs/FUTURO.md`, y ninguna se empieza sin que el propietario la elija.
+ninguna mejora abierta, y de la caza por papeles solo quedan los límites conocidos de `docs/bugs/registro.md` («Límites conocidos»); las ideas pospuestas están en `docs/FUTURO.md`, y ninguna se empieza sin que el propietario la elija.
 Al darle a elegir, se le explican en claro, no por su número: en la ronda 94 se quejó, con razón, de que no las conocía.
 
 **Siguiente ronda:** la marca el propietario. Lo aprobado tras la ronda 79 quedó hecho en la ronda 80 (v1.82.0; detalle en
@@ -325,7 +330,7 @@ Al darle a elegir, se le explican en claro, no por su número: en la ronda 94 se
 (la retención local de copias con destino externo se queda como está).
 
 **Pendiente del propietario:**
-- Probar en real (`docs/PRUEBAS.md`): §43 (v1.88.0), §42 (v1.87.0), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
+- Probar en real (`docs/PRUEBAS.md`): §44 (v1.88.1), §43 (v1.88.0), §42 (v1.87.0), §41 (v1.86.1), §37 a §40 (v1.86.0), §36 (v1.85.0; los pasos 13 a 15, con el teléfono Android), §35 (v1.84.0: Mayús+flechas, release, editor, plantillas, `?doc=`; con arrastres reales del escritorio), §34 (v1.83.2: guardar tras `?tab=board` sin salto, Logs sin «OK»), §33 (v1.83.1: fecha con clic fuera, aviso de un comentario de fuera deshecho), lo que
   queda de §32 (v1.83.0: deshacer con otra persona, soltar archivos con dos tareas, móvil, resumen diario y Google), §30 (v1.82.0: rechazar y volver a pedir acceso, nombres invisibles, copias más
   ligeras, buscar en Archivadas), §28 (v1.81.1: foco al cerrar, «Cerrar sin guardar» con dos personas, subir sin
   red), §27 (v1.81.0: tarea en la dirección, avisos de peticiones de acceso, despliegue sin Prisma), §26 (v1.80.0: pedir

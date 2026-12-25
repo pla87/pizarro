@@ -1352,3 +1352,25 @@ Con dos cuentas (la tuya y una de prueba), en dos navegadores.
 18. **Pegar de Word o de una web:** pega una tabla y un párrafo con palabras en negrita pegadas a otras («**Precio:**20 €»): ni en la tarea
     ni en «Compartir fuera» se ven asteriscos.
 19. **Teclado:** escribe un comentario, llega con el tabulador a *Comentar* y pulsa la barra espaciadora: el cursor vuelve al campo.
+
+## 44. Novedades de la v1.88.1 (ronda 95)
+
+1. **Política de privacidad:** abre `/privacy` en una instalación sin texto propio: dice «software de código disponible», nombra Telegram,
+   WhatsApp y los avisos del navegador, y la fecha es la del texto. Si en *Administración → Textos legales* hay un texto tuyo, no ha
+   cambiado: compáralo con el de fábrica.
+2. **Release a medias:** en *Generar release*, paso 2, retoca el texto y recarga la página: vuelve a abrirse con lo escrito. Ciérrala con
+   «Descartar cambios» y recarga: ya no vuelve. Lo mismo con *Generar plan de trabajo*.
+3. **Buscador del tablero:** escribe algo, recarga: sigue ahí. En una pestaña nueva, no.
+4. **Buscar sin signo:** crea «Reunión con Søren Łukasz» y busca «soren lukasz»: sale, también en *Archivadas*.
+5. **Archivo fuera de sitio:** arrastra un PDF desde el escritorio y suéltalo en *Mis tareas*: un aviso dice dónde soltarlo y la página
+   sigue abierta.
+6. **Cuenta cerrada en otro sitio:** con el tablero abierto en el móvil, cierra esa sesión desde *Mi perfil → Sesiones* en el ordenador:
+   el móvil pasa solo a la pantalla de acceso.
+7. **Hoja hecha a mano:** copia de Excel tres filas con las columnas «Nombre», «Tarea» y «Coste» (con «99,90 €») y pégalas en el tablero:
+   la tarea es el título, el nombre su responsable y el coste, 99,90.
+8. **Renombrar un documento** al que enlaza otro: el enlace sigue abriéndolo.
+9. **«Esperando»** con email configurado y dos tareas vencidas de la misma persona: llega un solo email con las dos.
+10. **Alto contraste de Windows** (*Configuración → Accesibilidad → Temas de contraste*): «Nueva tarea», «Guardar» y «Borrar» se ven como
+    botones, con borde.
+11. **Instalación nueva** (servidor de prueba): el asistente propone tu zona horaria; recarga en el paso 2 y sigue donde estaba. Al
+    acabar, `/setup` dice que Pizarro ya está instalado y lleva a la entrada.

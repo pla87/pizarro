@@ -125,6 +125,12 @@ Estado tras la ronda 82 (sesión local con Claude in Chrome, 6 de diciembre):
   «R4F1: Tarea para release R82» y la release R4; «Revisar el termo» con fecha límite el 23 dic. El tipo «Tipo R82» se
   creó y se borró como parte de la prueba.
 
+Estado tras la ronda 95 (v1.88.1; sesión en la nube, sin Claude in Chrome, 25 de diciembre):
+
+- **Para la próxima sesión local**, por este orden: los prompts 5 (dirección de contacto) y 6 (Stripe), con el propietario delante;
+  comprobar que la instalación de prueba despliega la v1.88.1 desde `stable`; y pasar en ella `docs/PRUEBAS.md` §44, antes que lo de abajo.
+- **A mano, el propietario:** §44, paso 6, con un teléfono de verdad.
+
 Estado tras la ronda 94 (v1.88.0; sesión en la nube, sin Claude in Chrome, 25 de diciembre):
 
 - **Para la próxima sesión local**: comprobar que la instalación de prueba despliega la v1.88.0 desde `stable` y pasar en ella

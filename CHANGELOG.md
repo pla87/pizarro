@@ -2,6 +2,43 @@
 
 Historial de versiones de Pizarro. Fuente: `changelog.json`.
 
+## v1.88.1 — 2026-12-25 08:06
+
+La política de privacidad al día, lo retocado vuelve al recargar, buscar con cualquier letra europea e importar hojas de cálculo caseras
+
+### Nuevas funcionalidades
+
+- Antes de borrar tu cuenta, Mi perfil te ofrece exportar tus proyectos privados.
+- El asistente de instalación propone la zona horaria del navegador y, si recargas, sigue por donde ibas.
+
+### Mejoras
+
+- Al recargar vuelven el texto retocado de «Generar release» y de «Generar plan de trabajo» y lo escrito en el buscador del tablero. Con una red muy lenta, lo que escribes antes de que la página termine de cargar tampoco se pierde.
+- Buscar encuentra å, ø, š, ł, æ o ß aunque se escriban sin su signo.
+- Importar: valen las hojas hechas a mano con «Nombre» y «Tarea», los importes como «99,90 €» y las casillas de Google Docs, y lo completado en Planner ya no entra como pendiente. Si el botón está apagado, dice qué falta.
+- Renombrar un documento ya no rompe los enlaces de otros que lo citan por el nombre que tenía.
+- «Esperando»: si te toca recordar varias tareas a la vez, llegan en un solo email.
+- Soltar un archivo donde no se puede ya no lo abre en el navegador: un aviso dice dónde soltarlo.
+- El calendario dice desde qué día faltan tareas cuando un mes tiene más de 1000, y el informe PDF, cuántas archivadas hay y que no las cuenta.
+- Se lee mejor: el texto pequeño en gris tiene más contraste, los botones principales llevan borde con el alto contraste del sistema y el lector de pantalla anuncia lo que se borra en los ajustes del proyecto.
+- Dos administradores a la vez: el icono de la app, el espacio de un proyecto y borrar un tipo de tarea avisan antes de pisar lo del otro.
+
+### Correcciones
+
+- Política de privacidad de fábrica: ya dice que Pizarro es de código disponible, y figuran los avisos por Telegram, WhatsApp y el navegador y todas las cookies. Si editaste ese texto, el tuyo no cambia: revísalo en Administración → Textos legales.
+- Al borrar o desactivar una cuenta, las pestañas que tuviera abiertas van solas a la pantalla de acceso, y su nombre se quita también del historial de los proyectos importados.
+- Deshacer la creación de una tarea pregunta antes si otra persona la había puesto en «Bloqueada por» de la suya. Deshacer un comentario recién enviado deja también de seguir la tarea.
+- WhatsApp: si Meta rechaza el token, Integraciones lo sigue diciendo después de reiniciar el servidor.
+- Copias: ya no se avisa de una copia «mucho más pequeña» solo porque el destino externo no contestó un momento.
+- Pedir otra vez a alguien que cambie la contraseña avisa de que el enlace que ya tenía deja de valer.
+- Móvil muy estrecho: la X de la tarea se queda arriba, junto al título.
+
+### Cambios técnicos / DB
+
+- Refuerzos de seguridad en Logs. Lo que se apunta con la base de datos caída se guarda en cuanto vuelve.
+- `npm run doctor` dice qué falta y dónde ponerlo si no hay `DATABASE_URL`.
+- Una migración que no borra nada: la columna ProjectDocument.previousNames.
+
 ## v1.88.0 — 2026-12-25 05:36
 
 Una caza de fallos de seis horas: lo escrito no se pierde, el editor guarda bien el subrayado y las tablas, copias y correo que avisan de verdad, importar más completo y mejor en el móvil y con el teclado
