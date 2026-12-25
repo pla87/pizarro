@@ -15,6 +15,7 @@ import { formatExtensions } from "@/lib/editor-extensions";
 
 // Para DescriptionField, que la recibe al cargar el editor (así no importa ProseMirror por su cuenta).
 export { insertImageBlocks } from "@/lib/editor-extensions";
+import { emptyBoxes } from "@/lib/list-marker";
 import { tooHeavyMarkdown } from "@/lib/markdown-depth";
 import { safeMarkdownUrl } from "@/lib/safe-url";
 import { MentionChip } from "@/lib/editor-mention";
@@ -241,7 +242,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         },
       }),
     ],
-    content: value,
+    content: emptyBoxes(value),
     contentType: "markdown",
     editorProps: {
       handleClick: (view, _pos, event) => clickPastLineEnd(view, event),
@@ -297,7 +298,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         const own = data.getData("text/html").includes(COPY_MARKER) ? data.getData("text/plain") : "";
         if (own && !tooHeavyMarkdown(own)) {
           try {
-            if (editorRef.current?.chain().focus().insertContent(own, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
+            if (editorRef.current?.chain().focus().insertContent(emptyBoxes(own), { contentType: "markdown" }).setMeta(PASTED, true).run()) {
               event.preventDefault();
               return true;
             }
@@ -309,7 +310,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
         const text = view.state.selection.$from.parent.type.spec.code ? null : markdownFromPaste(data.getData("text/plain"), data.getData("text/html"));
         if (!text || tooHeavyMarkdown(text)) return false;
         try {
-          if (editorRef.current?.chain().focus().insertContent(text, { contentType: "markdown" }).setMeta(PASTED, true).run()) {
+          if (editorRef.current?.chain().focus().insertContent(emptyBoxes(text), { contentType: "markdown" }).setMeta(PASTED, true).run()) {
             event.preventDefault();
             return true;
           }
@@ -351,7 +352,7 @@ export function RichTextEditor({ value, onChange, onSubmit, onCancel, id, placeh
   useLayoutEffect(() => {
     if (editor && value !== lastEmitted.current) {
       lastEmitted.current = value;
-      editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
+      editor.commands.setContent(emptyBoxes(value), { contentType: "markdown", emitUpdate: false });
     }
   }, [editor, value]);
 

@@ -6,6 +6,7 @@ import { withoutEmptyFormSections } from "./form-sections";
 import { tooHeavyMarkdown } from "./markdown-depth";
 import { mentionsToPlain } from "./mentions";
 import { UNDERLINE_HREF, underlineToLink } from "./markdown-underline";
+import { BOX_FILLER, emptyBoxes } from "./list-marker";
 import { MAX_SHARE_COMMENT, type ShareNotice } from "./share-out-core";
 import type { T } from "../i18n/core";
 
@@ -113,7 +114,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       html: ({ text }) => escapeHtml(text),
       checkbox(token) {
         // Ya escapado (también las comillas): se quitan las etiquetas y queda texto que vale dentro de un atributo.
-        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(/\s+/g, " ").trim();
+        const label = this.parser.parseInline(lines.get(token) ?? []).replace(/<img alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").replace(BOX_FILLER, "").replace(/\s+/g, " ").trim();
         return `<input ${token.checked ? 'checked="" ' : ""}disabled="" type="checkbox"${label ? ` aria-label="${label}"` : ""}> `;
       },
       link({ href, tokens }) {
@@ -142,7 +143,7 @@ export function shareMarkdownHtml(markdown: string, opts: { token: string; attac
       },
     },
   });
-  const source = mentionsToPlain(underlineToLink(markdown));
+  const source = mentionsToPlain(underlineToLink(emptyBoxes(markdown, BOX_FILLER)));
   // Demasiado anidado (o algo que marked no sabe leer): el texto tal cual. Uno solo no puede dejar sin página a los demás.
   const plain = () => `<p class="plain">${escapeHtml(mentionsToPlain(markdown))}</p>`;
   if ((opts.budget && (opts.budget.ms <= 0 || opts.budget.chars <= 0)) || tooHeavyMarkdown(source)) return plain();

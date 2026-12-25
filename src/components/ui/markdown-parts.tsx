@@ -2,6 +2,7 @@ import type { Components } from "react-markdown";
 import type { T } from "@/i18n/core";
 import { isAttachmentSrc } from "@/lib/attachment-refs";
 import { UNDERLINE_HREF, underlineToLink } from "@/lib/markdown-underline";
+import { BOX_FILLER, emptyBoxes } from "@/lib/list-marker";
 import { mentionsToMarkdown, mentionsToPlain } from "@/lib/mentions";
 import { MISSING_DOC_HREF } from "@/lib/safe-url";
 
@@ -41,4 +42,4 @@ export function markdownComponents(t: T): Components {
 export const DeepText = ({ text }: { text: string }) => <div className="prose-md whitespace-pre-wrap">{mentionsToPlain(text)}</div>;
 
 /** Texto que recibe react-markdown: el subrayado y las menciones guardados, convertidos a enlaces especiales. */
-export const markdownSource = (text: string): string => mentionsToMarkdown(underlineToLink(text));
+export const markdownSource = (text: string): string => mentionsToMarkdown(underlineToLink(emptyBoxes(text, BOX_FILLER)));

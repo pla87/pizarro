@@ -7,6 +7,7 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { autoLinkable, escapeBlockStarts, formatExtensions, insertImageBlocks, typedMark } from "../src/lib/editor-extensions";
 import { readableMarks } from "../src/lib/editor-marks";
 import { MentionChip } from "../src/lib/editor-mention";
+import { emptyBoxes } from "../src/lib/list-marker";
 import { extractMentionIds } from "../src/lib/mentions";
 import { normalizeEditorMarkdown } from "../src/lib/markdown-entities";
 import { underlineToLink } from "../src/lib/markdown-underline";
@@ -458,4 +459,12 @@ test("un párrafo con miles de marcas cruzadas se guarda sin colgar el editor", 
   const kinds = ["bold", "italic", "strike", "underline"];
   const content = Array.from({ length: 6000 }, (_, i) => ({ type: "text", text: "x ", marks: kinds.filter((_, k) => (i >> k) % 3 !== 0).map((type) => ({ type })) }));
   assertFast(1000, () => readableMarks(content));
+});
+
+test("una casilla sin texto sigue siendo una casilla al volver a abrir el editor, también la última", () => {
+  assert.equal(editorMarkdown("- [ ] a\n- [ ]"), "- [ ] a\n- [ ]");
+  assert.equal(editorMarkdown("- [x]\n- [ ] b"), "- [x] \n- [ ] b");
+  assert.equal(editorMarkdown("- [ ]\n  - [ ] dentro"), "- [ ] \n  - [ ] dentro");
+  // En un bloque de código, el texto tal cual.
+  assert.equal(emptyBoxes("```\n- [ ]\n```\n- [ ]\n~~~\n- [x]\n```\n~~~"), "```\n- [ ]\n```\n- [ ] \n~~~\n- [x]\n```\n~~~");
 });

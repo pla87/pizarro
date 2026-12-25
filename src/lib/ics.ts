@@ -213,8 +213,8 @@ export function markdownToPlain(md: string): string {
   // Énfasis solo en límite de palabra: no toca guiones bajos de URL ni de snake_case, ni 2*3*4.
   const plain = stripEmphasis(stripEmphasis(prose, ["**", "__"], isInner), ["*", "_"], isInnerSingle)
     .replace(/~~(.+?)~~/g, "$1")
-    .replace(/^\s*(?:[-*+]\s+\[( |x)\]\s+)?/gim, (all, c?: string) => (!c ? all : c === " " ? "[ ] " : "[x] "))
-    .replace(/^\s*([-*+]\s+)?/gm, (all, mark?: string) => (mark ? "- " : all))
+    .replace(/^\s*(?:[-*+]\s+\[( |x)\](?:[ \t]+|$))?/gim, (all, c?: string) => (!c ? all : c === " " ? "[ ] " : "[x] "))
+    .replace(/^\s*([-*+](?:[ \t]+|$))?/gm, (all, mark?: string) => (mark ? "- " : all))
     // Párrafos vacíos del editor con barra («&nbsp;», o una línea con espacios): con el resto de líneas en blanco, una sola.
     .replace(/^[ \t]*&nbsp;[ \t]*$/gm, "")
     .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n");

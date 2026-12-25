@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { formatExtensions } from "./editor-extensions";
 import { MentionChip } from "./editor-mention";
+import { emptyBoxes } from "./list-marker";
 import { keepUntouchedMarkdown } from "./markdown-keep";
 import { blankEmptyParagraphs, normalizeEditorMarkdown } from "./markdown-entities";
 
@@ -25,7 +26,7 @@ export function editorMarkdown(md: string): string {
   schema ??= getSchema(extensions);
   let out: string;
   try {
-    out = normalizeEditorMarkdown(manager.serialize(schema.nodeFromJSON(manager.parse(md)).toJSON()));
+    out = normalizeEditorMarkdown(manager.serialize(schema.nodeFromJSON(manager.parse(emptyBoxes(md))).toJSON()));
   } catch {
     out = `\u0000${md}`;
   }
