@@ -305,7 +305,9 @@ Historia reciente (detalle en `HISTORIA.md`, rondas 73-80, y las guardas «(Rond
 **Pendiente del propietario para vender:** el enlace de pago (`BUY_URL`) y la dirección de contacto (`SALES_EMAIL`),
 los dos en `src/lib/product.ts`. La dirección elegida es hello@getpizarro.com: se crea y se prueba en la sesión local (prompt 5 de
 `docs/PRUEBAS-CHROME.md`) y solo entonces se pone, porque fusionarla la publica en la web. Con ellos, la web saca sola el botón y la dirección; hasta entonces no se puede
-comprar ni preguntar, y la licencia (§10) remite a un email que no sale.
+comprar ni preguntar, y la licencia (§10) remite a un email que no sale. **El propietario ha pedido que las dos cosas, y configurar Stripe, se
+hagan en la próxima sesión local, con él delante:** son los prompts 5 (dirección) y 6 (Stripe) de `docs/PRUEBAS-CHROME.md`, con `docs/VENTA.md`
+como guía. Antes de publicar el enlace real faltan dos textos suyos: el aviso legal de getpizarro.com (quién vende) y qué pasa con las devoluciones.
 
 **Siguiente sesión (local, con Claude in Chrome):** `docs/PRUEBAS-CHROME.md`, «Estado tras la ronda 94» y los de las 93, 92, 88 a 91 y 85 a 87: qué pasar, dónde y
 qué tiene que hacer el propietario a mano. Dependabot abrirá PR nuevos: se revisan como dice `docs/handoff/PUBLICAR.md` y **con la
