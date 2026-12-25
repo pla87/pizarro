@@ -98,7 +98,7 @@ export function StorageSection({ projectId, isAdmin, initial, initialLargest }: 
         ),
       });
       if (!ok) return;
-      const res = await runStorageCleanup(projectId, kind, days, prev.data.count).catch((e) => actionThrowResult(e, t));
+      const res = await runStorageCleanup(projectId, kind, days, prev.data.count, prev.data.key).catch((e) => actionThrowResult(e, t));
       if (!res.ok) {
         toast(res.error, "error");
         await reload();

@@ -4,8 +4,8 @@ import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { asUser, db, expectFail, makeProject, makeTask, makeUser } from "./helpers";
-import { runStorageCleanup } from "../../src/actions/storage";
+import { asUser, db, expectFail, expectOk, makeProject, makeTask, makeUser } from "./helpers";
+import { previewStorageCleanup, runStorageCleanup } from "../../src/actions/storage";
 import { createAttachmentWithinLimit } from "../../src/lib/attachment-limit";
 import { createDocumentWithinLimit, purgeTrashedDocuments } from "../../src/lib/documents";
 import { cleanupArchivedTaskAttachments, deleteDocumentsForever, deleteTaskAttachments } from "../../src/lib/storage-cleanup";
@@ -45,6 +45,23 @@ describe("limpieza: estado vuelto a comprobar al borrar", () => {
     });
     assert.equal(await exists(attachmentPath(id, "file")), true);
     assert.equal(await db.taskAttachment.count({ where: { id } }), 1);
+  });
+
+  test("los mismos ficheros en número, pero otros (alguien restauró uno y borró otro): tampoco", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const f = await makeProject({ members: [] });
+    const [seen, other] = [await doc(f.project.id, admin.id, MB), await doc(f.project.id, admin.id, MB)];
+    const trash = (id: string, on: boolean) => db.projectDocument.update({ where: { id }, data: { deletedAt: on ? new Date() : null } });
+    await trash(seen, true);
+    await asUser(admin, async () => {
+      const shown = expectOk(await previewStorageCleanup(f.project.id, "documentsTrash", 0));
+      await trash(seen, false);
+      await trash(other, true);
+      expectFail(await runStorageCleanup(f.project.id, "documentsTrash", 0, shown.count, shown.key), /El contenido ha cambiado/);
+      const now = expectOk(await previewStorageCleanup(f.project.id, "documentsTrash", 0));
+      assert.equal(expectOk(await runStorageCleanup(f.project.id, "documentsTrash", 0, now.count, now.key)).count, 1);
+    });
+    assert.deepEqual((await db.projectDocument.findMany({ where: { projectId: f.project.id }, select: { id: true } })).map((d) => d.id), [seen]);
   });
 
   test("max: nunca se borra más de lo confirmado", async () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { discardEntries } from "./undo";
@@ -31,14 +32,14 @@ const releaseWhere = (projectId: string, days: number, now: Date): Prisma.Releas
 });
 const trashWhere = (projectId: string): Prisma.ProjectDocumentWhereInput => ({ projectId, deletedAt: { not: null } });
 
-/** Cuántos ficheros y bytes se borrarían (para el diálogo de confirmación). */
-export async function previewCleanup(projectId: string, kind: CleanupKind, days: number, now: Date = new Date()): Promise<CleanupResult> {
-  const agg = { _count: { _all: true }, _sum: { size: true } } as const;
-  const r =
-    kind === "archivedTasks" ? await db.taskAttachment.aggregate({ ...agg, where: taskWhere(projectId, days, now) })
-    : kind === "oldReleases" ? await db.releaseAttachment.aggregate({ ...agg, where: releaseWhere(projectId, days, now) })
-    : await db.projectDocument.aggregate({ ...agg, where: trashWhere(projectId) });
-  return { count: r._count._all, bytes: r._sum.size ?? 0 };
+/** Cuántos ficheros y bytes se borrarían (para el diálogo de confirmación) y la huella de cuáles son. */
+export async function previewCleanup(projectId: string, kind: CleanupKind, days: number, now: Date = new Date()): Promise<CleanupResult & { key: string }> {
+  const query = { select: { id: true, size: true }, orderBy: { id: "asc" } } as const;
+  const rows =
+    kind === "archivedTasks" ? await db.taskAttachment.findMany({ ...query, where: taskWhere(projectId, days, now) })
+    : kind === "oldReleases" ? await db.releaseAttachment.findMany({ ...query, where: releaseWhere(projectId, days, now) })
+    : await db.projectDocument.findMany({ ...query, where: trashWhere(projectId) });
+  return { count: rows.length, bytes: rows.reduce((n, r) => n + r.size, 0), key: createHash("sha1").update(rows.map((r) => r.id).join()).digest("hex") };
 }
 
 /**

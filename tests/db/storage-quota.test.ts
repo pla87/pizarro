@@ -165,7 +165,7 @@ describe("liberar espacio del proyecto", () => {
 
     await asUser(admin, async () => {
       const prev = expectOk(await previewStorageCleanup(f.project.id, "archivedTasks", 90));
-      assert.deepEqual(prev, { count: 2, bytes: 5 * MB });
+      assert.partialDeepStrictEqual(prev, { count: 2, bytes: 5 * MB });
       const res = expectOk(await runStorageCleanup(f.project.id, "archivedTasks", 90, 2));
       assert.deepEqual(res, { count: 2, bytes: 5 * MB });
       await flushLogs();
@@ -206,7 +206,7 @@ describe("liberar espacio del proyecto", () => {
     const t1 = await mk(2 * MB, true);
     const t2 = await mk(3 * MB, true);
     await asUser(admin, async () => {
-      assert.deepEqual(expectOk(await previewStorageCleanup(f.project.id, "documentsTrash", 0)), { count: 2, bytes: 5 * MB });
+      assert.partialDeepStrictEqual(expectOk(await previewStorageCleanup(f.project.id, "documentsTrash", 0)), { count: 2, bytes: 5 * MB });
       assert.deepEqual(expectOk(await runStorageCleanup(f.project.id, "documentsTrash", 0, 2)), { count: 2, bytes: 5 * MB });
     });
     assert.equal(await exists(documentPath(t1)) || await exists(documentPath(t2)), false);
@@ -224,7 +224,7 @@ describe("liberar espacio del proyecto", () => {
     const a2 = await releaseAttach(old.id, "F2_b.webp", MB);
     const a3 = await releaseAttach(recent.id, "F1_c.webp", 4 * MB);
     await asUser(admin, async () => {
-      assert.deepEqual(expectOk(await previewStorageCleanup(f.project.id, "oldReleases", 90)), { count: 2, bytes: 3 * MB });
+      assert.partialDeepStrictEqual(expectOk(await previewStorageCleanup(f.project.id, "oldReleases", 90)), { count: 2, bytes: 3 * MB });
       assert.deepEqual(expectOk(await runStorageCleanup(f.project.id, "oldReleases", 90, 2)), { count: 2, bytes: 3 * MB });
     });
     assert.equal(await exists(relPath(a1)) || await exists(relPath(a2)), false);
