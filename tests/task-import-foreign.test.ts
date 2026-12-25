@@ -132,6 +132,15 @@ describe("CSV", () => {
     assert.deepEqual(pairs("Nombre,Estado\nPintar,Hecho\n"), [["Pintar", undefined]]);
   });
 
+  test("casillas de una lista de Google Docs pegada en la hoja: no se quedan en el título", () => {
+    assert.deepEqual(titles("Tarea,Notas\n☐ Pintar,a\n☑️ Lijar,b\n❏ Barnizar,c\n☐,d\n"), ["Pintar", "Lijar", "Barnizar", "☐"]);
+    const subs = tasks("Título,Tarea principal\nObra,\n☐ Pintar,Obra\n☑ Lijar,Obra\n")[0]!.subtasks;
+    assert.deepEqual(subs, [{ text: "Pintar", done: false }, { text: "Lijar", done: true }]);
+    // Y como valor de la columna de completada («☐» contaba como hecha).
+    const cells = tasks("Título,Completada,Tarea principal\nObra,,\nPintar,☐,Obra\nLijar,☑,Obra\n")[0]!.subtasks;
+    assert.deepEqual(cells, subs);
+  });
+
   test("los nombres de campo del JSON («dueDate») valen como cabecera y se dice qué columnas con datos no se han leído", () => {
     const r = read("title,dueDate,type,cost,estimatedHours,sprint,vacía\nMaquetar,2027-01-15,Mejora,120,3,Uno,\n");
     assert.deepEqual(r.tasks.map((x) => x.task), [{ title: "Maquetar", dueDate: "2027-01-15", cost: "120.00", estimatedHours: "3.00" }]);

@@ -3,8 +3,16 @@
  * Notas de Apple («⁃»), Word («•», «◦», «▪»), Google Docs («●», «○», «■»), WhatsApp y texto a mano («-», «*», «–»).
  */
 export const BULLETS = "-*+•·‣⁃◦▪▫●○■□–—";
-/** Casillas dibujadas (Google Docs, Notas): sin marcar y marcadas. */
-export const BOXES = "☐☑☒";
+/**
+ * Casilla dibujada (Google Docs, Notas), en una expresión regular: sin marcar («☐», y «❏» y las suyas, las de las listas con
+ * casillas de viñeta) y marcada («☑», «☒»). La que sale como emoji («☑️») lleva detrás un carácter invisible, que también se quita.
+ */
+export const BOX = "[☐❏❐❑❒☑☒][\\ufe0e\\ufe0f]?";
+/** ¿Está marcada la casilla con la que empieza el texto? null si no empieza por una. */
+export const boxChecked = (text: string): boolean | null => {
+  const m = /^\s*([☐❏❐❑❒☑☒])/.exec(text);
+  return m ? m[1] === "☑" || m[1] === "☒" : null;
+};
 
 /** Carácter invisible que hace de texto de una casilla vacía al pintarla (`emptyBoxes`). */
 export const BOX_FILLER = "\u200b";

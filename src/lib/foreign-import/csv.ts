@@ -23,6 +23,7 @@
 // exportar de cada una): si alguna difiere en una versión, basta con renombrar la columna a una de las de arriba.
 import type { Locale, T } from "@/i18n/core";
 import { AppError } from "../errors";
+import { BOX, boxChecked } from "../list-marker";
 import { labelKey } from "../name-spaces";
 import { decimalMark, isBlankNumber, parseAmount, parseHours } from "./numbers";
 import { MAX_CLIENT, priorityByName, startAfterDue, type TaskPriorityValue } from "../task-fields";
@@ -250,12 +251,14 @@ const TRUE_RE = /^(true|yes|si|sí|y|s|1|x|verdadero)$/i;
 /** ¿Está archivada la fila? «Sí», «true»… o la fecha en que se archivó (Linear). */
 const isArchivedCell = (raw: string): boolean => {
   const said = raw.trim();
-  return TRUE_RE.test(said) || parseDay(said) !== null || parseInstant(said) !== null;
+  return TRUE_RE.test(said) || boxChecked(said) === true || parseDay(said) !== null || parseInstant(said) !== null;
 };
 /** Valores de la columna de completada (o «Resolución», de Jira) que dicen que no lo está; una fecha o cualquier otro, que sí. */
 const NOT_DONE_RE = /^(?:false|falso|n|0|\d{1,2}(?:[ ,]\d+)? ?%|unresolved|unstarted|uncompleted|incomplet[eoa]|open|new|nuev[oa]|abiert[oa]|reopened|reabiert[oa]|pending|pendiente|doing|started|empezad[oa]|to ?do|por hacer|backlog|waiting|blocked|bloquead[oa]|(?:no|not|sin|en|in)(?: .*)?)$/;
-/** ¿Está hecha la fila? Lo dice la columna de completada o, si va vacía («-», «N/A»), el estado. */
+/** ¿Está hecha la fila? Lo dice la columna de completada (también con una casilla, «☑») o, si va vacía («-», «N/A»), el estado. */
 export const isDoneCell = (completed: string, state: string): boolean => {
+  const box = boxChecked(completed);
+  if (box !== null) return box;
   const said = fold(completed);
   return said && said !== "n a" ? !NOT_DONE_RE.test(said) : isDoneName(state);
 };
@@ -311,6 +314,9 @@ export const NO_TITLE_COLUMN = "El CSV no tiene una columna de título reconocib
 /** Texto del error de unas comillas sin cerrar, para parseCsv. */
 export const openQuoteText = (t: T) => (line: number) => t("Hay unas comillas sin cerrar en la línea {line} del CSV: ciérralas (o vuelve a exportarlo) y prueba otra vez.", { line });
 
+/** «☐ Comprar pan»: la casilla de una lista (de Google Docs, por ejemplo) no es del título; marcada, dice que está hecha. */
+const TITLE_BOX = new RegExp(`^\\s*${BOX}(?=\\s*\\S)`);
+
 /** Las filas de un CSV ya separadas (la primera es la cabecera) y con los retoques de cada herramienta (normalizeCsv, tasks.ts). */
 export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   const { t } = opts;
@@ -336,12 +342,13 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
   /** Etiquetas de nombre demasiado largo: recortadas, dos que solo cambian al final pasan a ser la misma. */
   const longLabels = new Set<string>();
 
-  type Row = { title: string; row: string[]; parent: string; index: number };
+  type Row = { title: string; row: string[]; parent: string; index: number; completed: string };
   const data: Row[] = [];
   rows.slice(1).forEach((row, index) => {
-    const title = cleanTitle(cell(row, "title"), undefined, clipped);
+    const box = TITLE_BOX.exec(cell(row, "title"))?.[0] ?? "";
+    const title = cleanTitle(cell(row, "title").slice(box.length), undefined, clipped);
     if (!title) { noTitle++; return; }
-    data.push({ title, row, parent: cleanTitle(cell(row, "parent")), index });
+    data.push({ title, row, parent: cleanTitle(cell(row, "parent")), index, completed: cell(row, "completed") || box });
   });
 
   // Subtareas: una fila con «tarea madre» que coincide por título con otra fila de primer nivel. Si hay varias con ese
@@ -409,7 +416,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
     if (subOf.has(i)) {
       const list = subtasks.get(subOf.get(i)!) ?? [];
       // Sin valor en la columna de completada, lo dice el estado de la fila.
-      list.push({ title: r.title, done: isDoneCell(cell(row, "completed"), cell(row, "column")) });
+      list.push({ title: r.title, done: isDoneCell(r.completed, cell(row, "column")) });
       subtasks.set(subOf.get(i)!, list);
       const lost = SUBTASK_LOSES.filter((f) => cell(row, f).trim() && !(f in marks && isBlankNumber(cell(row, f))));
       if (lost.length) subLosses++;
@@ -451,7 +458,7 @@ export function parseCsvRows(rows: string[][], opts: CsvOptions): ForeignBoard {
       due, start, client: cleanName(cell(row, "client"), MAX_CLIENT) || null, labels, subtasks: [], comments: [], priority, assignees: people(cell(row, "assignee"), cell(row, "assigneeEmail")),
       cost: numberCell(row, "cost"), estimatedHours: numberCell(row, "estimatedHours"), actualHours: numberCell(row, "actualHours"),
     };
-    if (opts.warnCompleted && !task.archived && isDoneCell(cell(row, "completed"), "") && !isDoneName(cell(row, "column"))) completed++;
+    if (opts.warnCompleted && !task.archived && isDoneCell(r.completed, "") && !isDoneName(cell(row, "column"))) completed++;
     taskAt.set(i, task);
     tasks.push(task);
   });

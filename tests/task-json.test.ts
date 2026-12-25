@@ -66,9 +66,9 @@ test("ida y vuelta: lo copiado se lee con los mismos valores; adjuntos no se lee
 });
 
 test("subtareas con casillas dibujadas («☐», «☑») o viñetas de Notas de Apple: sin ellas y con su estado", () => {
-  const parsed = parseTaskJson(JSON.stringify({ title: "Lista", subtasks: "☐ Uno\n☑ Dos\n⁃ Tres\n● ☒ Cuatro" }));
+  const parsed = parseTaskJson(JSON.stringify({ title: "Lista", subtasks: "☐ Uno\n☑ Dos\n⁃ Tres\n● ☒ Cuatro\n❏ Cinco\n☑\ufe0f Seis" }));
   assert.deepEqual(parsed.kind === "task" && parsed.task.subtasks, [
-    { text: "Uno", done: false }, { text: "Dos", done: true }, { text: "Tres", done: false }, { text: "Cuatro", done: true },
+    { text: "Uno", done: false }, { text: "Dos", done: true }, { text: "Tres", done: false }, { text: "Cuatro", done: true }, { text: "Cinco", done: false }, { text: "Seis", done: true },
   ]);
 });
 
