@@ -773,7 +773,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
       style={kindBadgeStyle(task.kind.color)}
       className={cn(
         "kind-badge flex w-full min-w-0 cursor-grab items-center gap-1 rounded px-1.5 py-0.5 text-left text-xs leading-5 outline-offset-1 focus-visible:outline-3 focus-visible:outline-focus active:cursor-grabbing",
-        task.done && "opacity-55 line-through",
+        task.done && "kind-done line-through",
         isOverdue(task, today) && OVERDUE_MARK,
         dragging === task.id && "opacity-40",
       )}
@@ -971,7 +971,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           onKeyDown={(e) => onBandKey(e, "del", b.id)}
                           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
                           style={{ gridColumn: `${b.colStart} / ${b.colEnd + 1}` }}
-                          title={`${t("Entregable: {name}", { name: d.name })} · ${showProject ? `${d.projectName} · ` : ""}${t("{done} de {total} tareas", { done: d.done, total: d.total })} · ${t(status)}`}
+                          title={`${t("Entregable: {name}", { name: d.name })} · ${showProject ? `${d.projectName} · ` : ""}${d.total === 1 ? t("{done} de 1 tarea", { done: d.done }) : t("{done} de {total} tareas", { done: d.done, total: d.total })} · ${t(status)}`}
                           className={cn(
                             "relative flex h-5 min-w-0 cursor-grab touch-pan-y select-none items-center [-webkit-touch-callout:none] data-held:z-10 data-held:ring-2 data-held:ring-brand-500 gap-1 overflow-hidden border px-1.5 text-[11px] leading-5 outline-offset-1 hover:brightness-95 focus-visible:outline-3 focus-visible:outline-focus",
                             preview?.id === b.id && "z-10 opacity-80 ring-2 ring-brand-500",
@@ -1035,7 +1035,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             preview?.id === b.id && "z-10 opacity-80 ring-2 ring-brand-500",
                             b.continuesLeft ? "rounded-l-none" : "rounded-l",
                             b.endsHere ? "rounded-r" : "rounded-r-none",
-                            task.done && "opacity-55 line-through",
+                            task.done && "kind-done line-through",
                             // La marca, una sola vez: en el tramo en que acaba.
                             b.endsHere && isOverdue(task, today) && OVERDUE_MARK,
                           )}
@@ -1058,7 +1058,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                             {rangeView.hidden.map((b) => {
                               const task = rangedById.get(b.id)!;
                               return (
-                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}>
+                                <Link key={b.id} prefetch={false} href={`/p/${task.projectId}?task=${task.id}`} style={kindBadgeStyle(task.kind.color)} className={cn("kind-badge flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-5", task.done && "kind-done line-through", isOverdue(task, today) && OVERDUE_MARK)}>
                                   <span dir="auto" className="truncate">{task.title}</span>
                                   {isOverdue(task, today) && <span className="sr-only">{` (${t("Plazo vencido")})`}</span>}
                                   <span className="ml-auto shrink-0 tabular-nums opacity-80">{shortDay(task.start!)} → {shortDay(task.due)}</span>
@@ -1198,7 +1198,7 @@ export function CalendarView({ month, today, weeks, tasks, overdue, repeats, del
                           prefetch={false}
                           href={`/p/${task.projectId}?task=${task.id}`}
                           style={kindBadgeStyle(task.kind.color)}
-                          className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", task.done && "opacity-55 line-through", isOverdue(task, today) && OVERDUE_MARK)}
+                          className={cn("kind-badge flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-sm", task.done && "kind-done line-through", isOverdue(task, today) && OVERDUE_MARK)}
                           data-overdue={isOverdue(task, today) || undefined}
                         >
                           <span dir="auto" className="min-w-0 flex-1 truncate">{task.title}</span>
