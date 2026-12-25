@@ -89,7 +89,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
    * la que desaparece una tarea que otra persona archiva o borra) y el servidor rechaza el despliegue si alguna ha
    * cambiado de columna, de título o de tipo entretanto.
    */
-  const [generatedTasks, setGeneratedTasks] = useState<{ taskId: string; columnId: string; title: string; kindId: string }[]>([]);
+  const [generatedTasks, setGeneratedTasks] = useState<{ taskId: string; columnId: string; title: string; kindId: string; evergreen: boolean }[]>([]);
   const selectedTasks = useMemo(() => tasks.filter((t) => chosen.has(t.id)), [tasks, chosen]);
   // Topes de la release (los mismos que el servidor): con más, «Generar» o «Marcar como desplegado» se desactivan con su
   // motivo (antes llegaba el error de zod en inglés).
@@ -184,7 +184,7 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     }, t);
     // Antes de montar el editor: con cientos de tareas tarda varios segundos, y lo normal es volver a elegir menos.
     if (md.length > RELEASE_CONTENT_MAX && !(await confirm({ title: t("La release es demasiado larga"), message: releaseTooLong(t, md.length, intlLocale), confirmLabel: t("Abrir para recortarla"), cancelLabel: t("Elegir menos tareas") }))) return;
-    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId })));
+    setGeneratedTasks(selectedTasks.map((x) => ({ taskId: x.id, columnId: x.columnId, title: x.title, kindId: x.kindId, evergreen: x.evergreen })));
     const codes = computeReleaseCodes(board.kinds, releaseTasks, number);
     setCodesSent([...codes].map(([taskId, code]) => ({ taskId, code })));
     setZipItems(
@@ -231,11 +231,14 @@ export function ReleaseDialog({ tasks, preselected, templates, projectTemplates,
     if (generatedNumber == null) return toast(t("Vuelve a generar el texto: falta el número de la release."), "error");
     const length = currentText().length;
     if (length > RELEASE_CONTENT_MAX) return toast(releaseTooLong(t, length, intlLocale), "error");
-    const n = generatedTasks.length;
+    // Las fijas se quedan en su columna (releases.ts): no cuentan entre las que pasan.
+    const fixed = generatedTasks.filter((x) => x.evergreen).length;
+    const n = generatedTasks.length - fixed;
     const name = inProduction?.name ?? "";
-    const message = destination === "IN_PRODUCTION"
+    const stays = !fixed ? "" : ` ${fixed === 1 ? t("La tarea fija se queda en su columna.") : t("Las {n} tareas fijas se quedan en su columna.", { n: fixed })}`;
+    const message = (n === 0 ? t("Se guardará la release.") : destination === "IN_PRODUCTION"
       ? n === 1 ? t("Se guardará la release y 1 tarjeta pasará a «{name}».", { name }) : t("Se guardará la release y {n} tarjetas pasarán a «{name}».", { n, name })
-      : n === 1 ? t("Se guardará la release y 1 tarjeta pasará al archivo.") : t("Se guardará la release y {n} tarjetas pasarán al archivo.", { n });
+      : n === 1 ? t("Se guardará la release y 1 tarjeta pasará al archivo.") : t("Se guardará la release y {n} tarjetas pasarán al archivo.", { n })) + stays;
     if (!(await confirm({ title: t("Desplegar la release"), message, confirmLabel: t("Marcar como desplegado") }))) return;
     setBusy(true);
     const res = await board.track(
