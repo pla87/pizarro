@@ -28,6 +28,10 @@ describe("ajustes abiertos por dos personas a la vez", () => {
     const label = expectOk(await createLabel(f.project.id, { name: "Uno", color: "#64748b" }));
     expectOk(await updateLabel(label.id, { name: "Dos" }));
     assert.deepEqual(expectOk(await updateLabel(label.id, { color: "#ef4444" })), { id: label.id, name: "Dos", color: "#ef4444" });
+    // Quien la abrió cuando se llamaba de otra forma no pisa el nombre nuevo; el color sí, o el mismo nombre.
+    expectFail(await updateLabel(label.id, { name: "Tres" }, "Uno"), /ha llamado «Dos»/);
+    expectOk(await updateLabel(label.id, { name: "Dos" }, "Uno"));
+    expectOk(await updateLabel(label.id, { color: "#ef4444" }, "Uno"));
     const other = expectOk(await createLabel(f.project.id, { name: "Tres", color: "#64748b" }));
     expectFail(await updateLabel(other.id, { name: "Dos" }), /Ya existe/);
   });

@@ -221,6 +221,8 @@ export const server: Record<string, string> = {
   "Carga por persona": "Workload by person",
   "Terminadas en los últimos {n} días": "Completed in the last {n} days",
   "Archivada": "Archived",
+  "Otra persona ha programado este informe mientras tanto. Recarga para verlo.": "Someone else has scheduled this report in the meantime. Reload to see it.",
+  "Otra persona ha llamado «{name}» a esta etiqueta mientras la editabas. Recarga para verla.": "Someone else renamed this label to “{name}” while you were editing it. Reload to see it.",
   "Últimas releases": "Latest releases",
   "Nº": "No.",
   "Fecha": "Date",

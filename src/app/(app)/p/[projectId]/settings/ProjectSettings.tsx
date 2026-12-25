@@ -904,7 +904,7 @@ function LabelRow({ label, onSaved, onDeleted }: { label: LabelOption; onSaved: 
           if (saving) return;
           setSaving(true);
           // Solo lo que ha cambiado: cambiar el color no devuelve el nombre de antes si otra persona la ha renombrado.
-          const res = await updateLabel(label.id, changedFields({ name, color: color ?? PALETTE[0] }, opened.current)).catch((e) => actionThrowResult(e, t));
+          const res = await updateLabel(label.id, changedFields({ name, color: color ?? PALETTE[0] }, opened.current), opened.current.name).catch((e) => actionThrowResult(e, t));
           setSaving(false);
           if (!res.ok) return toast(res.error, "error");
           onSaved(res.data);

@@ -499,13 +499,21 @@ async function findLabel(labelId: string) {
   return label;
 }
 
-/** Solo se guardan los campos que vienen; devuelve la etiqueta como ha quedado. */
-export async function updateLabel(labelId: string, input: { name?: string; color?: string }) {
+/**
+ * Solo se guardan los campos que vienen; devuelve la etiqueta como ha quedado. `seen`: el nombre que tenía al abrirla; si otra
+ * persona se lo ha cambiado entretanto, un nombre nuevo no pisa el suyo.
+ */
+export async function updateLabel(labelId: string, input: { name?: string; color?: string }, seen?: string) {
   return runAction({ name: "projects.updateLabel", args: [labelId, input] }, async (): Promise<LabelOption> => {
     const label = await findLabel(labelId);
     const data = onlySent(labelSchema.partial().parse(input), input);
     const saved = await db.$transaction(async (tx) => {
       await lockProject(tx, label.projectId);
+      const now = await tx.label.findUnique({ where: { id: label.id }, select: { name: true } });
+      if (!now) throw notFound();
+      if (data.name !== undefined && seen !== undefined && now.name !== seen && now.name !== data.name) {
+        throw new AppError((await getT())("Otra persona ha llamado «{name}» a esta etiqueta mientras la editabas. Recarga para verla.", { name: now.name }), 409);
+      }
       // Con el nombre que ya tiene no se comprueba: dos que ya eran iguales salvo en mayúsculas se pueden recolorear.
       if (data.name !== undefined && data.name !== label.name) await assertLabelNameFree(tx, label.projectId, data.name, label.id);
       return tx.label.update({ where: { id: label.id }, data, select: { id: true, name: true, color: true } });
