@@ -75,3 +75,13 @@ test("PDF por persona: una tarea sin fecha límite dice «Sin fecha» en su colu
   assert.equal(es.split("Sin fecha").length - 1, 2, es);
   assert.ok((await text("en")).includes("No date"));
 });
+
+test("PDF por día: en «Otras fechas» cada tarea dice la suya", async () => {
+  const today = "2026-10-27";
+  const week = weekBoundsIso(today);
+  const sections = buildWeekPlan(tasks, today, "day", makeT("es"), intlLocale("es"));
+  const pdf = await renderInWorker({ kind: "weekPlan", locale: "es", input: { project: "Proyecto", column: "Semana", today, weekStart: week.start, weekEnd: week.end, generatedBy: "Ana", groupBy: "day", sections } });
+  const es = pdfRuns(pdf).join("").replace(/\s+/g, " ");
+  const other = es.slice(es.indexOf("Otras fechas"), es.lastIndexOf("Sin fecha"));
+  assert.match(other, /Vencida.*20 oct.*Próxima.*3 nov/, es);
+});

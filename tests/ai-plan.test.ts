@@ -291,7 +291,7 @@ describe("adjuntos del plan: rutas dentro del ZIP «adjuntos/…»", () => {
       }],
     });
     const md = withPaths(true);
-    assert.ok(md.includes("- **Adjuntos:** 1 archivo(s) en el ZIP «adjuntos/…»"));
+    assert.ok(md.includes("- **Adjuntos:** 1 archivo en el ZIP «adjuntos/…»"));
     // La imagen ya está en la descripción con su ruta: la tarea no la repite en «Adjuntos» (y sin más adjuntos, no hay línea).
     assert.ok(!md.slice(md.indexOf("### 1.")).includes("**Adjuntos"), md);
     // La imagen del ZIP, con su ruta escrita (como imagen de Markdown, el editor con barra solo enseñaba «[imagen: captura]»).
@@ -417,7 +417,7 @@ describe("adjuntos del plan: rutas dentro del ZIP «adjuntos/…»", () => {
   test("la plantilla de serie no habla del ZIP (va en todos los planes): lo explica el contexto, solo cuando hay adjuntos", () => {
     for (const l of ["es", "en"] as const) assert.ok(!/ZIP|adjuntos|attachments/.test(AI_PLAN_DEFAULTS[l].header), l);
     const withZip = buildAiPlanMarkdown(base({ tasks: [{ id: "t1", title: "A", attachments: [{ id: "a1", name: "p.png", path: "adjuntos/01-a/p.webp" }] }] }));
-    assert.ok(withZip.includes("- **Adjuntos:** 1 archivo(s) en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): cada tarea cita la ruta de los suyos, también la de las imágenes de su descripción. Las imágenes van en WebP.\n"), withZip);
+    assert.ok(withZip.includes("- **Adjuntos:** 1 archivo en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): la tarea cita su ruta, también si es una imagen de su descripción. Las imágenes van en WebP.\n"), withZip);
     const without = buildAiPlanMarkdown(base({ tasks: [{ id: "t1", title: "A" }] }));
     assert.ok(!without.includes("ZIP"), without);
   });
@@ -443,7 +443,7 @@ describe("adjuntos del plan: rutas dentro del ZIP «adjuntos/…»", () => {
         attachments: [{ id: "a1", name: "Plano final.png", path: byAttachment.get("a1") }],
       }],
     }, makeT("en"));
-    assert.ok(md.includes("- **Attachments:** 1 file(s) in the “attachments/…” ZIP that goes with this plan"), md);
+    assert.ok(md.includes("- **Attachments:** 1 file in the “attachments/…” ZIP that goes with this plan"), md);
     assert.ok(!md.slice(md.indexOf("### 1.")).includes("**Attachments"), md);
     assert.ok(!md.includes("Pizarro"), md);
     assert.ok(md.includes("See\n\nimage “shot” (`attachments/01-arreglar-ana-el-login-nandu/Plano_final.webp`)"), md);

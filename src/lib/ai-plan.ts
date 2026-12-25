@@ -497,7 +497,7 @@ export function buildAiPlanMarkdown(input: AiPlanInput, t: T = esT): string {
   if (shared.priority) context.push(`- **${t("Prioridad de todas las tareas")}:** ${shared.priority}`);
   if (shared.labels.size) context.push(`- **${t("Etiquetas de todas las tareas")}:** ${[...shared.labels].join(", ")}`);
   if (namesOnly) context.push(`- **${t("Adjuntos")}:** ${t("Este plan no lleva ZIP de adjuntos: cada tarea cita solo el nombre de los suyos (pídelos si los necesitas), aunque las instrucciones hablen de un ZIP.")}`);
-  if (zipped.length) context.push(`- **${t("Adjuntos")}:** ${t("{n} archivo(s) en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): cada tarea cita la ruta de los suyos, también la de las imágenes de su descripción. Las imágenes van en WebP.", { n: zipped.length })}`);
+  if (zipped.length) context.push(`- **${t("Adjuntos")}:** ${zipped.length === 1 ? t("1 archivo en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): la tarea cita su ruta, también si es una imagen de su descripción. Las imágenes van en WebP.") : t("{n} archivos en el ZIP «adjuntos/…» que va con este plan (descomprímelo junto a este fichero): cada tarea cita la ruta de los suyos, también la de las imágenes de su descripción. Las imágenes van en WebP.", { n: zipped.length })}`);
   const description = planDescription(input.project.description, input.origin);
   if (description) context.push("", afterFacts(description, t));
   const pathById = new Map(zipped.filter((a) => a.id).map((a) => [a.id!, a.path!]));
