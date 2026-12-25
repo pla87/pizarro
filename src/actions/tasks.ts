@@ -1631,11 +1631,16 @@ export async function reorderSubtask(subtaskId: string, prevId: string | null, n
         // devuelta: la propia pestaña también se refresca (la acción va en ECHO_SAFE_ACTIONS).
         renumbered = true;
         // Se renumera la lista entera dejando esta justo detrás de su vecina anterior (o la primera).
-        const rest = (await tx.subtask.findMany({ where: { taskId: sub.taskId, id: { not: sub.id } }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } })).map((s) => s.id);
+        const all = await tx.subtask.findMany({ where: { taskId: sub.taskId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true } });
+        const wasAt = all.findIndex((s) => s.id === sub.id);
+        const rest = all.filter((s) => s.id !== sub.id).map((s) => s.id);
         // Detrás de su vecina anterior o, sin ella, justo delante de la siguiente (sin ninguna, la primera).
         const at = prevId ? rest.indexOf(prevId) + 1 : nextId ? Math.max(0, rest.indexOf(nextId)) : 0;
         rest.splice(at, 0, sub.id);
         for (const [i, id] of rest.entries()) await tx.subtask.update({ where: { id }, data: { position: (i + 1) * POSITION_STEP } });
+        // Para deshacer, el sitio que tenía entre las demás con los números de ahora (el de antes ya es el de otra): justo
+        // delante de la que la seguía. Las de detrás de su sitio nuevo han corrido una.
+        before = (wasAt + (wasAt > at ? 1 : 0) + 0.5) * POSITION_STEP;
         return (at + 1) * POSITION_STEP;
       }
       await tx.subtask.update({ where: { id: sub.id }, data: { position: pos } });

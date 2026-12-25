@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { db, expectFail, expectOk, loginAs, makeProject, makeTask, makeUser } from "./helpers";
 import { addSubtask, addSubtasks, deleteSubtask, getSubtasks, getTaskDetail, reorderSubtask, updateSubtask } from "../../src/actions/tasks";
-import { undoEntry, undoLast } from "../../src/actions/undo";
+import { redoChecked, undoEntry, undoLast } from "../../src/actions/undo";
 import { flushLogs } from "../../src/lib/log";
 
 const titles = (taskId: string) => db.subtask.findMany({ where: { taskId }, orderBy: { position: "asc" } }).then((l) => l.map((s) => s.title));
@@ -92,6 +92,29 @@ describe("reorderSubtask a la vez", () => {
     assert.equal(order[0], "s1");
     assert.equal(order[3], "s2");
     assert.deepEqual(order.slice(1, 3).sort(), ["s3", "s4"]);
+  });
+});
+
+describe("deshacer un orden que obligó a renumerar", () => {
+  test("la subtarea vuelve a su sitio aunque su número de antes sea ahora el de otra", async () => {
+    const u = await makeUser();
+    const f = await makeProject({ members: [u] });
+    await loginAs(u);
+    const task = await makeTask(f, { subtasks: ["a", "b", "c", "d"] });
+    const id = Object.fromEntries((await db.subtask.findMany({ where: { taskId: task.id } })).map((s) => [s.title, s.id])) as Record<string, string>;
+    // Otra persona acaba de poner «x» entre «a» y «b», y con la lista de antes se lleva «d» (o «c») a ese mismo hueco.
+    const x = await db.subtask.create({ data: { taskId: task.id, title: "x", position: 1500 } });
+    for (const from of ["d", "c"]) {
+      expectOk(await reorderSubtask(id[from]!, id.a!, id.b!));
+      const moved = await titles(task.id);
+      assert.deepEqual(moved.slice(0, 3), ["a", from, "x"]);
+      expectOk(await undoLast(f.project.id));
+      assert.deepEqual(await titles(task.id), ["a", "x", "b", "c", "d"], `«${from}» vuelve a su sitio`);
+      expectOk(await redoChecked(f.project.id));
+      assert.deepEqual(await titles(task.id), moved);
+      for (const [i, key] of ["a", "b", "c", "d"].entries()) await db.subtask.update({ where: { id: id[key]! }, data: { position: (i + 1) * 1000 } });
+      await db.subtask.update({ where: { id: x.id }, data: { position: 1500 } });
+    }
   });
 });
 
