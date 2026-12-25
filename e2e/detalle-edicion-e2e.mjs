@@ -14,12 +14,13 @@
 // con una subida a medias quita el adjunto; una URL o una tabla largas no desplazan el detalle a 375 px; la lista de «@» acompaña al texto y se cierra al salir del campo, y
 // Ctrl+Z deshace una mención en Markdown; «Bloqueada por» enseña antes las no terminadas; una fecha tecleada con el año en dos
 // cifras o a medias; y un doble clic que abre un diálogo no lo cierra, ni acepta su pregunta, ni abre dos;
+// lo que se escribe con los botones de la barra (negrita, cursiva, subrayado, tachado) se ve con ese formato en la tarea guardada, sin marcas a la vista;
 // con el teclado, la flecha abre un desplegable en vez de elegir, y el foco no se pierde al usar la barra de selección o los comentarios:
 //   cd e2e && BASE=http://localhost:3231 DATABASE_URL=$DBURL node detalle-edicion-e2e.mjs
 import * as L from "./qa/lib.mjs";
 import * as U from "./qa/ui.mjs";
 const { COL } = L;
-const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado,fecha,doble,focos").split(",");
+const only = (process.env.PART || "tipo,foco,pestana,conflicto,aviso,imagen,soltar,clic,lenta,captura,pie,borrador,literal,pegado,ancho,arroba,bloqueo,ctrlintro,teclado,allado,fecha,doble,focos,formato").split(",");
 
 await L.prepareUsers();
 await L.cleanBoard();
@@ -1325,6 +1326,47 @@ if (only.includes("doble")) {
   await L.eqEventually("DOBLE: leída la pregunta, sí se borran", left, 0);
   L.assertNoErrors("DOBLE", [m]);
   await m.ctx.close();
+  await L.cleanBoard();
+}
+
+// --- (Ronda 94) El formato de la barra, tal como se ve en la tarea guardada ---------------------------------------------
+if (only.includes("formato")) {
+  L.scenario("formato: negrita, cursiva, subrayado, tachado y una dirección, guardados y vueltos a abrir");
+  const [id, old] = await L.seedTasks(COL.backlog, ["Con formato", "De antes"]);
+  // Así quedó guardado un subrayado con la v1.83.1 a la v1.87.0.
+  await L.q(`UPDATE "Task" SET description='Hola <u>importante</u> fin' WHERE id=$1`, [old]);
+  const s = await L.session();
+  const p = s.page;
+  await U.openTask(p, "Con formato");
+  const d = U.dialog(p);
+  await openDesc(d);
+  await editor(d).click();
+  /** Cada trozo, con sus atajos puestos antes y quitados después. */
+  for (const [text, ...keys] of [["Aviso:", "b"], [" lunes, "], ["ojo", "u"], [", "], ["quizá", "i"], [" y "], ["no", "Shift+s"], [". Mira https://example.com/mi_pagina"]]) {
+    for (const k of keys) await p.keyboard.press(`Control+${k}`);
+    await p.keyboard.type(text);
+    for (const k of keys) await p.keyboard.press(`Control+${k}`);
+  }
+  await p.keyboard.press("Control+Enter");
+  const view = d.locator(".prose-md").first();
+  const marks = () => view.evaluate((el) => [...el.querySelectorAll("strong,u,em,del,a")].map((x) => `${x.tagName.toLowerCase()} ${x.tagName === "A" ? x.getAttribute("href") : x.textContent}`));
+  const ALL = ["strong Aviso:", "u ojo", "em quizá", "del no", "a https://example.com/mi_pagina"];
+  await L.eqEventually("FORMATO: cada trozo se ve con lo suyo", marks, ALL);
+  L.eq("FORMATO: sin marcas a la vista", (await view.innerText()).trim(), "Aviso: lunes, ojo, quizá y no. Mira https://example.com/mi_pagina");
+  L.eq("FORMATO: el subrayado se guarda como ++texto++", (await row(id)).description, "**Aviso:** lunes, ++ojo++, *quizá* y ~~no~~. Mira https://example.com/mi_pagina");
+  await openDesc(d);
+  L.eq("FORMATO: al volver a editar, también se ve subrayado", await editor(d).locator("u").allInnerTexts(), ["ojo"]);
+  await editor(d).click();
+  await p.keyboard.press("Control+End");
+  await p.keyboard.type(" hoy");
+  await p.keyboard.press("Control+Enter");
+  await L.eqEventually("FORMATO: y tras editarlo, igual", marks, ALL);
+  await U.closeDialog(p);
+  await U.openTask(p, "De antes");
+  const o = U.dialog(p);
+  await L.eqEventually("FORMATO: lo subrayado con una versión anterior ya no enseña «<u>»", async () => [(await o.locator(".prose-md").first().innerText()).trim(), await o.locator(".prose-md u").allInnerTexts()], ["Hola importante fin", ["importante"]]);
+  L.assertNoErrors("FORMATO", [s]);
+  await s.ctx.close();
   await L.cleanBoard();
 }
 
