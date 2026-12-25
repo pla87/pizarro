@@ -167,6 +167,8 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+(:[^\s/@]*)?@/gi;
 /** Cadenas largas tipo token/clave (base64, hex) de 24 caracteres o más. */
 const LONG_TOKEN = /[A-Za-z0-9+/_-]{24,}={0,2}/g;
+/** Raíz del nombre de una copia: es larga, pero solo lleva la fecha, y sin ella no se sabe de qué copia habla el informe. */
+const BACKUP_NAME = /(pizarro-backup-\d{8}T\d{6}Z)/;
 
 export interface ScrubContext {
   /** Valores concretos que deben desaparecer: los de las variables con aspecto de secreto, nombres de personas… */
@@ -199,7 +201,8 @@ export function scrubText(text: string, ctx: ScrubContext): string {
     if (p && p.length > 1) s = s.split(p).join(label);
   }
   s = s.replace(URL_CREDENTIALS, "$1[oculto]@").replace(EMAIL, "[email]");
-  if (ctx.tokens !== false) s = s.replace(LONG_TOKEN, "[token]");
+  // Al partir por los nombres de copia (con paréntesis en la expresión), quedan en las posiciones impares.
+  if (ctx.tokens !== false) s = s.split(BACKUP_NAME).map((part, i) => (i % 2 ? part : part.replace(LONG_TOKEN, "[token]"))).join("");
   return s.length > 300 ? `${s.slice(0, 300)}…` : s;
 }
 
